@@ -127,7 +127,28 @@ Page {
         }
         Body { text: "Your voice never leaves this computer."; Layout.leftMargin: 4 }
     }
-    Card { visible: page.speechTab === "server"; Body { text: "Any server with an OpenAI-style /v1/audio/transcriptions address: llama-swap, LocalAI, speaches, vLLM and others." } ProviderForm { which: "stt"; providers: hub.speechProviders } }
+    Card {
+        visible: page.speechTab === "server"; Layout.bottomMargin: 10
+        Strong { text: "LibreWispr voice server" }
+        Body { text: "A computer with a strong graphics card does the work for this one: speech, clean-up and notes. When it starts, it prints a link. Paste it here." }
+        RowLayout {
+            spacing: 10; Layout.topMargin: 4
+            Field { id: link; Layout.fillWidth: true; label: "Link of the voice server"; placeholderText: "sotto:models?server=\u2026"; enabled: !hub.voiceServer.busy; onAccepted: join.clicked() }
+            Btn { id: join; primary: true; text: hub.voiceServer.busy ? "Connecting" : "Connect"; enabled: !hub.voiceServer.busy && link.text.trim() !== ""; onClicked: if (enabled) hub.connectServer(link.text) }
+        }
+        Text {
+            textFormat: Text.PlainText; visible: text !== ""; text: hub.voiceServer.error || hub.voiceServer.said; onTextChanged: if (hub.voiceServer.said !== "") link.clear()
+            wrapMode: Text.Wrap; lineHeight: 1.3; Layout.fillWidth: true; font.family: Theme.sans; font.pixelSize: 14; color: hub.voiceServer.error ? Theme.bad : Theme.good; Accessible.role: Accessible.StaticText
+        }
+        Body { text: hub.localModels.some(m => m.installed) ? "If the server is away, this computer does it by itself." : "Download a model under \"On this computer\" too. It takes over when the server is away." }
+        Text {
+            textFormat: Text.StyledText; linkColor: Theme.ink; font.family: Theme.sans; font.pixelSize: 14; color: Theme.soft
+            text: "<a href='https://github.com/librewispr-org/librewispr-app/blob/main/docs/voice-server.md'>How to set one up</a>"
+            onLinkActivated: l => Qt.openUrlExternally(l)
+            HoverHandler { cursorShape: Qt.PointingHandCursor }
+        }
+    }
+    Card { visible: page.speechTab === "server"; Strong { text: "Any other server" } Body { text: "With an OpenAI-style /v1/audio/transcriptions address: llama-swap, LocalAI, speaches, vLLM and others." } ProviderForm { which: "stt"; providers: hub.speechProviders } }
     Card { visible: page.speechTab === "api"; Body { text: "Your recordings are sent to the service you choose." } ProviderForm { which: "stt"; cloud: true; providers: hub.speechProviders.filter(p => p.key) } }
     Text { visible: !hub.server.ok && page.speechTab !== "local"; text: hub.server.message; font.family: Theme.sans; font.pixelSize: 14; color: Theme.bad; Layout.topMargin: 10 }
 

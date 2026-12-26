@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>LibreWispr voice server</title>
+<style>
+:root { color-scheme: light dark; --ink: #111411; --soft: #565C56; --base: #FAFAF7; --line: #DDDFD8; }
+@media (prefers-color-scheme: dark) { :root { --ink: #F5F6F2; --soft: #A3A9A2; --base: #0F1211; --line: #2A2F2C; } }
+body { margin: 0; min-height: 100vh; display: grid; place-content: center; background: var(--base); color: var(--ink); font: 17px/1.6 system-ui, sans-serif; }
+main { max-width: 30em; padding: 32px 24px; }
+svg { width: 40px; height: 40px; fill: #F2B93B; }
+h1 { font-size: 30px; line-height: 1.15; letter-spacing: -.02em; margin: 18px 0 10px; }
+p { margin: 0 0 14px; } .fine { color: var(--soft); font-size: 15px; border-top: 1px solid var(--line); padding-top: 14px; margin-top: 26px; } a { color: inherit; }
+</style>
+<main>
+<svg viewBox="0 0 100 100" aria-hidden="true"><rect x="4" y="36" width="12" height="28" rx="6"/><rect x="25" y="21" width="12" height="58" rx="6"/><rect x="46" y="6" width="12" height="88" rx="6"/><rect x="67" y="26" width="12" height="48" rx="6"/><rect x="88" y="39" width="12" height="22" rx="6"/></svg>
+<h1>The LibreWispr voice server is running</h1>
+<p>It turns speech into text for the other computers in this house. On this computer, <code>librewispr-voice link</code> prints a link. In LibreWispr, open <b>Models</b>, choose <b>My own server</b> and paste it.</p>
+<p>Nothing that is said is stored.</p>
+<p class="fine">LibreWispr voice server {version}. Free software, <a href="https://www.gnu.org/licenses/agpl-3.0.html">AGPL-3.0-or-later</a>. <a href="{source}">Source code</a></p>
+</main>
+</html>

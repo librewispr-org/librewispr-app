@@ -24,7 +24,7 @@ from PySide6.QtQuick import QQuickTextDocument
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QSystemTrayIcon
 
-from . import __version__, bring, connect, locallm, localstt, memory, overnight, playing, presence, project, providers, recall, rescue, rich, route, sheet, sounds, text
+from . import __version__, bring, connect, locallm, localstt, memory, overnight, playing, presence, project, providers, recall, rescue, rich, route, sheet, sounds, text, voice
 from .asking import Asking
 from .best import Best
 from .capture import Capture
@@ -119,6 +119,7 @@ class Hub(QObject):
     _progress = Signal(str, float, str)
     _finished = Signal(str, str)
     _tried = Signal(dict)
+    _met = Signal(dict, str, str)
     _studied = Signal(list)
     _retried = Signal(int, str, str, str)
     _nightDone = Signal(object, float)
@@ -153,6 +154,8 @@ class Hub(QObject):
         self._progress.connect(self._set_progress)
         self._finished.connect(self._set_finished)
         self._tried.connect(self._set_tried)
+        self._met.connect(self._set_met)
+        self._voice = {"busy": False, "error": "", "said": ""}
         self._agents, self._running = [], {}
         self._agents_found.connect(self._set_agents)
         self._handed.connect(lambda name, why: self.toast.emit(f"{why}. Not sent" if why else f"{name} is on it"))
@@ -1117,6 +1120,32 @@ class Hub(QObject):
                 got = self.client.polish(said, "other", "formal", [])
             self._tried.emit({"said": said, "got": got or "", "ms": round((time.monotonic() - begun) * 1000)})
         self._run(work)
+
+    voiceServer = Property(dict, lambda s: s._voice, notify=modelsChanged)
+
+    @Slot(str)
+    def connectServer(self, link: str) -> None:
+        """Everything that a voice server can do for this computer, from the link that it printed."""
+        if self._voice["busy"]:
+            return
+        self._voice = {"busy": True, "error": "", "said": ""}
+        self.modelsChanged.emit()
+
+        def work():
+            try:
+                self._met.emit(*voice.meet(link), "")
+            except voice.Trouble as e:
+                self._met.emit({}, "", str(e))
+            except Exception as e:
+                self._met.emit({}, "", f"That didn't work: {type(e).__name__}")
+        self._run(work)
+
+    def _set_met(self, settings: dict, said: str, error: str) -> None:
+        self._voice = {"busy": False, "error": error, "said": said}
+        if settings:
+            still = {a: c for a, c in self.config["server_certs"].items() if settings.get("llm_url", self.config["llm_url"]).startswith(a + "/")}
+            self.configure({**settings, "server_certs": {**still, **settings["server_certs"]}, "setup_done": True})
+        self.modelsChanged.emit()
 
     def _set_status(self, s: dict) -> None:
         self._permission = s.pop("permission", "")
