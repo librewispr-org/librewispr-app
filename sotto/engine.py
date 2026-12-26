@@ -143,6 +143,7 @@ class Session(threading.Thread):
         self.names: Personal | None = None  # the user's words, and the names in the title of the window: only for this one dictation
         self.press_enter = cfg["press_enter"] and not editing
         self.selection = ""  # what the instruction is about; filled in once `selected` is set
+        self.order = ""      # an instruction that was saved, for the key that rewrites. Then nobody says anything
         self.selected = threading.Event()
         self.project: project.Project | None = None  # the code project open in the terminal being dictated into
         self.guess = False  # the project may not be what the words are for
@@ -416,12 +417,14 @@ class Session(threading.Thread):
 
     def _edit(self, instruction: str) -> None:
         self.selected.wait(5)
+        if self.order and not self.selection.strip():
+            return self.done(self, {"error": "Mark some text first, then press the key", "final": True})
         out = self.client.edit(instruction, self.selection, self.category, self.personal) if instruction else ""
         self.done(self, {"raw": instruction, "text": out, "polished": True, "edit": True})
 
     def run(self) -> None:
         blocks = self._blocks
-        enter = last = False
+        enter, last = False, bool(self.order)
 
         def tidied() -> None:
             raw, before = self._pending, self._said()
@@ -448,6 +451,10 @@ class Session(threading.Thread):
             self._drop()
             self._pending = ""
         try:
+            if self.order:
+                if self.client.server_writer:
+                    self.client.check()  # is it there at the moment?
+                return self._edit(self.order)
             checking = threading.Thread(target=self._check, name="sotto-check", daemon=True)
             checking.start()
             self._set_up = threading.Thread(target=self._prepare, name="sotto-prepare", daemon=True)
@@ -623,6 +630,7 @@ class Engine(QObject):
     escaped = Signal()        # Escape, with no dictation to cancel
     rehearsed = Signal(bool)  # the key was tried before there is a model: was there a voice?
     unready = Signal()  # someone dictated without a model
+    wantsModels = Signal()  # to the Models page
     _key = Signal(str, float)
     stroke = Signal(str)         # what was pressed while a text is being put right: see retouch.py
     typed = Signal(str, bool)    # our own words have been typed, and whether they stand right after the ones before
@@ -954,6 +962,10 @@ class Engine(QObject):
             if not self.spoke:  # in the middle of a sentence, that goes on
                 self.cancel(silent=True)
             self.togglePill()
+        elif what == "rewrite":
+            if not self.spoke or at - self._pressed_at < SHORTCUT_S:  # later it's a slip in the middle of a sentence, and that goes on
+                self.cancel(silent=True)
+                self.rewrite()
         else:
             if not (self.on_us() if what == "click" else self.card and self.card.active):  # on the card, nothing happens to the text
                 self._moved(what == "click")
@@ -1252,7 +1264,7 @@ class Engine(QObject):
             return self._dismiss()
         self._cancelled = None
         session = self._new_session(old.target, old.editing)
-        session.kept, session.spool, session.sent, session.sent_to, session.may_begin = old.kept, old.spool, old.sent, old.sent_to, False
+        session.kept, session.spool, session.sent, session.sent_to, session.may_begin, session.order = old.kept, old.spool, old.sent, old.sent_to, False, old.order
         if old.editing and not old.selected.is_set():  # it was cancelled before anybody had looked at what is highlighted
             self._read_selection(session)
         else:
@@ -1262,6 +1274,27 @@ class Engine(QObject):
         session.start()
         session.finish(b"".join(old.pcm), time.monotonic())
         self._set("processing")
+
+    @Slot()
+    def rewrite(self) -> None:
+        """Do with the text that is marked what somebody has saved for it, such as "Make it shorter". Like editing by voice, only that nobody has to say it."""
+        if self.recorder:
+            return
+        if not (order := self.config["rewrite"].strip()):
+            return self.tell("Choose what to do with it first", "Settings, Rewrite what I've marked")
+        if not self.client.can_edit:
+            return self.offer("Rewriting needs a larger model", "Open Models", self.wantsModels.emit, "One of those for notes, or a server")
+        session = self._new_session(self.desktop.focused(), editing=True)
+        session.order, session.released = order, time.monotonic()
+        self.pending.append(session)
+        self._set("processing")
+        session.start()
+
+        def read(waited: int = 0) -> None:  # with the dictation key still down, copying would be another shortcut
+            if waited < 3000 and self.desktop.key_down(self.config["hotkey"]):
+                return QTimer.singleShot(15, lambda: read(waited + 15))
+            self._read_selection(session)
+        read()
 
     def _on_mic_error(self, session: Session, message: str) -> None:
         if session is not self.session:
@@ -2106,7 +2139,8 @@ class Engine(QObject):
     # --- putting the last text right --------------------------------------------------------------------------
     def _letters(self) -> dict[str, str]:
         """The keys that do something together with the dictation key."""
-        return {self.config["hide_key"]: "hide", self.config["fix_key"]: "fix", self.config["notes_key"]: "notes"}  # the older one wins, should they ever be the same
+        rewrite = {self.config["rewrite_key"]: "rewrite"} if self.config["rewrite"].strip() else {}
+        return {**rewrite, self.config["hide_key"]: "hide", self.config["fix_key"]: "fix", self.config["notes_key"]: "notes"}  # the older one wins, should they ever be the same
 
     @property
     def began(self) -> float:

@@ -123,6 +123,11 @@ class Client:
         return "" if not c["llm_url"] else c["llm_writer"] or (c["llm_model"] if not text.is_tuned(c["llm_model"]) else "")
 
     @property
+    def can_edit(self) -> bool:
+        """Is there a model that can carry out an instruction?"""
+        return bool(self.server_writer or locallm.for_notes(self.config["notes_model"]))
+
+    @property
     def polisher(self) -> str:
         """Who cleans up at this moment: "builtin", "server" or "" (basic rules only)."""
         c = self.config
@@ -519,7 +524,7 @@ class Client:
         """Carry out a spoken instruction on the selected text, or write something new."""
         # The clean-up model only knows how to tidy dictation. Instructions need a general one.
         own = locallm.for_notes(self.config["notes_model"])
-        if not self.server_writer and not own:
+        if not self.can_edit:
             raise ServerError("Editing by voice needs a larger model. Add one on the Models page")
         server = self.server_writer and (self.llm_ready or self.config["llm_source"] != "server" and self._editor_up())
         if not server and not own:

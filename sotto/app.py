@@ -934,6 +934,9 @@ class Hub(QObject):
     def configure(self, values: dict) -> None:
         if "mic" in values and "mics" not in values:
             return self.placeMic(0, values["mic"])
+        if values.get("rewrite") and not self.config["rewrite"]:  # its letter may have been given to something else since
+            taken = {self.config[k] for k in ("fix_key", "notes_key", "hide_key", "ask_key")}
+            values = {"rewrite_key": next(k for k in (self.config["rewrite_key"], *"ruyig") if k and k not in taken), **values}
         before = self.config.unsaved
         self.config.update(values)
         if self.config.unsaved and self.config.unsaved != before:
@@ -960,6 +963,9 @@ class Hub(QObject):
     @Slot(str, str)
     def setStyle(self, category: str, style: str) -> None:
         self.configure({"styles": {**self.config["styles"], category: style}})
+
+    rewrites = Property(list, lambda s: [{"value": "", "label": "Off"}, *({"value": order, "label": name} for name, order in text.REWRITES.items()), {"value": " ", "label": "Something else"}], constant=True)
+    canEdit = Property(bool, lambda s: s.client.can_edit, notify=modelsChanged)
 
     permission = Property(str, lambda s: s._permission, notify=statusChanged)
     _permission = permission_needed()
@@ -1280,6 +1286,7 @@ class App:
         self.engine.longRecording.connect(self.notes.toggle)
         self.cards = Cards(self.engine)
         self.notes.desktop = self.engine.desktop
+        self.engine.wantsModels.connect(lambda: (self.hub.openPage.emit("models"), self.show()))
         self.engine.unready.connect(lambda: self.engine.offer("LibreWispr needs a download first", "Open LibreWispr", self.show))
         self.notes.failed.connect(self.engine.tell)
         self.notes.stopped.connect(lambda: self.engine.busy(True))
@@ -1511,7 +1518,7 @@ class App:
             return self._bound_key(*cmd.split(" "))
         if cmd.startswith("transcribe\t"):
             return self._transcribe(c, cmd.split("\t", 1)[1])
-        fn = {"toggle": self.engine.toggle, "cancel": self.engine.cancel, "record": self.notes.toggle, "paste": self.engine.pasteLast, "type": self.engine.typeLast, "fix": self.fix.open, "words": self._words_changed, "quit": self.qt.quit}.get(cmd)
+        fn = {"toggle": self.engine.toggle, "cancel": self.engine.cancel, "record": self.notes.toggle, "paste": self.engine.pasteLast, "type": self.engine.typeLast, "fix": self.fix.open, "rewrite": self.engine.rewrite, "words": self._words_changed, "quit": self.qt.quit}.get(cmd)
         c.disconnectFromServer()
         if fn:
             fn()

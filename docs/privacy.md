@@ -36,8 +36,10 @@ files can be [tagged by voice](agents.md#dictate-into-a-terminal). For tagging, 
 use: the one on this computer, your own server, or the service whose API key you entered. LibreWispr says which, next to every answer and in Settings, and there's a switch to do without. Three more switches keep dictations, recordings or work with agents out of the index.
 What you delete can be got back for six seconds, in case it was a slip. After that, or when you close the window, it's gone from the index and overwritten in the file. Questions aren't stored. An agent that asks gets an answer and the passages behind it. See [Ask what you've said](memory.md).
 
+**Text that you mark.** When you [edit by voice](editing.md) or press the key for rewriting, LibreWispr reads the text that is marked in the app in front, only then and only once. It goes to the general model that you use, together with your instruction: the one on this computer, your own server, or the service whose API key you entered. The history keeps the instruction and the new text, but not the old one.
+
 **The keyboard.** To notice your dictation key, LibreWispr gets told about every key press, as any app with a global shortcut does. It checks whether
-the key is the dictation key, Space, Escape, or the key for asking or for taking notes, and otherwise notes only that *something* was pressed. Which key it was is never
+the key is the dictation key, Space, Escape, or one of the letters that do something together with the dictation key, and otherwise notes only that *something* was pressed. Which key it was is never
 stored, logged or sent. The code is in [`sotto/desktop`](../sotto/desktop).
 There is one case in which it follows what you type: when you delete and retype something right after a dictation, it does the same on a copy of the text it has just typed, in memory, to see which word you put right and offer it for your
 dictionary. It begins only with a key that moves in that text or deletes, and ends with the first key that means anything else, with Enter, with a click, or once you've typed five words in a row. On Linux with X11 it also sees which word of that text you highlight with the mouse. The code is in [`sotto/retouch.py`](../sotto/retouch.py), and

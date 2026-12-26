@@ -16,6 +16,20 @@ With nothing selected, it writes at the cursor: "Write a short thank-you note to
 
 Unlike dictation, editing gives the model a free hand, so read the result before you send it.
 
+## A key for what you often ask for
+
+If you say the same thing again and again, such as "Make it shorter", save it once: **Settings > Rewrite what I've marked**. There are four ready ones: shorter, friendlier, more formal, and correcting the mistakes. Or choose **Something else** and write what
+you want, in your own words: "Translate it to Spanish."
+
+Then select some text in any app, **hold the dictation key and press R**, and let go. The new text takes the place of the old one, and nobody has to say anything.
+
+- It needs the same model as editing by voice, and has the same limits. A model on this computer has to be loaded first if it hasn't been used for a while. That can take a quarter of a minute, and after that it's a few seconds.
+- With nothing selected, it changes nothing and says so.
+- The app's own undo (Ctrl+Z) brings your text back.
+- **Another letter** instead of R: Settings, *Key for rewriting*. As long as nothing is saved, the key belongs to your other apps.
+- **On Wayland,** put `librewispr rewrite` on a key of your choice.
+- Leave program code to your editor. We've tried the ready ones with Qwen 3.5 4B: English and German texts came out right, but "correct the mistakes" changed how a piece of Python was indented.
+
 ## Put the last one right
 
 One word is wrong in what LibreWispr just typed? **Hold the dictation key and press J** (Right Ctrl + J, or Right Option + J on a Mac). A small card opens with the text, and the cursor at its end. Put the word right and press

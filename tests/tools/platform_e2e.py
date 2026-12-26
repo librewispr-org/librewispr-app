@@ -71,7 +71,7 @@ from sotto import app, desktop  # noqa: E402
 
 if sys.platform == "win32":
     from sotto.desktop import windows as W
-    CODES = {"hot": 0xA3, "space": 0x20, "escape": 0x1B, "shift": 0xA0, "reply": 0xA4, "enter": 0x0D, "two": 0x32, "z": 0x5A, "n": 0x4E, "j": 0x4A, "tab": 0x09, "ask": W.user32.VkKeyScanW(ord("?")) & 0xFF}
+    CODES = {"hot": 0xA3, "space": 0x20, "escape": 0x1B, "shift": 0xA0, "reply": 0xA4, "enter": 0x0D, "two": 0x32, "z": 0x5A, "n": 0x4E, "j": 0x4A, "r": 0x52, "tab": 0x09, "ask": W.user32.VkKeyScanW(ord("?")) & 0xFF}
     LAST = ("reply", "shift", "z")
     HOT = {"Caps_Lock": [0x14], "Control_Super": [0xA2, 0x5B], "F13": [0x7C]}.get(KEY, [CODES["hot"]])
 
@@ -82,7 +82,7 @@ if sys.platform == "win32":
         return bool(W.user32.GetKeyState(0x14) & 1)
 elif sys.platform == "darwin":
     import Quartz as Q
-    CODES = {"hot": 61, "space": 49, "escape": 53, "shift": 56, "reply": 55, "enter": 36, "two": 19, "control": 59, "v": 9, "n": 45, "j": 38, "tab": 48, "ask": 44}
+    CODES = {"hot": 61, "space": 49, "escape": 53, "shift": 56, "reply": 55, "enter": 36, "two": 19, "control": 59, "v": 9, "n": 45, "j": 38, "r": 15, "tab": 48, "ask": 44}
     LAST = ("control", "reply", "v")
     FLAGS = {"hot": Q.kCGEventFlagMaskAlternate | 0x40, "shift": Q.kCGEventFlagMaskShift | 0x2, "reply": Q.kCGEventFlagMaskCommand | 0x8, "control": Q.kCGEventFlagMaskControl | 0x1}
     if KEY == "Fn":
@@ -100,7 +100,7 @@ else:
     from Xlib import XK, X, display
     from Xlib.ext import xtest
     _d = display.Display()
-    CODES = {"hot": "Control_R", "space": "space", "escape": "Escape", "shift": "Shift_L", "reply": "Alt_L", "enter": "Return", "two": "2", "z": "z", "n": "n", "j": "j", "tab": "Tab", "ask": "question"}
+    CODES = {"hot": "Control_R", "space": "space", "escape": "Escape", "shift": "Shift_L", "reply": "Alt_L", "enter": "Return", "two": "2", "z": "z", "n": "n", "j": "j", "r": "r", "tab": "Tab", "ask": "question"}
     LAST = ("reply", "shift", "z")
     HOT = {"Caps_Lock": ["Caps_Lock"], "Control_Super": ["Control_L", "Super_L"]}.get(KEY, [CODES["hot"]])
 
@@ -423,6 +423,34 @@ for order in (*([("shift", "hot")] if KEY != "Caps_Lock" else []), ("hot", "shif
     expect(pump(9, lambda: QGuiApplication.clipboard().text() == "ORIGINAL"), "the clipboard is put back")
 edit(False, *order)
 expect(pump(10, lambda: "WRITTEN" in box.toPlainText()) and box.toPlainText() == "keep this. change thisWRITTEN", f"with nothing selected it writes at the cursor: {box.toPlainText()!r}")
+
+
+def rewrite(select):
+    """Mark the end of the text, hold the dictation key for a moment and press R."""
+    box.setPlainText("keep this. change this")
+    c = box.textCursor()
+    c.movePosition(QTextCursor.MoveOperation.End)
+    if select:
+        c.setPosition(len("keep this. "), QTextCursor.MoveMode.KeepAnchor)
+    box.setTextCursor(c)
+    QGuiApplication.clipboard().setText("ORIGINAL")
+    pump(0.5)
+    key("hot", True)
+    pump(0.3)
+    key("r", True)
+    pump(0.1)
+    key("r", False)
+    pump(0.6)  # nobody lets go at once
+    key("hot", False)
+
+
+a.hub.set("rewrite", "Make it shorter.")
+rewrite(True)
+expect(pump(10, lambda: "EDITED" in box.toPlainText()) and box.toPlainText() == "keep this. EDITED CHANGE THIS", f"with one, what is marked is rewritten without a word: {box.toPlainText()!r}")
+expect(pump(9, lambda: QGuiApplication.clipboard().text() == "ORIGINAL"), "the clipboard is put back")
+rewrite(False)
+expect(pump(6, lambda: a.engine.notice.startswith("Mark some text first")) and box.toPlainText() == "keep this. change this", f"with nothing marked it says so and writes nothing: {box.toPlainText()!r}")
+a.hub.set("rewrite", "")
 from PySide6.QtCore import QEvent, QObject, Qt  # noqa: E402
 
 from sotto import agent, consent  # noqa: E402

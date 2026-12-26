@@ -74,6 +74,8 @@ DEFAULTS: dict = {
     "hide_key": "h",       # with the dictation key: the pill drops out of sight, or comes back
     "hide_told": False,    # it was said once how to get it back
     "fix_key": "j",        # with the dictation key: put the last text right. Why J is in docs/editing.md
+    "rewrite": "",         # with the dictation key and the next one: what to do with the text that is marked, in the user's words. Empty = that key does nothing
+    "rewrite_key": "r",
     # What to take in when a window is captured, for each kind, as chosen last. The window itself is never remembered.
     "capture": {"lecture": {"screen": True, "sound": True, "voice": False}, "meeting": {"screen": True, "sound": True, "voice": True}},
     "capture_folder": "auto",  # where its file goes: a folder, "auto" for Documents/LibreWispr, or empty for only in LibreWispr
