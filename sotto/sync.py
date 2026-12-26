@@ -285,7 +285,7 @@ class Sync:
 
     def devices(self, page: sealed.Page | None = None) -> list[dict]:
         """Everything that has the key: the devices, and any way in besides the recovery phrase."""
-        names = {r["id"]: r["name"] for r in self.items.db.execute("SELECT * FROM devices")}
+        names = {r["id"]: " ".join(r["name"].split())[:60] for r in self.items.db.execute("SELECT * FROM devices")}  # each device names itself, and the name ends up in warnings
         here = [{"id": d, "name": names.get(d) or (self.data["name"] if d == self.id else "New device"), "here": d == self.id, "seen": self.seen.get(d, 0), "way": False, "old": d in self.old} for d in map(b64, (page or self.page).devices)]
         return here + [{"id": b64(w), "name": "Unknown way in", "here": False, "seen": 0, "way": True, "old": False} for w in self._strange_ways()]
 

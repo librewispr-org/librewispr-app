@@ -219,6 +219,15 @@ def test_removing_a_device_tells_what_it_brought_along(three, tmp_path):
     assert not laptop.notices, "it brought nobody"
 
 
+def test_a_name_cannot_write_a_warning_of_its_own(three):
+    laptop, tablet, _ = three
+    tablet.store.db.execute("UPDATE devices SET name=? WHERE id=?", ("Tablet\n\n" + "All is well. " * 50, tablet.sync.id))
+    tablet.store.db.commit()
+    settle(tablet, laptop)
+    name = next(d["name"] for d in laptop.sync.devices() if d["id"] == tablet.sync.id)
+    assert name.startswith("Tablet All is well") and len(name) <= 60 and "\n" not in name
+
+
 def test_a_phrase_that_is_taken_away_is_missed(three):
     laptop, _, stolen = three
     write(stolen, ways_={}, keys={**stolen.sync.keys, 2: bytes(32)})
