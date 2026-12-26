@@ -65,6 +65,7 @@ SETTLE_MS = 50        # apps ask what a new clipboard holds. That has to be over
 SILENT_END_S = 3     # what is left after the last cut, if nothing was said in it
 TURN_S = 6           # so long a text waits for the one that was said before it
 LARGE_S = 0.5        # so long after the key went up, the large model has to be done, or the quick one hears it. Usually it is, except when the computer is busy
+WRITES_S = 0.4       # and so much longer if its first words are there: the rest takes it less time than the quick one needs for all of it
 SLOW_S = 0.7         # if the large model takes longer than this at the moment, it would only be in the way of the quick one
 GRACE_S = 0.1        # it may be about to finish when the key goes up
 EARLY = 200           # so many characters are worth typing while the last sentence is still being heard
@@ -223,7 +224,8 @@ class Session(threading.Thread):
         looked = len(newest[1]) if newest and newest[0] == number else 0
         self._q.put((pcm, last, looked if said_all else None))  # how much of it there was at the look after which nothing was said, or 0 if nothing was said at all
         self._finished += 1  # from here on, no look at this piece begins
-        if not (said_all and newest and newest[0] == number and self._hearing == (number, len(newest[1]))):  # else it's hearing all of it right now
+        hearing = self._hearing
+        if not hearing or hearing[0] == number and not (said_all and hearing[1] == looked):  # else it's hearing all of it right now, or the piece before this one, which is still needed
             self.client.hurry()
 
     def abandon(self) -> None:
@@ -277,9 +279,9 @@ class Session(threading.Thread):
 
         begun, seconds = time.monotonic(), len(pcm) / (audio.RATE * 2)
 
-        def late() -> bool:
-            ready = max(time.monotonic(), begun + self.client.pace.expects(seconds))  # at the earliest
-            return self._up.is_set() and ready - self.released > patience and self.client.quick_is_ready
+        def late(writing: bool = False) -> bool:
+            ready = time.monotonic() if writing else max(time.monotonic(), begun + self.client.pace.expects(seconds))  # at the earliest
+            return self._up.is_set() and ready - self.released > patience + WRITES_S * writing and self.client.quick_is_ready
         if late():
             return None
         got: dict = {}
@@ -295,7 +297,7 @@ class Session(threading.Thread):
             done.set()
         threading.Thread(target=large, name="sotto-large", daemon=True).start()
         while not done.wait(0.01):
-            if late():
+            if late(self.client.is_writing):
                 log("the large model is late")
                 enough.set()  # it makes room for the quick one
                 self.client.hurry()
