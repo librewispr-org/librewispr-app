@@ -435,3 +435,26 @@ def test_a_login_for_another_account_counts_for_nothing(three, line):
         with pytest.raises(Trouble, match="mixed up"):
             do()
         assert not laptop.sync.server.token and laptop.sync.on
+
+
+# --- getting back in with the phrase ------------------------------------------------------------------------------------
+@pytest.mark.parametrize("what", ["left out", "older", "nothing"])
+def test_the_phrase_notices_what_the_server_leaves_out(tmp_path, line, what):
+    """The newest page says what there should be. Whoever is back with only the phrase has nothing else to compare with."""
+    laptop = first(tmp_path, line)
+    laptop.store.add_snippet("a", "old text")
+    laptop.round()
+    old = laptop.sync.server.call("GET", "/v1/items", after=0)["items"][-1]
+    laptop.store.add_snippet("a", "new text")
+    laptop.round()
+    let_in(laptop, Device(tmp_path, "Tablet"))  # this page lists it
+
+    def meddle(server, method, path, body, query, got):
+        if (method, path) == ("GET", "/v1/items"):
+            return {**got, "items": [{**i, **{k: old[k] for k in ("version", "envelope")}} if i["id"] == old["id"] and what == "older" else i for i in got["items"] if i["id"] != old["id"] or what != "left out"]}
+    line.after = meddle
+    new = Device(tmp_path, "New")
+    new.sync.recover("http://localhost", laptop.paper, "New")
+    new.round()
+    assert new.snippets() == {"left out": {}, "older": {"a": "old text"}, "nothing": {"a": "new text"}}[what]
+    assert [("left out 1 thing" in n and "older" in n) for n in new.notices] == ([] if what == "nothing" else [True])

@@ -153,7 +153,7 @@ Each device remembers the highest version and the mark of every item, also of de
 
 - That the server *holds back* news. To your phone, a laptop whose changes are hidden looks like a laptop that is switched off. "Last synced" next to each device comes from its signed receipt, so an old time there is the sign to look for.
 - For the same reason: a server working together with a thief can hide from your other devices that you removed the stolen one. They'd go on using the old key until they hear of it. Look at the list of devices on each device after removing one.
-- With only the phrase, that the server shows an account as it was some time ago. A joining device knows how things stood when it was let in.
+- With only the phrase, that the server shows an account as it was some time ago, with an older page as the newest one. If something is missing from the inventory of the newest page that it shows, or is older than it says there, the app tells the user. A joining device knows how things stood when it was let in.
 - That a server keeps old envelopes that you asked it to replace or delete.
 
 ## Letting a device in

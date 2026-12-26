@@ -332,17 +332,19 @@ class Sync:
                 self._check(pages[n], pages[n - 1], pages[start:n - 1])
             last = pages[-1]
             keys = sealed.content_keys(last, phrase)
-            marks, seq = self._survey(server, last, keys)
+            marks, seq, missing = self._survey(server, last, keys)
             page = sealed.write_page(phrase, last, account, keys, {**{d: v["box"] for d, v in last.devices.items()}, me.sign: me.box}, {w: (v["kind"], v["box"]) for w, v in last.ways.items()}, seq, sealed.inventory(marks))
             if self._post_page(server, page, marks, seq):
                 server.token = ""
                 self._begin(server.address, name, me, account, [*pages, page], keys)
                 self._name(self.id, name)
+                self._tell_missing(missing)
                 return
         raise Trouble("Your devices are changing too much right now. Try again in a minute")
 
-    def _survey(self, server: Server, page: sealed.Page, keys: dict[int, bytes], known: dict | None = None) -> tuple[dict, int]:
-        """The marks of everything on the server that is really ours, without keeping any of it yet. known: the key in use can't be trusted any more, so only what is on the list or in here counts."""
+    def _survey(self, server: Server, page: sealed.Page, keys: dict[int, bytes], known: dict | None = None) -> tuple[dict, int, int]:
+        """The marks of everything on the server that is really ours, without keeping any of it yet. known: the key in use can't be trusted any more, so only what is on the list or in here counts.
+        Also returns the number of the newest change, and how much is on the list that the server doesn't have, or has in an older version."""
         listed, marks, after = self._get_list(server, page), {}, 0
         if listed is None:
             raise Trouble("The server left out the list of what should be there. Nothing was changed")
@@ -355,7 +357,11 @@ class Sync:
                         marks[id_] = (version, H(envelope))
                 after = max(after, seq)
             if not got.get("more"):
-                return marks, got["seq"]
+                return marks, got["seq"], sum(marks.get(id_, (0,))[0] < version for id_, (version, _) in listed.items())
+
+    def _tell_missing(self, n: int) -> None:
+        if n:
+            self.notice(f"The server left out {n} thing{'s' * (n != 1)} that should be there, or showed older versions. If another of your devices still has {'them' if n != 1 else 'it'}, it puts {'them' if n != 1 else 'it'} back by itself")
 
     def stop(self, delete: bool = False) -> None:
         """This device leaves, and the others get a new key. With delete, the whole account goes from the server."""
@@ -486,13 +492,14 @@ class Sync:
         keys = sealed.content_keys(now, self.me)
         spent = H(keys[max(keys)]) in self.spent
         if spent or devices.keys() != now.devices.keys() or ways.keys() != now.ways.keys():
-            marks, seq = self._survey(self.server, now, keys, self.items.marks() if spent or gone & sealed.members(now) else None)
+            marks, seq, missing = self._survey(self.server, now, keys, self.items.marks() if spent or gone & sealed.members(now) else None)
             if spent or gone & sealed.members(now):
                 keys = {**keys, max(keys) + 1: secrets.token_bytes(32)}
             page = sealed.write_page(self.me, now, self.account, keys, devices, ways, seq, sealed.inventory(marks))
             if not self._post_page(self.server, page, marks, seq):
                 return False
             theirs = [*theirs, page]
+            self._tell_missing(missing)
         with self.items as i:
             i.set("listed_page", 0)
             i.set("cursor", 0)
