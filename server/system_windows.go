@@ -12,8 +12,10 @@ import (
 
 var noService = errors.New("on Windows it can't be made a service")
 
-func (s *Settings) settle() error             { return os.MkdirAll(s.data, 0o700) }
-func (s *Settings) settleFor(bool) error      { return s.settle() }
-func (s *Settings) install() error            { return noService }
-func uninstall() error                        { return noService }
-func onlyOne(folder string) (*os.File, error) { return os.Create(filepath.Join(folder, "lock")) }
+func (s *Settings) settle() error                     { return os.MkdirAll(s.data, 0o700) }
+func (s *Settings) install() error                    { return noService }
+func (s *Settings) lower() error                      { return nil }
+func (s *Settings) lowest() error                     { return nil }
+func (s *Settings) backupInto(*os.File) (bool, error) { return false, nil }
+func uninstall() error                                { return noService }
+func onlyOne(folder string) (*os.File, error)         { return os.Create(filepath.Join(folder, "lock")) }

@@ -299,16 +299,43 @@ func (s *Settings) invite(store *Store) error {
 	return nil
 }
 
-func (s *Settings) backup(to string) error {
-	out := os.Stdout
-	if to != "-" { // opened before this program gives up its rights, because the file may be meant for a place that only the administrator reaches
-		var err error
-		if out, err = os.OpenFile(to+".part", os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600); err != nil {
+func (s *Settings) backup(to string) (err error) {
+	if to == "-" {
+		return s.copyTo(os.Stdout)
+	}
+	out, err := os.CreateTemp(filepath.Dir(to), "."+filepath.Base(to)+".*") // under a name that nobody can have taken, and as the administrator, who may mean a place that only they reach
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			out.Close()
+			os.Remove(out.Name())
+		}
+	}()
+	done, err := s.backupInto(out)
+	if err == nil && !done {
+		err = s.copyTo(out)
+	}
+	if err != nil {
+		return err
+	}
+	return errors.Join(out.Sync(), out.Close(), os.Rename(out.Name(), to))
+}
+
+func (s *Settings) copyTo(out *os.File) error {
+	if err := s.settle(); err != nil {
+		return err
+	}
+	if os.Getenv("LIBREWISPR_ONLY_STOPPED") != "" {
+		lock, err := onlyOne(s.data)
+		if err != nil {
 			return err
 		}
-	}
-	if err := s.settleFor(to != "-"); err != nil {
-		return err
+		if lock == nil {
+			return errors.New("the server that you started before is still running. Stop it first (Ctrl + C)")
+		}
+		defer lock.Close()
 	}
 	store, err := openStore(s.data)
 	if err != nil {
@@ -316,6 +343,7 @@ func (s *Settings) backup(to string) error {
 	}
 	defer store.close()
 	part := filepath.Join(s.data, fmt.Sprintf("backup-%d.part", os.Getpid()))
+	os.Remove(part)
 	defer os.Remove(part)
 	if err := store.backup(part); err != nil {
 		return err
@@ -327,11 +355,6 @@ func (s *Settings) backup(to string) error {
 	defer in.Close()
 	if _, err := io.Copy(out, in); err != nil {
 		return err
-	}
-	if to != "-" {
-		if err := errors.Join(out.Sync(), out.Close(), os.Rename(to+".part", to)); err != nil {
-			return err
-		}
 	}
 	fmt.Fprintln(os.Stderr, "Backup written")
 	return nil
@@ -348,7 +371,10 @@ func (s *Settings) restore(from string, onlyLook bool) error {
 	}
 	folder := s.data
 	if onlyLook {
-		var err error
+		err := s.lowest()
+		if err != nil {
+			return err
+		}
 		if folder, err = os.MkdirTemp("", "librewispr-check-"); err != nil {
 			return err
 		}
@@ -367,8 +393,9 @@ func (s *Settings) restore(from string, onlyLook bool) error {
 		defer lock.Close()
 	}
 	part := filepath.Join(folder, "restore.part")
+	os.Remove(part)
 	defer os.Remove(part)
-	out, err := os.OpenFile(part, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	out, err := os.OpenFile(part, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}

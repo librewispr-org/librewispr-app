@@ -83,6 +83,14 @@ def test_only_its_user_can_read_what_it_keeps(server):
         assert f.stat().st_mode & 0o077 == 0, f
 
 
+def test_links_of_ones_own_are_fine(tmp_path):
+    (tmp_path / "disk").mkdir()
+    (tmp_path / "home").symlink_to(tmp_path / "disk")
+    p, said = start(tmp_path / "home" / "data", "--listen", "127.0.0.1:0")
+    finish(p)
+    assert "sotto:setup" in said and (tmp_path / "disk" / "data" / "sync.db").exists()
+
+
 def test_the_port_is_taken(tmp_path, server):
     p, said = start(tmp_path / "other", "--listen", f"127.0.0.1:{server.port}")
     assert p.wait(5) == 1 and "already uses" in said and "--listen" in said

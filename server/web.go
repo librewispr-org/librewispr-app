@@ -320,6 +320,9 @@ func realNetwork() bool {
 }
 
 func (s *Settings) health() error {
+	if err := s.lower(); err != nil {
+		return err
+	}
 	at, _ := s.remembered()
 	r, err := (&http.Client{Timeout: 4 * time.Second}).Get("http://" + at + "/health")
 	if err != nil {
