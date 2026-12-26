@@ -22,6 +22,17 @@ At the top of the page is **Best for this computer**, and most people never need
 Cohere speaks 14 languages: Arabic, Chinese, Dutch, English, French, German, Greek, Italian, Japanese, Korean, Polish, Portuguese, Spanish and Vietnamese. If you speak one of the other 16 that LibreWispr knows, such as Swedish or
 Ukrainian, it picks Ribbon 1 on every computer. For Japanese, Korean, Chinese, Arabic and Vietnamese it is always a Cohere model, because nothing else here knows them.
 
+**If you speak more than one language,** choose **More than one** at the start, or **Work it out** under **Settings > Language**. There is nothing to switch: each sentence is written in the language that you say it in. We've cut recordings in all 14 languages into short pieces and compared that with
+telling Cohere Transcribe, full size, which language it is. In so many pieces, more than half of the words were different:
+
+| Length | It works out the language | Another language is chosen |
+| --- | --- | --- |
+| 1.2 seconds | 2 of 56 | 5 of 28 |
+| 2 seconds | 0 of 56 | 2 of 28 |
+| 4 seconds | 0 of 28 | 1 of 28 |
+
+So choosing a language only helps if you always speak the same one. With English chosen, "Die Stadt ist auch der Ausgangspunkt" came out as "The Stadt is also the Ausgangspunkt". The script is [`evals/languages.py`](../evals/languages.py).
+
 **Two models for one choice.** The full-size model is the most accurate, but it takes long over long pieces. So it listens while you talk, and when you have talked for more than 8 seconds, Cohere Nano hears what is left once you let go of the key. Shorter dictations
 are heard by the large model, because it mishears less. Only if it wouldn't be done half a second after you let go, because the computer is busy, Nano takes over. On a computer where it takes more than 0.9 seconds for the sample below, that only goes for the first 3 seconds.
 Nano is downloaded first, so you can dictate after 0.5 GB while the large one is still on its way. The two use about 3 GB of memory. If you have the large model already, the page offers to add Nano.

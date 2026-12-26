@@ -71,6 +71,7 @@ RIBBON = ("bg", "cs", "da", "de", "el", "en", "es", "et", "fi", "fr", "hr", "hu"
 LANGUAGES = {"ar": "Arabic", "bg": "Bulgarian", "zh": "Chinese", "hr": "Croatian", "cs": "Czech", "da": "Danish", "nl": "Dutch", "en": "English", "et": "Estonian", "fi": "Finnish", "fr": "French",
              "de": "German", "el": "Greek", "hu": "Hungarian", "it": "Italian", "ja": "Japanese", "ko": "Korean", "lv": "Latvian", "lt": "Lithuanian", "mt": "Maltese", "pl": "Polish", "pt": "Portuguese",
              "ro": "Romanian", "ru": "Russian", "sk": "Slovak", "sl": "Slovenian", "es": "Spanish", "sv": "Swedish", "uk": "Ukrainian", "vi": "Vietnamese"}
+MORE = "more"  # somebody speaks more than one of them. Then the models work out which one it is: evals/languages.py shows how well they do
 # Not for speech: tells voices apart in long recordings. What runs it is in speakers.py.
 SPEAKERS = {"speakers": {
     "label": "Tell speakers apart", "detail": "Shows who said what in long recordings, on this computer. For up to eight people.", "mb": 83,
@@ -130,6 +131,8 @@ def system_language() -> str:
 
 
 def knows(name: str, language: str) -> bool:
+    if language == MORE:
+        return knows(name, "de")  # all but those that are for English only
     return language in (COHERE if name.startswith("cohere") else RIBBON if name in ("ribbon", "parakeet-v3") else ("en",))
 
 

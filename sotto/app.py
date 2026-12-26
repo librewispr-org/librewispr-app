@@ -1078,7 +1078,7 @@ class Hub(QObject):
         self.modelsChanged.emit()
 
     # What somebody speaks, for choosing the model in the first run. "" is a language that none of them knows.
-    languages = Property(list, lambda s: [{"value": k, "label": v} for k, v in sorted(localstt.LANGUAGES.items(), key=lambda x: x[1])] + [{"value": "", "label": "Another one"}], constant=True)
+    languages = Property(list, lambda s: [{"value": k, "label": v} for k, v in sorted(localstt.LANGUAGES.items(), key=lambda x: x[1])] + [{"value": localstt.MORE, "label": "More than one"}, {"value": "", "label": "Another one"}], constant=True)
     spoken = Property(str, lambda s: s._spoken, notify=modelsChanged)
 
     @Slot(str)

@@ -37,7 +37,7 @@ Page {
     Mic { at: 2; title: "And when that isn't either" }
     SettingRow { visible: engine.keepsMicrophone; title: "Keep the microphone ready"; detail: "It stays open for " + engine.keptFor + " after a dictation, so that the next one starts at once and no first word is cut off. Your system shows it as in use. What it hears in between isn't saved and goes nowhere."; Toggle { checked: page.s.mic_ready; onClicked: hub.set("mic_ready", checked) } }
     SettingRow {
-        title: "Language"; detail: "Choosing one helps with very short dictations. Used by Cohere Transcribe and by servers that support it."
+        title: "Language"; detail: "If you speak more than one, leave it at \"Work it out\": each sentence is written in the language that you say it in. If it's always the same one, choosing it helps with single words. Used by the Cohere models and by servers that support it."
         Dropdown { model: [["", "Work it out"], ["en", "English"], ["ar", "Arabic"], ["zh", "Chinese"], ["nl", "Dutch"], ["fr", "French"], ["de", "German"], ["el", "Greek"], ["it", "Italian"], ["ja", "Japanese"], ["ko", "Korean"], ["pl", "Polish"], ["pt", "Portuguese"], ["es", "Spanish"], ["vi", "Vietnamese"]].map(l => ({ value: l[0], label: l[1] })); value: page.s.language; onPicked: v => hub.set("language", v) }
     }
     SettingRow { title: "Type long recordings too"; detail: "When one ends, its text goes into the window you started it in, if that's still in front. Always saved to Recordings as well."; Toggle { checked: page.s.paste_long; onClicked: hub.set("paste_long", checked) } }
