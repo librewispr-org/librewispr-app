@@ -222,6 +222,7 @@ One round: ask for items after the last `seq` you have. If `page` is higher than
 The version only gives changes an order. It doesn't say what a device knew when it made one: after a backup was restored, or if the server held something back, a device can go on from an older state, and its version is higher all the same.
 So each item says what is in it: `seen` counts, for each device that ever changed it, how many of its changes went into this content. A device is named by the first 8 characters of its public signing key. Whoever changes or deletes something, or merges two changes, adds one to its own number.
 Sending the same content once more, because the server lost it or there's a new key, adds nothing.
+A number is never used for two different contents. If the server didn't take a change, or its answer got lost, and the user changes the same thing again before it was sent, the second one gets the next number. The server may have kept the first one, and shows it to somebody later.
 
 A device that gets another envelope compares the numbers in it with those it has. A name that's missing counts as 0.
 

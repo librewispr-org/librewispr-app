@@ -28,9 +28,10 @@ SCHEMA = """
 -- 4 was picked up for sending, and nothing more is known.
 -- sent, sent_base, sent_seen, sent_own: the mark and content of an envelope that is on its way, or whose arrival nobody confirmed.
 -- own: was the last change made on this device? epoch: of the key that the envelope is sealed with. 0: from before version 0.10, which didn't write it down.
+-- used: the highest number that a change of this device ever had in `seen`, also in an envelope that the server says it never got. It may have kept it.
 CREATE TABLE IF NOT EXISTS sync_items(id BLOB PRIMARY KEY, kind TEXT NOT NULL, local TEXT, state TEXT NOT NULL DEFAULT 'here', version INTEGER NOT NULL DEFAULT 0,
   mark BLOB NOT NULL DEFAULT x'', base TEXT NOT NULL DEFAULT '{}', dirty INTEGER NOT NULL DEFAULT 1, sent BLOB, sent_base TEXT, seen TEXT NOT NULL DEFAULT '{}', sent_seen TEXT,
-  own INTEGER NOT NULL DEFAULT 1, epoch INTEGER NOT NULL DEFAULT 0, sent_own INTEGER NOT NULL DEFAULT 0);
+  own INTEGER NOT NULL DEFAULT 1, epoch INTEGER NOT NULL DEFAULT 0, sent_own INTEGER NOT NULL DEFAULT 0, used INTEGER NOT NULL DEFAULT 0);
 CREATE UNIQUE INDEX IF NOT EXISTS sync_items_local ON sync_items(kind, local) WHERE local IS NOT NULL;
 CREATE INDEX IF NOT EXISTS sync_items_dirty ON sync_items(dirty) WHERE dirty;
 CREATE TABLE IF NOT EXISTS sync_meta(key TEXT PRIMARY KEY, value);
@@ -134,7 +135,7 @@ class Items:
         self.kinds = {k for g in groups for k in GROUPS[g]}
         self.db.executescript(SCHEMA)
         there = {r["name"] for r in self.db.execute("PRAGMA table_info(sync_items)")}
-        for col, what in {"seen": "TEXT NOT NULL DEFAULT '{}'", "sent_seen": "TEXT", "own": "INTEGER NOT NULL DEFAULT 1", "epoch": "INTEGER NOT NULL DEFAULT 0", "sent_own": "INTEGER NOT NULL DEFAULT 0"}.items():
+        for col, what in {"seen": "TEXT NOT NULL DEFAULT '{}'", "sent_seen": "TEXT", "own": "INTEGER NOT NULL DEFAULT 1", "epoch": "INTEGER NOT NULL DEFAULT 0", "sent_own": "INTEGER NOT NULL DEFAULT 0", "used": "INTEGER NOT NULL DEFAULT 0"}.items():
             if col not in there:
                 self.db.execute(f"ALTER TABLE sync_items ADD COLUMN {col} {what}")
         with self:
@@ -203,8 +204,8 @@ class Items:
     def _map(self, id_: bytes, kind: str, local: str | None, state: str, version: int, mark: bytes, base: dict, seen: dict, dirty: int) -> None:
         if local is not None:
             self.db.execute("DELETE FROM sync_items WHERE kind=? AND local=? AND id<>?", (kind, local, id_))
-        self.db.execute("INSERT OR REPLACE INTO sync_items(id, kind, local, state, version, mark, base, seen, dirty, own, epoch) VALUES(?,?,?,?,?,?,?,?,?,0,?)",
-                        (id_, kind, local, state, version, mark, json.dumps(base), json.dumps(seen), int(dirty), self._epoch))
+        self.db.execute("INSERT OR REPLACE INTO sync_items(id, kind, local, state, version, mark, base, seen, dirty, own, epoch, used) VALUES(?,?,?,?,?,?,?,?,?,0,?,?)",
+                        (id_, kind, local, state, version, mark, json.dumps(base), json.dumps(seen), int(dirty), self._epoch, (self.known(id_) or {"used": 0})["used"]))
 
     def take(self, id_: bytes, version: int, mark: bytes, item: dict, epoch: int = 0) -> None:
         """An envelope was opened, and it's newer than what we have. All of it happens, or nothing."""
@@ -323,7 +324,8 @@ class Items:
                         item = {"kind": r["kind"], "data": data}
                         weight += len(dumps(item))
                     seen, me = json.loads(r["seen"]), self.kept.me[:8]
-                    item["seen"] = {**seen, me: seen.get(me, 0) + 1} if news else seen
+                    same = r["sent_base"] is not None and json.loads(r["sent_base"]) == agreed(item.get("data") or {}) and json.loads(r["sent_seen"] or "{}").get(me) == r["used"]  # as in the envelope before
+                    item["seen"] = {**seen, me: r["used"] if same and r["used"] > seen.get(me, 0) else max(seen.get(me, 0), r["used"]) + 1} if news else seen
                     replaces = over.get(id_, r["version"])
                     batch.append((id_, max(r["version"], replaces) + 1, replaces, item))
                     self.db.execute("UPDATE sync_items SET dirty=4 WHERE id=?", (id_,))  # until `leaving`, in case LibreWispr is killed before that
@@ -336,7 +338,8 @@ class Items:
         """mark: None if it can't be sent at all."""
         row = self.known(id_)
         own = bool(row) and (row["base"] == "{}" or bool(item.get("gone")) or bool(by_hand(row["kind"], json.loads(row["base"]), item.get("data") or {})))  # and not only counted, or sent once more
-        self.db.execute("UPDATE sync_items SET dirty=dirty&~4, sent=?, sent_base=?, sent_seen=?, sent_own=? WHERE id=?", (mark, json.dumps(agreed(item.get("data") or {})), json.dumps(item["seen"]), own, id_))
+        self.db.execute("UPDATE sync_items SET dirty=dirty&~4, sent=?, sent_base=?, sent_seen=?, sent_own=?, used=max(used, ?) WHERE id=?",
+                        (mark, json.dumps(agreed(item.get("data") or {})), json.dumps(item["seen"]), own, item["seen"].get(self.kept.me[:8], 0), id_))
 
     def arrived(self, id_: bytes, version: int, mark: bytes, epoch: int = 0) -> None:
         self.db.execute("UPDATE sync_items SET version=?, mark=?, base=sent_base, seen=sent_seen, sent=NULL, dirty=dirty&1, own=max(own, sent_own), epoch=? WHERE id=?", (version, mark, epoch, id_))

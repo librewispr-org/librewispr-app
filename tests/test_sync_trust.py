@@ -458,3 +458,46 @@ def test_the_phrase_notices_what_the_server_leaves_out(tmp_path, line, what):
     new.round()
     assert new.snippets() == {"left out": {}, "older": {"a": "old text"}, "nothing": {"a": "new text"}}[what]
     assert [("left out 1 thing" in n and "older" in n) for n in new.notices] == ([] if what == "nothing" else [True])
+
+
+# --- answers that get lost on purpose --------------------------------------------------------------------------------------
+@pytest.mark.parametrize("says", ["offline", "server trouble", "behind"])
+def test_two_texts_never_have_the_same_number(three, line, says, monkeypatch):
+    """The server keeps a change, and says that it didn't get it. The user changes the text once more, and that arrives. Then the server shows another device the first one: whatever is built on it must not push the second one out."""
+    monkeypatch.setattr(sync, "AGAIN_S", 3600)  # so that looking at everything again doesn't put it right first
+    laptop, tablet, _ = three
+    id_ = b64(laptop.sync.items.db.execute("SELECT id FROM sync_items WHERE kind='snippet'").fetchone()["id"])
+    kept = []
+
+    def lose(server, method, path, body, query):
+        if (method, path) == ("POST", "/v1/items") and not kept and any(i["id"] == id_ for i in body["items"]):
+            kept.extend(i for i in body["items"] if i["id"] == id_)
+            if says != "behind":
+                return {"error": says}
+            return {"done": [], "behind": [{"id": id_, "version": i["over"]} for i in kept], "seq": int(laptop.sync.items.get("cursor"))}
+    line.before = lose
+    laptop.store.add_snippet("iban", "first try")
+    if says != "behind":
+        with pytest.raises(Trouble):
+            laptop.round()
+    else:
+        laptop.store.add_snippet("iban", "first try")
+        next(laptop.sync.items.outgoing({}))
+        with laptop.sync.items as i:
+            row = i.known(sealed.unb64(id_))
+            item = {"kind": "snippet", "data": i.kept.read("snippet", row["local"]), "seen": {**json.loads(row["seen"]), laptop.sync.id[:8]: json.loads(row["seen"])[laptop.sync.id[:8]] + 1}}
+            i.leaving(row["id"], bytes(32), item)
+            i.returned([row["id"]])
+        kept.append({"envelope": b64(sealed.seal(laptop.sync.keys[1], laptop.sync.account, row["id"], row["version"] + 1, 1, item))})
+    line.calm()
+    laptop.store.add_snippet("iban", "the right one")
+    laptop.round()
+    line.after = lambda s, m, path, body, q, got: {**got, "items": [{**i, "envelope": kept[0]["envelope"]} if i["id"] == id_ else i for i in got["items"]]} if (s, m, path) == (tablet.sync.server, "GET", "/v1/items") else None
+    tablet.round()
+    assert tablet.snippets() == {"iban": "first try"}
+    line.calm()
+    tablet.store.db.execute("UPDATE snippets SET trigger='my iban'")
+    tablet.store.db.commit()
+    settle(tablet, laptop)
+    settle(tablet, laptop)
+    assert "the right one" in laptop.snippets().values() and laptop.snippets() == tablet.snippets()
