@@ -74,7 +74,8 @@ def say(why: str) -> int:
 
 
 def run(argv: list[str], hidden: bool = False) -> int:
-    from . import app
+    from . import app, debug
+    debug.catch()
     try:
         mine = alone(app.send, "here" if hidden else "show")
     except TimeoutError:

@@ -19,7 +19,7 @@ from PySide6.QtGui import QClipboard, QGuiApplication, QImage
 from . import audio, learn, localstt, microphones, project, providers, route, sounds, text
 from .client import Client, ServerError
 from .config import DATA_DIR, Config
-from .debug import log
+from .debug import error, log, own
 from .desktop import HOTKEYS, Desktop, KeyWatcher
 from .desktop.datacontrol import OURS
 from .fix import can_reach, changed_end, fitting, without_spaces
@@ -507,6 +507,7 @@ class Session(threading.Thread):
         except ServerError as e:
             trouble = str(e)
         except Exception as e:  # never leave the pill spinning
+            error(e)
             trouble = f"Something went wrong: {type(e).__name__}"
         while not last:  # somebody is still talking. All of it has to be there before it can be tried again, and nobody is waiting for the answer yet
             _, last, _ = self._q.get()
@@ -780,7 +781,7 @@ class Engine(QObject):
         self._offer = None  # offer() sets it right after this
         if state == "idle" and self._unsaid:
             QTimer.singleShot(0, self._overdue)
-        log("state", state, notice.partition("“")[0])  # a title from another window is quoted
+        log("state", state, own(notice))
         self._clear.stop()
         if state == "notice":
             self._clear.start(8000 if action or detail else 2200 + 45 * len(notice))  # long enough to read
@@ -869,7 +870,8 @@ class Engine(QObject):
     def _on_key(self, what: str, at: float) -> None:
         self.last_input = at
         active = self.recorder is not None
-        log("key", what, "recording" if active else "")
+        if what not in ("other", "click", "shift"):  # how somebody types is nobody's business either
+            log("key", what, "recording" if active else "")
         if self._menu:
             self.pressed.emit(what)
         if self._typing and what in ("down", "edit", "reply", "record", "space"):  # held, that key would turn the letters into shortcuts
@@ -935,6 +937,7 @@ class Engine(QObject):
         elif what == "shift":
             if active and not self._free and not self._tap.isActive() and at - self._pressed_at < 0.6 and not self.session.asking:  # Shift may be on the way to the ?
                 self._editing = self.session.editing = True
+                log("with Shift, so it's an edit")
                 self.changed.emit()
         elif what == "escape" and self._typing:
             self._stop_typing.set()
@@ -971,6 +974,7 @@ class Engine(QObject):
                 self._moved(what == "click")
             # Hotkey plus another key is an ordinary shortcut, not dictation.
             if what == "other" and active and not self._free and at - self._pressed_at < SHORTCUT_S and (self.config["hotkey"].endswith("_R") or self.config["hotkey"] in ("Fn", "Caps_Lock", "Control_Super")):
+                log("another key, so it's a shortcut")
                 self.cancel(silent=True)
 
     @property
@@ -1212,7 +1216,7 @@ class Engine(QObject):
 
         def finish():
             tail = rec.stop()
-            log(f"loudness before and after the key: {rec.around(up)}")
+            log(f"loudness before and after the key: {rec.around(up)}", keep=False)
             if rec.muted or not rec.total:
                 self._mic = self._name(rec.source)
                 session.abandon()

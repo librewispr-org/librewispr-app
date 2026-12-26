@@ -24,7 +24,7 @@ from PySide6.QtQuick import QQuickTextDocument
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QSystemTrayIcon
 
-from . import __version__, bring, connect, locallm, localstt, memory, overnight, playing, presence, project, providers, recall, rescue, rich, route, sheet, sounds, text, voice
+from . import __version__, bring, connect, debug, locallm, localstt, memory, overnight, playing, presence, project, providers, recall, rescue, rich, route, sheet, sounds, text, voice
 from .asking import Asking
 from .best import Best
 from .capture import Capture
@@ -46,6 +46,7 @@ from .microphones import use as use_mic
 from .microphones import watch as watch_microphones
 from .notes import FULL, NO_MB, Notes
 from .outline import real
+from .report import Report
 from .retouch import Retouch
 from .rows import Rows
 from .store import NO_SHOWING, Store, label
@@ -187,6 +188,7 @@ class Hub(QObject):
         self._teach = Teach(config, store, engine, self)
         self._teach.learned.connect(self.dataChanged)
         self._best = Best(self)
+        self._report = Report(self)
         self.poll = QTimer(self, interval=30000)
         self.poll.timeout.connect(self.checkServer)
         self._sweep = QTimer(self, interval=3600_000)
@@ -853,6 +855,7 @@ class Hub(QObject):
     updates = Property(QObject, lambda s: s._updates, constant=True)
     teach = Property(QObject, lambda s: s._teach, constant=True)
     best = Property(QObject, lambda s: s._best, constant=True)
+    report = Property(QObject, lambda s: s._report, constant=True)
 
     # Those that are here, and those that are wanted and aren't: they have "away".
     mics = Property(list, lambda s: [*s._mics, *({"value": m["value"], "label": f"{m['label']} (not connected)", "away": True} for m in s.config["mics"] if m["value"] not in s._here())], notify=micsChanged)
@@ -1035,6 +1038,7 @@ class Hub(QObject):
             except localstt.DownloadError as e:
                 self._finished.emit(name, str(e))
             except Exception as e:
+                debug.error(e)
                 self._finished.emit(name, f"Something went wrong: {type(e).__name__}")
         self._run(work)
 
@@ -1200,8 +1204,10 @@ class Hub(QObject):
         self.modelsChanged.emit()
 
     def _set_status(self, s: dict) -> None:
-        self._permission = s.pop("permission", "")
-        self._server = s
+        allowed, before = s.pop("permission", ""), self._server
+        if (s["ok"], s["message"], allowed) != (before["ok"], before["message"], self._permission):
+            debug.log("models:", "ready" if s["ok"] else debug.own(s["message"]), *(["not allowed yet:", debug.own(allowed)] if allowed else []))
+        self._permission, self._server = allowed, s
         self.statusChanged.emit()
 
     def _set_found(self, f: dict) -> None:
@@ -1220,6 +1226,7 @@ class Hub(QObject):
         jobs = dict(self._jobs)
         jobs.pop(name, None)
         if error:
+            debug.log("download:", debug.own(error))
             jobs[name] = {"progress": 0, "stage": "", "error": error}
             self._next = []
         self._jobs = jobs
@@ -1342,6 +1349,7 @@ class App:
         ctx.setContextProperty("asking", self.asking)
         ctx.setContextProperty("fix", self.fix)
         ctx.setContextProperty("deck", self.deck)
+        self.qml.warnings.connect(self._page_trouble)
         for name in ("Cards.qml", "AnswerCard.qml", "Pill.qml", "Hub.qml"):
             self.qml.load(QUrl.fromLocalFile(str(UI / name)))
         if len(self.qml.rootObjects()) != 4:
@@ -1384,7 +1392,7 @@ class App:
         self._moving = QTimer(interval=95)  # the pill in a terminal moves while something is heard
         self._moving.timeout.connect(self._presence)
         self._presence()
-        threading.Thread(target=lambda: (refresh_login(), connect.refresh()), daemon=True).start()
+        threading.Thread(target=lambda: (refresh_login(), connect.refresh(), debug.own("")), daemon=True).start()
         watch_microphones(self.hub.findMicrophones)
         self.hub.checkServer()
         self.hub.lookAtTheme()
@@ -1403,6 +1411,12 @@ class App:
         tidy(first=True)
         self._beat.timeout.connect(tidy)
         self._beat.start()
+
+    @staticmethod
+    def _page_trouble(found: list) -> None:
+        """Something in a window went wrong. Only where that is: what it was about can be somebody's text."""
+        for w in found:
+            debug.log("window:", f"{w.url().fileName()}:{w.line()}")
 
     def _occupied(self) -> bool:
         """Would closing now interrupt somebody, or something that is on its way?"""

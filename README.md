@@ -220,7 +220,7 @@ text is sent to the provider you choose, and to no one else. The history is stor
 - **Synchronization.** It is new, and nobody outside the project has reviewed the encryption yet. [The design is documented](docs/sync-protocol.md)
 - **Mobile devices.** There are no applications for phones or tablets.
 - **Maturity.** Releases are tested automatically on all three systems, but there is little experience yet with daily use on Windows and macOS. Please
-  [report problems](https://github.com/librewispr-org/librewispr-app/issues/new/choose).
+  [report problems](docs/install.md#something-doesnt-work).
 
 ## Building from source
 

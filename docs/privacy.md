@@ -72,6 +72,11 @@ managers skip it.
 
 If you turn on **Paste a new screenshot before my words**, a picture that you have just copied is pasted before your words when you dictate to a coding agent in a terminal. It goes nowhere else, nothing is sent until you press Enter, and it happens only once for each picture. For as long as a new picture is on the clipboard, LibreWispr notices when you press Ctrl+V, so that it doesn't paste the picture a second time. This is off unless you turn it on.
 
+**Reporting a problem.** While LibreWispr runs, it keeps the last 300 things it did in memory: that the dictation key went down or up, that it listened or typed, how long each step took, how many words it was, and what went wrong. It keeps no words, no names, no titles, and nothing about
+what else you type. None of it is written to disk, and it is gone when you quit. **Settings > Report a problem** shows it to you, together with the kind of computer you have, the models, and the settings you've changed. Of a setting that can contain something personal, such as a
+folder, a server or a microphone, it only says that it is set. LibreWispr sends none of this. If you press **Open GitHub**, the browser opens a form there. Its address contains what you wrote about the problem and the first lines about your version, system and models, and you paste the rest yourself. The code is in
+[`sotto/report.py`](../sotto/report.py).
+
 ## New versions
 
 In the first run, **Tell me about new versions** is a switch that is on, and nothing is asked before you've gone past it. If you had LibreWispr before there was this switch, it asks you once, and until you say yes, it doesn't look.

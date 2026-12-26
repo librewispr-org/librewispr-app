@@ -22,6 +22,7 @@ import numpy as np
 
 from . import audio, computer, line
 from .config import DATA_DIR
+from .debug import log
 from .system import FROZEN, WINDOWS, memory_gb
 
 # Pinned to exact versions: "files" are fetched one by one from a fixed Hugging Face commit, "archive" is one .tar.bz2.
@@ -350,6 +351,7 @@ class Recognizer:
             try:
                 self._pipe = door.accept()
             except (OSError, EOFError, AuthenticationError):
+                log("the speech helper didn't start, ended with", self._proc.poll())
                 self._end()
                 raise SpeechError("The speech model couldn't start") from None
             finally:
@@ -488,6 +490,7 @@ class Recognizer:
                                 self._peeking = False
                         break
                     except (OSError, EOFError):
+                        log("the speech helper is gone, ended with", self._proc and self._proc.poll())
                         self._end()
                         if attempt == 2 or self._closed:
                             raise SpeechError("The speech model stopped working") from None

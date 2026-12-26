@@ -125,6 +125,18 @@ It's **Right Ctrl** on Windows and Linux, and **Right Option** on a Mac. **Setti
 
 A mouse button works too if the program of your mouse can make it press a key from F13 to F24. On Wayland, the keys are chosen in the desktop's own window, as [described above](#wayland).
 
+## Something doesn't work
+
+Open **Settings > Report a problem**. LibreWispr puts together what is needed to find the cause: its version, your system and desktop, the models and the graphics chip, the settings you've changed, and what it did last, with times. Do this soon after it went wrong, and before you quit
+LibreWispr, because it remembers the last few minutes only while it runs.
+
+You see the whole text and can change it. It never contains what you said, typed or copied, and no names, files or addresses. LibreWispr itself sends nothing. You choose:
+
+- **Open GitHub** copies the text and opens the form for a new problem in your browser. Paste the text into the last box, and press the green button there. You need an account, and everybody can read what you send.
+- **Copy** or **Save**, to send it to somebody in another way.
+
+If LibreWispr doesn't start at all, [write to us](https://github.com/librewispr-org/librewispr-app/issues/new?template=bug.yml) what you see, and which system you have.
+
 ## From source
 
 ```sh

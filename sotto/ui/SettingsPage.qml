@@ -1,10 +1,10 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Window
 import Sotto
 
 Page {
     id: page
-    title: "Settings"
     readonly property var s: hub.settings
     readonly property string rewriting: s.rewrite.trim() !== "" ? s.rewrite_key : "-"  // the letter that this takes from the others
     property int keep: -1  // the shorter time that was chosen for "Keep for", until there's a yes
@@ -18,6 +18,11 @@ Page {
 
     component Heading: Text { font.family: Theme.serif; font.pixelSize: 27; color: Theme.ink; Layout.topMargin: 30; Layout.bottomMargin: 4 }
 
+    RowLayout {
+        Layout.fillWidth: true
+        Text { text: "Settings"; Layout.fillWidth: true; font.family: Theme.serif; font.pixelSize: 40; color: Theme.ink }
+        Btn { text: "Report a problem"; onClicked: page.Window.window.report() }
+    }
     Heading { text: "Dictation" }
     SettingRow { title: "Dictation key"; detail: "Hold to talk, double-tap for hands-free. With Space it starts a long recording, and with Shift it edits the text you've selected."; Dropdown { model: hub.hotkeys; value: page.s.hotkey; onPicked: v => hub.set("hotkey", v) } }
     component Letter: Dropdown { property var taken; width: 120; model: "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map(l => ({ value: l.toLowerCase(), label: l })).filter(l => !taken.includes(l.value)) }  // two things can't share a letter

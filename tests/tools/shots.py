@@ -135,6 +135,8 @@ for theme in ("light", "dark"):
         for i, name in enumerate(("home", "recordings", "dictionary", "snippets", "style", "models", "settings")):
             steps += [lambda i=i: a.window.setProperty("page", i), lambda: None, lambda: None]  # a moment to appear, also on a busy computer
             steps.append(lambda n=f"{theme}-{name}" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png")))
+        steps += [lambda: a.window.setProperty("reporting", True), lambda: None, lambda: None, lambda: None, lambda n=f"{theme}-report" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png")),
+                  lambda: a.window.setProperty("reporting", False)]
         steps += [welcome(True), lambda: None, lambda n=f"{theme}-welcome" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png")), own_words, lambda: None, own_words_said, lambda: None,
                   lambda n=f"{theme}-own-words" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png")), welcome(False)]
         steps += [news(True), lambda: None, lambda n=f"{theme}-new-version" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png")), news(False)]

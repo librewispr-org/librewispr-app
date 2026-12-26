@@ -27,6 +27,7 @@ uv run sotto             # SOTTO_DEBUG=1 prints state changes and timings, never
 | `sotto/sealed.py`, `items.py`, `kept.py`, `sync.py`, `devices.py` | Sync: the cryptography, what syncs and how changes merge, where it's kept, the network, and the Devices section. See [the protocol](docs/sync-protocol.md) |
 | `sotto/updates.py` | Asking GitHub for a newer version, once a day and only after a yes, and the card with the button |
 | `sotto/release.py`, `replace.py` | Whether a file is from the project, and putting it in the place of the running version, for each way of having installed it |
+| `sotto/report.py`, `debug.py` | What somebody can send us when something doesn't work, and the last states and timings for it |
 | `sotto/app.py`, `sotto/ui/` | Windows, tray and QML |
 | `sotto/connect/` | `librewispr connect`: one small file for each coding agent, see [docs/connect.md](docs/connect.md) |
 | `server/` | The [sync server](docs/self-hosting.md), written in Go. Its licence is the AGPL, not the GPL. `cd server && go test ./...` |
@@ -55,6 +56,7 @@ uv run sotto             # SOTTO_DEBUG=1 prints state changes and timings, never
   real installers of three made-up versions, and `tests/tools/nested.sh .venv/bin/python tests/tools/update.py run FOLDER appimage` updates from one to the next on a hidden display, with a stand-in for GitHub. CI does the same on Windows and macOS, and
   with the `.deb`.
 - **Changed how the app looks?** `tests/tools/shots.py` renders every page in light and dark, at the widths you give it. `tests/tools/pictures.sh` makes the pictures in the README again, from the real app.
+- **A new setting, or a new line for `log()`?** Both can end up in a report that somebody publishes. `tests/test_report.py` puts an unmistakable word into every place where something personal can be, and fails if one comes out.
 - Never log or store what someone says, types or has on their clipboard, outside the history they can see and delete.
 
 ## Releasing

@@ -23,6 +23,7 @@ from pathlib import Path
 import httpx
 
 from . import children, computer
+from .debug import log
 from .localstt import DownloadError, _fetch, _Stopped, root
 from .system import LINUX, MAC, WINDOWS, memory_gb
 
@@ -286,6 +287,7 @@ class LocalServer:
             except httpx.HTTPError:
                 pass
             time.sleep(0.05)
+        log("didn't start:", name, "on the processor" if self.on_processor else "on the graphics chip", f"after {time.monotonic() - begun:.1f} s, ended with {self._proc.poll()}")
         self._end()
         return False
 

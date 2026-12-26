@@ -19,6 +19,7 @@ from pathlib import Path
 import numpy as np
 
 from . import microphones
+from .debug import error
 from .system import LINUX, WINDOWS
 
 RATE = 16000
@@ -92,6 +93,7 @@ class DeviceSource:
         try:
             self._stream, self.name, self.mic = self._mine = microphones.begin(lambda: self._start(wanted))
         except Exception as e:  # PortAudio's own, and what Python says about odd devices
+            error(e, "microphone")
             raise RuntimeError("Can't open the microphone") from e
 
     def _start(self, wanted: list[str]) -> tuple:

@@ -21,4 +21,4 @@
 | Check how sync protects your text | [The sync protocol](sync-protocol.md) |
 | Work on the code | [Contributing](../CONTRIBUTING.md) |
 
-Something missing or wrong? [Open an issue](https://github.com/librewispr-org/librewispr-app/issues/new/choose).
+Something doesn't work? [Report it from LibreWispr](install.md#something-doesnt-work). Something missing or wrong in these guides? [Open an issue](https://github.com/librewispr-org/librewispr-app/issues/new/choose).

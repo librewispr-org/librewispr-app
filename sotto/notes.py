@@ -31,6 +31,7 @@ from . import audio, handoff, localstt, microphones, playing, project, sheet, sh
 from .learn import Personal
 from .client import Client, ServerError
 from .config import DATA_DIR, Config
+from .debug import error
 from .inbox import EVERY_S as INBOX_S
 from .inbox import Inbox
 from .speakers import Voices
@@ -493,8 +494,9 @@ class Notes(QObject):
                 except (OSError, EOFError, wave.Error):  # deleted meanwhile, or unreadable
                     self._part.emit(note, n, start, "", "", "")
                     break
-                except Exception:  # nothing we know of. The sound stays on disk for the next start, and the pieces after it still become text
+                except Exception as e:  # nothing we know of. The sound stays on disk for the next start, and the pieces after it still become text
                     traceback.print_exc()
+                    error(e)
                     self._part.emit(note, n, start, "", "", "")
                     break
 

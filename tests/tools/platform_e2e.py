@@ -606,6 +606,14 @@ if sys.platform == "win32":  # Windows can take the hook away without a word. No
 a.window.show()
 pump(0.6)
 a.window.grabWindow().save(str(shots / f"{sys.platform}-window.png"))
+a.window.setProperty("reporting", True)  # what somebody would send us from this system. Of all that was said, typed and copied above, nothing may be in it
+expect(pump(15, lambda: a.hub.report.text), "the report about a problem is there")
+print(a.hub.report.text, flush=True)
+words = {w.strip(".,?\"") for t in (SAID, CLEAN) for w in t.lower().split() if len(w) > 5} | {"original", "kowalsky", "kowalski", "edited", str(Path.home()).lower(), str(tmp).lower()}
+expect(not [w for w in words if w in a.hub.report.text.lower()] and "paste: keys sent" in a.hub.report.text, "with what LibreWispr did, and without a word of what was said")
+pump(0.4)
+a.window.grabWindow().save(str(shots / f"{sys.platform}-report.png"))
+a.window.setProperty("reporting", False)
 QGuiApplication.primaryScreen().grabWindow(0).save(str(shots / f"{sys.platform}-screen.png"))
 a.notes.shutdown()
 a.engine.shutdown()

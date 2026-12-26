@@ -17,6 +17,8 @@ Window {
     readonly property var pages: [["home", "Home", "HomePage"], ["wave", "Recordings", "RecordingsPage"], ["book", "Dictionary", "DictionaryPage"], ["zap", "Snippets", "SnippetsPage"], ["type", "Style", "StylePage"], ["cpu", "Models", "ModelsPage"], ["sliders", "Settings", "SettingsPage"]]
     readonly property int pageCount: pages.length
     property var moment: null  // the place in a recording, or the dictation, that an answer came from: {source, n}
+    property bool reporting: false  // the page for reporting a problem, in front of the one that somebody came from
+    function report() { leave(); reporting = true }
     function go(name) { turn(pages.findIndex(p => p[1].toLowerCase() === name)) }
     Connections {
         target: hub
@@ -28,6 +30,7 @@ Window {
     Binding { target: Theme; property: "dark"; value: hub.dark }
     Binding { target: Theme; property: "still"; value: hub.still }
     onPageChanged: stack.currentItemFade()
+    onReportingChanged: stack.currentItemFade()
 
     Shortcut { sequence: "Ctrl+W"; onActivated: win.close() }
     // One step back at a time: a page undoes, clears or leaves something first, and only then does the window close.
@@ -44,7 +47,7 @@ Window {
     onVisibleChanged: hub.looking(visible, !!(content.item && content.item.edited))
     // A field saves what was typed when it's left. A page that is replaced and a window that is closed don't count as leaving, so do that first.
     function leave() { sheet.forceActiveFocus() }
-    function turn(n) { leave(); page = n }
+    function turn(n) { leave(); reporting = false; page = n }
     onClosing: leave()
     Repeater { model: win.pageCount; Item { required property int index; Shortcut { sequence: "Ctrl+" + (index + 1); onActivated: win.turn(index) } } }
 
@@ -127,7 +130,7 @@ Window {
                 anchors { fill: parent; margins: 1; topMargin: 46 }
                 function currentItemFade() { fade.restart() }
                 NumberAnimation { id: fade; target: stack; property: "opacity"; from: 0; to: 1; duration: Theme.ms(180); easing.type: Easing.OutCubic }
-                Loader { id: content; anchors.fill: parent; source: (win.page === 0 && !hub.settings.setup_done ? "WelcomePage" : win.pages[win.page][2]) + ".qml" }
+                Loader { id: content; anchors.fill: parent; source: (win.reporting ? "ReportPage" : win.page === 0 && !hub.settings.setup_done ? "WelcomePage" : win.pages[win.page][2]) + ".qml" }
             }
             Row {
                 anchors { right: parent.right; top: parent.top; margins: 9 } spacing: 2

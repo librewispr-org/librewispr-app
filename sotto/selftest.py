@@ -89,6 +89,11 @@ def run(args: list[str]) -> int:
         assert sealed.content_keys(page, me) == {1: key} and len(sealed.phrase_of(bytes(16)).split()) == 12
         return f"ok, QR code {segno.make('sotto:join').designator}"
 
+    def reporting():
+        from . import debug, notes  # noqa: F401
+        said = debug.own(f"The microphone went away. LibreWispr goes on with {os.getpid()}")
+        assert said == "The microphone went away. LibreWispr goes on with …", said
+
     def playing():
         from . import playing as p
         return f"{'can' if p.available() else 'can not'} be recorded, permission: {p.permission() or 'none needed'}, a microphone is {'' if p.mic_in_use() else 'not '}in use"
@@ -97,6 +102,7 @@ def run(args: list[str]) -> int:
     step("learning", learning)
     step("memory", finding)
     step("sync", sync)
+    step("reporting a problem", reporting)
     def runtime():
         from importlib.metadata import version
         from importlib.util import find_spec

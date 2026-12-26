@@ -19,26 +19,12 @@ body:
     attributes:
       label: How can we make it happen too?
       description: If it only happens sometimes, or in one app, say so.
-  - type: dropdown
-    id: system
-    attributes:
-      label: Your system
-      options:
-        - Windows 11
-        - Windows 10
-        - macOS, Apple silicon
-        - macOS, Intel
-        - Linux with X11
-        - Linux with Wayland
-        - Linux, not sure which
-    validations:
-      required: true
   - type: input
     id: version
     attributes:
-      label: LibreWispr version, and your system's version
-      description: LibreWispr's version is at the bottom of the Settings page.
-      placeholder: LibreWispr 0.4.0 on Linux Mint 22
+      label: LibreWispr version, and your system
+      description: LibreWispr's version is at the bottom of the Settings page. On GNU/Linux, add the desktop, and whether it runs on X11 or Wayland.
+      placeholder: LibreWispr 0.10.0 on Windows 11
     validations:
       required: true
   - type: input
@@ -50,7 +36,8 @@ body:
   - type: textarea
     id: log
     attributes:
-      label: Log
+      label: Report
       description: |
-        Optional. Quit LibreWispr and start it from a terminal with `SOTTO_DEBUG=1` set. It prints states and timings, never what you said.
+        In LibreWispr, open **Settings > Report a problem**. If you came from there, the report is on your clipboard already: paste it here. It says what kind of computer this is and what LibreWispr did last, never what you said.
+        If LibreWispr doesn't start, open it from a terminal with `SOTTO_DEBUG=1` set, and paste what that prints.
       render: text
