@@ -11,7 +11,7 @@
 | Ask what you've said | [Ask what you've said](memory.md) |
 | Use one strong computer for all, or LibreWispr's models in other programs | [Use this computer's models from elsewhere](serve.md) |
 | Have the same words, snippets and history on all your devices | [Sync](sync.md) |
-| Run the server for that, at home or on a rented computer | [Your own sync server](self-hosting.md) |
+| Run the server for that, at home or on a rented computer | [Your own server](self-hosting.md), [HTTPS and proxies](self-hosting-https.md), [backups and updates](self-hosting-upkeep.md), [trouble](self-hosting-trouble.md) |
 | Change text by voice | [Editing by voice](editing.md) |
 | Use it with Claude Code, Codex and other agents | [Terminals and coding agents](agents.md) |
 | Know what is stored, and where | [Privacy](privacy.md) |

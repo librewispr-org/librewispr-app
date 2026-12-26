@@ -78,7 +78,9 @@ func openStore(folder string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	f.Close()
+	if err := errors.Join(f.Chmod(0o600), f.Close()); err != nil { // the journal gets the same rights
+		return nil, err
+	}
 	each := []string{"_pragma=busy_timeout(15000)", "_pragma=foreign_keys(1)", "_pragma=secure_delete(1)"} // the last: what is replaced or deleted gets overwritten in the file
 	if s.write, err = sql.Open("sqlite", dsn(s.path, append(each, "_txlock=immediate")...)); err != nil {
 		return nil, err
@@ -91,7 +93,7 @@ func openStore(folder string) (*Store, error) {
 		return nil, err
 	}
 	s.read.SetMaxOpenConns(8)
-	return s, os.Chmod(s.path, 0o600)
+	return s, nil
 }
 
 func (s *Store) close() {
@@ -205,7 +207,7 @@ func checkBackup(path string) (fault string, accounts, items int) {
 }
 
 // restore puts a checked backup in place. What was there is kept as sync.db.old.
-func restore(folder, checked string) error {
+func restore(folder, checked string) (before bool, err error) {
 	path := filepath.Join(folder, "sync.db")
 	if _, err := os.Stat(path); err == nil {
 		if db, err := sql.Open("sqlite", dsn(path)); err == nil {
@@ -213,13 +215,14 @@ func restore(folder, checked string) error {
 			db.Close()
 		}
 		if err := os.Rename(path, path+".old"); err != nil {
-			return err
+			return false, err
 		}
+		before = true
 	}
 	for _, rest := range []string{"-wal", "-shm"} {
 		if err := os.Remove(path + rest); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
+			return before, err
 		}
 	}
-	return errors.Join(os.Rename(checked, path), os.Chmod(path, 0o600))
+	return before, errors.Join(os.Rename(checked, path), os.Chmod(path, 0o600))
 }

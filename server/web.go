@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	_ "embed"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -251,7 +252,7 @@ func (s *Settings) addresses() Addresses {
 		switch ip := p.Addr(); {
 		case tailscale.Contains(ip):
 			tail = ip.String()
-		case ip.String() == main && ip.IsPrivate():
+		case ip.IsPrivate() && (ip.String() == main || main == "" && home == ""): // the second: a network that leads nowhere
 			home = ip.String()
 		case ip.String() == main:
 			a.public = true
@@ -287,7 +288,11 @@ func (a Addresses) text() string {
 func (s *Settings) more() string {
 	do := "librewispr-server invite"
 	if inContainer() {
-		do = "docker exec librewispr " + do
+		name, _ := os.Hostname() // the container's number, unless it shares the network of the computer
+		if raw, err := hex.DecodeString(name); err != nil || len(raw) != 6 {
+			name = "librewispr"
+		}
+		do = "docker exec " + name + " " + do
 	} else if s.data == systemFolder {
 		do = "sudo " + do
 	}

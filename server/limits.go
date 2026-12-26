@@ -55,6 +55,30 @@ func (s *Share) take(who string) error {
 	return nil
 }
 
+// Crowd lets each account have only so many requests under way, because every answer takes room until it has been fetched.
+type Crowd struct {
+	mu sync.Mutex
+	in map[string]int
+}
+
+func (c *Crowd) enter(who string, most int) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.in[who] >= most {
+		return false
+	}
+	c.in[who]++
+	return true
+}
+
+func (c *Crowd) leave(who string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.in[who]--; c.in[who] <= 0 {
+		delete(c.in, who)
+	}
+}
+
 // Rooms are forgotten after ten minutes. A restart forgets them all.
 type Rooms struct {
 	mu    sync.Mutex

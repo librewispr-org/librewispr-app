@@ -52,12 +52,24 @@ func refuse(status int, why string) *Refusal { return &Refusal{status: status, w
 
 var nonsense = refuse(400, "not understood")
 
+var strict = base64.RawURLEncoding.Strict()
+
 func b64(raw []byte) string { return base64.RawURLEncoding.EncodeToString(raw) }
 
 // Bytes are read only if they are written exactly as b64 would, so that there is one way to write everything.
 type Bytes []byte
 
 func (b *Bytes) UnmarshalJSON(raw []byte) error {
+	if raw[0] == '"' && bytes.IndexByte(raw, '\\') < 0 { // straight from what was sent, because it can be long
+		text := raw[1 : len(raw)-1]
+		got := make([]byte, base64.RawURLEncoding.DecodedLen(len(text)))
+		n, err := strict.Decode(got, text)
+		if err != nil || bytes.ContainsAny(text, "\r\n") {
+			return nonsense
+		}
+		*b = got[:n]
+		return nil
+	}
 	var s *string
 	if err := json.Unmarshal(raw, &s); err != nil {
 		return err
@@ -71,11 +83,14 @@ func (b *Bytes) UnmarshalJSON(raw []byte) error {
 	return err
 }
 
+// Ready is an answer that is JSON already. The long ones are put together in one piece, or each would take several times its size.
+type Ready []byte
+
 func (b Bytes) MarshalJSON() ([]byte, error) { return json.Marshal(b64(b)) }
 
 func unb64(s string) ([]byte, error) {
-	got, err := base64.RawURLEncoding.DecodeString(s)
-	if err != nil || b64(got) != s {
+	got, err := strict.DecodeString(s)
+	if err != nil || strings.ContainsAny(s, "\r\n") {
 		return nil, nonsense
 	}
 	return got, nil
@@ -114,13 +129,14 @@ type Server struct {
 	challenges                  *Challenges
 	rooms                       *Rooms
 	strangers, signups, members *Share
+	crowd                       Crowd
 	big                         chan struct{} // so many large requests are read at once. The others wait
 	accountMB                   int64
 }
 
 func newServer(store *Store, accountMB int64, log, proxied, unlimited bool) *Server {
 	s := &Server{store: store, accountMB: accountMB, accountBytes: accountMB * 1_000_000, log: log, proxied: proxied, logins: &Logins{tokens: map[[32]byte]login{}, of: map[string][][32]byte{}},
-		challenges: newChallenges(), rooms: &Rooms{rooms: map[string]*room{}}, big: make(chan struct{}, 3)}
+		challenges: newChallenges(), rooms: &Rooms{rooms: map[string]*room{}}, big: make(chan struct{}, 3), crowd: Crowd{in: map[string]int{}}}
 	if !unlimited {
 		s.strangers, s.signups, s.members = newShare(120), newShare(10), newShare(600)
 	}
@@ -131,24 +147,26 @@ func newServer(store *Store, accountMB int64, log, proxied, unlimited bool) *Ser
 type call struct {
 	*http.Request
 	w               http.ResponseWriter
-	from            string // who a limit counts for
-	most            int64  // bytes that may come with it
-	account, device []byte // set by member
+	from            string   // who a limit counts for
+	most            int64    // bytes that may come with it
+	account, device []byte   // set by member
+	entered         []string // what it counts for, until the answer is out
 }
 
 type route struct {
 	member bool
 	most   int64
 	do     func(*Server, *call) (any, error)
+	heavy  bool // with the list of everything, which can have 30 MB
 }
 
 var routes = map[string]route{
-	"GET /health":       {false, 0, (*Server).health},
-	"POST /v1/accounts": {false, smallMost, (*Server).signUp}, "POST /v1/challenge": {false, smallMost, (*Server).challenge}, "POST /v1/login": {false, smallMost, (*Server).logIn},
-	"GET /v1/pages": {true, 0, (*Server).pages}, "POST /v1/pages": {true, pageMost, (*Server).addPage}, "GET /v1/inventory": {true, 0, (*Server).inventory},
-	"GET /v1/items": {true, 0, (*Server).items}, "POST /v1/items": {true, bodyMost, (*Server).putItems}, "POST /v1/receipt": {true, smallMost, (*Server).receipt},
-	"POST /v1/rooms": {true, smallMost, (*Server).openRoom}, "GET /v1/room": {false, 0, (*Server).look}, "POST /v1/room": {false, smallMost, (*Server).say},
-	"DELETE /v1/account": {true, 0, (*Server).delete},
+	"GET /health":       {false, 0, (*Server).health, false},
+	"POST /v1/accounts": {false, smallMost, (*Server).signUp, false}, "POST /v1/challenge": {false, smallMost, (*Server).challenge, false}, "POST /v1/login": {false, smallMost, (*Server).logIn, false},
+	"GET /v1/pages": {true, 0, (*Server).pages, false}, "POST /v1/pages": {true, pageMost, (*Server).addPage, true}, "GET /v1/inventory": {true, 0, (*Server).inventory, true},
+	"GET /v1/items": {true, 0, (*Server).items, false}, "POST /v1/items": {true, bodyMost, (*Server).putItems, false}, "POST /v1/receipt": {true, smallMost, (*Server).receipt, false},
+	"POST /v1/rooms": {true, smallMost, (*Server).openRoom, false}, "GET /v1/room": {false, 0, (*Server).look, false}, "POST /v1/room": {false, smallMost, (*Server).say, false},
+	"DELETE /v1/account": {true, 0, (*Server).delete, false},
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -157,7 +175,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status, answer := 200, any(struct{}{})
-	got, err := s.answer(w, r)
+	c := &call{Request: r, w: w, from: caller(r.RemoteAddr)}
+	defer func() { // when the answer is out
+		for _, who := range c.entered {
+			s.crowd.leave(who)
+		}
+	}()
+	got, err := s.answer(c)
 	var no *Refusal
 	switch {
 	case err == nil:
@@ -177,7 +201,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s.log && r.URL.Path != "/health" {
 		fmt.Fprintln(os.Stderr, strconv.Quote(r.Method), strconv.Quote(r.URL.Path), status) // never who, and never what
 	}
-	raw, _ := json.Marshal(answer)
+	raw, ready := answer.(Ready)
+	if !ready {
+		raw, _ = json.Marshal(answer)
+	}
 	h := w.Header()
 	h.Set("Content-Type", "application/json")
 	h.Set("Content-Length", strconv.Itoa(len(raw)))
@@ -186,7 +213,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Write(raw)
 }
 
-func (s *Server) answer(w http.ResponseWriter, r *http.Request) (got any, err error) {
+func (s *Server) answer(c *call) (got any, err error) {
+	w, r := c.w, c.Request
 	defer func() {
 		if p := recover(); p != nil {
 			fmt.Fprintf(os.Stderr, "server trouble: %v\n%s", p, debug.Stack())
@@ -197,18 +225,25 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request) (got any, err er
 	if !known {
 		return nil, refuse(404, "no such thing")
 	}
-	c := &call{Request: r, w: w, from: caller(r.RemoteAddr), most: route.most}
+	c.most = route.most
 	if s.proxied {
 		if passed := r.Header.Values("X-Forwarded-For"); len(passed) > 0 { // the last one is what the proxy itself saw
 			all := strings.Split(passed[len(passed)-1], ",")
 			c.from = caller(strings.TrimSpace(all[len(all)-1]))
 		}
 	}
-	http.NewResponseController(w).SetReadDeadline(time.Now().Add(5 * time.Minute))
+	large, patience := route.most > smallMost, 20*time.Second
+	if large {
+		patience = 5 * time.Minute
+	}
+	http.NewResponseController(w).SetReadDeadline(time.Now().Add(patience))
 	if route.member { // before anything is read that somebody sent
 		if err := s.member(c); err != nil {
 			w.Header().Set("Connection", "close")
 			return nil, err
+		}
+		if !s.enter(c, string(c.account), 8) || route.heavy && !s.enter(c, string(c.account)+" heavy", 2) {
+			return nil, refuse(429, "slow down")
 		}
 	}
 	if r.ContentLength > route.most {
@@ -218,16 +253,29 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request) (got any, err er
 		w.Header().Set("Connection", "close")
 		return nil, refuse(413, "too big")
 	}
-	if r.ContentLength > 1_000_000 || r.ContentLength < 0 {
+	if large && (r.ContentLength > 1_000_000 || r.ContentLength < 0) {
 		s.big <- struct{}{}
 		defer func() { <-s.big }()
 	}
 	return route.do(s, c)
 }
 
+func (s *Server) enter(c *call, who string, most int) bool {
+	if !s.crowd.enter(who, most) {
+		return false
+	}
+	c.entered = append(c.entered, who)
+	return true
+}
+
 // read takes a request apart. What isn't as the protocol says is refused as a whole.
 func (c *call) read(into any) error {
-	raw, err := io.ReadAll(http.MaxBytesReader(c.w, c.Body, c.most))
+	var whole bytes.Buffer
+	if c.ContentLength > 0 {
+		whole.Grow(int(c.ContentLength) + bytes.MinRead)
+	}
+	_, err := whole.ReadFrom(http.MaxBytesReader(c.w, c.Body, c.most))
+	raw := whole.Bytes()
 	var long *http.MaxBytesError
 	if errors.As(err, &long) {
 		return refuse(413, "too big")
@@ -514,7 +562,8 @@ func (s *Server) inventory(c *call) (any, error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		return map[string]any{"page": 0, "list": ""}, nil
 	}
-	return map[string]any{"page": n, "list": b64(list)}, err
+	out := fmt.Appendf(make([]byte, 0, len(list)*4/3+100), `{"page":%d,"list":"`, n)
+	return Ready(append(strict.AppendEncode(out, list), `"}`...)), err
 }
 
 // addPage takes the next page, if nothing has changed since the device looked. The devices on it, and only they, may log in from now on.
@@ -533,7 +582,7 @@ func (s *Server) addPage(c *call) (any, error) {
 	}
 	var listed []byte
 	if b.List != nil {
-		listed = append([]byte{}, *b.List...)
+		listed = *b.List
 		if h := blake2b.Sum256(listed); !bytes.Equal(h[:], p.inventory) {
 			return nil, nonsense
 		}
@@ -562,23 +611,15 @@ func (s *Server) addPage(c *call) (any, error) {
 
 // --- envelopes ---------------------------------------------------------------------------------------------------
 
-type item struct {
-	ID       Bytes `json:"id"`
-	Version  int64 `json:"version"`
-	Epoch    int64 `json:"epoch"`
-	Seq      int64 `json:"seq"`
-	Envelope Bytes `json:"envelope"`
-}
-
 // items gives everything that changed after `after`, oldest change first, and what the other devices last signed for.
 func (s *Server) items(c *call) (any, error) {
 	after, err := c.after()
 	if err != nil {
 		return nil, err
 	}
-	out, receipts, size, more := []item{}, []json.RawMessage{}, 0, false
-	var n, seq int64
+	out := []byte(`{"items":[`)
 	err = s.store.see(func(tx *sql.Tx) error {
+		var n, seq int64
 		if err := tx.QueryRow("SELECT n, seq FROM accounts WHERE id=?", c.account).Scan(&n, &seq); err != nil {
 			return err
 		}
@@ -587,36 +628,46 @@ func (s *Server) items(c *call) (any, error) {
 			return err
 		}
 		defer rows.Close()
+		count, size, more := 0, 0, false
 		for rows.Next() {
-			if len(out) == atOnce || size > answerMost {
-				more = true
+			if more = count == atOnce || size > answerMost; more {
 				break
 			}
-			var i item
-			if err := rows.Scan((*[]byte)(&i.ID), &i.Version, &i.Epoch, &i.Seq, (*[]byte)(&i.Envelope)); err != nil {
+			var id, envelope sql.RawBytes
+			var version, epoch, at int64
+			if err := rows.Scan(&id, &version, &epoch, &at, &envelope); err != nil {
 				return err
 			}
-			size += len(i.Envelope)
-			out = append(out, i)
+			if count++; count > 1 {
+				out = append(out, ',')
+			}
+			size += len(envelope)
+			out = fmt.Appendf(out, `{"id":"%s","version":%d,"epoch":%d,"seq":%d,"envelope":"`, b64(id), version, epoch, at)
+			out = append(strict.AppendEncode(out, envelope), `"}`...)
 		}
 		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 			return err
 		}
+		out = fmt.Appendf(out, `],"more":%t,"seq":%d,"page":%d,"receipts":[`, more, seq, n)
 		said, err := tx.Query("SELECT receipt FROM receipts WHERE account=?", c.account)
 		if err != nil {
 			return err
 		}
 		defer said.Close()
-		for said.Next() {
-			var r string
+		for i := 0; said.Next(); i++ {
+			var r sql.RawBytes
 			if err := said.Scan(&r); err != nil {
 				return err
 			}
-			receipts = append(receipts, json.RawMessage(r))
+			if i > 0 {
+				out = append(out, ',')
+			}
+			out = append(out, r...)
 		}
+		out = append(out, "]}"...)
 		return said.Err()
 	})
-	return map[string]any{"items": out, "more": more, "seq": seq, "page": n, "receipts": receipts}, err
+	return Ready(out), err
 }
 
 // putItems stores each envelope whose `over` is the version that is here now. The others are named in `behind`, with the version that is here.

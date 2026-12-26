@@ -141,7 +141,10 @@ func orElse(a, b string) string {
 	return b
 }
 
-const systemFolder = "/var/lib/librewispr-server"
+const (
+	systemFolder = "/var/lib/librewispr-server"
+	unit         = "/etc/systemd/system/librewispr-server.service"
+)
 
 // usualFolder: the administrator's server belongs to the computer, and anybody else's to them.
 func usualFolder() string {
@@ -158,12 +161,15 @@ func usualFolder() string {
 	return filepath.Join(home, ".local/share/librewispr-server")
 }
 
-// known finds the server that is installed on this computer, for somebody who types a command without sudo.
+// checkFolder: somebody types a command without sudo, and the server on this computer runs as a service.
 func (s *Settings) checkFolder() error {
-	if _, err := os.Stat(s.data); err == nil || os.Geteuid() == 0 {
+	if os.Geteuid() == 0 || s.data != usualFolder() {
 		return nil
 	}
-	if _, err := os.Stat(systemFolder); err == nil && s.data == usualFolder() {
+	_, service := os.Stat(unit)
+	_, own := os.Stat(s.data)
+	_, system := os.Stat(systemFolder)
+	if service == nil || own != nil && system == nil {
 		return errors.New("the server on this computer belongs to the administrator. Put sudo in front")
 	}
 	return nil
@@ -357,9 +363,13 @@ func (s *Settings) restore(from string, onlyLook bool) error {
 		fmt.Fprintln(os.Stderr, "The backup is complete:", what)
 		return nil
 	}
-	if err := restore(folder, part); err != nil {
+	before, err := restore(folder, part)
+	if err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "Restored: %s. What was here before is in sync.db.old\n", what)
+	if before {
+		what += ". What was here before is in sync.db.old"
+	}
+	fmt.Fprintln(os.Stderr, "Restored:", what)
 	return nil
 }

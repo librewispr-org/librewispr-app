@@ -29,7 +29,7 @@ uv run sotto             # SOTTO_DEBUG=1 prints state changes and timings, never
 | `sotto/release.py`, `replace.py` | Whether a file is from the project, and putting it in the place of the running version, for each way of having installed it |
 | `sotto/app.py`, `sotto/ui/` | Windows, tray and QML |
 | `sotto/connect/` | `librewispr connect`: one small file for each coding agent, see [docs/connect.md](docs/connect.md) |
-| `server/` | The sync server. Its licence is the AGPL, not the GPL |
+| `server/` | The sync server, in Go. Its licence is the AGPL, not the GPL |
 | `packaging/` | Installers, built by `.github/workflows/build.yml` |
 
 ## Before you open a pull request
@@ -38,6 +38,9 @@ uv run sotto             # SOTTO_DEBUG=1 prints state changes and timings, never
 - **Changed `learn.py`?** Add the sentence that went wrong to `tests/test_learn.py`, and one that must stay untouched.
 - **Changed `memory.py` or `recall.py`?** `uv run python evals/memory.py find` asks a made-up half year without a model, in a second. Run `builtin` for the answers, and include both results. `tests/tools/memory.py` asks out loud, on a hidden display.
 - **Changed anything about sync?** `sealed.py`, `docs/sync-protocol.md` and `docs/sync-vectors.json` have to say the same, and apps in other languages depend on them. `SOTTO_SEEDS=200 uv run pytest tests/test_sync_random.py` tries many more orders of events than the usual run.
+  The tests of sync build the real server, so they need [Go](https://go.dev/dl). Without it they are left out, except in CI, where they fail.
+- **Something new that syncs?** `tests/test_nothing_readable.py` puts an unmistakable word into every kind of item and looks for it in the traffic and on the server. It fails until it knows the new one.
+- **Changed `server/` or the guide for self-hosting?** `go test .` in that folder, and `tests/tools/selfhost.sh FOLDER`, which runs every command of the guide in containers: the certificate, the proxies, the service, and the file on four distributions.
 - **Changed `engine.py` or `desktop/`?** `tests/tools/platform_e2e.py` presses real keys and pastes into a real window. It takes over the keyboard for 20 seconds.
   On Linux, `tests/tools/nested.sh` runs it on a hidden display instead. CI runs it on all three systems.
 - **Changed capture or `playing/`?** On Linux, `tests/tools/quiet.sh tests/tools/nested.sh .venv/bin/python tests/tools/capture.py MODELS_FOLDER` plays a film in a window on a hidden display with a

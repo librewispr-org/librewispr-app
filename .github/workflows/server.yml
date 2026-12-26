@@ -1,10 +1,11 @@
-name: Sync server
+name: Server
 on:
   push:
     branches: [main]
-    paths: ["server/**", "sotto/sealed.py", "sotto/sync.py", "sotto/items.py", "sotto/kept.py", "tests/*sync*", "tests/tools/selfhost.*", "docs/self-hosting.md", ".github/workflows/server.yml"]
+    paths: &paths ["server/**", "sotto/sealed.py", "sotto/sync.py", "sotto/items.py", "sotto/kept.py", "tests/syncing.py", "tests/*sync*", "tests/test_server_program.py", "tests/test_nothing_readable.py", "tests/tools/selfhost.*", "docs/self-hosting*.md", "docs/sync-vectors.json", ".github/workflows/server.yml"]
   pull_request:
-    paths: ["server/**", "sotto/sealed.py", "sotto/sync.py", "sotto/items.py", "sotto/kept.py", "tests/*sync*", "tests/tools/selfhost.*", "docs/self-hosting.md", ".github/workflows/server.yml"]
+    paths: *paths
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -18,13 +19,17 @@ jobs:
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-go@v5
+        with: { go-version-file: server/go.mod, cache-dependency-path: server/go.sum }
+      - name: The server's own tests, and the cryptography of the app worked out a second time
+        run: cd server && test -z "$(gofmt -l .)" && go vet . && go test .
       - name: Only what the devices need, without the app
-        run: uv venv --python 3.12 && uv pip install httpx certifi pynacl waitress pytest
-      - name: The server by itself, and one that misbehaves
-        run: .venv/bin/python -m pytest -q -p no:cacheprovider --noconftest tests/test_sync_server.py tests/test_sync_hostile.py tests/test_sealed.py
+        run: uv venv --python 3.12 && uv pip install httpx certifi pynacl pytest
+      - name: The server with real devices, one that misbehaves, and whether anything readable leaves a device
+        run: .venv/bin/python -m pytest -q -p no:cacheprovider --noconftest tests/test_sync_server.py tests/test_server_program.py tests/test_nothing_readable.py tests/test_sync_hostile.py tests/test_sealed.py
       - name: Everything the guide for self-hosting says, in containers
         run: tests/tools/selfhost.sh "$RUNNER_TEMP/host"

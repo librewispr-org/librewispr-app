@@ -48,6 +48,19 @@ This version was tested by programs that dictate at random, with slow disks, bus
 - **Space and the letters never stop working.** On GNU/Linux with X11 they could, if the dictation key was let go of a moment before the key pressed with it.
 - **Microphones.** One that is connected later is found without a restart. If a microphone is silent, wakes up late or stops in the middle, LibreWispr says so and names it. A capture goes on when the sound system hiccups.
 
+## Your own server
+
+- **One command, or one file.** The server that keeps your devices the same starts with a single `docker run`, or as one file that runs on every GNU/Linux system and needs nothing else. It prints a link to paste into LibreWispr. [How to start it](https://github.com/librewispr-org/librewispr-app/blob/main/docs/self-hosting.md)
+- **HTTPS without anything in front.** With a domain name, it gets its certificate itself and renews it.
+- **It can start with the computer:** `sudo ./librewispr-server install`.
+- **People on the same server are kept apart more strictly.** Somebody who had once been let into your account could have locked your devices out by listing their public keys in an account of their own. They couldn't have read anything.
+- **If you run the server of version 0.9,** make a backup of it, stop it, start the new one, and [restore the backup](https://github.com/librewispr-org/librewispr-app/blob/main/docs/self-hosting-upkeep.md#backups). With the same name in front, your devices notice nothing. In the old folder:
+
+  ```sh
+  docker compose exec -T sync sotto-server backup - > ~/librewispr.db
+  docker compose down
+  ```
+
 ## Systems and agents
 
 - **Coding agents** show long dictations in more terminals, also on Windows and macOS. Cards always say who asks and for what. A silent program can no longer hold up the dictation key.

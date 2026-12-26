@@ -21,7 +21,6 @@ import (
 
 const (
 	program = "/usr/local/bin/librewispr-server"
-	unit    = "/etc/systemd/system/librewispr-server.service"
 	person  = "librewispr-server" // the user that the service runs as
 )
 
@@ -133,6 +132,9 @@ func (s *Settings) install() error {
 	}
 	_, at := s.remembered()
 	fmt.Printf("LibreWispr server %s runs now, and starts with this computer.\n\n  Data      %s\n%s  Its log   journalctl -u librewispr-server\n", version, s.data, at.text())
+	if s.domain != "" {
+		fmt.Println("\n" + s.whenCertified())
+	}
 	if err := s.settle(); err != nil {
 		return err
 	}
@@ -150,6 +152,17 @@ func (s *Settings) install() error {
 	}
 	fmt.Printf("\nNobody uses this server yet. Here is an invitation for the first account:\n\n%s", howTo(at, code)+"\n"+s.more())
 	return nil
+}
+
+// whenCertified waits for the certificate, which takes a few seconds.
+func (s *Settings) whenCertified() string {
+	for range 60 {
+		if _, err := os.Stat(filepath.Join(s.data, "certificates", s.domain)); err == nil {
+			return "HTTPS works for " + s.domain
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	return "There is no certificate for " + s.domain + " yet. This says why: journalctl -u librewispr-server"
 }
 
 func copyProgram() error {

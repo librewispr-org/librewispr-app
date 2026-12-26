@@ -2,6 +2,7 @@
 import os
 import re
 import secrets
+import socket
 import subprocess
 import sys
 import time
@@ -135,6 +136,35 @@ def test_a_login_can_say_which_account_it_means(server):
     for wrong in ("", "AA", 5, b64(bytes(17))):
         a.log_in(400, account=wrong)
     a.log_in(account=None)
+
+
+def test_slow_strangers_and_one_busy_account_hold_nobody_up(server):
+    a, b = Client(server).join(), Client(server).join()
+    a.put(*((secrets.token_bytes(16), 1, 0, 1, secrets.token_bytes(1_000_000)) for _ in range(5)))
+    slow = []
+    for _ in range(20):  # strangers who announce something without a length, and then send almost nothing
+        s = socket.create_connection(("127.0.0.1", server.port))
+        s.sendall(b"POST /v1/challenge HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n1\r\n{\r\n")
+        slow.append(s)
+    for _ in range(20):  # and a member who asks for a lot, and doesn't fetch it
+        s = socket.create_connection(("127.0.0.1", server.port))
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        s.sendall(f"GET /v1/items HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {a.token}\r\n\r\n".encode())
+        slow.append(s)
+    time.sleep(1)
+    begun = time.monotonic()
+    b.put((secrets.token_bytes(16), 1, 0, 1, secrets.token_bytes(1_500_000)))
+    assert b.ask("GET", "/v1/items")["seq"] == 1 and time.monotonic() - begun < 3
+    assert a.ask("GET", "/v1/items", status=429)["error"] == "slow down"
+    if sys.platform == "linux":
+        assert int(re.search(r"VmHWM:\s+(\d+)", Path(f"/proc/{server.proc.pid}/status").read_text())[1]) < 300_000
+    for s in slow:
+        s.close()
+    for _ in range(50):  # and as soon as they are gone, it goes on
+        if httpx.get(server.url + "/v1/items", headers={"Authorization": f"Bearer {a.token}"}).status_code == 200:
+            return
+        time.sleep(0.1)
+    raise AssertionError("the account can't get in any more")
 
 
 def test_the_folder_is_marked_with_its_own_licence():
