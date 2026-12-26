@@ -14,6 +14,7 @@ from PySide6.QtCore import Property, QObject, Signal, Slot
 
 from .audio import CHUNK, RATE
 from .learn import WORD, alike, everydayness, sound
+from .microphones import order, pick
 from .system import LINUX, WINDOWS, microphones
 
 FAINT_DB = -45  # somebody who speaks up and still isn't louder than this is hard to understand
@@ -193,8 +194,8 @@ class Teach(QObject):
 
     @Slot()
     def findMicrophone(self) -> None:
-        chosen = self.config["mic"]
-        threading.Thread(target=lambda: self._named.emit(microphone(chosen)), daemon=True).start()
+        wanted = order(self.config)
+        threading.Thread(target=lambda: self._named.emit(microphone(pick(wanted))), daemon=True).start()
 
     def _set_account(self, name: str) -> None:
         self._account = name

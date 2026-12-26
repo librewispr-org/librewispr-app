@@ -117,6 +117,9 @@ jobs:
       - name: Other sounds are off while somebody dictates (Linux)
         if: runner.os == 'Linux' && !cancelled()
         run: SOTTO_TEST_PULSE=yes tests/tools/quiet.sh .venv/bin/python -u tests/tools/hush.py
+      - name: The first microphone that is wanted and there (Linux)
+        if: runner.os == 'Linux' && !cancelled()
+        run: SOTTO_TEST_PULSE=yes tests/tools/quiet.sh .venv/bin/python -u tests/tools/mic_order.py
       - name: Other sounds are off while somebody dictates
         if: runner.os != 'Linux' && !cancelled()
         shell: bash

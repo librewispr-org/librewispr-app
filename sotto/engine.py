@@ -42,6 +42,7 @@ LATE_S = 2.5          # some microphones, mostly wireless ones, give nothing at 
 DOUBLE_TAP_MS = 380   # wait this long for the second tap
 SURE_MS = 140         # held this long, it's no tap: play the sound and let Escape cancel
 TAIL_MS = 130         # people let go during their last syllable
+MOVED_MS = 4000       # so long it says that another microphone is listening now
 HUSH_S = 0.3          # the sound at the start may be heard before the others are off
 ASKED_MS = 1800       # a question asked hands-free is over after a pause this long
 MAX_MINUTES = 20
@@ -636,6 +637,8 @@ class Engine(QObject):
     _swapped = Signal(float)  # the last text was put right where it stands, and when, or 0
     _level = Signal(object, list)
     _micError = Signal(object, str)
+    _gone_on = Signal(object)  # a microphone went away, and this source goes on with another
+    _now_heard = Signal(object, str)
     _allowed = Signal()  # the desktop lets us press the paste keys from now on
 
     def __init__(self, config: Config, store: Store, client: Client):
@@ -648,6 +651,7 @@ class Engine(QObject):
         self._deaf = ""  # why nobody can be heard: "silent" for nothing at all, "quiet" for no voice
         self._trouble = ["I can't hear you. Is the microphone on?", "", "Choose a microphone"]  # what the warning says, more about it, and its button
         self._mic = ""  # what the last microphone is called
+        self._elsewhere = ""  # that another microphone is listening now
         self._late: set[str] = set()  # those that woke up late before
         self._notice = self._action = self._detail = ""
         self._bands = [0.0] * audio.BANDS
@@ -711,6 +715,8 @@ class Engine(QObject):
         self._done.connect(self._on_done)
         self._level.connect(self._on_sound)
         self._micError.connect(self._on_mic_error)
+        self._gone_on.connect(self._on_moved)
+        self._now_heard.connect(self._say_moved)
         self._allowed.connect(lambda: QTimer.singleShot(600, self.pasteLast))  # once the permission window has gone
         self.last_input = time.monotonic()  # when someone was last here
         QGuiApplication.clipboard().dataChanged.connect(lambda: setattr(self, "_copied", None))
@@ -737,6 +743,7 @@ class Engine(QObject):
     live = Property(bool, lambda s: s._live, notify=changed)
     quiet = Property(bool, lambda s: s._quiet, notify=changed)
     ending = Property(bool, lambda s: s._ending, notify=changed)  # the last minute has begun
+    aside = Property(str, lambda s: "One minute left" if s._ending else s._elsewhere, notify=changed)  # what the card says for a moment while somebody talks
     trouble = Property(list, lambda s: s._trouble, notify=changed)
     editing = Property(bool, lambda s: s._editing, notify=changed)
     asking = Property(bool, lambda s: bool(s.session and s.session.asking), notify=changed)
@@ -848,7 +855,7 @@ class Engine(QObject):
         """Is it a microphone that is known to wake up late, and hasn't yet? Then the sound that says "go" waits. Others are silent too until somebody speaks, because
         they filter out the noise, so this goes for the known ones only."""
         rec = self.recorder
-        return self.config["mic"] + rec.source.name in self._late and rec.seconds < LATE_S and max(rec.loud, default=-99) <= -85
+        return self._which(rec) in self._late and rec.seconds < LATE_S and max(rec.loud, default=-99) <= -85
 
     # --- keys -----------------------------------------------------------------------------------------
     def _on_key(self, what: str, at: float) -> None:
@@ -996,7 +1003,7 @@ class Engine(QObject):
         rec, session = self.recorder, self.session
         if not rec or self._state != "recording":
             return
-        which = self.config["mic"] + rec.source.name
+        which = self._which(rec)
         silent = rec.muted and (rec.seconds > LATE_S or which not in self._late)
         deaf = "gone" if time.monotonic() - self._heard_at > GONE_S else "silent" if silent else "quiet" if rec.seconds > QUIET_S and not rec.vad.spoke else ""
         if deaf == self._deaf:
@@ -1011,13 +1018,18 @@ class Engine(QObject):
             self._quiet = False
             self.changed.emit()
 
-    def _name(self, rec: audio.Recorder) -> str:
-        return rec.source.name or (microphones.called(self.config["mic"]) if LINUX and not self.config["mic_command"] else "")
+    def _which(self, rec: audio.Recorder) -> str:
+        return (getattr(rec.source, "mic", "") or "") + rec.source.name
+
+    def _name(self, source: audio.Later) -> str:
+        if source.name or not LINUX or self.config["mic_command"]:
+            return source.name
+        return microphones.called(next(iter(microphones.order(self.config)), "") if source.mic is None else source.mic)
 
     def _explain(self, rec: audio.Recorder, deaf: str) -> list[str]:
         if deaf == "silent" and microphones.forbidden():
             return [NOT_ALLOWED, *HOW_TO_ALLOW]
-        name = rec.source.name if deaf == "gone" else self._name(rec)  # a sound system that hangs wouldn't answer that either, and nobody should wait for it
+        name = rec.source.name if deaf == "gone" else self._name(rec.source)  # a sound system that hangs wouldn't answer that either, and nobody should wait for it
         detail = f"Listening to {name}" if name else ""
         if deaf == "gone" and rec.total:  # without the button, which would throw away what was said until then
             return ["No more sound comes from the microphone", detail, ""]
@@ -1100,10 +1112,33 @@ class Engine(QObject):
         self._settle() if free else self._certain.start()
 
     def _microphone(self, since: float) -> audio.Later:
-        mic, command = self.config["mic"], self.config["mic_command"]
-        if command or not microphones.shared():
-            return audio.Later(lambda: audio.open_source(mic, command))
-        return audio.Later(lambda: self._awake.take(mic, lambda: audio.open_source(mic), since, lambda: self.config["mic_ready"] and not microphones.wireless(mic)))
+        wanted, command = microphones.order(self.config), self.config["mic_command"]
+        if command:
+            return audio.Later(lambda: audio.open_source([], command))
+        if not microphones.shared():
+            return audio.Later(lambda: audio.open_source(wanted), self._gone_on.emit)
+
+        def keep() -> bool:
+            return self.config["mic_ready"] and not microphones.wireless(source.mic or "")
+        source = audio.Later(lambda: self._awake.take(lambda: microphones.pick(wanted), lambda: audio.open_source(wanted), since, keep), self._gone_on.emit)
+        return source
+
+    def _on_moved(self, source: audio.Later) -> None:
+        """The microphone went away while somebody was talking, and the next one listens now."""
+        if self.recorder and self.recorder.source is source:
+            session = self.session
+            threading.Thread(target=lambda: self._now_heard.emit(session, self._name(source)), daemon=True).start()
+
+    def _say_moved(self, session: Session, name: str) -> None:
+        if session is self.session and name:
+            self._elsewhere = f"Now listening to {name}"
+            self.changed.emit()
+            QTimer.singleShot(MOVED_MS, self._moved_said)
+
+    def _moved_said(self) -> None:
+        if self._elsewhere:
+            self._elsewhere = ""
+            self.changed.emit()
 
     def _settle(self) -> None:
         """This is a dictation, not a tap or a shortcut."""
@@ -1133,7 +1168,7 @@ class Engine(QObject):
             sounds.play("stop", sound)
         self.recorder = self.session = None
         self._free = self._editing = self._quiet = self._live = self._ending = False
-        self._deaf = ""
+        self._deaf = self._elsewhere = ""
         for t in (self._certain, self._tap, self._watch):
             t.stop()
         self.keys.capture_escape(bool(self.cards and self.cards.sending))
@@ -1167,7 +1202,7 @@ class Engine(QObject):
             tail = rec.stop()
             log(f"loudness before and after the key: {rec.around(up)}")
             if rec.muted or not rec.total:
-                self._mic = self._name(rec)
+                self._mic = self._name(rec.source)
                 session.abandon()
                 self._done.emit(session, {"error": "Your microphone is muted" if rec.total else "The microphone wasn't ready yet", "final": True, "mic": rec.total > 0})
             else:

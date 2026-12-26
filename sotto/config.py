@@ -41,6 +41,7 @@ DEFAULTS: dict = {
     "hotkey": "Alt_R" if MAC else "Control_R",  # MacBooks have no right Ctrl
     "paste_token": "",  # Wayland: the desktop's record that it may let LibreWispr press the paste keys
     "mic": "",          # empty = system default
+    "mics": [],         # those that are wanted, the best one first, as {"value", "label"}: when "mic" isn't connected, the next one is used
     "mic_ready": True,  # stays open for two minutes after a dictation, so that the next one has its first sound
     "mic_command": "",  # advanced: a command that writes 16 kHz mono s16le PCM to stdout
     "paste_key": True,  # Alt + Shift + Z, or Control + Command + V on a Mac, pastes the last dictation again

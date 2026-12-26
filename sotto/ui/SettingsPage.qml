@@ -23,7 +23,18 @@ Page {
     SettingRow { visible: engine.lastLabel !== ""; title: "Key for fixing the last one"; detail: "Hold the dictation key and press this one. What you said last opens on a small card: put a word right, press Enter, and LibreWispr remembers it."; Letter { taken: [page.s.notes_key, page.s.ask_key, page.s.hide_key]; value: page.s.fix_key; onPicked: v => hub.set("fix_key", v) } }
     SettingRow { visible: capture.canSee; title: "Key for taking notes"; detail: "Hold the dictation key and press this one to take notes of the window in front, with Shift to choose one. The same again to stop."; Letter { taken: [page.s.fix_key, page.s.ask_key, page.s.hide_key]; value: page.s.notes_key; onPicked: v => hub.set("notes_key", v) } }
     SettingRow { visible: engine.lastLabel !== ""; title: "Key for putting the pill away"; detail: "Hold the dictation key and press this one, and the pill drops out of sight. The same again, or one tap on the dictation key, gets it back."; Letter { taken: [page.s.fix_key, page.s.notes_key, page.s.ask_key]; value: page.s.hide_key; onPicked: v => hub.set("hide_key", v) } }
-    SettingRow { title: "Microphone"; Dropdown { model: hub.mics; value: page.s.mic; onPicked: v => hub.set("mic", v) } }
+    // Whoever chooses a particular one can say which comes next. It ends with the system's default, because that is always there.
+    component Mic: SettingRow {
+        id: mic
+        required property int at
+        readonly property var before: hub.micOrder.slice(0, at)
+        readonly property var others: at ? hub.mics.filter(m => !before.includes(m.value)) : hub.mics
+        visible: !at || before.length === at && others.length > 1
+        Dropdown { model: mic.others; value: hub.micOrder[mic.at] || ""; onPicked: v => hub.placeMic(mic.at, v) }
+    }
+    Mic { at: 0; title: "Microphone" }
+    Mic { at: 1; title: "When that isn't connected" }
+    Mic { at: 2; title: "And when that isn't either" }
     SettingRow { visible: engine.keepsMicrophone; title: "Keep the microphone ready"; detail: "It stays open for " + engine.keptFor + " after a dictation, so that the next one starts at once and no first word is cut off. Your system shows it as in use. What it hears in between isn't saved and goes nowhere."; Toggle { checked: page.s.mic_ready; onClicked: hub.set("mic_ready", checked) } }
     SettingRow {
         title: "Language"; detail: "Choosing one helps with very short dictations. Used by Cohere Transcribe and by servers that support it."

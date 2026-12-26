@@ -103,6 +103,9 @@ class Silent:
     def start(self, new_lane):
         pass
 
+    def now(self):
+        return self
+
     def read(self):
         time.sleep(0.02)
         return b"" if self.stopped else bytes(640)
@@ -150,7 +153,7 @@ def made(qt, tmp_path, monkeypatch):
     monkeypatch.setattr(playing, "Playing", Silent)
     monkeypatch.setattr(playing, "available", lambda: True)
     monkeypatch.setattr(playing, "permission", lambda: "")
-    monkeypatch.setattr(audio, "Later", lambda open_: Silent("mic"))
+    monkeypatch.setattr(audio, "Later", lambda open_, *_: Silent("mic"))
     monkeypatch.setattr(audio, "open_source", lambda *a: Silent("mic"))  # never the real one
     monkeypatch.setattr(StayAwake, "__init__", lambda self: setattr(self, "_proc", None))
     Silent.made = []

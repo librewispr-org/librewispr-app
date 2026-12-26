@@ -39,6 +39,10 @@ from .engine import Engine, plain
 from .fix import Fix
 from .habits import Habits
 from .learn import study
+from .microphones import for_now as mic_for_now
+from .microphones import order as mics_in_order
+from .microphones import saved as mics_saved
+from .microphones import use as use_mic
 from .microphones import watch as watch_microphones
 from .notes import FULL, NO_MB, Notes
 from .outline import real
@@ -850,7 +854,42 @@ class Hub(QObject):
     teach = Property(QObject, lambda s: s._teach, constant=True)
     best = Property(QObject, lambda s: s._best, constant=True)
 
-    mics = Property(list, lambda s: s._mics, notify=micsChanged)
+    # Those that are here, and those that are wanted and aren't: they have "away".
+    mics = Property(list, lambda s: [*s._mics, *({"value": m["value"], "label": f"{m['label']} (not connected)", "away": True} for m in s.config["mics"] if m["value"] not in s._here())], notify=micsChanged)
+    micOrder = Property(list, lambda s: mics_saved(s.config), notify=micsChanged)
+
+    def _here(self) -> set[str]:
+        return {m["value"] for m in self._mics}
+
+    @Property(str, notify=micsChanged)
+    def mic(self) -> str:
+        """The one that listens to the next dictation."""
+        return next((m for m in mics_in_order(self.config) if m in self._here()), "")
+
+    @Slot(int, str)
+    def placeMic(self, at: int, mic: str) -> None:
+        """Somebody chose which microphone comes first, second, and so on. After the system's default there's nothing, because that one is always there."""
+        order = mics_saved(self.config)
+        if not mic:
+            order = order[:at]
+        elif at >= len(order):
+            order = [*(m for m in order if m != mic), mic]
+        else:
+            before, order[at] = order[at], mic
+            order = [before if m == mic and i != at else m for i, m in enumerate(order)]  # the two change places
+        known = {m["value"]: m["label"] for m in [*self.config["mics"], *self._mics]}
+        use_mic(None)
+        self.configure({"mic": order[0] if order else "", "mics": [{"value": m, "label": known.get(m, m)} for m in order]})
+        self.micsChanged.emit()
+
+    @Slot(str)
+    def useMic(self, mic: str) -> None:
+        """From the pill. For somebody who has put them in order it's only for now: until it goes away, or LibreWispr is closed."""
+        order = mics_saved(self.config)
+        if len(order) < 2:
+            return self.placeMic(0, mic)
+        use_mic(None if mic == next((m for m in order if m in self._here()), "") else mic)
+        self.micsChanged.emit()
 
     @Slot()
     def findMicrophones(self) -> None:
@@ -870,9 +909,14 @@ class Hub(QObject):
             self.rivalChanged.emit()
 
     def _set_mics(self, mics: list) -> None:
-        if mics != self._mics:
-            self._mics = mics
-            self.micsChanged.emit()
+        if mics == self._mics:
+            return
+        self._mics, mic = mics, self.config["mic"]
+        if (gone := mic_for_now()) and gone not in self._here():
+            use_mic(None)
+        if mic and not self.config["mics"] and mic in self._here():  # chosen before there was an order: remember what it's called
+            self.config.set("mics", [{"value": mic, "label": next(m["label"] for m in mics if m["value"] == mic)}])
+        self.micsChanged.emit()
 
     @Slot()
     def openWindow(self) -> None:
@@ -888,6 +932,8 @@ class Hub(QObject):
 
     @Slot("QVariantMap")
     def configure(self, values: dict) -> None:
+        if "mic" in values and "mics" not in values:
+            return self.placeMic(0, values["mic"])
         before = self.config.unsaved
         self.config.update(values)
         if self.config.unsaved and self.config.unsaved != before:

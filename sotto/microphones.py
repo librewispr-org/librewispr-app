@@ -23,6 +23,59 @@ _lock = threading.RLock()  # held while PortAudio is started again, while a micr
 _open: list = []           # the microphones in use
 _ready = None              # what keeps one of them open between two dictations: audio.Awake
 _whole: dict[tuple, list[str]] = {}  # names in full, because asking Windows for them takes longer than opening a microphone may
+_now: str | None = None   # one that was chosen for the time being, over those in the settings
+_last: tuple[list[str], str] = ([], "")  # what was wanted the last time, and what that came to
+
+
+def saved(config) -> list[str]:
+    """The microphones that somebody wants, the best one first. After them comes the system's default. The first one is on its own in the settings, because older versions know only that."""
+    first = config["mic"]
+    return [first, *(m["value"] for m in config["mics"] if m["value"] != first)] if first else []
+
+
+def order(config) -> list[str]:
+    """The same, with the one that was chosen for now in front."""
+    wanted = saved(config)
+    return wanted if _now is None else [_now, *(m for m in wanted if m != _now)] if _now else []
+
+
+def use(mic: str | None) -> None:
+    """This one for now, whatever the settings say, until it goes away. None: as in the settings."""
+    global _now
+    _now = mic
+
+
+def for_now() -> str | None:
+    return _now
+
+
+def pick(wanted: list[str]) -> str:
+    """The first of them that is there now, "" for the system's default. On Linux this takes 4 ms, which is why open_source doesn't wait for it."""
+    global _last
+    if not wanted:
+        return ""
+    if LINUX:
+        try:
+            r = subprocess.run(["pactl", "list", "short", "sources"], capture_output=True, text=True, timeout=3)
+            there = {line.split("\t")[1] for line in r.stdout.splitlines() if "\t" in line}
+        except (OSError, subprocess.TimeoutExpired):
+            there = set()
+        mic = next((m for m in wanted if m in there), "") if there else wanted[0]  # whoever can't say may be able to record all the same
+    else:
+        try:
+            with _lock:
+                mic = number(wanted)[2]
+        except Exception:  # no audio system at all
+            return ""
+    if _now and mic != _now:
+        use(None)  # it has gone, and with it the reason for it
+    _last = wanted, mic
+    return mic
+
+
+def likely(wanted: list[str]) -> str:
+    """What `pick` is going to say, as long as nothing was plugged in or taken away."""
+    return _last[1] if wanted and _last[0] == wanted else wanted[0] if wanted else ""
 
 
 def begin(open_: Callable):
@@ -67,6 +120,12 @@ def renew() -> bool:
             return False
         _whole.clear()
         return True
+
+
+def look_again() -> None:
+    """One has gone in the middle of a recording. PortAudio only notices that when it is started again, which has to wait until that one is closed."""
+    if not LINUX:
+        renew()
 
 
 def state():
@@ -139,17 +198,17 @@ def in_full(names: list[str]) -> list[str]:
     return known
 
 
-def number(mic: str) -> tuple[int | None, str]:
-    """PortAudio's number for a microphone, None for the default one, and its whole name. By number, because the same name is listed once for every Windows
-    audio system, and a name that matches twice is an error."""
+def number(wanted: list[str]) -> tuple[int | None, str, str]:
+    """PortAudio's number for the first of these microphones that is there, its whole name, and how it is called in the settings. None and "" for the default one. By number, because the
+    same name is listed once for every Windows audio system, and a name that matches twice is an error."""
     import sounddevice as sd
     here = [(i, d["name"]) for i, d in enumerate(sd.query_devices()) if d["max_input_channels"] > 0 and d["hostapi"] == sd.default.hostapi]
     whole = in_full([name for _, name in here])
-    if mic:
+    for mic in wanted:
         for (i, name), full in zip(here, whole):
             if mic in (name, full):
-                return i, full
-    return None, next((full for (i, _), full in zip(here, whole) if i == sd.default.device["input"]), "")
+                return i, full, mic
+    return None, next((full for (i, _), full in zip(here, whole) if i == sd.default.device["input"]), ""), ""
 
 
 def _sources() -> list[dict]:

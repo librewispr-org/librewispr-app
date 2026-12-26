@@ -151,9 +151,9 @@ Window {
     PillCard {
         id: card
         readonly property bool deaf: win.mode === "recording" && engine.quiet
-        readonly property bool ending: win.mode === "recording" && engine.ending
+        readonly property bool ending: win.mode === "recording" && engine.aside !== ""
         on: (win.mode === "notice" || deaf || ending) && !menu.on
-        text: deaf ? engine.trouble[0] : ending ? "One minute left" : engine.notice
+        text: deaf ? engine.trouble[0] : ending ? engine.aside : engine.notice
         detail: deaf ? engine.trouble[1] : ending ? "" : engine.detail
         action: deaf ? engine.trouble[2] : ending ? "" : engine.action
         room: win.width - 12

@@ -221,7 +221,7 @@ def test_a_headset_that_is_connected_later_is_there_without_a_restart(port):
     port.there, port.default_one = ["Built-in", "Webcam", "Headset"], 2
     assert eventually(lambda: changes)
     assert [m["value"] for m in changes[-1]] == ["", "Built-in", "Webcam", "Headset"]
-    s = audio.DeviceSource("")
+    s = audio.DeviceSource([])
     assert s.name == "Headset" == port.open[0].name, "and it is the one that's used, because the system says so"
     s.close()
 
@@ -229,7 +229,7 @@ def test_a_headset_that_is_connected_later_is_there_without_a_restart(port):
 def test_never_while_something_is_being_recorded(port):
     port.watch(lambda: None)
     time.sleep(0.1)
-    s = audio.DeviceSource("Webcam")
+    s = audio.DeviceSource(["Webcam"])
     port.there = [*port.there, "Headset"]
     time.sleep(0.2)
     assert port.starts == 1 and port.open and not microphones.renew()
@@ -244,20 +244,54 @@ def test_a_recording_that_begins_just_then_waits_for_it(port, monkeypatch):
     t = threading.Thread(target=microphones.renew)
     t.start()
     time.sleep(0.05)
-    s = audio.DeviceSource("")
+    s = audio.DeviceSource([])
     assert s.name == "Headset"
     s.close()
     t.join()
 
 
+def test_the_first_one_that_is_wanted_and_there(port, monkeypatch):
+    monkeypatch.setattr(microphones, "_now", None)
+    port.watch(lambda: None)
+    wanted = ["Headset", "Webcam"]
+    assert microphones.pick(wanted) == "Webcam"
+    s = audio.DeviceSource(wanted)
+    assert (s.name, s.mic) == ("Webcam", "Webcam")
+    s.close()
+    port.there = [*port.there, "Headset"]
+    assert eventually(lambda: microphones.pick(wanted) == "Headset")
+    port.there = ["Built-in"]
+    s = audio.DeviceSource(wanted)  # both have just gone
+    assert (s.name, s.mic) == ("Built-in", "")
+    s.close()
+
+
+def test_one_that_is_pulled_out_in_the_middle(port, monkeypatch):
+    """PortAudio just sends nothing more, and finds the others only when it's started again."""
+    monkeypatch.setattr(audio, "_GONE_S", 0.1)
+    port.there, told = ["Built-in", "Headset", "Webcam"], []
+    microphones.renew()
+    source = audio.Later(lambda: audio.DeviceSource(["Headset", "Webcam"]), lambda s: told.append((s.name, s.mic)))
+    source._begin()
+    source._source._q.put(b"1" * audio.CHUNK)
+    assert source.read() == b"1" * audio.CHUNK
+    port.there = ["Built-in", "Webcam"]
+    begin = source._begin
+    monkeypatch.setattr(source, "_begin", lambda: (begin(), source._source._q.put(b"2" * audio.CHUNK)))
+    assert source.read() == b"2" * audio.CHUNK and told == [("Webcam", "Webcam")] and [s.name for s in port.open] == ["Webcam"]
+    source.stop()
+    source.close()
+    assert not port.open and not microphones._open
+
+
 def test_a_microphone_that_has_just_gone(port):
     port.there = ["Built-in"]
-    s = audio.DeviceSource("Webcam")  # before anybody has noticed
+    s = audio.DeviceSource(["Webcam"])  # before anybody has noticed
     assert s.name == "Built-in"
     s.close()
     port.there = []
     with pytest.raises(RuntimeError):
-        audio.DeviceSource("")
+        audio.DeviceSource([])
     assert not microphones._open
 
 
@@ -265,7 +299,7 @@ def test_a_microphone_that_has_just_gone(port):
 def test_every_microphone_is_closed_once(port, late):
     """A headset can take longer to open than anybody waits for it. For as long as one counts as open, no other is found."""
     ready, got = threading.Event(), []
-    source = audio.Later(lambda: ready.wait(2) and audio.DeviceSource(""))
+    source = audio.Later(lambda: ready.wait(2) and audio.DeviceSource([]))
     reader = threading.Thread(target=lambda: got.append(source.read()))
     reader.start()
     if not late:
@@ -293,13 +327,13 @@ def test_names_that_windows_cuts_off(port, monkeypatch):
     found = microphones.found()
     assert [m["label"] for m in found[1:]] == long
     assert [m["value"] for m in found[1:]] == long, "two that begin the same can only be told apart by the whole name"
-    s = audio.DeviceSource(long[1])
+    s = audio.DeviceSource([long[1]])
     assert (s._stream.device, s.name) == (1, long[1])
     s.close()
     port.there = long[1:]
     microphones.renew()
     assert microphones.found()[1] == {"value": "Headset Microphone (Jabra Evolv", "label": long[1]}, "what older versions remembered still fits"
-    assert audio.DeviceSource("Headset Microphone (Jabra Evolv").name == long[1]
+    assert audio.DeviceSource(["Headset Microphone (Jabra Evolv"]).name == long[1]
     assert len(asked) == 2, "Windows is only asked again when something has changed"
 
 
