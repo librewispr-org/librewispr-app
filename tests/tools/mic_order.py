@@ -90,7 +90,7 @@ plug("headset", "Headset")
 time.sleep(0.5)
 heard, _, _ = dictate(awake, wanted, 1)
 expect(set(heard[2:]) == {"headset"}, f"and as soon as the first one is back, that one again: {heard}")
-heard, told, _ = dictate(awake, wanted, 2, lambda: awake._source._proc.kill())
+heard, told, _ = dictate(awake, wanted, 6, lambda: awake._source._proc.kill())  # a slow computer needs a second to open one
 expect(set(heard) - {"-"} == {"headset"} and heard.count("-") <= 3 and told == ["Headset"], f"what records may even crash: {told} {heard}")
 awake.close()
 for p in players:

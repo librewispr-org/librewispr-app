@@ -105,15 +105,21 @@ def test_one_link_is_enough(server, tmp_path):
     assert server.seen == ["speech", "speech", "text-edit-2b", "qwen3.5-9b", "qwen3.5-9b"], "the one that can only tidy up is never asked to write"
 
 
-def test_only_the_server_that_the_link_is_from(server, client):
+@pytest.mark.parametrize("model_here", [False, True])
+def test_only_the_server_that_the_link_is_from(server, client, monkeypatch, model_here):
+    monkeypatch.setattr(localstt, "installed", lambda m: model_here)
+    monkeypatch.setattr(client.local, "transcribe", lambda *a, **k: "heard here")
     other = Fake("voice-other.pem")
     try:
         with pytest.raises(voice.Trouble, match="isn't the server"):
             voice.meet(server.link.replace(quote(server.at, safe=""), quote(other.at, safe="")))
         assert not other.seen
         client.config.update({"stt_url": other.at + "/v1", "server_certs": {other.at: client.config["server_certs"][server.at]}})  # somebody has taken its address
-        with pytest.raises(ServerError, match="Can't reach"):
-            client.transcribe(PCM)
+        if model_here:
+            assert client.transcribe(PCM) == "heard here"
+        else:
+            with pytest.raises(ServerError, match="Can't reach"):
+                client.transcribe(PCM)
         assert not other.seen, "it never got the key, nor any sound"
     finally:
         other.stop()
