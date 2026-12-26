@@ -160,7 +160,7 @@ def _vulkan() -> list[dict]:
 # --- how long the models take ---------------------------------------------------------------------------
 
 # ms for the sample on the laptop in docs/models.md: with its graphics chip, and with its processor. Only for guessing how much faster a model would be that isn't here yet.
-USUAL = {"cohere-2b": (470, 3600), "cohere-nano": (200, 710), "cohere": (0, 450), "parakeet-en": (0, 330), "ribbon": (0, 320), "parakeet-v3": (0, 330), "parakeet-small": (0, 120),
+USUAL = {"cohere-2b": (290, 3600), "cohere-nano": (110, 710), "cohere": (0, 450), "parakeet-en": (0, 330), "ribbon": (0, 320), "parakeet-v3": (0, 330), "parakeet-small": (0, 120),
          "text-edit-2b": (790, 2570), "text-edit-0.8b": (450, 1080)}
 
 

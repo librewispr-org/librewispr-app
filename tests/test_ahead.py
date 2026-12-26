@@ -623,7 +623,7 @@ def test_nobody_waits_for_the_large_one_once_the_key_is_up(pair):
 
 def test_the_large_one_may_finish_if_it_is_nearly_done(pair, monkeypatch):
     monkeypatch.setattr(engine, "GRACE_S", 0.3)  # so that it may also wake up late
-    pair.ears.pace.sample_ms = 290  # that makes half a second for twelve, as it takes here
+    pair.ears.pace.sample_ms = 177  # that makes half a second for twelve, as it takes here
     pair.feed(sound(12))
     assert until(lambda: ("large", 12) in pair.heard)
     time.sleep(0.4)
@@ -725,7 +725,7 @@ def test_how_quick_it_is_right_now(monkeypatch):
     now = [100.0]
     monkeypatch.setattr(localstt.time, "monotonic", lambda: now[0])
     p = localstt.Pace()
-    p.sample_ms = 400
+    p.sample_ms = 245
     assert 0.35 < p.expects(6) < 0.45 and p.expects(2) < p.expects(5)
     for _ in range(5):
         p.took(6, 1.2)

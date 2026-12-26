@@ -312,6 +312,9 @@ def test_it_measures_once_after_a_download_and_after_an_update_and_keeps_it(hub,
     b.look()
     hub.settle(b)
     assert hub.timed[2:] == ["cohere", "text-edit-2b"], "once more with a new version"
+    for told in b._kept["models"].values():
+        told["version"] = "99.0"
+    assert b._due() == ["cohere", "text-edit-2b"], "and once more if it was timed in another way, before the words were guessed"
     monkeypatch.setattr(best, "this_computer", lambda: "another one")
     assert hub.fresh().times == {} and locallm.ON_PROCESSOR == set(), "settings that were taken along"
 
@@ -370,7 +373,7 @@ def test_the_large_one_alone_is_offered_the_quick_one(hub):
     hub.here.clear()
     hub.here.add("cohere-2b")
     hub.config.data["stt_local"] = "cohere-2b"
-    hub.config.data["measured"] = {"computer": best.this_computer(), "models": {"cohere-2b": {"ms": 1900, "processor": False, "version": best.__version__}}}
+    hub.config.data["measured"] = {"computer": best.this_computer(), "models": {"cohere-2b": {"ms": 1900, "processor": False, "version": best.by()}}}
     b = hub.fresh()
     assert b.tip() == ("cohere-nano", "Dictation takes about 1.9 seconds here", "Cohere Nano makes it faster.")
     card = b.card
@@ -385,7 +388,7 @@ def test_a_slow_large_model_leaves_the_last_words_to_the_quick_one(hub):
     hub.here.update(("cohere-2b", "cohere-nano"))
     hub.config.data["stt_local"] = "cohere-2b"
     for ms, up_to, waits in ((450, 8, 450), (1400, 3, 210)):
-        hub.config.data["measured"] = {"computer": best.this_computer(), "models": {m: {"ms": t, "processor": False, "version": best.__version__} for m, t in (("cohere-2b", ms), ("cohere-nano", 210))}}
+        hub.config.data["measured"] = {"computer": best.this_computer(), "models": {m: {"ms": t, "processor": False, "version": best.by()} for m, t in (("cohere-2b", ms), ("cohere-nano", 210))}}
         b = hub.fresh()
         assert hub.client.short_s == up_to and localstt.wait("cohere-2b", b.times) == waits and b.tip()[0] == ""
 

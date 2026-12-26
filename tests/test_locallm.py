@@ -49,6 +49,7 @@ def test_the_engine_may_not_fill_the_memory_with_earlier_prompts(tmp_path, monke
         locallm.LocalServer()._launch(name)
         assert int(started[-1][started[-1].index("--cache-ram") + 1]) <= 512
         assert "--sleep-idle-seconds" not in started[-1], "the engine would fall asleep by a clock of its own, and somebody would wait until it's awake"
+        assert ("ngram-cache" in started[-1]) == (name not in locallm.NOTES_MODELS), "what comes again is guessed: words in a clean-up, and in a dictation that was listened to in a pause"
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="uses a script as the server")
