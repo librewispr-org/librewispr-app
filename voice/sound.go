@@ -18,7 +18,10 @@ import (
 
 const rate = 16000 // samples a second, as the speech models want them
 
-var errSound = errors.New("this isn't a recording that can be read")
+var (
+	errSound = errors.New("this isn't a recording that can be read")
+	errLong  = errors.New("the engine can't read it in one piece")
+)
 
 // decode reads a recording: WAV by itself, and nearly everything else with ffmpeg if that is there. It gives nil for one that only the engine can read.
 func decode(ctx context.Context, raw []byte) ([]int16, error) {

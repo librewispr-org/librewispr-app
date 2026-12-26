@@ -261,6 +261,9 @@ func (s *Server) hear(w http.ResponseWriter, r *http.Request) error {
 		return &Refusal{400, fmt.Sprintf("%s doesn't know the language %q. It knows %s", model.model.label, language, strings.Join(known, ", "))}
 	}
 	parts, err := transcribe(r.Context(), model, sound, language)
+	if errors.Is(err, errLong) {
+		return &Refusal{400, "Without ffmpeg on the server, MP3 and FLAC are only read up to half a minute. Install ffmpeg there, or send WAV"}
+	}
 	if errors.Is(err, errSound) {
 		return &Refusal{400, "This recording can't be read. Send WAV, MP3 or FLAC, or install ffmpeg on the server for other formats"}
 	}
@@ -300,6 +303,9 @@ func transcribe(ctx context.Context, model *Runner, sound []byte, language strin
 	}
 	if pcm == nil { // only the engine can read it
 		t, err := one(ctx, model, sound, language)
+		if err != nil && ctx.Err() == nil && model.ready() { // it's still there, so it was the recording
+			return nil, errLong
+		}
 		return []part{{Text: t}}, err
 	}
 	out, at := []part{}, 0

@@ -86,7 +86,7 @@ Anything that has a field for an "OpenAI-compatible" address can use it, such as
 curl http://192.168.1.20:8645/v1/audio/transcriptions -H "Authorization: Bearer KEY" -F file=@meeting.wav
 ```
 
-It reads WAV, MP3 and FLAC, and nearly everything else if `ffmpeg` is installed on the server.
+It reads recordings of nearly any kind and length. Without Docker, that needs `ffmpeg` on the server. Otherwise it reads WAV, and MP3 and FLAC up to half a minute.
 
 ## Update and remove
 

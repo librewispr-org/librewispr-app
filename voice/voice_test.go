@@ -78,6 +78,7 @@ func standIn(how string, args []string) {
 			fmt.Fprintf(w, "data: %d bytes for %s\n\n", len(raw), after("--alias"))
 			return
 		}
+		says := says
 		f, _, err := r.FormFile("file")
 		if err != nil {
 			w.WriteHeader(400)
@@ -85,6 +86,10 @@ func standIn(how string, args []string) {
 		}
 		raw, _ := io.ReadAll(f)
 		pcm, _ := wav(raw)
+		if len(raw) > 100_000 && bytes.HasPrefix(raw, []byte("ID3")) { // too long for one piece
+			w.WriteHeader(400)
+			return
+		}
 		if len(pcm) == rate/2 { // half a second of sound: the sign to fall over
 			os.Exit(3)
 		}
@@ -349,6 +354,7 @@ func TestTheNextEngineTakesOver(t *testing.T) {
 
 func TestWhatItAnswers(t *testing.T) {
 	quick(t)
+	t.Setenv("PATH", "/nonexistent") // no ffmpeg
 	h := house(t, map[string]string{"vulkan": "good"})
 	if err := h.prepare("--writer", "none"); err != nil {
 		t.Fatal(err)
@@ -365,6 +371,7 @@ func TestWhatItAnswers(t *testing.T) {
 		{[]string{"stream", "true"}, sample, 200, `"type":"transcript.text.done"`}, {[]string{"response_format", "srt"}, sample, 400, "response_format"},
 		{[]string{"language", "sv"}, sample, 400, "doesn't know the language"}, {nil, nil, 400, "field named file"}, {nil, []byte("no sound at all"), 400, "can't be read"},
 		{nil, asWav(make([]int16, 60*rate)), 200, "seconds 1"}, // in pieces
+		{nil, []byte("ID3 short"), 200, "Could you"}, {nil, append([]byte("ID3 long"), make([]byte, 200_000)...), 400, "Without ffmpeg"},
 	} {
 		if code, got := h.hear(c.sound, c.fields...); code != c.code || !strings.Contains(got, c.has) {
 			t.Errorf("%v: %d %s", c.fields, code, got)
