@@ -143,7 +143,8 @@ type accountRow struct {
 }
 
 func (s *Store) accounts() (rows []accountRow, err error) {
-	r, err := s.read.Query("SELECT id, size, (SELECT COUNT(*) FROM items WHERE account=a.id), (SELECT COUNT(*) FROM devices WHERE account=a.id AND active) - 1 FROM accounts a ORDER BY id")
+	r, err := s.read.Query("SELECT id, size + (SELECT COALESCE(SUM(octet_length(page)), 0) FROM pages WHERE account=a.id) + COALESCE((SELECT octet_length(list) FROM inventories WHERE account=a.id), 0)," +
+		" (SELECT COUNT(*) FROM items WHERE account=a.id), (SELECT COUNT(*) FROM devices WHERE account=a.id AND active) - 1 FROM accounts a ORDER BY id")
 	if err != nil {
 		return nil, err
 	}

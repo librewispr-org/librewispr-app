@@ -7,11 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/net/idna"
 )
 
 var version = "dev" // set when it is built
@@ -35,7 +38,8 @@ const usage = `usage: librewispr-server [command] [settings]
 Settings, each also as an environment variable:
   --domain NAME        LIBREWISPR_DOMAIN        sync.example.com: get a certificate for this name and speak HTTPS, on ports 80 and 443.
                                                 The certificate comes from Let's Encrypt. Using this means that you accept their terms
-  --url ADDRESS        LIBREWISPR_URL           https://sync.example.com: something in front of this server takes care of HTTPS
+  --url ADDRESS        LIBREWISPR_URL           https://sync.example.com: something in front of this server takes care of HTTPS. If devices use several
+                                                addresses, all of them, with commas between them
   --listen ADDRESS     LIBREWISPR_LISTEN        where to listen without --domain (:8000)
   --data FOLDER        LIBREWISPR_DATA          where to keep everything
   --account-mb N       LIBREWISPR_ACCOUNT_MB    the most that one account may store (500)
@@ -44,6 +48,7 @@ Settings, each also as an environment variable:
 
 type Settings struct {
 	domain, url, listen, data string
+	names                     []string // that devices may use. Only with --domain, or with an --url that has HTTPS
 	accountMB                 int64
 	log, proxied, unlimited   bool
 	days                      float64
@@ -114,13 +119,32 @@ func read(args []string) (*Settings, error) {
 		if s.url != "" && strings.TrimSuffix(s.url, "/") != "https://"+name {
 			return nil, errors.New("use --domain or --url, not both: with --url, something else takes care of HTTPS")
 		}
-		s.domain, s.url = name, "https://"+name
-	} else if s.url != "" {
-		if !strings.HasPrefix(s.url, "https://") && !strings.HasPrefix(s.url, "http://") {
-			s.url = "https://" + s.url
+		if ascii, err := idna.Lookup.ToASCII(name); err == nil {
+			name = ascii
 		}
-		s.url = strings.TrimRight(s.url, "/")
-		s.proxied = s.proxied || strings.HasPrefix(s.url, "https://")
+		s.domain, s.url, s.names = name, "https://"+name, []string{name}
+	} else if s.url != "" {
+		for i, one := range strings.Split(s.url, ",") { // the first is the one for links
+			one = strings.TrimRight(strings.TrimSpace(one), "/")
+			if !strings.HasPrefix(one, "https://") && !strings.HasPrefix(one, "http://") {
+				one = "https://" + one
+			}
+			at, err := url.Parse(one)
+			if err != nil || at.Hostname() == "" {
+				return nil, fmt.Errorf("--url is an address such as https://sync.example.com, and not %q", one)
+			}
+			name, err := idna.Lookup.ToASCII(at.Hostname()) // as it goes over the line
+			if err != nil {
+				name = strings.ToLower(at.Hostname())
+			}
+			s.names = append(s.names, name)
+			if i == 0 {
+				s.url = one
+			}
+		}
+		if s.proxied = s.proxied || strings.HasPrefix(s.url, "https://"); !strings.HasPrefix(s.url, "https://") && len(s.names) == 1 {
+			s.names = nil // an address in the house: there may well be others
+		}
 	}
 	s.told = s.url != "" || s.listen != ""
 	s.listen = orElse(s.listen, ":8000")

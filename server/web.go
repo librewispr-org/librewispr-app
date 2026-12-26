@@ -31,17 +31,18 @@ import (
 //go:embed welcome.html
 var welcomePage string
 
-func welcome(w http.ResponseWriter) {
-	h := w.Header()
+// pageFor is what a browser gets.
+func pageFor(h http.Header) []byte {
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "no-referrer")
-	io.WriteString(w, strings.NewReplacer("{version}", version, "{source}", source).Replace(welcomePage))
+	return []byte(strings.NewReplacer("{version}", version, "{source}", source).Replace(welcomePage))
 }
 
 func web(handler http.Handler) *http.Server {
-	return &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 75 * time.Second, WriteTimeout: 10 * time.Minute, MaxHeaderBytes: 16_000,
+	return &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 20 * time.Second, // from the first byte. Members get more, see steady
+		MaxHeaderBytes: 16_000, TLSNextProto: map[string]func(*http.Server, *tls.Conn, http.Handler){}, // one request at a time on each connection, so that connections can be counted
 		ErrorLog: log.New(io.Discard, "", 0)} // what it writes can hold addresses
 }
 
@@ -65,11 +66,7 @@ func (s *Settings) serve() error {
 		if err != nil {
 			return err
 		}
-		own := 60
-		if s.proxied {
-			own = 0 // everybody comes from the proxy
-		}
-		doors = append(doors, newDoor(l, 500, own))
+		doors = append(doors, newDoor(l, 1000, 40, s.proxied))
 	}
 	if err := s.settle(); err != nil {
 		return err
@@ -87,7 +84,7 @@ func (s *Settings) serve() error {
 		return err
 	}
 	defer store.close()
-	app := newServer(store, s.accountMB, s.log, s.proxied, s.unlimited)
+	app := newServer(store, s.accountMB, s.log, s.proxied, s.unlimited, s.names)
 	if s.domain == "" {
 		host, _, _ := net.SplitHostPort(s.listen)
 		s.listen = net.JoinHostPort(host, port(doors[0].Addr()))
@@ -108,6 +105,7 @@ func (s *Settings) serve() error {
 		}
 		servers[0].TLSConfig = certs.TLSConfig()
 		servers[0].TLSConfig.MinVersion = tls.VersionTLS12
+		servers[0].TLSConfig.NextProtos = []string{"http/1.1", acme.ALPNProto}
 		servers = append(servers, web(certs.HTTPHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/health" {
 				app.ServeHTTP(w, r)
@@ -247,7 +245,6 @@ func (s *Settings) addresses() Addresses {
 		main = netip.MustParseAddrPort(c.LocalAddr().String()).Addr().String()
 		c.Close()
 	}
-	tailscale := netip.MustParsePrefix("100.64.0.0/10")
 	all, _ := net.InterfaceAddrs()
 	home, tail := "", ""
 	for _, i := range all {

@@ -5,7 +5,10 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"encoding/json"
 	"net"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 )
@@ -48,7 +51,7 @@ func TestLoginsOfOneDeviceDontPileUp(t *testing.T) {
 }
 
 func TestShare(t *testing.T) {
-	s, no := newShare(5), 0
+	s, no := newShare(5, 5), 0
 	for range 8 {
 		if s.take("a") != nil {
 			no++
@@ -60,6 +63,79 @@ func TestShare(t *testing.T) {
 	s.left["a"].at = time.Now().Add(-time.Minute)
 	if s.take("a") != nil {
 		t.Error("a minute later it goes on")
+	}
+	for range 10 {
+		s.take("a")
+	}
+	if s.give("a", 1); s.take("a") != nil || s.take("a") == nil {
+		t.Error("one more, and not two")
+	}
+	rare := newShare(2, 1.0/60)
+	rare.take("a")
+	rare.take("a")
+	rare.left["a"].at = time.Now().Add(-59 * time.Minute)
+	if rare.take("a") == nil {
+		t.Error("it's only once in an hour")
+	}
+}
+
+func TestCountingBeforeUnpacking(t *testing.T) {
+	for in, n := range map[string]int{`[]`: 0, ` [ ] `: 0, `{}`: 0, `[{}]`: 1, `[[]]`: 1, `[""]`: 1, `[1]`: 1, `[1,2,3]`: 3, `[{"a":[1,2,3],"b":"]"},{}]`: 2, `["a,b","c\",,d"]`: 2, `["\\","\\\"",3]`: 3, `{"a":1,"b":{"c":1,"d":2}}`: 2,
+		"[\n1 ,\t2 ]": 2} {
+		if !json.Valid([]byte(in)) {
+			t.Fatal(in)
+		}
+		if !few([]byte(in), n) || n > 0 && few([]byte(in), n-1) {
+			t.Errorf("%s has %d", in, n)
+		}
+	}
+	var c changes
+	if err := json.Unmarshal([]byte("["+strings.Repeat("{},", atOnce)+"{}]"), &c); err == nil || len(c) > 0 {
+		t.Error("one too many, and something was made of it")
+	}
+	if err := json.Unmarshal([]byte("["+strings.Repeat("{},", atOnce-1)+"{}]"), &c); err != nil || len(c) != atOnce {
+		t.Error("as many as are allowed", err)
+	}
+}
+
+func TestTheMemoryIsSharedOut(t *testing.T) {
+	b := newBudget()
+	if b.take("ann", "ann's laptop", budgetDevice) != nil || b.take("ann", "ann's phone", budgetAccount-budgetDevice) != nil || b.take("bob", "bob's laptop", budgetAll-budgetAccount) != nil {
+		t.Fatal("there is room for all of them")
+	}
+	got := make(chan error, 1)
+	go func() { got <- b.take("bob", "bob's laptop", 1<<20) }()
+	select {
+	case <-got:
+		t.Fatal("there is no more")
+	case <-time.After(50 * time.Millisecond):
+	}
+	b.give("ann", "ann's laptop", budgetDevice)
+	if <-got != nil {
+		t.Error("as soon as there is room, it goes on")
+	}
+	b.give("ann", "ann's phone", budgetAccount-budgetDevice)
+	b.give("bob", "bob's laptop", budgetAll-budgetAccount)
+	b.give("bob", "bob's laptop", 1<<20)
+	if b.free != budgetAll || len(b.of) != 0 {
+		t.Error("it's all back", b.free, b.of)
+	}
+}
+
+func TestWhoIsBehindAProxy(t *testing.T) {
+	s := &Server{proxied: true}
+	for _, x := range []struct{ peer, passed, want string }{{"127.0.0.1:5", "203.0.113.9", "203.0.113.9"}, {"172.17.0.1:5", "6.6.6.6, 203.0.113.9", "203.0.113.9"}, {"100.64.0.3:5", "203.0.113.9", "203.0.113.9"},
+		{"127.0.0.1:5", "", "127.0.0.1"}, {"198.51.100.7:5", "203.0.113.9", "198.51.100.7"}} { // the last isn't a proxy of ours, and could write there what it likes
+		r := &http.Request{RemoteAddr: x.peer, Header: http.Header{}}
+		if x.passed != "" {
+			r.Header.Set("X-Forwarded-For", x.passed)
+		}
+		if got := s.caller(r); got != x.want {
+			t.Error(x, "counts for", got)
+		}
+	}
+	if (&Server{}).caller(&http.Request{RemoteAddr: "127.0.0.1:5", Header: http.Header{"X-Forwarded-For": {"203.0.113.9"}}}) != "127.0.0.1" {
+		t.Error("without a proxy, that line says nothing")
 	}
 }
 
@@ -76,7 +152,7 @@ func TestNobodyHoldsAllConnections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := newDoor(l, 100, 2)
+	d := newDoor(l, 100, 2, false)
 	defer d.Close()
 	in := make(chan net.Conn, 10)
 	go func() {
