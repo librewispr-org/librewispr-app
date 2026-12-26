@@ -127,6 +127,25 @@ def test_a_quiet_last_word_is_not_lost_in_the_room(room):
     assert not r.said_all
 
 
+@pytest.mark.parametrize("room", [60, 150])
+@pytest.mark.parametrize("before", [((TALK, 0.2), (0, 0.3)), ((TALK, 1), (0, 0.06))])
+def test_digital_silence_is_no_quiet_room(before, room):
+    """Some microphones begin with a click and then nothing, and a busy computer loses a block of sound now and then. After that, the room itself counted as somebody who never
+    stops talking: no pause was found in the whole dictation, and all of it was heard after the key had gone up."""
+    tape = Tape((room, 0.2), *before, *((TALK, 0.24), (room, 0.06)) * 5, (TALK, 0.1), (room, 0.24))
+    looks = []
+    r = audio.Recorder(tape, lambda pcm: None, lambda b: None, lambda why: None, on_look=lambda pcm: looks.append(len(pcm) / 2 / RATE), soon="long")
+    r._run()
+    assert r.said_all and r.over and looks and looks[-1] > len(tape.pcm) / 2 / RATE - 0.24
+
+
+def test_a_microphone_that_is_silent_between_the_words_misses_none():
+    word, gap = (TALK, 0.3), (0, 0.3)
+    r, looks, _ = record(word, gap, word, gap, (40, 0.1), gap, soon="long")
+    assert r.said_all and len(looks) == 3 and looks[-1] > 1.6, "also a very quiet one"
+    assert not record(word, gap, word, gap, (40, 0.1), (0, 0.04), soon="long")[0].said_all
+
+
 def test_no_word_after_a_look_is_missed():
     assert record((TALK, 1), (HUSH, 0.4), (CLICK, 0.03), (HUSH, 0.2))[0].said_all, "a key that clicks is no word"
     assert not record((TALK, 1), (HUSH, 0.4), (TALK, 0.15))[0].said_all, "a short word at the very end"
