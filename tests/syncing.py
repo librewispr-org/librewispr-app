@@ -1,8 +1,9 @@
 """For the tests of sync: the real server as a program of its own, and devices that each have their own folder."""
 from __future__ import annotations
 
-import atexit
 import functools
+import getpass
+import hashlib
 import json
 import os
 import re
@@ -35,13 +36,27 @@ def program() -> str:
     if not (go := shutil.which("go")):
         why = "The sync server is written in Go, and Go isn't here: https://go.dev/dl"
         pytest.fail(why) if os.environ.get("CI") else pytest.skip(why)
-    folder = Path(tempfile.mkdtemp(prefix="server-", dir=os.environ.get("SOTTO_TESTS_IN")))
-    file = folder / ("librewispr-server.exe" if sys.platform == "win32" else "librewispr-server")
+    source = hashlib.sha256(b"".join(f.name.encode() + f.read_bytes() for f in sorted((HERE / "server").iterdir()) if f.suffix in (".go", ".mod", ".sum", ".html"))).hexdigest()[:16]
+    folder = Path(os.environ.get("SOTTO_TESTS_IN") or tempfile.gettempdir()) / f"librewispr-server-{getpass.getuser()}"  # one for all that run at the same time, and for the next time
+    folder.mkdir(mode=0o700, exist_ok=True)
+    if sys.platform != "win32" and (folder.stat().st_uid != os.getuid() or folder.stat().st_mode & 0o077):
+        pytest.fail(f"{folder} isn't ours")
+    end = ".exe" * (sys.platform == "win32")
+    file, new = folder / f"{source}{end}", folder / f"{source}-{os.getpid()}{end}"
+    if file.exists():
+        return str(file)
+    for old in folder.iterdir():
+        if time.time() - old.stat().st_mtime > 86400:
+            old.unlink(missing_ok=True)
     env = {k: v for k, v in os.environ.items() if not k.startswith("XDG_")} | {"CGO_ENABLED": "0"}
     if sys.platform != "win32":  # the tests have a home of their own, and what Go has built before is in the real one
         import pwd
         env["HOME"] = pwd.getpwuid(os.getuid()).pw_dir
-    subprocess.run([go, "build", "-o", str(file), "."], cwd=HERE / "server", env=env, check=True)
+    subprocess.run([go, "build", "-o", str(new), "."], cwd=HERE / "server", env=env, check=True)
+    try:
+        new.replace(file)
+    except PermissionError:  # on Windows, when another one was quicker and is using it
+        new.unlink()
     return str(file)
 
 
@@ -53,11 +68,11 @@ class RealServer:
         self.start()
 
     def env(self) -> dict:
-        return {**os.environ, "LIBREWISPR_DATA": str(self.folder), "LIBREWISPR_LISTEN": f"127.0.0.1:{self.port}", **self.settings}
+        return {**os.environ, "LIBREWISPR_DATA": str(self.folder), "LIBREWISPR_LISTEN": f"127.0.0.1:{self.port}", "LIBREWISPR_TEST_STDIN": "1", **self.settings}
 
     def start(self) -> None:
         self.log = open(self.folder.with_suffix(".log"), "ab+")
-        self.proc = subprocess.Popen([program()], env=self.env(), stdout=subprocess.PIPE, stderr=self.log)
+        self.proc = subprocess.Popen([program()], env=self.env(), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log)  # it ends when this end is closed, so none is left when a test breaks off
         self.port = int(re.search(rb"port (\d+)", self.proc.stdout.readline())[1])
         self.url = f"http://127.0.0.1:{self.port}"
         self.running.append(self)
@@ -67,6 +82,7 @@ class RealServer:
             self.running.remove(self)
         self.proc.terminate()
         self.proc.wait(10)
+        self.proc.stdin.close()
         self.proc.stdout.close()
         self.log.close()
 
@@ -180,7 +196,6 @@ sys.modules["sotto_server"] = type("SottoServer", (), {"store": Tables})
 
 
 _direct: list[RealServer] = []
-atexit.register(lambda: [s.stop() for s in _direct])
 
 
 def directly(server, folder: Path):

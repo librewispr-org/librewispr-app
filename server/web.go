@@ -130,6 +130,12 @@ func (s *Settings) serve() error {
 
 	stop, done := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer done()
+	if os.Getenv("LIBREWISPR_TEST_STDIN") != "" { // the tests: it ends with whoever has started it
+		go func() {
+			io.Copy(io.Discard, os.Stdin)
+			done()
+		}()
+	}
 	clean := time.NewTicker(5 * time.Minute)
 	defer clean.Stop()
 	for {
