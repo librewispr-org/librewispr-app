@@ -191,7 +191,7 @@ The host name is the one in the `Host` header of the request, in lower case, wit
 
 ## Requests
 
-JSON in both directions. A `POST` always has an object as its body, if only `{}`. A request may have 9 MB. Only `POST /v1/pages` may have 40 MB, because the inventory comes along: that's enough for 500,000 things. All others than `/v1/items` and `/v1/pages` may have 160 KB. Everything except the first three needs `Authorization: Bearer <token>`. A refusal has another status than 200 and `{"error": …}`.
+JSON in both directions. A `POST` always has an object as its body, if only `{}`. A request may have 9 MB. Only `POST /v1/pages` may have 40 MB, because the inventory comes along: that's enough for 500,000 things. A new account may have 160 KB, and everything else 60 KB. Everything except the first three needs `Authorization: Bearer <token>`. A refusal has another status than 200 and `{"error": …}`.
 
 The server works on 8 requests of one account at a time, and on 2 of them with a whole inventory. It also counts requests per minute, by account or by network address, where all addresses of one IPv6 network (`/64`) count as one. Beyond that it answers 429 with `slow down`. An app then tries again later, by itself.
 
@@ -202,7 +202,7 @@ The server works on 8 requests of one account at a time, and on 2 of them with a
 | `POST /v1/login` | `device`, `challenge`, `sig`, `account` (if it's known) | `token`, `account` |
 | `GET /v1/items?after=N` | | `items` (`id`, `version`, `epoch`, `seq`, `envelope`) in order of `seq`, at most 500, `more` (true: ask again after the last one), and how things stand: `seq`, `page`, `receipts` |
 | `POST /v1/items` | `items` (`id`, `version`, `over`, `epoch`, `envelope`), at most 500, with at most 2,100,000 bytes in an envelope. `over` is the version it replaces, 0 for none | `done` (`id`, `seq`), `behind` (`id`, `version`: what the server has instead), `seq` |
-| `GET /v1/pages?after=N` | | `pages`, at most 200, and the number of the newest: `page` |
+| `GET /v1/pages?after=N` | | `pages`, at most 200 and often fewer, and the number of the newest: `page`. Ask again after the last one until you have that one |
 | `POST /v1/pages` | `page`, `list` (the inventory), `seq` (has to be the newest that the server has, or it answers `changed`). `list` is null if you don't have it, as when you put back a page that isn't the newest | |
 | `GET /v1/inventory` | | `page`, `list`: of the newest page. 0 and empty if the server has no list for it |
 | `POST /v1/receipt` | `body`, `sig` | |
@@ -212,7 +212,11 @@ The server works on 8 requests of one account at a time, and on 2 of them with a
 
 Deleting the account needs no signature of its own, only the login. A signature wouldn't help: a stolen device that is still on the list could make it too, and could do as much harm by removing everybody else. What is on the devices stays in any case.
 
-`error` is one of: `log in` (get a new token), `unknown` or `removed` (this device), `signature` (with the host name that the server compared, as `host`), `invitation`, `changed` (someone else wrote a page, so look again), `page` (the epoch isn't the current one), `full` (with the limit for each account in MB, as `mb`), `too big`, `room`, `taken`, `slow down`, `busy`, `not understood`, `server trouble`.
+`error` is one of: `log in` (get a new token), `unknown` or `removed` (this device), `signature` (with the host name that the server compared, as `host`), `invitation`, `changed` (someone else wrote a page, so look again), `page` (the epoch isn't the current one), `full` (with the limit for each account in MB, as `mb`, see below), `too big`, `room`, `taken`, `slow down`, `busy`, `not understood`, `server trouble`.
+
+**`full` can also be the answer to a page.** The register has a limit of its own, so that nobody can fill the server with pages. A page that takes a device away is always accepted. Others still go through a few times when the limit is reached, and after that once an hour. If a new phrase is refused, the old one goes on working, and the app says so.
+
+**`signature` also comes when the server knows its own name, and the device used another one.** `host` is then the name that the device used.
 
 **`removed` and `unknown` are only the server's word.** Nothing signed comes with them, so a server that lies can stop a device from syncing, which it could anyway. An app must not delete anything because of them. If it offers to take away what came from the other devices, it asks first. The desktop app leaves everything where it is.
 

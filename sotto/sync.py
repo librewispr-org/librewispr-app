@@ -466,13 +466,17 @@ class Sync:
 
     def _turn_pages(self) -> None:
         """Reads the pages that others have added."""
-        got = self._in(lambda: self.server.call("GET", "/v1/pages", after=self.page.n)).get("pages")
-        for wire in got if isinstance(got, list) else []:
-            page = sealed.read_page(wire)
-            self._check(page, self.page, self.pages[:-1])
-            if self.me.sign not in page.devices:
-                raise Trouble(SAYS["removed"], "removed")
-            self._add_page(page, sealed.content_keys(page, self.me), tell=True)
+        while True:  # they may come in several pieces
+            answer = self._in(lambda: self.server.call("GET", "/v1/pages", after=self.page.n))
+            got, newest = answer.get("pages"), answer.get("page")
+            for wire in got if isinstance(got, list) else []:
+                page = sealed.read_page(wire)
+                self._check(page, self.page, self.pages[:-1])
+                if self.me.sign not in page.devices:
+                    raise Trouble(SAYS["removed"], "removed")
+                self._add_page(page, sealed.content_keys(page, self.me), tell=True)
+            if not got or type(newest) is not int or self.page.n >= newest:
+                break
         self._fetch_list()
 
     def _same_register(self) -> bool:
@@ -639,6 +643,10 @@ class Sync:
         try:
             self._write_page(change, rotate=True, new_ways=(phrase,))
         except Trouble as e:
+            if e.why in ("full", "busy", "slow down") and phrase.sign not in self.page.ways:  # a clear no. Otherwise it may be there from an earlier try
+                self.data.pop("phrase", None)
+                self._save()
+                raise Trouble(f"{e}. Your recovery phrase stays as it was: the old one works, and the new one doesn't", e.why) from None
             if e.why != "offline" or "phrase" not in self.data:
                 raise
             raise Trouble("The server didn't answer. Keep both recovery phrases, the old one and the new one, until LibreWispr tells you which of them works", e.why) from None

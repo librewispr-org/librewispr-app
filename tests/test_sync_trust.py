@@ -685,3 +685,45 @@ def test_what_arrived_while_the_key_was_changed_gets_the_new_one(three, line):
     settle(tablet, laptop)
     settle(tablet, laptop)
     assert "Priyanka" in laptop.words() and laptop.sync.items.marks() == tablet.sync.items.marks()
+
+
+# --- what the server may say no to ------------------------------------------------------------------------------------------
+def test_the_register_comes_in_pieces(tmp_path, line):
+    """The server gives as many pages at a time as it likes."""
+    laptop, tablet = first(tmp_path, line), Device(tmp_path, "Tablet")
+    let_in(laptop, tablet)
+    settle(laptop, tablet)
+    for _ in range(4):
+        laptop.new_phrase()
+    laptop.store.add_word("Qwen")
+    laptop.round()
+    asked = []
+
+    def two(server, method, path, body, query, got):
+        if (method, path) == ("GET", "/v1/pages"):
+            asked.append(query["after"])
+            return {**got, "pages": got["pages"][:2]}
+    line.after = two
+    tablet.round()
+    assert tablet.sync.page.hash == laptop.sync.page.hash and set(tablet.words()) == {"Qwen"} and asked == [2, 4]
+    new = Device(tmp_path, "New")
+    let_in(tablet, new)
+    new.round()
+    assert len(new.sync.pages) == len(tablet.sync.pages) and set(new.words()) == {"Qwen"}
+
+
+def test_a_full_register_leaves_the_old_phrase(tmp_path, line):
+    laptop = first(tmp_path, line)
+    laptop.store.add_word("Qwen")
+    laptop.round()
+    line.before = lambda s, m, path, *a: {"error": "full", "mb": 500} if (m, path) == ("POST", "/v1/pages") else None
+    with pytest.raises(Trouble, match="stays as it was"):
+        laptop.new_phrase()
+    assert "phrase" not in laptop.sync.data
+    laptop.round()
+    assert not laptop.notices and not laptop.sync.data.get("warnings"), "that was said already"
+    line.calm()
+    new = Device(tmp_path, "New")
+    new.sync.recover("http://localhost", laptop.paper, "New")
+    new.round()
+    assert set(new.words()) == {"Qwen"}
