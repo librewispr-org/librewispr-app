@@ -67,7 +67,7 @@ You get everything you said in the last session, also when that was on the lapto
 - Your word count and streak are for each device.
 - A recording syncs up to about 15 hours of talking. A longer one stays on its device, and LibreWispr says so.
 - A recording that you marked private stays private on all your devices, so LibreWispr doesn't hand it to agents there either.
-- When a device joins, your other devices tell you. If it wasn't you, remove it, and make a new recovery phrase.
+- When a device joins, leaves or changes the recovery phrase, your other devices tell you, on **Home** and in **Settings > Devices**, until you choose **OK**. If it wasn't you, remove that device, and make a new recovery phrase.
 
 ## A device is lost or stolen
 

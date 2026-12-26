@@ -214,6 +214,19 @@ class Sync:
     def on(self) -> bool:
         return bool(self.data)
 
+    def _warn(self, text: str) -> None:
+        """Something about who can read everything. It stays until the user has confirmed it, also when LibreWispr is closed, and nothing else pushes it out."""
+        told = self.data.setdefault("warnings", [])
+        if text not in told and len(told) < 50:
+            told.append(text)
+        self._save()
+        self.notice(text)
+
+    def confirmed(self, seen: list[str]) -> None:
+        if left := [w for w in self.data.pop("warnings", []) if w not in seen]:  # another one may have come while they were reading
+            self.data["warnings"] = left
+        self._save()
+
     def _open(self, data: dict) -> None:
         self.me = Keys(unb64(data["sign"], 32), unb64(data["box"], 32))
         self.id = b64(self.me.sign)
@@ -447,9 +460,7 @@ class Sync:
             self._check(page, self.page, self.pages[:-1])
             if self.me.sign not in page.devices:
                 raise Trouble(SAYS["removed"], "removed")
-            before = self.page
-            self._add_page(page, sealed.content_keys(page, self.me))
-            self._tell_changes(before)
+            self._add_page(page, sealed.content_keys(page, self.me), tell=True)
         self._fetch_list()
 
     def _same_register(self) -> bool:
@@ -504,26 +515,28 @@ class Sync:
             i.set("listed_page", 0)
             i.set("cursor", 0)
         self.pages, self.keys, self.over = theirs, keys, {}
-        self._save()
         self._tell_changes(old)
+        self._save()
         return True
 
     def _tell_changes(self, before: sealed.Page) -> None:
         if self.page.devices.keys() - before.devices.keys():
-            self.notice("Another device was let in. If that wasn't you, remove it here, and make a new recovery phrase")
+            self._warn("Another device was let in. If that wasn't you, remove it here, and make a new recovery phrase")
         if left := [d["name"] for d in self.devices(before) if unb64(d["id"]) not in sealed.members(self.page) and not d["way"]]:
-            self.notice(f"No longer among your devices: {', '.join(left)}. Either it was removed on another one, or somebody stopped sync on it")
+            self._warn(f"No longer among your devices: {', '.join(left)}. Either it was removed on another one, or somebody stopped sync on it")
         strange = self._strange_ways()
         if {*strange} - before.ways.keys():
-            self.notice("Another way into your account was added, and this LibreWispr doesn't know what it is. If that wasn't you, remove it here, and make a new recovery phrase")
+            self._warn("Another way into your account was added, and this LibreWispr doesn't know what it is. If that wasn't you, remove it here, and make a new recovery phrase")
         if before.ways and not self.page.ways:
-            self.notice("There's no recovery phrase any more. Make a new one")
+            self._warn("There's no recovery phrase any more. Make a new one")
         elif {*self.page.ways} - {*strange} - before.ways.keys() and self.data.get("phrase") not in map(b64, self.page.ways):
-            self.notice("The recovery phrase was changed on another device. The old one doesn't work any more")
+            self._warn("The recovery phrase was changed on another device. The old one doesn't work any more")
 
-    def _add_page(self, page: sealed.Page, keys: dict[int, bytes]) -> None:
+    def _add_page(self, page: sealed.Page, keys: dict[int, bytes], tell: bool = False) -> None:
         self.pages.append(page)
         self.keys.update(keys)
+        if tell:
+            self._tell_changes(self.pages[-2])  # written down together with the page, or it would never be told if LibreWispr was closed in between
         self._save()
 
     def _fetch_list(self) -> None:
@@ -591,9 +604,9 @@ class Sync:
             return
         brought = self._brought(gone)
         if came := [d["name"] for d in self.devices() if unb64(d["id"]) in brought]:
-            self.notice(f"{name} is out. It had let in: {', '.join(came)}. If you don't know one of them, remove it too")
+            self._warn(f"{name} is out. It had let in: {', '.join(came)}. If you don't know one of them, remove it too")
         if brought & self.page.ways.keys() - {*self._strange_ways()}:
-            self.notice(f"Your recovery phrase was made on {name}. If that device was stolen, make a new one")
+            self._warn(f"Your recovery phrase was made on {name}. If that device was stolen, make a new one")
 
     @_sensible
     def new_phrase(self, words: str) -> None:
@@ -621,7 +634,7 @@ class Sync:
         """A new recovery phrase was on its way when the connection broke, or LibreWispr was closed. Did it arrive?"""
         if sign := self.data.pop("phrase", ""):
             self._save()
-            self.notice("Your new recovery phrase works now, and the old one doesn't any more" if unb64(sign) in self.page.ways else "Your new recovery phrase didn't reach the server and doesn't work. Keep the old one")
+            self._warn("Your new recovery phrase works now, and the old one doesn't any more" if unb64(sign) in self.page.ways else "Your new recovery phrase didn't reach the server and doesn't work. Keep the old one")
 
     # --- one round ------------------------------------------------------------------------------------------------
     @_sensible

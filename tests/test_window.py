@@ -346,7 +346,7 @@ def test_what_others_said_or_wrote_cannot_make_the_window_ask_the_network(window
     w.hub.configure({"overnight": True})
     s.db.execute("INSERT INTO devices VALUES('d', ?)", (f"Laptop {img}",))
     s.db.execute("UPDATE notes SET device='d'")
-    w.devices._state = {**w.devices._state, "on": True, "error": f"Trouble {img}", "notices": [f"Notice {img}"], "server": img, "code": img,
+    w.devices._state = {**w.devices._state, "on": True, "error": f"Trouble {img}", "notices": [f"Notice {img}"], "warnings": [f"Warning {img}"], "server": img, "code": img,
                         "devices": [{"id": "d", "name": f"Laptop {img}", "here": False, "seen": ""}]}
     w.devices.changed.emit()
     w.hub._lists = {**w.hub._lists, "stt_error": f"Models {img}"}
@@ -1007,3 +1007,16 @@ def test_nothing_hides_a_signal(window):
         for name in dir(type(thing)):
             if type(getattr(type(thing), name, None)).__name__ == "Signal":
                 assert isinstance(getattr(thing, name), SignalInstance), f"{type(thing).__name__}.{name}"
+
+
+def test_home_shows_who_was_let_in_until_it_is_confirmed(window):
+    """A warning about who can open the user's things. In the settings alone, nobody would see it for months."""
+    w = window()
+    w.devices._state = {**w.devices._state, "on": True, "warnings": ["Another device was let in"], "notices": ["Another device was let in", "Something small"]}
+    w.devices.changed.emit()
+    w.page(0)
+    assert w.find("Another device was let in") and not w.find("Something small") and not w.complaints
+    w.devices._state = {**w.devices._state, "warnings": []}
+    w.devices.changed.emit()
+    w.wait()
+    assert not w.find("Another device was let in")

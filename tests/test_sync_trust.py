@@ -501,3 +501,51 @@ def test_two_texts_never_have_the_same_number(three, line, says, monkeypatch):
     settle(tablet, laptop)
     settle(tablet, laptop)
     assert "the right one" in laptop.snippets().values() and laptop.snippets() == tablet.snippets()
+
+
+# --- warnings stay until somebody has seen them ----------------------------------------------------------------------------
+def test_a_warning_outlives_a_restart(three, tmp_path):
+    laptop, tablet, stolen = three
+    let_in(stolen, Device(tmp_path, "Laptop2"))
+    laptop.round()
+    (warning,) = laptop.sync.data["warnings"]
+    assert "let in" in warning
+    laptop.again()
+    assert laptop.sync.data["warnings"] == [warning]
+    laptop.sync.confirmed(["another one"])
+    assert laptop.sync.data["warnings"] == [warning], "nobody has seen this one yet"
+    laptop.sync.confirmed([warning])
+    laptop.again()
+    assert "warnings" not in laptop.sync.data
+    laptop.round()
+    assert "warnings" not in laptop.sync.data, "said once"
+
+
+def test_a_warning_is_written_down_together_with_the_page(three, tmp_path, monkeypatch):
+    """LibreWispr is killed as soon as the page is in the file."""
+    laptop, tablet, stolen = three
+    let_in(stolen, Device(tmp_path, "Laptop2"))
+    save, n = sync.Sync._save, laptop.sync.page.n
+
+    def once(self):
+        save(self)
+        if self is laptop.sync and len(json.loads(self.file.read_text())["pages"]) > n:
+            raise KeyboardInterrupt
+    monkeypatch.setattr(sync.Sync, "_save", once)
+    with pytest.raises(KeyboardInterrupt):
+        laptop.round()
+    monkeypatch.setattr(sync.Sync, "_save", save)
+    laptop.again()
+    assert laptop.sync.page.n > n and laptop.sync.data["warnings"]
+
+
+def test_a_server_cannot_push_a_warning_out(three, tmp_path):
+    from sotto.devices import Devices
+    laptop, tablet, stolen = three
+    page = type("Page", (), {"_notices": [], "_notice": Devices._notice, "sync": laptop.sync})()
+    laptop.sync.notice = page._notice
+    let_in(stolen, Device(tmp_path, "Laptop2"))
+    laptop.round()
+    for n in range(20):
+        page._notice(f"{n} things on the server were damaged")
+    assert len(page._notices) == 5 and "let in" in laptop.sync.data["warnings"][0] and not any("let in" in n for n in page._notices)

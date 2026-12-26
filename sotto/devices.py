@@ -20,7 +20,7 @@ EVERY_S = 60             # look for news this often
 AT_MOST_S = 900          # and this often when the server can't be reached
 SOON_MS = 3000           # after a change here, wait for more of them before sending
 LOOK_S = 1.5             # while another device is being let in
-NOTHING = {"on": False, "stage": "", "busy": False, "error": "", "notices": [], "server": "", "name": "", "devices": [], "history": False, "recordings": False,
+NOTHING = {"on": False, "stage": "", "busy": False, "error": "", "notices": [], "warnings": [], "server": "", "name": "", "devices": [], "history": False, "recordings": False,
            "last": "", "link": "", "qr": "", "code": "", "number": "", "words": "", "replaces": False, "unwritten": False, "guest": False, "agreed": False}
 
 
@@ -214,8 +214,12 @@ class Devices(QObject):
 
     @Slot()
     def noticed(self) -> None:
+        seen = list(self._state["notices"])
+
         def job():
-            self._notices = []
+            self._notices = [n for n in self._notices if n not in seen]
+            if self.sync.on:
+                self.sync.confirmed(seen)
         self._ask(job)
 
     @Slot(str)
@@ -328,7 +332,7 @@ class Devices(QObject):
             self._round()
 
     def _notice(self, text: str) -> None:
-        if text not in self._notices:
+        if text not in self._notices and text not in self.sync.data.get("warnings", []):
             self._notices = [*self._notices, text][-5:]
 
     def _config_from_here(self, values: dict) -> None:
@@ -342,7 +346,8 @@ class Devices(QObject):
 
     def _report(self) -> None:
         s, m = self.sync, self._meeting
-        now = {**NOTHING, "done": self._done, "error": self._error, "notices": list(self._notices), "stage": m.stage if m else self._stage, "words": self._words, "replaces": self._replaces, "name": device_name()}
+        warnings = list(s.data.get("warnings", []))
+        now = {**NOTHING, "done": self._done, "error": self._error, "notices": [*warnings, *self._notices], "warnings": warnings, "stage": m.stage if m else self._stage, "words": self._words, "replaces": self._replaces, "name": device_name()}
         if s.on:
             now |= {"on": True, "unwritten": s.unwritten, "server": s.data["server"], "name": s.data["name"], "history": s.data["on"]["history"], "recordings": s.data["on"]["recordings"], "last": when(self._last),
                     "devices": [{**d, "seen": when(d["seen"])} for d in s.devices()]}

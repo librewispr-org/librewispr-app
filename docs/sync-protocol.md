@@ -147,7 +147,7 @@ Each device remembers the highest version and the mark of every item, also of de
 - **Different things for different devices**: after syncing, a device leaves a receipt, `{"v": 1, "account", "device", "page", "page_hash", "seq", "inventory", "at"}`, signed with "sotto receipt 1". It leaves one when something changed, and otherwise every hour. `at` is in seconds since 1970, and `inventory` is the hash of the same kind of list as on a page, with everything that the device has seen from the server: also what is deleted, put away, or of a kind that it doesn't know or has switched off. A device that is at the same point compares. If the inventories differ, it fetches everything again. If they still differ, or the page hashes do, it says so.
   A receipt that mentions something newer than what the server says it has gives the server away too.
 
-- **A new device, a new way in, a new phrase, or none any more**, signed by one of yours but not by you: every other device tells you when it hears of it. When you remove a device, the app names those that it had let in, and those that they had let in, because a thief may have added some. It doesn't remove them by itself: your first device has let in all the others.
+- **A new device, a new way in, a new phrase, or none any more**, signed by one of yours but not by you: every other device tells you when it hears of it. It writes the warning down together with the page, and shows it until you confirm it. When you remove a device, the app names those that it had let in, and those that they had let in, because a thief may have added some. It doesn't remove them by itself: your first device has let in all the others.
 
 **What can't be noticed:**
 
