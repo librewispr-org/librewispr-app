@@ -24,7 +24,7 @@ from PySide6.QtQuick import QQuickTextDocument
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QSystemTrayIcon
 
-from . import __version__, bring, connect, debug, locallm, localstt, memory, overnight, playing, presence, project, providers, recall, rescue, rich, route, sheet, sounds, text, voice
+from . import __version__, bring, connect, debug, locallm, localstt, memory, overnight, playing, presence, project, providers, recall, rescue, rich, route, sheet, sounds, spot, text, voice
 from .asking import Asking
 from .best import Best
 from .capture import Capture
@@ -956,6 +956,8 @@ class Hub(QObject):
             self.lookAtTheme()
         if "idle_pill" in values:
             self.engine.unhide()
+        if "pill_at" in values:
+            self.engine.raisePill.emit()
         if "notes_clock" in values:
             self.store.by_the_clock = self.config["notes_clock"]
             self.dataChanged.emit()
@@ -963,6 +965,11 @@ class Hub(QObject):
             self.prune(sure=True)
         if "updates" in values:
             self._updates.refresh()
+
+    @Slot()
+    def bringPillBack(self) -> None:
+        """To its usual place, on all screens."""
+        self.configure({"pill_at": {}})
 
     @Slot(str, str)
     def setStyle(self, category: str, style: str) -> None:
@@ -1357,10 +1364,17 @@ class App:
             raise SystemExit("The interface failed to load")
         self.card, self.answer_card, self.pill, self.window = self.qml.rootObjects()
         self.pill.regionChanged.connect(self._region)
+        self._grip: QPoint | None = None  # while the pill is being dragged: how far from its middle the mouse has it
+        self.pill.grabbed.connect(self._grab)
+        self.pill.dragged.connect(self._drag)
+        self.pill.dropped.connect(self._drop)
+        self.pill.broughtBack.connect(lambda: self._keep_at(None))
         self.engine.raisePill.connect(self._place)
         self.qt.primaryScreenChanged.connect(self._place)
         for s in self.qt.screens():
             s.availableGeometryChanged.connect(self._place)
+        self.qt.screenAdded.connect(lambda s: (s.availableGeometryChanged.connect(self._place), self._place()))
+        self.qt.screenRemoved.connect(lambda s: QTimer.singleShot(0, self._place))  # until then it's still among them
         self._place()
         self.pill.show()
         for w in (self.pill, self.card, self.answer_card):
@@ -1435,33 +1449,76 @@ class App:
         elif not self._moving.isActive() or self._moving.interval() != (290 if long else 95):  # for hours, it needn't be as smooth
             self._moving.start(290 if long else 95)
 
-    def _place(self, *_) -> None:
-        screen = QGuiApplication.screenAt(QCursor.pos()) or self.qt.primaryScreen()
+    def _screen(self):
+        return QGuiApplication.screenAt(QCursor.pos()) or self.qt.primaryScreen()
+
+    def _free(self, screen) -> QRect:
+        """The screen without its panels."""
         a = screen.availableGeometry()
         if a == screen.geometry():
             a.setBottom(a.bottom() - getattr(self.engine.desktop, "hidden_panel", 0))
-        w, h = self.pill.width(), self.pill.height()
-        self.pill.setGeometry(QRect(a.x() + (a.width() - w) // 2, a.y() + a.height() - h, w, h))
+        return a
+
+    def _place(self, *_) -> None:
+        """The pill, on the screen that the mouse is on: where it was dragged to there, or in the middle of the lower edge."""
+        if self._grip:
+            return
+        screen = self._screen()
+        area = self._free(screen)
+        at = spot.kept(self.config["pill_at"].get(spot.name(screen)), area)
+        self._put(at or spot.usual(area), area, usual=at is None)
         self.pill.raise_()
-        for w in (self.card, self.answer_card):
-            w.setProperty("centre", a.x() + a.width() // 2)
-        self._bottom = a.y() + a.height()
-        self._stack()
         for w in (self.card, self.answer_card):
             w.raise_()  # without a compositor, the see-through part of the pill's window is black and would cover it
 
+    def _put(self, at: QPoint, area: QRect, usual: bool, under: bool | None = None) -> None:
+        w, h = self.pill.width(), self.pill.height()
+        self._at, self._area, self._stand = at, area, spot.stand(at, area, w, h, under)
+        if self._stand.under != self.pill.property("under"):  # the window moves at once and what is in it a moment later, so for that moment the pill would be somewhere else
+            self.pill.setOpacity(0)
+            QTimer.singleShot(60, lambda: self.pill.setOpacity(1))
+        for name, value in (("at", self._stand.at), ("under", self._stand.under), ("usual", usual)):
+            self.pill.setProperty(name, value)
+        self.pill.setGeometry(QRect(self._stand.x, self._stand.y, w, h))
+        for card in (self.card, self.answer_card):
+            for name, value in (("centre", at.x()), ("under", self._stand.under), ("area", QRectF(area))):
+                card.setProperty(name, value)
+        self._stack()
+
+    # The pill is dragged with the mouse. It never takes the keyboard, and only the pill itself takes the mouse, as when it's clicked.
+    def _grab(self, x: float, y: float) -> None:
+        self._grip = QPoint(round(x), round(y)) - self._at
+
+    def _drag(self) -> None:
+        area = self._free(self._screen())
+        self._put(spot.within(QCursor.pos() - self._grip, area), area, False, self._stand.under)
+
+    def _drop(self) -> None:
+        self._grip = None
+        self._keep_at(spot.dropped(self._at, self._area))
+
+    def _keep_at(self, at: QPoint | None) -> None:
+        """There it stays, on this screen."""
+        screen, places = self._screen(), dict(self.config["pill_at"])
+        places.pop(spot.name(screen), None)
+        self.hub.configure({"pill_at": {**places, **({spot.name(screen): spot.share(at, self._free(screen))} if at else {})}})  # which places it
+
     def _stack(self) -> None:
-        """A card stands on top of whatever the pill has to say, or of its menu. Which card that is: deck.py."""
-        above = self.pill.property("hotAbove")
+        """A card stands on top of whatever the pill has to say, or of its menu, and near the upper edge of the screen below it. Which card that is: deck.py."""
+        above, s = self.pill.property("hotAbove"), self._stand
+        far = max(64, round(above.y() + above.height() if s.under else self.pill.height() - above.y()) + 10 if above.height() > 0 else 0)
+        self._line = s.y + far if s.under else s.y + self.pill.height() - far
         for card in (self.choices, self.right):
             if card and card.isVisible():
                 self._place_card(card)
         for w in (self.card, self.answer_card):
-            w.setProperty("base", self._bottom - max(64, round(self.pill.height() - above.y()) + 10 if above.height() > 0 else 0))
+            w.setProperty("base", self._line)
 
     def _follow_mouse(self) -> None:
         if self.engine.desktop.clicked():  # Windows has to be asked, and at once: a moment later the mouse may have left the pill
             self.engine._moved(True)
+        if self._grip:  # it's wherever the mouse is, if a moment later
+            return
         at = QCursor.pos() - self.pill.position()
         inside = any(self.pill.property(r).contains(at.x(), at.y()) for r in ("hot", "hotAbove"))
         if inside != self._clickable:
@@ -1470,7 +1527,7 @@ class App:
 
     def _region(self) -> None:
         self._stack()
-        if not LINUX:
+        if not LINUX or not self.pill.isVisible():
             return
         k = self.pill.devicePixelRatio()
         rects = [r for r in (self.pill.property("hot"), self.pill.property("hotAbove")) if r.width() > 0]
@@ -1671,11 +1728,8 @@ class App:
             self.bar.raise_()
 
     def _place_card(self, card) -> None:
-        """On top of the pill, and of what the pill has to say."""
-        pill, above, base = self.pill.geometry(), self.pill.property("hotAbove"), self._bottom - 64
-        if above.height() > 0:
-            base = min(base, pill.y() + round(above.y()) - 10)
-        card.setPosition(pill.x() + (pill.width() - card.width()) // 2, base - card.height())
+        """On top of the pill, and of what the pill has to say. Or below, if that is where it goes."""
+        card.setPosition(spot.card(self._at, self._line, self._stand.under, self._area, card.width(), card.height()))
 
     def _open_recording(self, note: int) -> None:
         self.show()

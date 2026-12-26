@@ -593,6 +593,67 @@ key("hot", False)
 a.engine.cancel(silent=True)
 a.hub.set("mouse", "")
 pump(9, lambda: QGuiApplication.clipboard().text() == "ORIGINAL")
+
+
+# the pill, dragged to another place with the left button
+def left(down):
+    if sys.platform == "win32":
+        event = W.INPUT(0)
+        event.u.mi = W._MouseInput(0, 0, 0, 0x0002 if down else 0x0004, 0, 0)
+        W.user32.SendInput(1, W.ctypes.byref(event), W.ctypes.sizeof(W.INPUT))
+    elif sys.platform == "darwin":
+        Q.CGEventPost(Q.kCGHIDEventTap, Q.CGEventCreateMouseEvent(None, Q.kCGEventLeftMouseDown if down else Q.kCGEventLeftMouseUp, Q.CGEventGetLocation(Q.CGEventCreate(None)), 0))
+    else:
+        xtest.fake_input(_d, X.ButtonPress if down else X.ButtonRelease, 1)
+        _d.sync()
+
+
+def glide(x, y, held):
+    if sys.platform == "darwin":
+        Q.CGEventPost(Q.kCGHIDEventTap, Q.CGEventCreateMouseEvent(None, Q.kCGEventLeftMouseDragged if held else Q.kCGEventMouseMoved, (x, y), 0))
+    else:
+        QCursor.setPos(round(x), round(y))
+
+
+def pill_at():
+    r = a.pill.property("hot")
+    return a.pill.x() + r.x() + r.width() / 2, a.pill.y() + r.y() + r.height() / 2
+
+
+front, words = a.engine.desktop.focused(), box.toPlainText()
+(fx, fy), room = pill_at(), QGuiApplication.primaryScreen().availableGeometry()
+tx, ty = room.x() + 200, room.y() + 120
+glide(fx, fy, False)
+pump(0.6)
+left(True)
+pump(0.1)
+for i in range(1, 21):
+    glide(fx + (tx - fx) * i / 20, fy + (ty - fy) * i / 20, True)
+    pump(0.03)
+left(False)
+pump(0.3)
+glide(room.center().x(), room.bottom() - 200, False)
+pump(0.8)
+px, py = pill_at()
+expect(abs(px - tx) < 24 and abs(py - ty) < 24 and len(a.config["pill_at"]) == 1, f"the pill stays where it was dragged to: {px:.0f}, {py:.0f}, and {tx}, {ty} was wanted")
+expect(a.engine.recorder is None and a.engine.desktop.focused() == front and box.toPlainText() == words, "without a dictation, and the app in front keeps the keyboard")
+a.engine.tell("Copied. Click a text box, then press Ctrl+V", "So I looked at the table saw and the blade was completely dull.")
+pump(0.5)
+expect(room.contains(a.pill.property("hotAbove").toRect().translated(a.pill.position())), "what it says is on the screen as a whole")
+screen(f"{sys.platform}-pill-moved")
+a.engine._dismiss()
+pump(0.4)
+glide(px, py, False)
+pump(0.6)
+left(True)
+pump(0.05)
+left(False)
+expect(pump(2, lambda: a.engine.state == "recording"), "a click on it begins a dictation there")
+a.engine.cancel(silent=True)
+a._keep_at(None)
+pump(0.3)
+expect(a.config["pill_at"] == {} and abs(pill_at()[0] - fx) < 2, "and it goes back to its usual place")
+glide(box.mapToGlobal(box.rect().center()).x(), box.mapToGlobal(box.rect().center()).y(), False)
 heard.keys.clear()
 box.setPlainText(before)  # on a Mac, Option and / write a sign
 kept = len(a.store.history(limit=999))

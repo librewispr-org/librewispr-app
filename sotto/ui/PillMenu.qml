@@ -9,13 +9,14 @@ Rectangle {
     property real lift: 30
     property bool blocked: false  // a dictation is under way
     property bool pointed: false  // the mouse is on the pill
+    property bool away: false     // it has been dragged somewhere else
+    signal bringBack()
     readonly property bool hovered: hover.hovered
     function open(which) { page = which; hub.findMicrophones(); on = true }
     function toggle() { on ? close() : open("") }
     function close() { on = false }
     onBlockedChanged: if (blocked) close()
 
-    anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: lift }
     width: 271; height: rows.height + 12; radius: 16
     color: "#161614"; border.color: "#3DFDFCF0"
     opacity: on ? 1 : 0; visible: opacity > 0
@@ -49,6 +50,7 @@ Rectangle {
             Choice { glyph: "copy"; text: "Paste the last one again"; onPicked: { root.close(); engine.pasteLast() } }
             Choice { glyph: "type"; text: "Type it out, key by key"; onPicked: { root.close(); engine.typeLast() } }
             Choice { glyph: "mic"; text: "Microphone"; after: "right"; onPicked: root.page = "mics" }
+            Choice { visible: root.away; glyph: "back"; text: "Back to its usual place"; onPicked: { root.close(); root.bringBack() } }
             Choice { glyph: "down"; text: engine.hideLabel ? "Put away (" + engine.hideLabel + ")" : "Put away"; onPicked: { root.close(); engine.togglePill() } }
             Choice { glyph: "moon"; text: "Hide for an hour"; onPicked: { root.close(); engine.hideForAnHour() } }
             Choice { glyph: "home"; text: "Open LibreWispr"; onPicked: { root.close(); hub.openWindow() } }

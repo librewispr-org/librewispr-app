@@ -18,6 +18,8 @@ If that database was ever damaged, the old file is kept beside the new one until
 With **Learn overnight** on, that database also holds the replacements learned from your corrections, and with each dictation the clean-up model may see how you corrected three earlier ones. That only happens with a model on this computer or in your home network, never with an API key. Both can be read only by your user account. They aren't encrypted, so use disk encryption if others can get at the computer. API
 keys can be kept elsewhere: enter `$VARIABLE` or `!command` instead of the key.
 
+If you drag the pill to another place, the settings also keep where that is on each screen. In place of the screen's name there is a short code, which is made from its model and serial number and tells neither.
+
 | | Settings | Database |
 | --- | --- | --- |
 | Linux | `~/.config/sotto` | `~/.local/share/sotto` |

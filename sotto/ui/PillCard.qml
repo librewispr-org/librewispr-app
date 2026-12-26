@@ -9,7 +9,7 @@ Rectangle {
     property string detail
     property string action
     property real room: 400       // the widest it can be
-    property real lift: 30        // from the bottom of the window
+    property real lift: 30        // from the lower edge of the window, or the upper one
     readonly property bool hovered: hover.hovered
     signal acted()
     signal closed()
@@ -25,7 +25,6 @@ Rectangle {
     onLiftChanged: keep()
     readonly property real extras: (shown.action ? button.width + 16 : 0) + (closable ? 26 : 0)
 
-    anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: shown.lift }
     width: Math.ceil(words.width + extras + 36); height: Math.ceil(Math.max(words.height + 26, shown.action ? 50 : 0)); radius: 16
     color: "#161614"; border.color: "#3DFDFCF0"
     opacity: on ? 1 : 0; visible: opacity > 0

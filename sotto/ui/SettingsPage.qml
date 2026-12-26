@@ -68,7 +68,8 @@ Page {
     SettingRow { visible: engine.handsPictures; title: "Paste a new screenshot before my words"; detail: "When you've just copied a picture and talk to a coding agent in a terminal. Otherwise the picture stays on the clipboard, and you paste it yourself."; Toggle { checked: page.s.picture_along; onClicked: hub.set("picture_along", checked) } }
     SettingRow { title: "Sound"; detail: "When recording starts and stops. Choose one to hear it."; Dropdown { width: 200; model: hub.sounds; value: page.s.sound; onPicked: v => { hub.set("sound", v); hub.hear(v) } } }
     SettingRow { title: "Mute other sounds while I dictate"; detail: "Music and videos are silent until you've finished. Calls are never muted."; Toggle { checked: page.s.hush; onClicked: hub.set("hush", checked) } }
-    SettingRow { last: true; title: "Always show the pill"; detail: engine.hiddenUntil ? "Hidden until " + engine.hiddenUntil + ", except while you dictate." : "Off keeps it out of sight until you dictate. " + (engine.hideLabel ? engine.hideLabel + " does the same" : ""); Toggle { checked: page.s.idle_pill && !engine.hiddenUntil; onClicked: hub.set("idle_pill", checked) } }
+    SettingRow { visible: Object.keys(page.s.pill_at).length > 0; title: "Where the pill is"; detail: "It stays where you've dragged it, on each screen."; Btn { text: "Back to its usual place"; onClicked: hub.bringPillBack() } }
+    SettingRow { last: true; title: "Always show the pill"; detail: engine.hiddenUntil ? "Hidden until " + engine.hiddenUntil + ", except while you dictate." : "Off keeps it out of sight until you dictate. " + (engine.hideLabel ? engine.hideLabel + " does the same. " : "") + "You can drag the pill to another place."; Toggle { checked: page.s.idle_pill && !engine.hiddenUntil; onClicked: hub.set("idle_pill", checked) } }
 
     Heading { text: "Memory" }
     SettingRow {

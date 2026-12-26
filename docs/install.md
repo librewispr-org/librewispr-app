@@ -134,6 +134,12 @@ If your mouse has more than two buttons, one of them can do the same as the key:
 - **On Wayland** there is no such setting, because no program can keep a button from the one in front there. KDE Plasma 6 can turn a button into keys by itself: look for the extra buttons in System Settings, on the page for the mouse, and give yours the keys that you dictate with. On Sway and
   Hyprland, have the button run `librewispr press` when it goes down and `librewispr release` when it comes up, as with a key. We haven't tried either yet.
 
+## The pill
+
+The small pill shows that LibreWispr is listening. It is in the middle of the screen's lower edge. If it's in the way there, drag it to another place with the mouse. It stays there, on each screen in its own place, also after a restart or when a screen was unplugged. Clicking it does the same as before.
+
+To put it back, right-click it and choose **Back to its usual place**, or drag it close to there. **Settings > Where the pill is** does it for all screens. To see the pill only while you dictate, turn off **Always show the pill**.
+
 ## Something doesn't work
 
 Open **Settings > Report a problem**. LibreWispr puts together what is needed to find the cause: its version, your system and desktop, the models and the graphics chip, the settings you've changed, and what it did last, with times. Do this soon after it went wrong, and before you quit

@@ -7,6 +7,8 @@ Window {
     id: root
     property int centre
     property int base
+    property bool under: false  // it begins at that line, below the pill
+    property rect area: Qt.rect(-100000, -100000, 200000, 200000)  // of the screen. All of the card has to be in it
     readonly property var v: asking.card
     readonly property bool up: v.stage !== ""
     readonly property bool listening: v.stage === "listening"
@@ -14,7 +16,7 @@ Window {
     onUpChanged: if (up && !Theme.still) rise.restart()
 
     width: 440; height: card.height + 6
-    x: centre - width / 2; y: base - card.height
+    x: Math.max(area.x + 6, Math.min(area.x + area.width - 6 - width, centre - width / 2)); y: Math.max(area.y + 6, Math.min(area.y + area.height - 6 - card.height, under ? base : base - card.height))
     visible: up && deck.top === "answer"
     color: "transparent"
     flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus | Qt.X11BypassWindowManagerHint | Qt.Tool

@@ -51,6 +51,7 @@ DEFAULTS: dict = {
     "sound": "felt",  # felt | drop | wood | off
     "hush": False,    # mute what other programs play while somebody dictates
     "idle_pill": True,
+    "pill_at": {},    # where the pill was dragged to, for each screen: spot.py
     "history": True,
     "project_names": True,  # in terminals: spell file and function names the way the open project does
     "tool_names": True,     # in terminals, editors and AI chats: "cube control" is kubectl

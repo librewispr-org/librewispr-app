@@ -16,7 +16,7 @@ for v in ("CONFIG", "DATA", "CACHE"):
 (tmp / "sotto").mkdir()
 (tmp / "sotto/config.json").write_text(json.dumps({"setup_done": True, "sound": "off", "cleanup": False, "stt_source": "server", "mic_command": f"{sys.executable} {tmp / 'slow.py'}"}))
 
-from PySide6.QtCore import QEventLoop, QObject  # noqa: E402
+from PySide6.QtCore import QEventLoop, QObject, Qt  # noqa: E402
 from PySide6.QtWidgets import QPushButton  # noqa: E402
 from Xlib import XK, X, display  # noqa: E402
 from Xlib.ext import xtest  # noqa: E402
@@ -31,6 +31,7 @@ d, failures, frames = display.Display(), [], []
 screen = a.qt.primaryScreen().geometry()
 clicks = []
 under = QPushButton("The app being used")  # fills the screen, below the pill
+under.setWindowFlag(Qt.WindowType.FramelessWindowHint)  # no title bar, where a click would mean something else
 under.setGeometry(screen)
 under.pressed.connect(lambda: clicks.append(1))
 under.show()
@@ -173,6 +174,7 @@ click(*item("USB headset"))
 expect(pump(1, lambda: a.config["mic"] == "usb") and pump(1, lambda: not menu.property("on")), "it can change the microphone")
 a.config.set("mic", "")
 pasted = []
+a.engine._cancelled = None  # the one from above would come back first
 a.engine._paste = lambda words, target, waited=0: pasted.append(words)
 click(middle, low, 3)
 pump(0.3)
@@ -261,6 +263,142 @@ for wait in (0.1, 0.05):  # away, and back at once
     key("Control_R", False)
     pump(0.05)
 expect(pump(1.5, lambda: a.config["idle_pill"] and shape.property("fall") == 0 and shape.property("pull") == 1 and shape.opacity() > 0.7), "changing one's mind halfway is fine")
+
+# Dragged to another place, and back
+def move(x, y):
+    xtest.fake_input(d, X.MotionNotify, x=int(x), y=int(y))
+    d.sync()
+
+
+def button(down):
+    xtest.fake_input(d, X.ButtonPress if down else X.ButtonRelease, 1)
+    d.sync()
+
+
+def where():
+    """The middle of the pill at rest, on the screen."""
+    r = a.pill.property("hot")
+    return a.pill.x() + r.x() + r.width() / 2, a.pill.y() + r.y() + r.height() / 2
+
+
+def drag(x, y, steps=12):
+    """Slowly enough that the pill opens first, as when somebody aims at it."""
+    move(screen.width() // 2, screen.height() // 2 + 60)
+    pump(0.6)  # until it is at rest: near an edge, an open one has its middle somewhere else
+    fx, fy = where()
+    move(fx, fy)
+    pump(0.5)
+    button(True)
+    pump(0.05)
+    for i in range(1, steps + 1):
+        move(fx + (x - fx) * i / steps, fy + (y - fy) * i / steps)
+        pump(0.03)
+    button(False)
+    pump(0.3)
+
+
+def whole():
+    """Is everything on the screen that the pill has to show?"""
+    parts = [a.pill.property(r) for r in ("hot", "hotAbove")]
+    windows = [w.geometry() for w in (a.card, a.answer_card, a.right) if w and w.isVisible()]
+    return all(screen.contains(r.toRect().translated(a.pill.position())) for r in parts if r.width() > 1) and all(screen.contains(g.adjusted(0, 0, 0, -6)) for g in windows)
+
+
+def scene(name):
+    if os.environ.get("SOTTO_SHOTS"):
+        a.qt.primaryScreen().grabWindow(0).save(str(shots / f"{name}.png"))
+
+
+pump(0.6)
+n = len(clicks)
+fx, fy = where()
+move(fx, fy)
+pump(0.5)
+button(True)
+move(fx + 5, fy + 3)
+pump(0.1)
+button(False)
+expect(pump(1, lambda: a.engine.state == "recording") and a.config["pill_at"] == {}, "a hand that isn't quite still still clicks")
+a.engine.cancel(silent=True)
+pump(0.3)
+corners = [(250, 60), (screen.width() - 30, 30), (30, screen.height() // 2), (screen.width() - 200, screen.height() - 200)]
+for i, (x, y) in enumerate(corners):
+    drag(x, y)
+    move(screen.width() // 2, screen.height() // 2 + 60)
+    pump(0.6)
+    px, py = where()
+    expect(abs(px - max(33, min(screen.width() - 33, x))) < 22 and abs(py - max(16, y)) < 14, f"dragged to {x}, {y}, it is at {px:.0f}, {py:.0f}")
+    expect(a.engine.state == "idle" and focused() and len(clicks) == n, "which is no click, for nobody, and takes no keyboard")
+    for dx, dy in ((-45, 0), (45, 0), (0, 25 if y < 400 else -25)):
+        if 2 < px + dx < screen.width() - 2:
+            n += 1
+            click(px + dx, py + dy)
+    pump(0.3)
+    expect(len(clicks) == n, "clicks beside it reach the app below")
+    move(px, py)
+    pump(0.6)
+    if i < 3:
+        scene(f"moved-{i}-open")
+    click(px, py)
+    expect(pump(1, lambda: a.engine.state == "recording") and a.engine.free, "a click on it begins a dictation, also once it has opened under the mouse")
+    a.engine.cancel(silent=True)
+    move(screen.width() // 2, screen.height() // 2 + 60)
+    pump(0.6)
+    click(px, py, 3)
+    expect(pump(1, lambda: menu.property("on")) and pump(0.3) is False and whole(), "its menu is on the screen as a whole")
+    scene(f"moved-{i}-menu")
+    key("Escape", True)
+    key("Escape", False)
+    pump(0.4)
+    a.engine.tell("Copied. Click a text box, then press Ctrl+V", "So I looked at the table saw and the blade was completely dull. I ordered a new one, it should be here Friday.")
+    pump(0.4)
+    a.cards.news({"event": "asks", "name": "api", "session": f"s{i}", "ask": "1", "pane": "p", "questions": [{"text": "The orders table still has the old price column. Drop it now, or keep it for one more release?", "options": ["Drop it", "Keep it"]}]}, lambda got: None)
+    pump(0.6)
+    expect(a.card.isVisible() and whole() and not a.card.geometry().adjusted(0, 0, 0, -6).intersects(a.pill.property("hot").toRect().translated(a.pill.position())), "and so are a message and a question, next to the pill and not on it")
+    scene(f"moved-{i}-cards")
+    a.cards.later()
+    a.cards._aside.clear()
+    a.engine._dismiss()
+    pump(0.3)
+    key("Control_R", True)
+    pump(0.4)
+    expect(a.engine.state == "recording" and abs(where()[0] - px) < 60 and abs(where()[1] - py) < 14 and whole(), "for a dictation it's there too")
+    if i == 0:
+        scene("moved-dictate")
+    key("Escape", True)
+    key("Escape", False)
+    key("Control_R", False)
+    a.engine._dismiss()
+    pump(0.4)
+a.fix.open()
+expect(pump(2, lambda: a.right and a.right.isVisible()) and pump(0.3) is False and whole(), "and the card for putting the last text right")
+scene("moved-fix")
+a.fix.close()
+pump(0.5)
+click(*where())
+expect(pump(1, lambda: a.engine.state == "recording"), "a click on it still begins a dictation")
+a.engine.cancel(silent=True)
+move(screen.width() // 2, 300)
+pump(0.6)
+click(*where(), 3)
+pump(0.3)
+click(*item("Back to its usual place"))
+pump(0.6)
+expect(where() == (screen.x() + screen.width() / 2 - 0.5, screen.height() - 16) and a.config["pill_at"] == {}, f"its menu brings it back: {where()}")
+drag(400, 300)
+drag(screen.width() // 2 + 12, screen.height() - 30)
+move(20, 20)
+pump(0.6)
+expect(where()[1] == screen.height() - 16 and a.config["pill_at"] == {}, "and so does dragging it close to there")
+begun = time.perf_counter()
+for i in range(300):
+    a._grab(*map(int, where()))
+    a._drag()
+print(f"     one step of dragging takes {(time.perf_counter() - begun) / 300 * 1000:.2f} ms", flush=True)
+a._drop()
+a._keep_at(None)
+move(20, 20)
+pump(0.6)
 a.qml.singletonInstance("Sotto", "Theme").setProperty("still", True)
 frames.clear()
 key("Control_R", True)

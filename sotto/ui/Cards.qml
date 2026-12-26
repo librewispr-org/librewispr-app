@@ -6,7 +6,9 @@ import Sotto
 Window {
     id: root
     property int centre
-    property int base   // the lowest line it may use
+    property int base   // the lowest line it may use, or the highest one
+    property bool under: false  // it begins at that line, below the pill
+    property rect area: Qt.rect(-100000, -100000, 200000, 200000)  // of the screen. All of the card has to be in it
     property var v: ({ id: 0, who: "", verb: "", next: "", text: "", exact: false, choices: [], keys: [], enter: false, hint: "", sending: 0, talk: false, later: false })
     readonly property bool up: v.id !== 0
     readonly property bool still: Theme.still  // less movement
@@ -22,10 +24,10 @@ Window {
     }
     Connections { target: cards; function onChanged() { root.look() } }
     // What isn't all on the screen can't be allowed.
-    Binding { target: cards; property: "shown"; value: root.visible && root.y >= root.Screen.virtualY && !code.truncated }
+    Binding { target: cards; property: "shown"; value: root.visible && root.y >= root.Screen.virtualY && root.y + card.height <= root.area.y + root.area.height && !code.truncated }
 
     width: 440; height: card.height + 6
-    x: centre - width / 2; y: base - card.height
+    x: Math.max(area.x + 6, Math.min(area.x + area.width - 6 - width, centre - width / 2)); y: Math.max(area.y + 6, Math.min(area.y + area.height - 6 - card.height, under ? base : base - card.height))
     visible: up && deck.top === "agent"
     color: "transparent"
     flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus | Qt.X11BypassWindowManagerHint | Qt.Tool

@@ -180,22 +180,17 @@ def test_what_was_copied_in_a_wayland_app_can_be_put_back():
     assert from_formats({}).formats() == []
 
 
-def test_the_pill_stays_off_a_panel_that_kde_does_not_mention(monkeypatch):
+def test_the_pill_stays_off_a_panel_that_kde_does_not_mention():
     from types import SimpleNamespace as Some
 
     from PySide6.QtCore import QRect
 
     from sotto import app
-    whole, places = QRect(0, 0, 1280, 768), []
+    whole = QRect(0, 0, 1280, 768)
 
     def place(free, hidden):
         screen = Some(geometry=lambda: QRect(whole), availableGeometry=lambda: QRect(free))
-        monkeypatch.setattr(app, "QGuiApplication", Some(screenAt=lambda at: screen))
-        monkeypatch.setattr(app, "QCursor", Some(pos=lambda: None))
-        pill = Some(width=lambda: 460, height=lambda: 150, setGeometry=places.append, raise_=lambda: None)
-        card = Some(setProperty=lambda *_: None, raise_=lambda: None)
-        app.App._place(Some(pill=pill, card=card, answer_card=card, _stack=lambda: None, engine=Some(desktop=Some(hidden_panel=hidden))))
-        return places[-1].bottom() + 1
+        return app.App._free(Some(engine=Some(desktop=Some(hidden_panel=hidden))), screen).bottom() + 1
     assert place(whole, 54) == 768 - 54  # KDE, and it says there's nothing there
     assert place(QRect(0, 0, 1280, 722), 54) == 722  # KDE told us
     assert place(whole, 0) == 768  # other desktops
