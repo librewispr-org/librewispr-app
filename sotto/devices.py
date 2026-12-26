@@ -296,6 +296,8 @@ class Devices(QObject):
             except Exception as e:  # never leave the interface waiting
                 known = isinstance(e, Trouble)
                 self._error, self._halted = str(e) if known else f"Something went wrong: {type(e).__name__}", known and e.why == "forged"
+                if known and e.why in ("slow down", "busy") and not asked:
+                    self._error = ""  # it just tries again later, and there's nothing that anybody could do
                 if not self._halted:
                     self._wait = min(AT_MOST_S, max(EVERY_S, self._wait * 2)) if known else AT_MOST_S
                 if job == self._look_there:

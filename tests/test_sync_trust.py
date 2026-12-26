@@ -394,3 +394,44 @@ def test_another_list_does_not_let_in_what_a_removed_device_made(twice, line):
     settle(laptop, tablet)
     assert laptop.snippets() == tablet.snippets() == {"iban": "DE00 mine", "pin": "after the removal"} and laptop.sync.items.marks() == tablet.sync.items.marks()
     assert any("old key" in n for n in laptop.notices)
+
+
+# --- other people on the same server -----------------------------------------------------------------------------------
+def test_nobody_else_can_claim_a_device(three, line, tmp_path):
+    """Whoever was in the account knows all public keys. On an account of their own, with a number that sorts first, they'd get the logins of the others."""
+    laptop, _, stolen = three
+    known = boxes(laptop.sync.page) | {w: box for w, (_, box) in ways(laptop.sync.page).items()}
+    laptop.sync.remove(stolen.sync.id)
+    me, account, phrase, there = sealed.new_keys(), bytes(16), sealed.new_keys(), sync.Server("http://localhost")
+    one = sealed.write_page(me, None, account, {1: bytes(32)}, {me.sign: me.box}, {phrase.sign: ("phrase", phrase.box)}, 0, b"", (phrase,))
+    there.call("POST", "/v1/accounts", {"invitation": line.app.store.invite(1), "page": one.wire()})
+    there.log_in(me)
+    two = sealed.write_page(me, one, account, {1: bytes(32)}, {me.sign: me.box, **known}, ways(one), 0, b"")
+    with pytest.raises(Trouble):
+        there.call("POST", "/v1/pages", {"page": two.wire(), "list": "", "seq": 0})
+    laptop.sync.server.token = ""
+    laptop.round()
+    new = Device(tmp_path, "New")
+    new.sync.recover("http://localhost", laptop.paper, "New")
+    new.round()
+    assert new.snippets() == {"iban": "DE00 mine"}
+
+
+def test_the_login_names_the_account(three, line):
+    laptop, *_ = three
+    asked = []
+    line.before = lambda s, m, path, body, q: asked.append(body.get("account")) if path == "/v1/login" else None
+    laptop.sync.server.token = ""
+    laptop.round()
+    assert asked == [b64(laptop.sync.account)]
+
+
+def test_a_login_for_another_account_counts_for_nothing(three, line):
+    """Otherwise "Delete everything on the server" would delete the wrong one, and say that it worked."""
+    laptop, *_ = three
+    line.after = lambda s, m, path, body, q, got: {**got, "account": b64(bytes(16))} if path == "/v1/login" else None
+    laptop.sync.server.token = ""
+    for do in (laptop.round, lambda: laptop.sync.stop(delete=True)):
+        with pytest.raises(Trouble, match="mixed up"):
+            do()
+        assert not laptop.sync.server.token and laptop.sync.on

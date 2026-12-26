@@ -226,15 +226,19 @@ def test_they_agree_after_trouble(tmp_path, monkeypatch, seed):
                 if d.sync.on and (e.why == "removed" or n > 3):  # let in after the backup, by one that was removed itself: it has to join again
                     d.sync.forget()
 
+    def aside(d: Device, kind: str) -> set:
+        """What came with a key that a removed device has stays on one device, until its author sends it again. If that one is gone too, it stays there for good."""
+        return {int(r["local"]) for r in d.sync.items.db.execute("SELECT local FROM sync_items WHERE state='aside' AND kind=?", (kind,))} if d.sync.on else set()
+
     def seen(d: Device):
-        notes = sorted((n["started"], n["title"], n["private"], [p["said"] for p in d.store.parts(n["id"])]) for n in d.store.notes())
-        return notes, sorted(d.said()), d.sync.page.hash, d.sync.items.marks()
+        notes = sorted((n["started"], n["title"], n["private"], [p["said"] for p in d.store.parts(n["id"])]) for n in d.store.notes() if n["id"] not in aside(d, "note"))
+        return notes, sorted(h["text"] for h in d.store.history() if h["id"] not in aside(d, "history")), d.sync.page.hash, d.sync.items.marks()
     here = [d for d in devices if d.sync.on]
     if not here:
         return  # everybody was removed by somebody. Only the phrase would help, see test_sync.py
     notes, there, _, _ = seen(here[0])
     assert all(seen(d) == seen(here[0]) for d in here)
-    assert said - gone <= {*there, *(t for d in devices if d not in here for t in d.said())}, "nothing that was said is missing"
+    assert said - gone <= {*there, *(t for d in devices for t in d.said())}, "nothing that was said is missing"
     for started, title, on, parts in notes:
         assert on or started not in private, title
         for who, part in zip(("s1", "s2"), parts):

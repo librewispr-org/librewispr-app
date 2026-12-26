@@ -169,12 +169,18 @@ class Server:
             raise Trouble(f"There's no room left for you on the server. Its limit is {data.get('mb', '?')} MB for each account", why)
         raise Trouble(SAYS.get(why, "The server didn't understand. One of the two may need an update"), why)
 
-    def log_in(self, me: Keys) -> bytes:
+    def log_in(self, me: Keys, account: bytes | None = None) -> bytes:
+        """account: the one that is meant, if it's known. Somebody else on the same server could have put this device's public key on a list of their own. Raises if it's another one."""
         self.token = ""
         challenge = unb64(self.call("POST", "/v1/challenge", {}).get("challenge"), 32)
-        got = self.call("POST", "/v1/login", {"device": b64(me.sign), "challenge": b64(challenge), "sig": b64(sealed.login_proof(me, challenge, _host(self.address)))})
-        self.token = str(got.get("token"))
-        return unb64(got.get("account"), 16)
+        got = self.call("POST", "/v1/login", {"device": b64(me.sign), "challenge": b64(challenge), "sig": b64(sealed.login_proof(me, challenge, _host(self.address))), **({"account": b64(account)} if account else {})})
+        there, token = unb64(got.get("account"), 16), got.get("token")
+        if not isinstance(token, str) or not token.isascii() or not token.isprintable():
+            raise Broken("not a token")
+        if account and there != account:
+            raise Trouble("The server mixed up two accounts")
+        self.token = token
+        return there
 
 
 def _sensible(fn):
@@ -279,8 +285,7 @@ class Sync:
     def move(self, address: str) -> None:
         """The server has a new address."""
         there = Server(check_address(address))
-        if there.log_in(self.me) != self.account:
-            raise Trouble("That server has another account for this device")
+        there.log_in(self.me, self.account)
         self.data["server"], self.server = there.address, there
         self._save()
 
@@ -372,8 +377,7 @@ class Sync:
         """Runs `ask`, logging in first if that's needed. with_keys: what it sends was made with the keys and pages from before."""
         for attempt in (0, 1):
             if not self.server.token:
-                if self.server.log_in(self.me) != self.account:
-                    raise Trouble("The server mixed up two accounts")
+                self.server.log_in(self.me, self.account)
                 try:  # a server that was restored from a backup has forgotten who was logged in
                     changed = self._same_register()
                 except Exception:
@@ -967,8 +971,7 @@ class ComeIn(Meeting):
         elif self.stage == "finishing" and "welcome" in notes:
             told = self.between.unlock(False, notes["welcome"])
             account, n, hash_ = unb64(told.get("account"), 16), told.get("page"), unb64(told.get("page_hash"), 32)
-            if self.server.log_in(self.me) != account:
-                raise Broken("another account")
+            self.server.log_in(self.me, account)
             pages = Sync._all_pages(self.server)
             if type(n) is not int or not 0 < n <= len(pages) or pages[n - 1].hash != hash_ or any(b.before != a.hash for a, b in zip(pages[:n], pages[1:n])):
                 raise Broken("another list of devices")

@@ -182,19 +182,23 @@ choose the weaker one. The link has `server`, `room` and `key`, each exactly onc
 
 The server sends 32 random bytes. The device signs `"sotto login 1" ‖ those bytes ‖ the server's host name`, and gets a token that works for a day. The host name stops one server from using your login at another. The server checks that the device is on the newest page.
 
+A device that knows its account number sends it as `account`, and then only that account counts. It checks that the answer names the same one, and throws the token away if it doesn't. With only the phrase, nobody knows the number. So the server also refuses a page with a public key that is known in another account, removed or not. Everyone who was ever in an account knows the public keys of the others, and could otherwise put them on a list of their own and get their logins.
+
 The host name is the one in the `Host` header of the request, in lower case, without the port and without the brackets of an IPv6 address. A name with other letters than a to z is there in its `xn--` form (IDNA 2008, where `ß` isn't `ss`): for `https://müller.example:8443` the device signs `xn--mller-kva.example`.
 
 **Addresses** start with `https://`. An app takes `http://` only for what can't be on the internet: `localhost` and names that end in `.localhost` or `.local`, this computer (127.0.0.0/8, ::1), private networks (such as 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, fc00::/7 and fe80::/10), and 100.64.0.0/10, which Tailscale uses.
 
 ## Requests
 
-JSON in both directions. A `POST` always has an object as its body, if only `{}`. A request may have 9 MB. Only `POST /v1/pages` may have 40 MB, because the inventory comes along: that's enough for 500,000 things. Everything except the first three needs `Authorization: Bearer <token>`. A refusal has another status than 200 and `{"error": …}`.
+JSON in both directions. A `POST` always has an object as its body, if only `{}`. A request may have 9 MB. Only `POST /v1/pages` may have 40 MB, because the inventory comes along: that's enough for 500,000 things. All others than `/v1/items` and `/v1/pages` may have 160 KB. Everything except the first three needs `Authorization: Bearer <token>`. A refusal has another status than 200 and `{"error": …}`.
+
+The server works on 8 requests of one account at a time, and on 2 of them with a whole inventory. It also counts requests per minute, by account or by network address, where all addresses of one IPv6 network (`/64`) count as one. Beyond that it answers 429 with `slow down`. An app then tries again later, by itself.
 
 | | Send | Get |
 | --- | --- | --- |
 | `POST /v1/accounts` | `invitation`, `page` (the first) | |
 | `POST /v1/challenge` | `{}` | `challenge` |
-| `POST /v1/login` | `device`, `challenge`, `sig` | `token`, `account` |
+| `POST /v1/login` | `device`, `challenge`, `sig`, `account` (if it's known) | `token`, `account` |
 | `GET /v1/items?after=N` | | `items` (`id`, `version`, `epoch`, `seq`, `envelope`) in order of `seq`, at most 500, `more` (true: ask again after the last one), and how things stand: `seq`, `page`, `receipts` |
 | `POST /v1/items` | `items` (`id`, `version`, `over`, `epoch`, `envelope`), at most 500, with at most 2,100,000 bytes in an envelope. `over` is the version it replaces, 0 for none | `done` (`id`, `seq`), `behind` (`id`, `version`: what the server has instead), `seq` |
 | `GET /v1/pages?after=N` | | `pages`, at most 200, and the number of the newest: `page` |
@@ -204,6 +208,8 @@ JSON in both directions. A `POST` always has an object as its body, if only `{}`
 | `POST /v1/rooms` | `{}` | `room` |
 | `GET /v1/room?room=…`, `POST /v1/room` | `room`, `name`, `note`. Names: `commit`, `there` (A's key), `new` (B's key), `hello`, `welcome`, `no` (stop, an empty note). Notes are base64url, and each name can be used once. Needs no token | `notes` (`{name: note}`) |
 | `DELETE /v1/account` | | |
+
+Deleting the account needs no signature of its own, only the login. A signature wouldn't help: a stolen device that is still on the list could make it too, and could do as much harm by removing everybody else. What is on the devices stays in any case.
 
 `error` is one of: `log in` (get a new token), `unknown` or `removed` (this device), `signature` (with the host name that the server compared, as `host`), `invitation`, `changed` (someone else wrote a page, so look again), `page` (the epoch isn't the current one), `full` (with the limit for each account in MB, as `mb`), `too big`, `room`, `taken`, `slow down`, `busy`, `not understood`, `server trouble`.
 
