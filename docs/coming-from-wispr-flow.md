@@ -25,12 +25,13 @@ You already know how this works: hold a key, talk, let go. This page is for the 
 | Esc cancels, and Undo brings it back | The same |
 | Flow Bar | The pill at the bottom of the screen. To see it only while you talk, hold the dictation key and press H. One tap on the key gets it back |
 | Paste last transcript | The same keys: Control + Command + V on a Mac, Alt + Shift + Z on Windows and Linux. If the last dictation failed or was cancelled, it is brought back first. On Wayland, put `librewispr paste` on a key of your choice |
-| Command Mode | [Editing by voice](editing.md): hold Shift and the key. It needs a general model, which LibreWispr can download |
+| Command Mode | [Editing by voice](editing.md): hold Shift and the key. It needs a general model, which LibreWispr can download. What you ask for again and again can have [a key of its own](editing.md#a-key-for-what-you-often-ask-for) |
 | "Press enter" | Turn it on in Settings |
 | Muting music while you talk | Turn on **Mute other sounds while I dictate** in Settings |
 | Styles | **Style**, for chats, work, email, agents and everything else, with your own instructions |
 | Dictionary | **Dictionary**. **Say it once** there teaches it how a word sounds from you. Delete a wrong word right after dictating and type it as it should be, and LibreWispr [offers to add it](learning.md). [Put the last one right](editing.md#put-the-last-one-right) with the key and J does the same by voice |
 | Snippets | **Snippets** |
+| Choosing your languages and switching between them | [Nothing to switch](models.md#speech): each sentence is written in the language that you say it in |
 | Notetaker | [Notes of a window](recordings.md): the key and N, during a call. You get a summary, decisions, to-dos and the whole text, with who said what. The key and Space record without a window |
 | History | **Home**. A dictation that failed waits there with its sound, to be tried again |
 | Dictating up to 20 minutes | 20 minutes as well. Long recordings have no limit |

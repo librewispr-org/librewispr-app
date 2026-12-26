@@ -58,11 +58,11 @@ Rectangle {
             Choice { glyph: "left"; text: "Microphone"; onPicked: root.page = "" }
             Rectangle { width: parent.width - 16; x: 8; height: 1; color: "#33332E" }
             ListView {
-                width: parent.width; height: Math.min(contentHeight, 6 * 34); clip: true; model: hub.mics; boundsBehavior: Flickable.StopAtBounds
+                width: parent.width; height: Math.min(contentHeight, 6 * 34); clip: true; model: hub.mics.filter(m => !m.away); boundsBehavior: Flickable.StopAtBounds
                 delegate: Choice {
                     required property var modelData
-                    text: modelData.label; after: hub.settings.mic === modelData.value ? "check" : ""
-                    onPicked: { hub.set("mic", modelData.value); chosen.start() }
+                    text: modelData.label; after: hub.mic === modelData.value ? "check" : ""
+                    onPicked: { hub.useMic(modelData.value); chosen.start() }
                 }
             }
         }

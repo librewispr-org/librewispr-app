@@ -95,7 +95,7 @@ Page {
             visible: !page.busy && !page.ready; spacing: 12
             Text { text: "I speak"; font.family: Theme.sans; font.pixelSize: 15; color: Theme.ink }
             Dropdown { implicitWidth: 180; label: "The language I speak"; model: hub.languages; value: hub.spoken; onPicked: v => hub.speak(v) }
-            Detail { Layout.bottomMargin: 0; font.pixelSize: 13; text: hub.spoken ? "" : "LibreWispr can't understand it on this computer yet. A server or an API key may know it." }
+            Detail { Layout.bottomMargin: 0; font.pixelSize: 13; text: hub.spoken === "more" ? "Each sentence is written in the language that you say it in." : hub.spoken ? "" : "LibreWispr can't understand it on this computer yet. A server or an API key may know it." }
         }
         Text {
             visible: !page.busy && !page.ready; textFormat: Text.StyledText; linkColor: Theme.ink; font.family: Theme.sans; font.pixelSize: 14; color: Theme.soft

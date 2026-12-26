@@ -2,7 +2,7 @@ name: Server
 on:
   push:
     branches: [main]
-    paths: &paths ["server/**", "sotto/sealed.py", "sotto/sync.py", "sotto/items.py", "sotto/kept.py", "tests/syncing.py", "tests/*sync*", "tests/test_server_program.py", "tests/test_nothing_readable.py", "tests/tools/selfhost.*", "docs/self-hosting*.md", "docs/sync-vectors.json", ".github/workflows/server.yml"]
+    paths: &paths ["server/**", "sotto/sealed.py", "sotto/sync.py", "sotto/items.py", "sotto/kept.py", "tests/syncing.py", "tests/*sync*", "tests/test_server_*.py", "tests/test_nothing_readable.py", "voice/system.go", "tests/tools/selfhost.*", "docs/self-hosting*.md", "docs/sync-vectors.json", ".github/workflows/server.yml"]
   pull_request:
     paths: *paths
   workflow_dispatch:
@@ -26,10 +26,10 @@ jobs:
       - uses: actions/setup-go@v5
         with: { go-version-file: server/go.mod, cache-dependency-path: server/go.sum }
       - name: The server's own tests, and the cryptography of the app worked out a second time
-        run: cd server && test -z "$(gofmt -l .)" && go vet . && go test .
+        run: cd server && test -z "$(gofmt -l .)" && go vet . && go test -race .
       - name: Only what the devices need, without the app
         run: uv venv --python 3.12 && uv pip install httpx certifi pynacl pytest
       - name: The server with real devices, one that misbehaves, and whether anything readable leaves a device
-        run: .venv/bin/python -m pytest -q -p no:cacheprovider --noconftest tests/test_sync_server.py tests/test_server_program.py tests/test_nothing_readable.py tests/test_sync_hostile.py tests/test_sealed.py
+        run: .venv/bin/python -m pytest -q -p no:cacheprovider --noconftest tests/test_sync_server.py tests/test_server_program.py tests/test_server_attacks.py tests/test_nothing_readable.py tests/test_sync_hostile.py tests/test_sealed.py
       - name: Everything the guide for self-hosting says, in containers
         run: tests/tools/selfhost.sh "$RUNNER_TEMP/host"

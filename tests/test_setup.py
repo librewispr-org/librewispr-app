@@ -280,3 +280,22 @@ def test_the_first_run_says_how_soon_it_can_be_tried(window, monkeypatch, tmp_pa
     w.hub._set_status({"ok": True, "llm": True, "message": "", "clean": ""})
     w.wait()
     assert w.find("Ready to try. A more accurate model is still coming") and w.complaints == []
+
+
+def test_more_than_one_language(monkeypatch):
+    """Whoever speaks two must get neither a model that knows only English, nor be tied to one of the two."""
+    from sotto import computer, localstt
+    monkeypatch.setattr(localstt, "available", lambda: [m for m in localstt.MODELS if not m.startswith("cohere")])
+    monkeypatch.setattr(computer, "graphics", lambda: None)
+    assert localstt.recommended("en") == "parakeet-en" and localstt.recommended(localstt.MORE) == "ribbon"
+    assert not localstt.knows("parakeet-en", localstt.MORE) and localstt.knows("cohere-nano", localstt.MORE) and localstt.most_accurate(localstt.MORE) == "ribbon"
+
+
+def test_choosing_more_than_one_language_on_the_first_page(window):
+    from sotto import localstt
+    w = window(setup_done=False, language="de").page(0)
+    assert [x["label"] for x in w.hub.languages[-2:]] == ["More than one", "Another one"]
+    w.hub.speak(localstt.MORE)
+    assert (w.config["language"], w.hub.spoken) == ("", "more") and w.config["stt_local"] not in ("parakeet-en", "parakeet-small")
+    w.hub.speak("de")
+    assert w.config["language"] == "de"

@@ -43,6 +43,8 @@ func (r *Refusal) Error() string { return r.why }
 type Server struct {
 	door    *Door
 	version string
+	proxied bool // something in front of this server names its visitors
+	crowd   Crowd
 
 	mu                      sync.Mutex
 	state                   string  // looking, downloading, loading, ready, stuck
@@ -98,7 +100,32 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			no(w, 500, "The voice server has a problem")
 		}
 	}()
+	line, from := http.NewResponseController(w), s.from(r)
+	body := &steady{ReadCloser: r.Body, line: line, begun: time.Now()}
+	r.Body = body
+	defer func() {
+		if r.ContentLength != 0 && !body.done { // something is still coming that nobody wants. It gets a moment, and then the line is cut
+			line.SetReadDeadline(time.Now().Add(2 * time.Second))
+		}
+	}()
+	if !s.crowd.enter(from, requestsEach) {
+		w.Header().Set("Connection", "close")
+		no(w, 429, "Too many requests at once")
+		return
+	}
+	defer s.crowd.leave(from)
 	path := strings.TrimRight(r.URL.Path, "/")
+	member := subtle.ConstantTimeCompare([]byte(strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))), []byte(s.door.key)) == 1
+	if !member {
+		if r.ContentLength != 0 {
+			w.Header().Set("Connection", "close")
+		}
+		if !s.crowd.enter("strangers", strangersAtOnce) {
+			no(w, 503, "Too many requests at once")
+			return
+		}
+		defer s.crowd.leave("strangers")
+	}
 	if r.Method == "GET" && path == "" {
 		h := w.Header()
 		h.Set("Content-Type", "text/html; charset=utf-8")
@@ -115,12 +142,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		answer(w, 200, map[string]any{"ok": state != "stuck", "state": state})
 		return
 	}
-	if subtle.ConstantTimeCompare([]byte(strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))), []byte(s.door.key)) != 1 {
+	if !member {
 		w.Header().Set("Connection", "close")
 		no(w, 401, "Wrong or missing API key")
 		return
 	}
 	s.once.Do(s.joined)
+	line.SetWriteDeadline(time.Time{}) // hearing takes as long as it takes. "answer" and "write" set one again
 	var err error
 	switch r.Method + " " + path {
 	case "GET /v1/librewispr":
@@ -148,6 +176,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func answer(w http.ResponseWriter, status int, what any) {
 	raw, _ := json.Marshal(what)
+	http.NewResponseController(w).SetWriteDeadline(time.Now().Add(patience(int64(len(raw)))))
 	h := w.Header()
 	h.Set("Content-Type", "application/json")
 	h.Set("Content-Length", strconv.Itoa(len(raw)))
@@ -203,15 +232,11 @@ func (s *Server) hear(w http.ResponseWriter, r *http.Request) error {
 	if r.ContentLength > soundMost {
 		return &Refusal{413, "At most 200 MB"}
 	}
-	if r.ContentLength > 8<<20 || r.ContentLength < 0 {
-		select {
-		case s.big <- struct{}{}:
-		case <-r.Context().Done():
-			return nil
-		}
-		defer func() { <-s.big }()
+	leave, err := s.large(r)
+	if err != nil {
+		return err
 	}
-	http.NewResponseController(w).SetReadDeadline(time.Now().Add(10 * time.Minute))
+	defer leave()
 	r.Body = http.MaxBytesReader(w, r.Body, soundMost)
 	form, err := r.MultipartReader()
 	if err != nil {
@@ -242,7 +267,6 @@ func (s *Server) hear(w http.ResponseWriter, r *http.Request) error {
 			return &Refusal{400, "The form can't be read"}
 		}
 	}
-	http.NewResponseController(w).SetReadDeadline(time.Time{}) // so that hanging up is noticed
 	if len(sound) == 0 {
 		return &Refusal{400, "Send the sound as a form field named file"}
 	}
@@ -261,6 +285,12 @@ func (s *Server) hear(w http.ResponseWriter, r *http.Request) error {
 		return &Refusal{400, fmt.Sprintf("%s doesn't know the language %q. It knows %s", model.model.label, language, strings.Join(known, ", "))}
 	}
 	parts, err := transcribe(r.Context(), model, sound, language)
+	if errors.Is(err, errHours) {
+		return &Refusal{413, fmt.Sprintf("At most %d hours at a time", longest/3600/rate)}
+	}
+	if errors.Is(err, errFull) {
+		return &Refusal{503, "The voice server is busy with other long recordings. Try again in a minute"}
+	}
 	if errors.Is(err, errLong) {
 		return &Refusal{400, "Without ffmpeg on the server, MP3 and FLAC are only read up to half a minute. Install ffmpeg there, or send WAV"}
 	}
@@ -275,6 +305,7 @@ func (s *Server) hear(w http.ResponseWriter, r *http.Request) error {
 		words = append(words, p.Text)
 	}
 	text := strings.Join(words, " ")
+	http.NewResponseController(w).SetWriteDeadline(time.Now().Add(patience(int64(len(text)))))
 	switch {
 	case yes(said["stream"]):
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -295,12 +326,26 @@ func (s *Server) hear(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// large lets in only a few of the requests that take a lot of memory. The others wait.
+func (s *Server) large(r *http.Request) (leave func(), err error) {
+	if r.ContentLength >= 0 && r.ContentLength <= 4<<20 {
+		return func() {}, nil
+	}
+	select {
+	case s.big <- struct{}{}:
+		return func() { <-s.big }, nil
+	case <-r.Context().Done():
+		return nil, r.Context().Err()
+	}
+}
+
 // transcribe hears a recording of any length, piece by piece.
 func transcribe(ctx context.Context, model *Runner, sound []byte, language string) ([]part, error) {
 	pcm, err := decode(ctx, sound)
 	if err != nil {
 		return nil, err
 	}
+	defer stock.give(cap(pcm) * aSample)
 	if pcm == nil { // only the engine can read it
 		t, err := one(ctx, model, sound, language)
 		if err != nil && ctx.Err() == nil && model.ready() { // it's still there, so it was the recording
@@ -356,12 +401,15 @@ func one(ctx context.Context, model *Runner, sound []byte, language string) (str
 
 // write passes a conversation on to the model that was asked for: the one that tidies up dictations, or the one that writes.
 func (s *Server) write(w http.ResponseWriter, r *http.Request) error {
-	http.NewResponseController(w).SetReadDeadline(time.Now().Add(5 * time.Minute))
+	leave, err := s.large(r)
+	if err != nil {
+		return err
+	}
+	defer leave()
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, textMost))
 	if err != nil {
 		return &Refusal{413, "At most 40 MB"}
 	}
-	http.NewResponseController(w).SetReadDeadline(time.Time{})
 	var body struct{ Model string }
 	if json.Unmarshal(raw, &body) != nil {
 		return &Refusal{400, "Send JSON with a model"}
@@ -396,6 +444,7 @@ func (s *Server) write(w http.ResponseWriter, r *http.Request) error {
 	for {
 		n, err := got.Body.Read(buf)
 		if n > 0 {
+			out.SetWriteDeadline(time.Now().Add(30 * time.Second)) // or whoever doesn't listen any more would keep the model from the others
 			if _, err := w.Write(buf[:n]); err != nil {
 				return nil
 			}

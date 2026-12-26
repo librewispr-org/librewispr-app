@@ -39,6 +39,10 @@ from .engine import Engine, plain
 from .fix import Fix
 from .habits import Habits
 from .learn import study
+from .microphones import for_now as mic_for_now
+from .microphones import order as mics_in_order
+from .microphones import saved as mics_saved
+from .microphones import use as use_mic
 from .microphones import watch as watch_microphones
 from .notes import FULL, NO_MB, Notes
 from .outline import real
@@ -850,7 +854,42 @@ class Hub(QObject):
     teach = Property(QObject, lambda s: s._teach, constant=True)
     best = Property(QObject, lambda s: s._best, constant=True)
 
-    mics = Property(list, lambda s: s._mics, notify=micsChanged)
+    # Those that are here, and those that are wanted and aren't: they have "away".
+    mics = Property(list, lambda s: [*s._mics, *({"value": m["value"], "label": f"{m['label']} (not connected)", "away": True} for m in s.config["mics"] if m["value"] not in s._here())], notify=micsChanged)
+    micOrder = Property(list, lambda s: mics_saved(s.config), notify=micsChanged)
+
+    def _here(self) -> set[str]:
+        return {m["value"] for m in self._mics}
+
+    @Property(str, notify=micsChanged)
+    def mic(self) -> str:
+        """The one that listens to the next dictation."""
+        return next((m for m in mics_in_order(self.config) if m in self._here()), "")
+
+    @Slot(int, str)
+    def placeMic(self, at: int, mic: str) -> None:
+        """Somebody chose which microphone comes first, second, and so on. After the system's default there's nothing, because that one is always there."""
+        order = mics_saved(self.config)
+        if not mic:
+            order = order[:at]
+        elif at >= len(order):
+            order = [*(m for m in order if m != mic), mic]
+        else:
+            before, order[at] = order[at], mic
+            order = [before if m == mic and i != at else m for i, m in enumerate(order)]  # the two change places
+        known = {m["value"]: m["label"] for m in [*self.config["mics"], *self._mics]}
+        use_mic(None)
+        self.configure({"mic": order[0] if order else "", "mics": [{"value": m, "label": known.get(m, m)} for m in order]})
+        self.micsChanged.emit()
+
+    @Slot(str)
+    def useMic(self, mic: str) -> None:
+        """From the pill. For somebody who has put them in order it's only for now: until it goes away, or LibreWispr is closed."""
+        order = mics_saved(self.config)
+        if len(order) < 2:
+            return self.placeMic(0, mic)
+        use_mic(None if mic == next((m for m in order if m in self._here()), "") else mic)
+        self.micsChanged.emit()
 
     @Slot()
     def findMicrophones(self) -> None:
@@ -870,9 +909,14 @@ class Hub(QObject):
             self.rivalChanged.emit()
 
     def _set_mics(self, mics: list) -> None:
-        if mics != self._mics:
-            self._mics = mics
-            self.micsChanged.emit()
+        if mics == self._mics:
+            return
+        self._mics, mic = mics, self.config["mic"]
+        if (gone := mic_for_now()) and gone not in self._here():
+            use_mic(None)
+        if mic and not self.config["mics"] and mic in self._here():  # chosen before there was an order: remember what it's called
+            self.config.set("mics", [{"value": mic, "label": next(m["label"] for m in mics if m["value"] == mic)}])
+        self.micsChanged.emit()
 
     @Slot()
     def openWindow(self) -> None:
@@ -888,6 +932,11 @@ class Hub(QObject):
 
     @Slot("QVariantMap")
     def configure(self, values: dict) -> None:
+        if "mic" in values and "mics" not in values:
+            return self.placeMic(0, values["mic"])
+        if values.get("rewrite") and not self.config["rewrite"]:  # its letter may have been given to something else since
+            taken = {self.config[k] for k in ("fix_key", "notes_key", "hide_key", "ask_key")}
+            values = {"rewrite_key": next(k for k in (self.config["rewrite_key"], *"ruyig") if k and k not in taken), **values}
         before = self.config.unsaved
         self.config.update(values)
         if self.config.unsaved and self.config.unsaved != before:
@@ -914,6 +963,9 @@ class Hub(QObject):
     @Slot(str, str)
     def setStyle(self, category: str, style: str) -> None:
         self.configure({"styles": {**self.config["styles"], category: style}})
+
+    rewrites = Property(list, lambda s: [{"value": "", "label": "Off"}, *({"value": order, "label": name} for name, order in text.REWRITES.items()), {"value": " ", "label": "Something else"}], constant=True)
+    canEdit = Property(bool, lambda s: s.client.can_edit, notify=modelsChanged)
 
     permission = Property(str, lambda s: s._permission, notify=statusChanged)
     _permission = permission_needed()
@@ -1032,7 +1084,7 @@ class Hub(QObject):
         self.modelsChanged.emit()
 
     # What somebody speaks, for choosing the model in the first run. "" is a language that none of them knows.
-    languages = Property(list, lambda s: [{"value": k, "label": v} for k, v in sorted(localstt.LANGUAGES.items(), key=lambda x: x[1])] + [{"value": "", "label": "Another one"}], constant=True)
+    languages = Property(list, lambda s: [{"value": k, "label": v} for k, v in sorted(localstt.LANGUAGES.items(), key=lambda x: x[1])] + [{"value": localstt.MORE, "label": "More than one"}, {"value": "", "label": "Another one"}], constant=True)
     spoken = Property(str, lambda s: s._spoken, notify=modelsChanged)
 
     @Slot(str)
@@ -1234,6 +1286,7 @@ class App:
         self.engine.longRecording.connect(self.notes.toggle)
         self.cards = Cards(self.engine)
         self.notes.desktop = self.engine.desktop
+        self.engine.wantsModels.connect(lambda: (self.hub.openPage.emit("models"), self.show()))
         self.engine.unready.connect(lambda: self.engine.offer("LibreWispr needs a download first", "Open LibreWispr", self.show))
         self.notes.failed.connect(self.engine.tell)
         self.notes.stopped.connect(lambda: self.engine.busy(True))
@@ -1465,7 +1518,7 @@ class App:
             return self._bound_key(*cmd.split(" "))
         if cmd.startswith("transcribe\t"):
             return self._transcribe(c, cmd.split("\t", 1)[1])
-        fn = {"toggle": self.engine.toggle, "cancel": self.engine.cancel, "record": self.notes.toggle, "paste": self.engine.pasteLast, "type": self.engine.typeLast, "fix": self.fix.open, "words": self._words_changed, "quit": self.qt.quit}.get(cmd)
+        fn = {"toggle": self.engine.toggle, "cancel": self.engine.cancel, "record": self.notes.toggle, "paste": self.engine.pasteLast, "type": self.engine.typeLast, "fix": self.fix.open, "rewrite": self.engine.rewrite, "words": self._words_changed, "quit": self.qt.quit}.get(cmd)
         c.disconnectFromServer()
         if fn:
             fn()

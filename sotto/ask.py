@@ -15,7 +15,7 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
-from . import agent, audio, recall
+from . import agent, audio, microphones, recall
 from .client import Client, ServerError
 from .config import DATA_DIR, Config
 from .learn import Personal
@@ -111,7 +111,7 @@ class Terminal:
     def _hear_here(self) -> str:
         client, heard = self.recall.client, []
         try:
-            source = audio.open_source(self.config["mic"], self.config["mic_command"])
+            source = audio.open_source(microphones.order(self.config), self.config["mic_command"])
         except (OSError, RuntimeError):
             raise ServerError("Can't open the microphone") from None
         rec = audio.Recorder(source, heard.append, lambda bands: None, lambda why: None)

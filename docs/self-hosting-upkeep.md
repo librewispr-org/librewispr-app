@@ -100,7 +100,7 @@ There is nothing to do on the server. Remove the device in LibreWispr, on anothe
 | `--url` | `LIBREWISPR_URL` | The address that devices use, if something else takes care of HTTPS |
 | `--listen` | `LIBREWISPR_LISTEN` | Another port, such as `:8123`. Normally `:8000` |
 | `--data` | `LIBREWISPR_DATA` | Another folder for the data |
-| `--account-mb` | `LIBREWISPR_ACCOUNT_MB` | The most that one account may store. Normally 500, which is years of dictating |
+| `--account-mb` | `LIBREWISPR_ACCOUNT_MB` | The most that one account may store. Normally 500, which is years of dictating. The list of devices and the list of contents come on top. They can't take more than about 50 MB, and usually take less than one. An account that is full can still remove a lost device |
 
 The data is in the volume `librewispr` or the folder `data` with Docker, in `/var/lib/librewispr-server` as a service, and in `~/.local/share/librewispr-server` if you run the file yourself.
 

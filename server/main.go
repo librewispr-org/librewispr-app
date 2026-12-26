@@ -7,11 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/net/idna"
 )
 
 var version = "dev" // set when it is built
@@ -35,7 +38,8 @@ const usage = `usage: librewispr-server [command] [settings]
 Settings, each also as an environment variable:
   --domain NAME        LIBREWISPR_DOMAIN        sync.example.com: get a certificate for this name and speak HTTPS, on ports 80 and 443.
                                                 The certificate comes from Let's Encrypt. Using this means that you accept their terms
-  --url ADDRESS        LIBREWISPR_URL           https://sync.example.com: something in front of this server takes care of HTTPS
+  --url ADDRESS        LIBREWISPR_URL           https://sync.example.com: something in front of this server takes care of HTTPS. If devices use several
+                                                addresses, all of them, with commas between them
   --listen ADDRESS     LIBREWISPR_LISTEN        where to listen without --domain (:8000)
   --data FOLDER        LIBREWISPR_DATA          where to keep everything
   --account-mb N       LIBREWISPR_ACCOUNT_MB    the most that one account may store (500)
@@ -44,6 +48,7 @@ Settings, each also as an environment variable:
 
 type Settings struct {
 	domain, url, listen, data string
+	names                     []string // that devices may use. Only with --domain, or with an --url that has HTTPS
 	accountMB                 int64
 	log, proxied, unlimited   bool
 	days                      float64
@@ -114,13 +119,32 @@ func read(args []string) (*Settings, error) {
 		if s.url != "" && strings.TrimSuffix(s.url, "/") != "https://"+name {
 			return nil, errors.New("use --domain or --url, not both: with --url, something else takes care of HTTPS")
 		}
-		s.domain, s.url = name, "https://"+name
-	} else if s.url != "" {
-		if !strings.HasPrefix(s.url, "https://") && !strings.HasPrefix(s.url, "http://") {
-			s.url = "https://" + s.url
+		if ascii, err := idna.Lookup.ToASCII(name); err == nil {
+			name = ascii
 		}
-		s.url = strings.TrimRight(s.url, "/")
-		s.proxied = s.proxied || strings.HasPrefix(s.url, "https://")
+		s.domain, s.url, s.names = name, "https://"+name, []string{name}
+	} else if s.url != "" {
+		for i, one := range strings.Split(s.url, ",") { // the first is the one for links
+			one = strings.TrimRight(strings.TrimSpace(one), "/")
+			if !strings.HasPrefix(one, "https://") && !strings.HasPrefix(one, "http://") {
+				one = "https://" + one
+			}
+			at, err := url.Parse(one)
+			if err != nil || at.Hostname() == "" {
+				return nil, fmt.Errorf("--url is an address such as https://sync.example.com, and not %q", one)
+			}
+			name, err := idna.Lookup.ToASCII(at.Hostname()) // as it goes over the line
+			if err != nil {
+				name = strings.ToLower(at.Hostname())
+			}
+			s.names = append(s.names, name)
+			if i == 0 {
+				s.url = one
+			}
+		}
+		if s.proxied = s.proxied || strings.HasPrefix(s.url, "https://"); !strings.HasPrefix(s.url, "https://") && len(s.names) == 1 {
+			s.names = nil // an address in the house: there may well be others
+		}
 	}
 	s.told = s.url != "" || s.listen != ""
 	s.listen = orElse(s.listen, ":8000")
@@ -275,16 +299,43 @@ func (s *Settings) invite(store *Store) error {
 	return nil
 }
 
-func (s *Settings) backup(to string) error {
-	out := os.Stdout
-	if to != "-" { // opened before this program gives up its rights, because the file may be meant for a place that only the administrator reaches
-		var err error
-		if out, err = os.OpenFile(to+".part", os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600); err != nil {
+func (s *Settings) backup(to string) (err error) {
+	if to == "-" {
+		return s.copyTo(os.Stdout)
+	}
+	out, err := os.CreateTemp(filepath.Dir(to), "."+filepath.Base(to)+".*") // under a name that nobody can have taken, and as the administrator, who may mean a place that only they reach
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			out.Close()
+			os.Remove(out.Name())
+		}
+	}()
+	done, err := s.backupInto(out)
+	if err == nil && !done {
+		err = s.copyTo(out)
+	}
+	if err != nil {
+		return err
+	}
+	return errors.Join(out.Sync(), out.Close(), os.Rename(out.Name(), to))
+}
+
+func (s *Settings) copyTo(out *os.File) error {
+	if err := s.settle(); err != nil {
+		return err
+	}
+	if os.Getenv("LIBREWISPR_ONLY_STOPPED") != "" {
+		lock, err := onlyOne(s.data)
+		if err != nil {
 			return err
 		}
-	}
-	if err := s.settleFor(to != "-"); err != nil {
-		return err
+		if lock == nil {
+			return errors.New("the server that you started before is still running. Stop it first (Ctrl + C)")
+		}
+		defer lock.Close()
 	}
 	store, err := openStore(s.data)
 	if err != nil {
@@ -292,6 +343,7 @@ func (s *Settings) backup(to string) error {
 	}
 	defer store.close()
 	part := filepath.Join(s.data, fmt.Sprintf("backup-%d.part", os.Getpid()))
+	os.Remove(part)
 	defer os.Remove(part)
 	if err := store.backup(part); err != nil {
 		return err
@@ -303,11 +355,6 @@ func (s *Settings) backup(to string) error {
 	defer in.Close()
 	if _, err := io.Copy(out, in); err != nil {
 		return err
-	}
-	if to != "-" {
-		if err := errors.Join(out.Sync(), out.Close(), os.Rename(to+".part", to)); err != nil {
-			return err
-		}
 	}
 	fmt.Fprintln(os.Stderr, "Backup written")
 	return nil
@@ -324,7 +371,10 @@ func (s *Settings) restore(from string, onlyLook bool) error {
 	}
 	folder := s.data
 	if onlyLook {
-		var err error
+		err := s.lowest()
+		if err != nil {
+			return err
+		}
 		if folder, err = os.MkdirTemp("", "librewispr-check-"); err != nil {
 			return err
 		}
@@ -343,8 +393,9 @@ func (s *Settings) restore(from string, onlyLook bool) error {
 		defer lock.Close()
 	}
 	part := filepath.Join(folder, "restore.part")
+	os.Remove(part)
 	defer os.Remove(part)
-	out, err := os.OpenFile(part, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	out, err := os.OpenFile(part, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}

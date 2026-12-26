@@ -59,7 +59,7 @@ source = None
 if len(found) > 1:
     begun = time.perf_counter()
     try:
-        source = audio.DeviceSource("")
+        source = audio.DeviceSource([])
     except RuntimeError as e:
         expect(False, f"the default microphone can be opened: {e.__cause__}. Kept from programs by Windows: {microphones.forbidden()}")
 if source:
@@ -75,7 +75,7 @@ if source:
     awake, took = audio.Awake(), []
     for n in range(3):
         begun = time.monotonic()
-        share = awake.take("", lambda: audio.DeviceSource(""), begun, lambda: True)
+        share = awake.take("", lambda: audio.DeviceSource([]), begun, lambda: True)
         first = share.read()
         took.append(round((time.monotonic() - begun) * 1000))
         early = 1
@@ -99,7 +99,7 @@ if WINDOWS:
     cable = next((m for m in found if m["label"].startswith("CABLE Output")), None)
     if cable:
         expect(len(cable["label"]) > 31 and cable["label"].endswith(")"), f"the whole name: {cable['label']!r}, which was {cable['value']!r}")
-        both = [audio.DeviceSource(cable[k]) for k in ("value", "label")]
+        both = [audio.DeviceSource([cable[k]]) for k in ("value", "label")]
         expect(both[0].name == both[1].name == cable["label"], "and it's found by either")
         for s in both:
             s.stop()
@@ -123,7 +123,7 @@ if WINDOWS:
         try:
             expect(microphones.forbidden(), "it's noticed when Windows keeps the microphone from programs")
             try:
-                s = audio.DeviceSource("")
+                s = audio.DeviceSource([])
                 quiet = {bytes(s.read()) for _ in range(20)}
                 print("     then a microphone can still be opened, and gives", "nothing" if quiet == {bytes(audio.CHUNK)} else "sound", flush=True)
                 s.stop()

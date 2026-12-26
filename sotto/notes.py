@@ -27,7 +27,7 @@ from urllib.parse import quote as urlquote
 import numpy as np
 from PySide6.QtCore import Property, QObject, Qt, QTimer, Signal, Slot
 
-from . import audio, handoff, localstt, playing, project, sheet, shared, slides, sounds, text, writer
+from . import audio, handoff, localstt, microphones, playing, project, sheet, shared, slides, sounds, text, writer
 from .learn import Personal
 from .client import Client, ServerError
 from .config import DATA_DIR, Config
@@ -101,6 +101,7 @@ class Notes(QObject):
     _level = Signal(list)
     _part = Signal(int, int, float, str, str, str)
     _micError = Signal(str)
+    _gone_on = Signal(object)  # the microphone went away, and this source goes on with another
     _full = Signal(object)  # a piece of this take didn't fit on the disk
     _fileEnd = Signal(object)
     _arrived = Signal(list)
@@ -130,6 +131,7 @@ class Notes(QObject):
         self._tick.timeout.connect(self._second)
         self._part.connect(self._save)
         self._micError.connect(self._mic_failed)
+        self._gone_on.connect(lambda source: self.failed.emit("The microphone went away. LibreWispr goes on with " + (source.name or microphones.called(source.mic or "") or "another one")))
         self._full.connect(self._disk_full, Qt.ConnectionType.QueuedConnection)  # not in the middle of stop()
         self._fileEnd.connect(self._file_done)
         self._level.connect(self._set_bands)
@@ -200,7 +202,7 @@ class Notes(QObject):
             self.failed.emit(FULL)
             return
         try:
-            source = captured or audio.open_source(self.config["mic"], self.config["mic_command"])
+            source = captured or audio.Later(lambda: audio.open_source(microphones.order(self.config), self.config["mic_command"]), None if self.config["mic_command"] else self._gone_on.emit).now()
             if self.config["computer_sound"] and playing.available() and not captured:
                 source = playing.WithMicrophone(source)
         except (OSError, RuntimeError):

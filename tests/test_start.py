@@ -92,7 +92,7 @@ def running(monkeypatch):
     """The part of the app that answers other programs, without the rest."""
     monkeypatch.setattr(app, "SOCKET", short())
     qt, shown = QApplication.instance() or QApplication([]), []
-    a = SimpleNamespace(qt=qt, shown=shown, show=lambda: shown.append(True), engine=SimpleNamespace(**dict.fromkeys(("toggle", "cancel", "pasteLast", "typeLast"))), notes=SimpleNamespace(toggle=None),
+    a = SimpleNamespace(qt=qt, shown=shown, show=lambda: shown.append(True), engine=SimpleNamespace(**dict.fromkeys(("toggle", "cancel", "pasteLast", "typeLast", "rewrite"))), notes=SimpleNamespace(toggle=None),
                         fix=SimpleNamespace(open=None), _words_changed=None)
     a._command, a._obey = lambda: app.App._command(a), lambda *q: app.App._obey(a, *q)
     app.App._listen(a)
@@ -164,7 +164,7 @@ class App:
     def __init__(self, argv, hidden):
         time.sleep(0.4)
         self.qt, self.show, self._words_changed = QApplication(argv), lambda: None, None
-        self.engine = Some(toggle=None, cancel=None, pasteLast=None, typeLast=None)
+        self.engine = Some(toggle=None, cancel=None, pasteLast=None, typeLast=None, rewrite=None)
         self.notes, self.fix = Some(toggle=None), Some(open=None)
         self._listen()
         print("up", flush=True)

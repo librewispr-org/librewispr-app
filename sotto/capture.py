@@ -15,7 +15,7 @@ from PySide6.QtCore import Property, QObject, QRect, QSocketNotifier, QStandardP
 from PySide6.QtGui import QImage, QPainter
 from PySide6.QtWidgets import QFileDialog
 
-from . import audio, locallm, playing
+from . import audio, locallm, microphones, playing
 from .calls import OFFER_S, SHORT_S, CallWatch
 from .notes import FULL, NO_MB, Notes
 from .outline import Outline, real
@@ -435,7 +435,7 @@ class Capture(QObject):
             self._heard = w.get("id"), self._all()
             self._ears.hear_computer((playing.Playing(w.get("pid", 0), w.get("app", ""), w.get("sound", w.get("id", 0))) if one else playing.Playing()) if self._sound else None)
         if voice:
-            self._mouth.hear_mic(audio.Later(lambda: audio.open_source(self.config["mic"], self.config["mic_command"])) if self._voice else None)
+            self._mouth.hear_mic(audio.Later(lambda: audio.open_source(microphones.order(self.config), self.config["mic_command"]), None if self.config["mic_command"] else lambda source: None) if self._voice else None)
 
     @Slot(result=str)
     def go(self) -> str:

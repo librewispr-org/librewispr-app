@@ -21,8 +21,10 @@ import (
 	"net/url"
 	"os"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/blake2b"
@@ -31,10 +33,11 @@ import (
 const (
 	bodyMost     = 9_000_000  // bytes in one request
 	pageMost     = 40_000_000 // and in one with a page of the register: the list of everything comes along, and this is enough for 500,000 things
-	smallMost    = 160_000    // and in all others, whoever sends them. The longest is a first page
+	signUpMost   = 160_000    // and in the one that makes an account: a page as long as they get, and nothing else
+	smallMost    = 60_000     // and in all others, whoever sends them
 	envelopeMost = 2_100_000  // bytes in one envelope
 	atOnce       = 500        // envelopes in one request
-	answerMost   = 4_000_000  // about how many bytes of envelopes go into one answer
+	answerMost   = 4_000_000  // about how many bytes of envelopes or pages go into one answer
 	devicesMost  = 100
 	top          = 1 << 52
 )
@@ -96,6 +99,34 @@ func unb64(s string) ([]byte, error) {
 	return got, nil
 }
 
+// few: has this array or object at most so many things in it? It is JSON for sure. They are counted before anything is made of them, because a few letters
+// for each, such as "{},", become a hundred bytes of memory.
+func few(raw []byte, most int) bool {
+	depth, count, text, empty := 0, 1, false, true
+	for i := 0; i < len(raw); i++ {
+		switch c := raw[i]; {
+		case text && c == '\\':
+			i++
+		case c == '"':
+			text, empty = !text, false
+		case text || c == ' ' || c == '\n' || c == '\r' || c == '\t':
+		case c == '{' || c == '[':
+			if depth++; depth > 1 {
+				empty = false
+			}
+		case c == '}' || c == ']':
+			depth--
+		case c == ',' && depth == 1:
+			if count++; count > most {
+				return false
+			}
+		default:
+			empty = false
+		}
+	}
+	return empty || count <= most
+}
+
 // Number is a whole number from 0 up. A missing one stays nil.
 type Number struct{ n *int64 }
 
@@ -122,63 +153,77 @@ func signed(device []byte, label string, body, sig []byte) bool {
 }
 
 type Server struct {
-	store                       *Store
-	accountBytes                int64
-	log, proxied                bool
-	logins                      *Logins
-	challenges                  *Challenges
-	rooms                       *Rooms
-	strangers, signups, members *Share
-	crowd                       Crowd
-	big                         chan struct{} // so many large requests are read at once. The others wait
-	accountMB                   int64
+	store                    *Store
+	names                    []string // the names that this server is known to have. None: whatever the devices call it
+	accountMB, accountBytes  int64
+	log, proxied             bool
+	logins                   *Logins
+	challenges               *Challenges
+	rooms                    *Rooms
+	strangers, signups       *Share // for each caller
+	devices, accounts, doors *Share // for each device, for each account, and for the rooms that an account opens
+	late                     *Share // pages of an account whose register is full
+	crowd                    Crowd
+	budget                   *Budget
+	strange                  strangeNames
 }
 
-func newServer(store *Store, accountMB int64, log, proxied, unlimited bool) *Server {
-	s := &Server{store: store, accountMB: accountMB, accountBytes: accountMB * 1_000_000, log: log, proxied: proxied, logins: &Logins{tokens: map[[32]byte]login{}, of: map[string][][32]byte{}},
-		challenges: newChallenges(), rooms: &Rooms{rooms: map[string]*room{}}, big: make(chan struct{}, 3), crowd: Crowd{in: map[string]int{}}}
+func newServer(store *Store, accountMB int64, log, proxied, unlimited bool, names []string) *Server {
+	s := &Server{store: store, names: names, accountMB: accountMB, accountBytes: accountMB * 1_000_000, log: log, proxied: proxied, logins: &Logins{tokens: map[[32]byte]login{}, of: map[string][][32]byte{}},
+		challenges: newChallenges(), rooms: &Rooms{rooms: map[string]*room{}}, crowd: Crowd{in: map[string]int{}}, budget: newBudget()}
 	if !unlimited {
-		s.strangers, s.signups, s.members = newShare(120), newShare(10), newShare(600)
+		s.strangers, s.signups, s.devices, s.accounts, s.doors = newShare(120, 120), newShare(10, 10), newShare(400, 400), newShare(1000, 1000), newShare(10, 10)
 	}
+	s.late = newShare(5, 1.0/60)
 	return s
 }
+
+const (
+	requestsEach    = 20  // at once from one address. All devices of a house may have the same
+	requestsDevice  = 5   // and from one device,
+	requestsAccount = 12  // and from one account
+	strangersAtOnce = 600 // and from everybody who isn't logged in. The other places are for those who are
+	slowest         = 20_000
+)
 
 // call is one request, on its way.
 type call struct {
 	*http.Request
 	w               http.ResponseWriter
+	line            *http.ResponseController
 	from            string   // who a limit counts for
 	most            int64    // bytes that may come with it
 	account, device []byte   // set by member
-	entered         []string // what it counts for, until the answer is out
+	done            bool     // all that was sent has been read
+	later           []func() // when the answer is out
 }
 
 type route struct {
 	member bool
 	most   int64
 	do     func(*Server, *call) (any, error)
-	heavy  bool // with the list of everything, which can have 30 MB
 }
+
+// Page is the answer for a browser.
+type Page struct{}
 
 var routes = map[string]route{
-	"GET /health":       {false, 0, (*Server).health, false},
-	"POST /v1/accounts": {false, smallMost, (*Server).signUp, false}, "POST /v1/challenge": {false, smallMost, (*Server).challenge, false}, "POST /v1/login": {false, smallMost, (*Server).logIn, false},
-	"GET /v1/pages": {true, 0, (*Server).pages, false}, "POST /v1/pages": {true, pageMost, (*Server).addPage, true}, "GET /v1/inventory": {true, 0, (*Server).inventory, true},
-	"GET /v1/items": {true, 0, (*Server).items, false}, "POST /v1/items": {true, bodyMost, (*Server).putItems, false}, "POST /v1/receipt": {true, smallMost, (*Server).receipt, false},
-	"POST /v1/rooms": {true, smallMost, (*Server).openRoom, false}, "GET /v1/room": {false, 0, (*Server).look, false}, "POST /v1/room": {false, smallMost, (*Server).say, false},
-	"DELETE /v1/account": {true, 0, (*Server).delete, false},
+	"GET /": {false, 0, welcome}, "HEAD /": {false, 0, welcome}, "GET /health": {false, 0, (*Server).health},
+	"POST /v1/accounts": {false, signUpMost, (*Server).signUp}, "POST /v1/challenge": {false, smallMost, (*Server).challenge}, "POST /v1/login": {false, smallMost, (*Server).logIn},
+	"GET /v1/pages": {true, 0, (*Server).pages}, "POST /v1/pages": {true, pageMost, (*Server).addPage}, "GET /v1/inventory": {true, 0, (*Server).inventory},
+	"GET /v1/items": {true, 0, (*Server).items}, "POST /v1/items": {true, bodyMost, (*Server).putItems}, "POST /v1/receipt": {true, smallMost, (*Server).receipt},
+	"POST /v1/rooms": {true, smallMost, (*Server).openRoom}, "GET /v1/room": {false, 0, (*Server).look}, "POST /v1/room": {false, smallMost, (*Server).say},
+	"DELETE /v1/account": {true, 0, (*Server).delete},
 }
 
+func welcome(*Server, *call) (any, error) { return Page{}, nil }
+
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path == "/" && (r.Method == "GET" || r.Method == "HEAD") {
-		welcome(w)
-		return
-	}
 	status, answer := 200, any(struct{}{})
-	c := &call{Request: r, w: w, from: caller(r.RemoteAddr)}
+	c := &call{Request: r, w: w, line: http.NewResponseController(w), from: s.caller(r)}
 	defer func() { // when the answer is out
-		for _, who := range c.entered {
-			s.crowd.leave(who)
+		for _, do := range c.later {
+			do()
 		}
 	}()
 	got, err := s.answer(c)
@@ -201,61 +246,83 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s.log && r.URL.Path != "/health" {
 		fmt.Fprintln(os.Stderr, strconv.Quote(r.Method), strconv.Quote(r.URL.Path), status) // never who, and never what
 	}
+	h := w.Header()
+	if r.ContentLength != 0 && !c.done { // something is still coming that nobody wants. It gets a moment, and then the line is cut
+		h.Set("Connection", "close")
+		c.line.SetReadDeadline(time.Now().Add(2 * time.Second))
+	}
 	raw, ready := answer.(Ready)
+	if _, page := answer.(Page); page {
+		raw, ready = pageFor(h), true
+	} else {
+		h.Set("Content-Type", "application/json")
+		h.Set("Cache-Control", "no-store")
+	}
 	if !ready {
 		raw, _ = json.Marshal(answer)
 	}
-	h := w.Header()
-	h.Set("Content-Type", "application/json")
 	h.Set("Content-Length", strconv.Itoa(len(raw)))
-	h.Set("Cache-Control", "no-store")
+	begun := time.Now()
+	c.line.SetWriteDeadline(begun.Add(patience(0)))
 	w.WriteHeader(status)
-	w.Write(raw)
+	if r.Method == "HEAD" {
+		return
+	}
+	for at := 0; at < len(raw); at += 64 << 10 { // piece by piece, so that somebody who doesn't fetch it doesn't hold it for long
+		c.line.SetWriteDeadline(begun.Add(patience(int64(at))))
+		if _, err := w.Write(raw[at:min(len(raw), at+64<<10)]); err != nil {
+			return
+		}
+		c.line.Flush()
+	}
+}
+
+// patience: how long somebody may take for so many bytes. A line that is slower than 20 KB in a second is taken for one that has stopped.
+func patience(bytes int64) time.Duration {
+	return min(20*time.Second+time.Duration(bytes)*time.Second/slowest, 5*time.Minute)
+}
+
+// caller is who the limits count for. Behind a proxy it is whom the proxy names, if it is one: something in the same house, and not anybody who writes that line.
+func (s *Server) caller(r *http.Request) string {
+	if passed := r.Header.Values("X-Forwarded-For"); s.proxied && len(passed) > 0 && inside(r.RemoteAddr) { // the last one is what the proxy itself saw
+		all := strings.Split(passed[len(passed)-1], ",")
+		return caller(strings.TrimSpace(all[len(all)-1]))
+	}
+	return caller(r.RemoteAddr)
 }
 
 func (s *Server) answer(c *call) (got any, err error) {
-	w, r := c.w, c.Request
 	defer func() {
 		if p := recover(); p != nil {
 			fmt.Fprintf(os.Stderr, "server trouble: %v\n%s", p, debug.Stack())
 			got, err = nil, refuse(500, "server trouble")
 		}
 	}()
-	route, known := routes[r.Method+" "+r.URL.Path]
+	if !s.enter(c, "from "+c.from, requestsEach) {
+		return nil, refuse(429, "slow down")
+	}
+	route, known := routes[c.Method+" "+c.URL.Path]
+	if !route.member && !s.enter(c, "strangers", strangersAtOnce) {
+		return nil, refuse(503, "busy")
+	}
 	if !known {
 		return nil, refuse(404, "no such thing")
 	}
 	c.most = route.most
-	if s.proxied {
-		if passed := r.Header.Values("X-Forwarded-For"); len(passed) > 0 { // the last one is what the proxy itself saw
-			all := strings.Split(passed[len(passed)-1], ",")
-			c.from = caller(strings.TrimSpace(all[len(all)-1]))
-		}
-	}
-	large, patience := route.most > smallMost, 20*time.Second
-	if large {
-		patience = 5 * time.Minute
-	}
-	http.NewResponseController(w).SetReadDeadline(time.Now().Add(patience))
 	if route.member { // before anything is read that somebody sent
 		if err := s.member(c); err != nil {
-			w.Header().Set("Connection", "close")
 			return nil, err
 		}
-		if !s.enter(c, string(c.account), 8) || route.heavy && !s.enter(c, string(c.account)+" heavy", 2) {
+		if !s.enter(c, "device "+string(c.account)+string(c.device), requestsDevice) || !s.enter(c, "account "+string(c.account), requestsAccount) {
 			return nil, refuse(429, "slow down")
 		}
 	}
-	if r.ContentLength > route.most {
+	if c.ContentLength > route.most {
 		if route.member { // read to its end, or they never see the answer
-			io.CopyN(io.Discard, r.Body, 2*pageMost)
+			_, err := io.CopyN(io.Discard, c.body(), min(c.ContentLength, 2*pageMost))
+			c.done = err == nil
 		}
-		w.Header().Set("Connection", "close")
 		return nil, refuse(413, "too big")
-	}
-	if large && (r.ContentLength > 1_000_000 || r.ContentLength < 0) {
-		s.big <- struct{}{}
-		defer func() { <-s.big }()
 	}
 	return route.do(s, c)
 }
@@ -264,23 +331,73 @@ func (s *Server) enter(c *call, who string, most int) bool {
 	if !s.crowd.enter(who, most) {
 		return false
 	}
-	c.entered = append(c.entered, who)
+	c.later = append(c.later, func() { s.crowd.leave(who) })
 	return true
 }
 
-// read takes a request apart. What isn't as the protocol says is refused as a whole.
-func (c *call) read(into any) error {
-	var whole bytes.Buffer
-	if c.ContentLength > 0 {
-		whole.Grow(int(c.ContentLength) + bytes.MinRead)
+// room waits until there is memory for this many bytes, and keeps it until the answer is out.
+func (s *Server) room(c *call, n int64) error {
+	if n < 1_000_000 {
+		return nil
 	}
-	_, err := whole.ReadFrom(http.MaxBytesReader(c.w, c.Body, c.most))
-	raw := whole.Bytes()
-	var long *http.MaxBytesError
-	if errors.As(err, &long) {
+	account, device := "account "+string(c.account), "device "+string(c.account)+string(c.device)
+	if err := s.budget.take(account, device, n); err != nil {
+		return err
+	}
+	c.later = append(c.later, func() { s.budget.give(account, device, n) })
+	return nil
+}
+
+// body reads what a member sends for as long as enough of it comes. Everybody else has the time that the web server gives for a whole request.
+func (c *call) body() io.Reader { return &steady{c: c, begun: time.Now()} }
+
+type steady struct {
+	c     *call
+	begun time.Time
+	got   int64
+}
+
+func (s *steady) Read(into []byte) (int, error) {
+	s.c.line.SetReadDeadline(s.begun.Add(patience(s.got)))
+	n, err := s.c.Body.Read(into)
+	s.got += int64(n)
+	return n, err
+}
+
+// read takes a request apart. What isn't as the protocol says is refused as a whole.
+func (s *Server) read(c *call, into any) error {
+	var from io.Reader = c.Body
+	size := c.ContentLength
+	if c.account != nil {
+		from = c.body()
+		if size < 0 {
+			size = c.most
+		}
+		if err := s.room(c, 3*size); err != nil { // as text, as bytes, and once more on its way into the database
+			return err
+		}
+	}
+	var whole bytes.Buffer
+	if size > 0 && c.account != nil {
+		whole.Grow(int(size) + bytes.MinRead)
+	}
+	n, err := whole.ReadFrom(io.LimitReader(from, c.most+1))
+	if n > c.most {
 		return refuse(413, "too big")
 	}
-	if err != nil || len(bytes.TrimSpace(raw)) == 0 || bytes.TrimSpace(raw)[0] != '{' || json.Unmarshal(raw, into) != nil {
+	if err != nil {
+		return nonsense
+	}
+	c.done = true
+	c.line.SetReadDeadline(time.Time{})
+	raw := bytes.TrimSpace(whole.Bytes())
+	if len(raw) == 0 || raw[0] != '{' {
+		return nonsense
+	}
+	var no *Refusal
+	if err := json.Unmarshal(raw, into); errors.As(err, &no) {
+		return no
+	} else if err != nil {
 		return nonsense
 	}
 	return nil
@@ -304,7 +421,7 @@ func (s *Server) member(c *call) error {
 	if !ok {
 		return refuse(401, "log in")
 	}
-	if err := s.members.take(string(who.account)); err != nil {
+	if err := errors.Join(s.devices.take(string(who.account)+string(who.device)), s.accounts.take(string(who.account))); err != nil {
 		return err
 	}
 	active := false
@@ -328,10 +445,42 @@ func (s *Server) health(c *call) (any, error) {
 // --- signing up and logging in -----------------------------------------------------------------------------------
 
 type wirePage struct {
-	Body   Bytes            `json:"body"`
-	By     Bytes            `json:"by"`
-	Sig    Bytes            `json:"sig"`
-	Proofs map[string]Bytes `json:"proofs"`
+	Body   Bytes  `json:"body"`
+	By     Bytes  `json:"by"`
+	Sig    Bytes  `json:"sig"`
+	Proofs proofs `json:"proofs"`
+}
+
+// UnmarshalJSON: no page is longer than this, and most of it is one text.
+func (w *wirePage) UnmarshalJSON(raw []byte) error {
+	type plain wirePage
+	if len(raw) > signUpMost {
+		return refuse(413, "too big")
+	}
+	return json.Unmarshal(raw, (*plain)(w))
+}
+
+type proofs map[string]Bytes
+
+func (p *proofs) UnmarshalJSON(raw []byte) error {
+	type plain proofs
+	if !few(raw, devicesMost) {
+		return nonsense
+	}
+	return json.Unmarshal(raw, (*plain)(p))
+}
+
+// members are the devices or the ways in on a page.
+type members []struct {
+	Sign Bytes `json:"sign"`
+}
+
+func (m *members) UnmarshalJSON(raw []byte) error {
+	type plain members
+	if !few(raw, devicesMost) {
+		return nonsense
+	}
+	return json.Unmarshal(raw, (*plain)(m))
 }
 
 type page struct {
@@ -359,16 +508,12 @@ func (w *wirePage) open() (*page, error) {
 		return nil, nonsense
 	}
 	var b struct {
-		Account   Bytes  `json:"account"`
-		N         Number `json:"n"`
-		Epoch     Number `json:"epoch"`
-		Inventory Bytes  `json:"inventory"`
-		Devices   *[]struct {
-			Sign Bytes `json:"sign"`
-		} `json:"devices"`
-		Ways *[]struct {
-			Sign Bytes `json:"sign"`
-		} `json:"ways"`
+		Account   Bytes    `json:"account"`
+		N         Number   `json:"n"`
+		Epoch     Number   `json:"epoch"`
+		Inventory Bytes    `json:"inventory"`
+		Devices   *members `json:"devices"`
+		Ways      *members `json:"ways"`
 	}
 	if json.Unmarshal(w.Body, &b) != nil || !numbers(b.N, b.Epoch) || len(b.Account) != 16 || len(b.Inventory) != 32 || b.Devices == nil || b.Ways == nil {
 		return nil, nonsense
@@ -431,7 +576,7 @@ func (s *Server) signUp(c *call) (any, error) {
 		Invitation json.RawMessage `json:"invitation"`
 		Page       *wirePage       `json:"page"`
 	}
-	if err := c.read(&b); err != nil {
+	if err := s.read(c, &b); err != nil {
 		return nil, err
 	}
 	p, err := b.Page.open()
@@ -469,7 +614,7 @@ func (s *Server) challenge(c *call) (any, error) {
 		return nil, err
 	}
 	var b struct{}
-	if err := c.read(&b); err != nil {
+	if err := s.read(c, &b); err != nil {
 		return nil, err
 	}
 	return map[string]any{"challenge": b64(s.challenges.make())}, nil
@@ -484,6 +629,28 @@ func hostOf(r *http.Request) string {
 	return strings.ToLower(u.Hostname())
 }
 
+// strangeNames says in the log, once for each, under which other names devices of an account here have come. Whoever runs the server knows whether they are theirs.
+type strangeNames struct {
+	mu   sync.Mutex
+	told map[string]bool
+}
+
+func (t *strangeNames) tell(store *Store, device []byte, name string) {
+	var known bool
+	if store.read.QueryRow("SELECT EXISTS(SELECT 1 FROM devices WHERE device=? AND active)", device).Scan(&known) != nil || !known {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.told == nil {
+		t.told = map[string]bool{}
+	}
+	if len(t.told) < 5 && !t.told[name] {
+		t.told[name] = true
+		fmt.Fprintf(os.Stderr, "A device was turned away, because it knows this server as %q. If that is a name of this server, add it: --url https://sync.example.com,https://other.example.com\n", name)
+	}
+}
+
 func (s *Server) logIn(c *call) (any, error) {
 	if err := s.strangers.take(c.from); err != nil {
 		return nil, err
@@ -494,7 +661,7 @@ func (s *Server) logIn(c *call) (any, error) {
 		Challenge Bytes  `json:"challenge"`
 		Sig       Bytes  `json:"sig"`
 	}
-	if err := c.read(&b); err != nil {
+	if err := s.read(c, &b); err != nil {
 		return nil, err
 	}
 	if len(b.Device) != 32 || len(b.Challenge) != 32 || len(b.Sig) != 64 || b.Account != nil && len(*b.Account) != 16 {
@@ -502,6 +669,11 @@ func (s *Server) logIn(c *call) (any, error) {
 	}
 	host := hostOf(c.Request)
 	if !s.challenges.ours(b.Challenge) || !signed(b.Device, "sotto login 1", append(bytes.Clone(b.Challenge), host...), b.Sig) || !s.challenges.use(b.Challenge) {
+		return nil, &Refusal{403, "signature", map[string]any{"host": host}}
+	}
+	if len(s.names) > 0 && !slices.Contains(s.names, strings.TrimSuffix(host, ".")) {
+		// It has signed for another server, which passes this on to get in here. Or this server has a name that nobody has told it.
+		s.strange.tell(s.store, b.Device, host)
 		return nil, &Refusal{403, "signature", map[string]any{"host": host}}
 	}
 	var account, only []byte
@@ -528,42 +700,118 @@ func (s *Server) logIn(c *call) (any, error) {
 
 // --- the register ------------------------------------------------------------------------------------------------
 
+// fits finds out how much a long answer will take, before any of it is fetched, and waits for the memory. sizes: how long each row is, in their order.
+func (s *Server) fits(c *call, most int, sizes string, about ...any) (whole int64, err error) {
+	rows, err := s.store.read.Query(sizes, about...)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	for n := 0; rows.Next() && n < most && whole <= answerMost; n++ {
+		var size int64
+		if err := rows.Scan(&size); err != nil {
+			return 0, err
+		}
+		whole += size
+	}
+	return whole, errors.Join(rows.Err(), rows.Close(), s.room(c, 3*whole)) // as it is stored, as it is answered, and what is left behind on the way
+}
+
 func (s *Server) pages(c *call) (any, error) {
+	const most = 200
 	after, err := c.after()
 	if err != nil {
 		return nil, err
 	}
-	got, n := []json.RawMessage{}, int64(0)
+	whole, err := s.fits(c, most, "SELECT octet_length(page) FROM pages WHERE account=? AND n>? ORDER BY n", c.account, after)
+	if err != nil {
+		return nil, err
+	}
+	out := append(make([]byte, 0, whole+most+100), `{"pages":[`...)
 	err = s.store.see(func(tx *sql.Tx) error {
+		var n int64
 		if err := tx.QueryRow("SELECT n FROM accounts WHERE id=?", c.account).Scan(&n); err != nil {
 			return err
 		}
-		rows, err := tx.Query("SELECT page FROM pages WHERE account=? AND n>? ORDER BY n LIMIT 200", c.account, after)
+		rows, err := tx.Query("SELECT page FROM pages WHERE account=? AND n>? ORDER BY n LIMIT ?", c.account, after, most)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
-		for rows.Next() {
-			var p string
+		size := int64(0)
+		for i := 0; rows.Next(); i++ {
+			var p sql.RawBytes
 			if err := rows.Scan(&p); err != nil {
 				return err
 			}
-			got = append(got, json.RawMessage(p))
+			if size += int64(len(p)); i > 0 && size > whole { // the rest comes when they ask again
+				break
+			}
+			if i > 0 {
+				out = append(out, ',')
+			}
+			out = append(out, p...)
 		}
-		return rows.Err()
+		out = fmt.Appendf(out, `],"page":%d}`, n)
+		return errors.Join(rows.Err(), rows.Close())
 	})
-	return map[string]any{"pages": got, "page": n}, err
+	return Ready(out), err
 }
 
 func (s *Server) inventory(c *call) (any, error) {
-	var n int64
-	var list []byte
-	err := s.store.read.QueryRow("SELECT n, list FROM inventories WHERE account=?", c.account).Scan(&n, &list)
-	if errors.Is(err, sql.ErrNoRows) {
-		return map[string]any{"page": 0, "list": ""}, nil
+	whole, err := s.fits(c, 1, "SELECT octet_length(list) FROM inventories WHERE account=?", c.account)
+	if err != nil {
+		return nil, err
 	}
-	out := fmt.Appendf(make([]byte, 0, len(list)*4/3+100), `{"page":%d,"list":"`, n)
-	return Ready(append(strict.AppendEncode(out, list), `"}`...)), err
+	out := append(make([]byte, 0, whole*4/3+200), `{"page":0,"list":""}`...)
+	err = s.store.see(func(tx *sql.Tx) error {
+		rows, err := tx.Query("SELECT n, list FROM inventories WHERE account=? AND octet_length(list)<=?", c.account, whole)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		if rows.Next() {
+			var n int64
+			var list sql.RawBytes
+			if err := rows.Scan(&n, &list); err != nil {
+				return err
+			}
+			out = append(strict.AppendEncode(fmt.Appendf(out[:0], `{"page":%d,"list":"`, n), list), `"}`...)
+		}
+		return errors.Join(rows.Err(), rows.Close())
+	})
+	return Ready(out), err
+}
+
+const (
+	registerFree = 5_000_000 // bytes for the pages of each account, and a fiftieth of what it may store on top. A page has two or three thousand
+	pagesFree    = 5000
+)
+
+// registerHas: is there room for this page? The register isn't counted with the envelopes, because somebody whose account is full must be able to remove a stolen
+// device and to change the phrase. It has limits of its own. Of the lists of everything only the newest is kept, so 30 MB are the most that they take. When they are reached, a page that takes somebody away is still accepted, always. So nobody who gets hold of
+// one device can fill the register to stay in. Any other page is then accepted a few times, and after that once an hour.
+func (s *Server) registerHas(tx *sql.Tx, c *call, p *page) error {
+	var bytes, pages, active int64
+	if err := tx.QueryRow("SELECT COALESCE(SUM(octet_length(page)), 0), COUNT(*), (SELECT COUNT(*) FROM devices WHERE account=?1 AND active) FROM pages WHERE account=?1",
+		c.account).Scan(&bytes, &pages, &active); err != nil {
+		return err
+	}
+	if bytes < registerFree+s.accountBytes/50 && pages < pagesFree {
+		return nil
+	}
+	known := map[string]bool{}
+	for _, d := range p.who {
+		known[string(d)] = true
+	}
+	if int64(len(known)) < active {
+		s.late.give(string(c.account), 2) // for a new phrase after that
+		return nil
+	}
+	if s.late.take(string(c.account)) != nil {
+		return &Refusal{507, "full", map[string]any{"mb": s.accountMB}}
+	}
+	return nil
 }
 
 // addPage takes the next page, if nothing has changed since the device looked. The devices on it, and only they, may log in from now on.
@@ -573,7 +821,7 @@ func (s *Server) addPage(c *call) (any, error) {
 		List *Bytes    `json:"list"`
 		Seq  Number    `json:"seq"`
 	}
-	if err := c.read(&b); err != nil {
+	if err := s.read(c, &b); err != nil {
 		return nil, err
 	}
 	p, err := b.Page.open()
@@ -590,6 +838,9 @@ func (s *Server) addPage(c *call) (any, error) {
 	return nil, s.store.change(func(tx *sql.Tx) error {
 		var n, seq, epoch int64
 		var active bool
+		if err := s.registerHas(tx, c, p); err != nil {
+			return err
+		}
 		if err := tx.QueryRow("SELECT n, seq, epoch FROM accounts WHERE id=?", c.account).Scan(&n, &seq, &epoch); err != nil {
 			return err
 		}
@@ -617,7 +868,11 @@ func (s *Server) items(c *call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := []byte(`{"items":[`)
+	whole, err := s.fits(c, atOnce, "SELECT octet_length(envelope) FROM items WHERE account=? AND seq>? ORDER BY seq", c.account, after)
+	if err != nil {
+		return nil, err
+	}
+	out := append(make([]byte, 0, whole*4/3+10_000), `{"items":[`...)
 	err = s.store.see(func(tx *sql.Tx) error {
 		var n, seq int64
 		if err := tx.QueryRow("SELECT n, seq FROM accounts WHERE id=?", c.account).Scan(&n, &seq); err != nil {
@@ -628,20 +883,20 @@ func (s *Server) items(c *call) (any, error) {
 			return err
 		}
 		defer rows.Close()
-		count, size, more := 0, 0, false
+		count, size, more := 0, int64(0), false
 		for rows.Next() {
-			if more = count == atOnce || size > answerMost; more {
-				break
-			}
 			var id, envelope sql.RawBytes
 			var version, epoch, at int64
 			if err := rows.Scan(&id, &version, &epoch, &at, &envelope); err != nil {
 				return err
 			}
+			if size += int64(len(envelope)); count == atOnce || count > 0 && size > whole { // something may have come in since it was measured
+				more = true
+				break
+			}
 			if count++; count > 1 {
 				out = append(out, ',')
 			}
-			size += len(envelope)
 			out = fmt.Appendf(out, `{"id":"%s","version":%d,"epoch":%d,"seq":%d,"envelope":"`, b64(id), version, epoch, at)
 			out = append(strict.AppendEncode(out, envelope), `"}`...)
 		}
@@ -670,18 +925,29 @@ func (s *Server) items(c *call) (any, error) {
 	return Ready(out), err
 }
 
+// changes are the envelopes in one request.
+type changes []struct {
+	ID       Bytes  `json:"id"`
+	Version  Number `json:"version"`
+	Over     Number `json:"over"`
+	Epoch    Number `json:"epoch"`
+	Envelope *Bytes `json:"envelope"`
+}
+
+func (i *changes) UnmarshalJSON(raw []byte) error {
+	type plain changes
+	if !few(raw, atOnce) {
+		return refuse(413, "too big")
+	}
+	return json.Unmarshal(raw, (*plain)(i))
+}
+
 // putItems stores each envelope whose `over` is the version that is here now. The others are named in `behind`, with the version that is here.
 func (s *Server) putItems(c *call) (any, error) {
 	var b struct {
-		Items *[]struct {
-			ID       Bytes  `json:"id"`
-			Version  Number `json:"version"`
-			Over     Number `json:"over"`
-			Epoch    Number `json:"epoch"`
-			Envelope *Bytes `json:"envelope"`
-		} `json:"items"`
+		Items *changes `json:"items"`
 	}
-	if err := c.read(&b); err != nil {
+	if err := s.read(c, &b); err != nil {
 		return nil, err
 	}
 	if b.Items == nil {
@@ -694,9 +960,6 @@ func (s *Server) putItems(c *call) (any, error) {
 		if len(*i.Envelope) > envelopeMost || *i.Version.n <= *i.Over.n {
 			return nil, refuse(413, "too big")
 		}
-	}
-	if len(*b.Items) > atOnce {
-		return nil, refuse(413, "too big")
 	}
 	type did struct {
 		ID  Bytes `json:"id"`
@@ -748,7 +1011,7 @@ func (s *Server) receipt(c *call) (any, error) {
 		Body Bytes `json:"body"`
 		Sig  Bytes `json:"sig"`
 	}
-	if err := c.read(&b); err != nil {
+	if err := s.read(c, &b); err != nil {
 		return nil, err
 	}
 	var r struct {
@@ -766,7 +1029,7 @@ func (s *Server) receipt(c *call) (any, error) {
 // --- rooms: where two devices meet to let one of them in --------------------------------------------------------------
 
 func (s *Server) openRoom(c *call) (any, error) {
-	if err := s.signups.take(string(c.account)); err != nil {
+	if err := s.doors.take(string(c.account)); err != nil {
 		return nil, err
 	}
 	code := newCode(8)
@@ -778,7 +1041,7 @@ func (s *Server) say(c *call) (any, error) {
 		return nil, err
 	}
 	var b struct{ Room, Name, Note *string }
-	if err := c.read(&b); err != nil {
+	if err := s.read(c, &b); err != nil {
 		return nil, err
 	}
 	if b.Room == nil || b.Name == nil || b.Note == nil || len(*b.Note) > 4000 || !strings.Contains(" commit there new hello welcome no ", " "+*b.Name+" ") || strings.Contains(*b.Name, " ") {

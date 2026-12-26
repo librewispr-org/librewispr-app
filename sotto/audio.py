@@ -65,6 +65,7 @@ class CommandSource:
     """A program that writes PCM to stdout."""
 
     def __init__(self, command: list[str] | str):
+        self.mic = ""  # which microphone it records with, as in the settings
         self._proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
 
     def read(self) -> bytes:
@@ -85,17 +86,17 @@ class CommandSource:
 class DeviceSource:
     """The system's own audio API, through PortAudio."""
 
-    def __init__(self, mic: str):
+    def __init__(self, wanted: list[str]):
         self._q: queue.Queue[bytes] = queue.Queue()
-        self._rest = b""
+        self._rest, self._heard = b"", False
         try:
-            self._stream, self.name = self._mine = microphones.begin(lambda: self._start(mic))
+            self._stream, self.name, self.mic = self._mine = microphones.begin(lambda: self._start(wanted))
         except Exception as e:  # PortAudio's own, and what Python says about odd devices
             raise RuntimeError("Can't open the microphone") from e
 
-    def _start(self, mic: str) -> tuple:
+    def _start(self, wanted: list[str]) -> tuple:
         import sounddevice as sd
-        device, name = microphones.number(mic)  # the default one if the one that was chosen isn't there
+        device, name, mic = microphones.number(wanted)
         stream = sd.RawInputStream(samplerate=RATE, channels=1, dtype="int16", blocksize=CHUNK // 2, device=device,
                                    callback=lambda data, *_: self._q.put(bytes(data)))
         try:
@@ -103,16 +104,17 @@ class DeviceSource:
         except Exception:
             stream.close()
             raise
-        return stream, name
+        return stream, name, mic
 
     def read(self) -> bytes:
         while len(self._rest) < CHUNK:
             try:
-                block = self._q.get(timeout=3)
+                block = self._q.get(timeout=_GONE_S if self._heard else 3)
             except queue.Empty:  # unplugged
                 return b""
             if not block:
                 return b""
+            self._heard = True
             self._rest += block
         out, self._rest = self._rest[:CHUNK], self._rest[CHUNK:]
         return out
@@ -249,40 +251,92 @@ def pieces(source):
         yield start / (RATE * 2), bytes(buf)
 
 
-def open_source(mic: str = "", override: str = ""):
+def _record(mic: str) -> CommandSource:
+    if shutil.which("parecord"):  # starts in ~50 ms; pw-record takes ~150 ms and clips the first syllable
+        source = CommandSource(["parecord", "--raw", f"--rate={RATE}", "--channels=1", "--format=s16le", "--latency-msec=20",
+                                "--client-name=LibreWispr"] + ([f"--device={mic}"] if mic else []))
+    else:
+        source = CommandSource(["pw-record", "--rate", str(RATE), "--channels", "1", "--format", "s16"] + (["--target", mic] if mic else []) + ["-"])
+    source.mic = mic
+    return source
+
+
+def open_source(wanted: list[str] = (), override: str = ""):
+    """The first of these microphones that is there, or else the system's default."""
     if override:
         return CommandSource(override if WINDOWS else shlex.split(override))  # Windows takes it as it is, and knows what the quotes in it mean
-    if LINUX and shutil.which("parecord"):  # starts in ~50 ms; pw-record takes ~150 ms and clips the first syllable
-        return CommandSource(["parecord", "--raw", f"--rate={RATE}", "--channels=1", "--format=s16le", "--latency-msec=20",
-                              "--client-name=LibreWispr"] + ([f"--device={mic}"] if mic else []))
-    if LINUX and shutil.which("pw-record"):
-        return CommandSource(["pw-record", "--rate", str(RATE), "--channels", "1", "--format", "s16"] + (["--target", mic] if mic else []) + ["-"])
-    return DeviceSource(mic)
+    if not LINUX or not shutil.which("parecord") and not shutil.which("pw-record"):
+        return DeviceSource(list(wanted))
+    source = _record(mic := microphones.likely(wanted))  # it takes ten times as long to start as looking which ones are there. So nobody waits for that
+    if (there := microphones.pick(wanted)) != mic:
+        source.stop()
+        source.close()
+        source = _record(there)
+    return source
+
+
+_GONE_S = 1     # a microphone that has sent sound, and then none for this long, was unplugged
+_GO_ON_S = 4    # for so long, another one is looked for. A sound system that was started again needs a moment, too
 
 
 class Later:
     """A source that is opened by whoever reads it first: the recorder's own thread. Some devices take a second to start,
-    and the pill must not wait for that."""
+    and the pill must not wait for that.
 
-    def __init__(self, open_: Callable):
-        self._open, self._source = open_, None
+    With `go_on`, the end of a microphone isn't the end of what is said. Somebody pulls its plug, or the battery of a headset is empty: then the next one is opened, and `go_on` is told."""
+
+    def __init__(self, open_: Callable, go_on: Callable[[Later], None] | None = None):
+        self._open, self._source, self._go_on = open_, None, go_on
         self._lock, self._stopped, self._closed = threading.Lock(), False, False
+        self._heard = False  # there was sound
+        self._gone = 0.0     # since when the microphone is gone, until another one sends something
+
+    def now(self) -> Later:
+        """Open it at once, and raise what goes wrong."""
+        self._begin()
+        return self
+
+    def _begin(self) -> None:
+        source = self._open()
+        with self._lock:
+            self._source = source
+            if self._stopped:
+                source.stop()
+            late = self._closed
+        if late:  # nobody waited for it. Left open, it would keep every other microphone from being found
+            source.close()
+            self._source = None
 
     def read(self) -> bytes:
-        if not self._source:
+        while True:
             try:
-                source = self._open()
+                self._source or self._begin()
+                chunk = self._source.read() if self._source else b""
             except (OSError, RuntimeError):
-                return b""
+                chunk = b""
+            if len(chunk) == CHUNK:
+                self._heard = True
+                if self._gone:
+                    self._gone = 0.0
+                    self._go_on(self)
+                return chunk
+            self._gone = self._gone or time.monotonic()
+            if self._stopped or not self._go_on or not self._heard or time.monotonic() - self._gone > _GO_ON_S:
+                return chunk
             with self._lock:
-                self._source = source
-                if self._stopped:
-                    source.stop()
-                late = self._closed
-            if late:  # nobody waited for it. Left open, it would keep every other microphone from being found
+                source, self._source = self._source, None
+            if source:
+                source.stop()
                 source.close()
+            time.sleep(0.1)
+            if self._stopped:
                 return b""
-        return self._source.read()
+            microphones.look_again()
+
+    @property
+    def mic(self) -> str | None:
+        """Which one it is, as in the settings. None while nobody knows."""
+        return getattr(self._source, "mic", None)
 
     def stop(self) -> None:
         with self._lock:
@@ -320,23 +374,25 @@ class Awake:
         self._timer: threading.Timer | None = None
 
     def take(self, what, open_: Callable, since: float, keep: Callable[[], bool] = lambda: True) -> _Share:
-        """The sound of the microphone `what` from `since` on, and a moment before that. `keep`: whether it may stay open afterwards."""
+        """The sound of the microphone `what` from `since` on, and a moment before that. `what` can also be a function that finds out which one is wanted, for when one is open already.
+        `keep`: whether it may stay open afterwards."""
         share = _Share(self, keep)
         with self._lock:
             if self._timer:
                 self._timer.cancel()
-            if self._source and self._what == what and self._late and time.monotonic() - self._late[-1][0] < _FRESH_S:
+            if self._source and self._late and time.monotonic() - self._late[-1][0] < _FRESH_S and self._what == (what() if callable(what) else what):
                 begin = since if self._shares or since - self._ended < 0.8 else since - BEFORE_S  # without the sound that ended the last one
                 for at, chunk in self._late:
                     if at >= begin:
                         share.put(chunk)
                 self._shares.append(share)
-                share.name = getattr(self._source, "name", "")
+                share.name, share.mic = getattr(self._source, "name", ""), getattr(self._source, "mic", None)
                 return share
         self.close()
         source = open_()
         with self._lock:
-            self._source, self._what, share.name = source, what, getattr(source, "name", "")
+            share.name, share.mic = getattr(source, "name", ""), getattr(source, "mic", None)
+            self._source, self._what = source, share.mic if callable(what) else what
             self._shares.append(share)
         threading.Thread(target=self._pump, args=(source,), name="sotto-awake", daemon=True).start()
         return share
@@ -396,7 +452,7 @@ class _Share:
     """One dictation's part of what a microphone hears."""
 
     def __init__(self, whole: Awake, keep: Callable[[], bool]):
-        self._whole, self.keep, self.name = whole, keep, ""
+        self._whole, self.keep, self.name, self.mic = whole, keep, "", None
         self._q: queue.Queue[bytes] = queue.Queue()
         self.put = self._q.put
         self._over = False

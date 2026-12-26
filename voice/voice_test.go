@@ -171,6 +171,7 @@ type House struct {
 	at     string
 	out    *os.File
 	stop   func()
+	hall   *Hall
 }
 
 // house: everything that the server would fetch, small and made up. engines says how each build behaves.
@@ -222,8 +223,9 @@ func (h *House) prepare(args ...string) error {
 		h.Fatal(err)
 	}
 	h.at = l.Addr().String()
-	web := &http.Server{Handler: h.app}
-	go web.Serve(newHall(l, door.cert))
+	web := webServer(h.app)
+	h.hall = newHall(l, door.cert, false)
+	go web.Serve(h.hall)
 	h.stop = sync.OnceFunc(func() {
 		stop()
 		web.Close()

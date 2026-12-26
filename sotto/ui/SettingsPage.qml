@@ -6,6 +6,7 @@ Page {
     id: page
     title: "Settings"
     readonly property var s: hub.settings
+    readonly property string rewriting: s.rewrite.trim() !== "" ? s.rewrite_key : "-"  // the letter that this takes from the others
     property int keep: -1  // the shorter time that was chosen for "Keep for", until there's a yes
     property string tooOld
     function keepFor(days) {
@@ -20,13 +21,38 @@ Page {
     Heading { text: "Dictation" }
     SettingRow { title: "Dictation key"; detail: "Hold to talk, double-tap for hands-free. With Space it starts a long recording, and with Shift it edits the text you've selected."; Dropdown { model: hub.hotkeys; value: page.s.hotkey; onPicked: v => hub.set("hotkey", v) } }
     component Letter: Dropdown { property var taken; width: 120; model: "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map(l => ({ value: l.toLowerCase(), label: l })).filter(l => !taken.includes(l.value)) }  // two things can't share a letter
-    SettingRow { visible: engine.lastLabel !== ""; title: "Key for fixing the last one"; detail: "Hold the dictation key and press this one. What you said last opens on a small card: put a word right, press Enter, and LibreWispr remembers it."; Letter { taken: [page.s.notes_key, page.s.ask_key, page.s.hide_key]; value: page.s.fix_key; onPicked: v => hub.set("fix_key", v) } }
-    SettingRow { visible: capture.canSee; title: "Key for taking notes"; detail: "Hold the dictation key and press this one to take notes of the window in front, with Shift to choose one. The same again to stop."; Letter { taken: [page.s.fix_key, page.s.ask_key, page.s.hide_key]; value: page.s.notes_key; onPicked: v => hub.set("notes_key", v) } }
-    SettingRow { visible: engine.lastLabel !== ""; title: "Key for putting the pill away"; detail: "Hold the dictation key and press this one, and the pill drops out of sight. The same again, or one tap on the dictation key, gets it back."; Letter { taken: [page.s.fix_key, page.s.notes_key, page.s.ask_key]; value: page.s.hide_key; onPicked: v => hub.set("hide_key", v) } }
-    SettingRow { title: "Microphone"; Dropdown { model: hub.mics; value: page.s.mic; onPicked: v => hub.set("mic", v) } }
+    SettingRow { visible: engine.lastLabel !== ""; title: "Key for fixing the last one"; detail: "Hold the dictation key and press this one. What you said last opens on a small card: put a word right, press Enter, and LibreWispr remembers it."; Letter { taken: [page.s.notes_key, page.s.ask_key, page.s.hide_key, page.rewriting]; value: page.s.fix_key; onPicked: v => hub.set("fix_key", v) } }
+    SettingRow {
+        title: "Rewrite what I've marked"
+        detail: !hub.canEdit ? "Needs a larger model than the one for clean-up: one of those under Notes on the Models page, a server or an API key."
+            : engine.lastLabel !== "" ? "Mark some text in any app, hold the dictation key and press " + page.s.rewrite_key.toUpperCase() + ". The new text takes its place, and the undo of that app brings the old one back."
+            : "Mark some text in any app and run librewispr rewrite, best with a key of your desktop's settings. The new text takes its place, and the undo of that app brings the old one back."
+        Dropdown {
+            id: rewrite
+            readonly property bool own: !hub.rewrites.some(r => r.value === page.s.rewrite) || page.s.rewrite === " "
+            enabled: hub.canEdit || page.s.rewrite !== ""; opacity: enabled ? 1 : 0.4
+            model: hub.rewrites; value: own ? " " : page.s.rewrite; onPicked: v => { hub.set("rewrite", v); if (v === " ") own_words.forceActiveFocus() }
+        }
+    }
+    SettingRow { visible: rewrite.own; title: "What to do with it"; Field { id: own_words; width: 380; label: "What to do with the marked text"; placeholderText: "Translate it to Spanish"; text: page.s.rewrite.trim(); onEditingFinished: if (rewrite.own) hub.set("rewrite", text.trim() || " ") } }
+    SettingRow { visible: engine.lastLabel !== "" && page.s.rewrite.trim() !== ""; title: "Key for rewriting"; detail: "Together with the dictation key."; Letter { taken: [page.s.fix_key, page.s.notes_key, page.s.ask_key, page.s.hide_key]; value: page.s.rewrite_key; onPicked: v => hub.set("rewrite_key", v) } }
+    SettingRow { visible: capture.canSee; title: "Key for taking notes"; detail: "Hold the dictation key and press this one to take notes of the window in front, with Shift to choose one. The same again to stop."; Letter { taken: [page.s.fix_key, page.s.ask_key, page.s.hide_key, page.rewriting]; value: page.s.notes_key; onPicked: v => hub.set("notes_key", v) } }
+    SettingRow { visible: engine.lastLabel !== ""; title: "Key for putting the pill away"; detail: "Hold the dictation key and press this one, and the pill drops out of sight. The same again, or one tap on the dictation key, gets it back."; Letter { taken: [page.s.fix_key, page.s.notes_key, page.s.ask_key, page.rewriting]; value: page.s.hide_key; onPicked: v => hub.set("hide_key", v) } }
+    // Whoever chooses a particular one can say which comes next. It ends with the system's default, because that is always there.
+    component Mic: SettingRow {
+        id: mic
+        required property int at
+        readonly property var before: hub.micOrder.slice(0, at)
+        readonly property var others: at ? hub.mics.filter(m => !before.includes(m.value)) : hub.mics
+        visible: !at || before.length === at && others.length > 1
+        Dropdown { model: mic.others; value: hub.micOrder[mic.at] || ""; onPicked: v => hub.placeMic(mic.at, v) }
+    }
+    Mic { at: 0; title: "Microphone" }
+    Mic { at: 1; title: "When that isn't connected" }
+    Mic { at: 2; title: "And when that isn't either" }
     SettingRow { visible: engine.keepsMicrophone; title: "Keep the microphone ready"; detail: "It stays open for " + engine.keptFor + " after a dictation, so that the next one starts at once and no first word is cut off. Your system shows it as in use. What it hears in between isn't saved and goes nowhere."; Toggle { checked: page.s.mic_ready; onClicked: hub.set("mic_ready", checked) } }
     SettingRow {
-        title: "Language"; detail: "Choosing one helps with very short dictations. Used by Cohere Transcribe and by servers that support it."
+        title: "Language"; detail: "If you speak more than one, leave it at \"Work it out\": each sentence is written in the language that you say it in. If it's always the same one, choosing it helps with single words. Used by the Cohere models and by servers that support it."
         Dropdown { model: [["", "Work it out"], ["en", "English"], ["ar", "Arabic"], ["zh", "Chinese"], ["nl", "Dutch"], ["fr", "French"], ["de", "German"], ["el", "Greek"], ["it", "Italian"], ["ja", "Japanese"], ["ko", "Korean"], ["pl", "Polish"], ["pt", "Portuguese"], ["es", "Spanish"], ["vi", "Vietnamese"]].map(l => ({ value: l[0], label: l[1] })); value: page.s.language; onPicked: v => hub.set("language", v) }
     }
     SettingRow { title: "Type long recordings too"; detail: "When one ends, its text goes into the window you started it in, if that's still in front. Always saved to Recordings as well."; Toggle { checked: page.s.paste_long; onClicked: hub.set("paste_long", checked) } }
@@ -41,7 +67,7 @@ Page {
     Heading { text: "Memory" }
     SettingRow {
         title: "Ask about what you've said"; detail: (engine.askLabel ? "Hold " + engine.askLabel.split(" + ").slice(0, -1).join(" + ") + " for a moment and tap " + engine.askLabel.split(" + ").pop() + ", ask, and let go. " : "") + "Or type a question into the search box on Home. " + asking.searched
-        Dropdown { width: 200; model: [{ value: "?", label: "With the ? key" }, { value: "m", label: "With M" }, { value: "a", label: "With A" }, { value: "", label: "No key" }].filter(k => ![page.s.notes_key, page.s.fix_key, page.s.hide_key].includes(k.value)); value: page.s.ask_key; onPicked: v => hub.set("ask_key", v) }
+        Dropdown { width: 200; model: [{ value: "?", label: "With the ? key" }, { value: "m", label: "With M" }, { value: "a", label: "With A" }, { value: "", label: "No key" }].filter(k => ![page.s.notes_key, page.s.fix_key, page.s.hide_key, page.rewriting].includes(k.value)); value: page.s.ask_key; onPicked: v => hub.set("ask_key", v) }
     }
     SettingRow { title: "Search my dictations"; detail: "What is off isn't in the index at all. Your history stays as it is."; Toggle { checked: page.s.memory_dictations; onClicked: hub.set("memory_dictations", checked) } }
     SettingRow { title: "Search my recordings"; detail: "Transcripts, slides and written notes."; Toggle { checked: page.s.memory_recordings; onClicked: hub.set("memory_recordings", checked) } }
