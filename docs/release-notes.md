@@ -56,6 +56,9 @@ This version was tested by programs that dictate at random, with slow disks, bus
 - **Damaged files no longer stop LibreWispr.** Settings come from their second copy, and of a damaged history everything that can still be read is kept. If LibreWispr can't start, it says why.
 - **Deleting for good needs a clear yes.** A shorter time to keep things first says what would go. What is deleted is also gone from the database's files.
 - **Space and the letters never stop working.** On GNU/Linux with X11 they could, if the dictation key was let go of a moment before the key pressed with it.
+- **It says what is in the way.** Most of what goes wrong on the first day is a permission, the microphone or another program. LibreWispr now names it above the pill, once, and with a button that solves it: a microphone that is muted, not allowed, under a closed lid, taken by another program or not there at all; a dictation key
+  that macOS or another program holds back; a clean-up that isn't running; a language that isn't the one you speak; and on a Mac, a copy that was never moved to Applications. If you record a lecture and the microphone gives nothing, you know after ten seconds and not after an hour. [What to do when something doesn't work](https://github.com/librewispr-org/librewispr-app/blob/main/docs/install.md#something-doesnt-work)
+- **Taking LibreWispr's permission away on a Mac no longer gets in the way of the keyboard.** If that happened while it ran, every key and click of the computer could wait for an answer from LibreWispr that macOS no longer took. Now it lets go of the keyboard, and goes on by itself when you allow it again.
 - **Microphones.** One that is connected later is found without a restart. If a microphone is silent, wakes up late or stops in the middle, LibreWispr says so and names it. A capture goes on when the sound system hiccups.
 
 ## Sync is safer
