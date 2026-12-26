@@ -469,7 +469,8 @@ def test_the_phrase_notices_what_the_server_leaves_out(tmp_path, line, what):
     new.sync.recover("http://localhost", laptop.paper, "New")
     new.round()
     assert new.snippets() == {"left out": {}, "older": {"a": "old text"}, "nothing": {"a": "new text"}}[what]
-    assert [("left out 1 thing" in n and "older" in n) for n in new.notices] == ([] if what == "nothing" else [True])
+    assert [("left out 1 thing" in n and "older" in n) for n in new.notices[:1]] == ([] if what == "nothing" else [True])
+    assert not new.notices[1:] or "Laptop made" in new.notices[1], "and the laptop has signed for more"
 
 
 # --- answers that get lost on purpose --------------------------------------------------------------------------------------
@@ -599,3 +600,88 @@ def test_a_proxy_is_never_asked_about_a_server_at_home(monkeypatch):
     for address in ("http://192.168.1.5:8000", "http://100.90.1.2:8000", "http://box.local", "http://[fd00::1]:8000"):
         http = sync.Server(address).http
         assert type(http._transport_for_url(sync.httpx.URL(address + "/v1/items"))._pool).__name__ == "ConnectionPool"
+
+
+# --- what is held back ------------------------------------------------------------------------------------------------------
+def hide(line, tablet: Device, hidden: set) -> None:
+    """The server never shows some things to one device. Its numbers are only its word, so it always claims to have had one more change than anybody has signed for, and no two devices can compare their lists."""
+    given, top = {}, [1000]
+
+    def after(server, method, path, body, query, got):
+        if (method, path) == ("GET", "/v1/items"):
+            whole = _straight(line, server, method, path, body, {"after": 0})
+            for i in whole["items"]:
+                i["seq"] = given.setdefault((i["id"], i["version"]), 1001 + len(given) * 1000)
+            top[0] = max([top[0] + 1, *(sealed.read_receipt(r, tablet.sync.account)["seq"] + 1 for r in whole["receipts"]), *given.values()])
+            rows = sorted((i for i in whole["items"] if i["seq"] > query["after"] and not (server is tablet.sync.server and i["id"] in hidden)), key=lambda i: i["seq"])
+            return {**whole, "items": rows, "seq": top[0], "more": False}
+    line.after = after
+
+
+def test_a_hidden_change_is_missed(tmp_path, line):
+    laptop, tablet = first(tmp_path, line), Device(tmp_path, "Tablet")
+    let_in(laptop, tablet)
+    settle(laptop, tablet)
+    hidden: set = set()
+    hide(line, tablet, hidden)
+    settle(laptop, tablet)
+    assert not laptop.notices + tablet.notices
+    laptop.store.add_word("Priyanka")
+    laptop.round()
+    hidden |= {b64(r["id"]) for r in laptop.sync.items.db.execute("SELECT id FROM sync_items WHERE kind='word'")}
+    laptop.store.add_snippet("a", "goes through")
+    laptop.round()
+    tablet.round()
+    assert tablet.snippets() == {"a": "goes through"} and not tablet.words()
+    assert any("1 change that Laptop made" in n for n in tablet.notices), tablet.notices
+    hidden.clear()
+    tablet.notices.clear()
+    settle(tablet, laptop)
+    assert set(tablet.words()) == {"Priyanka"} and not tablet.notices
+
+
+def _straight(line, server, method, path, body, query):
+    after, line.after = line.after, lambda *a: None
+    try:
+        return line(server, method, path, body, **query)
+    finally:
+        line.after = after
+
+
+def test_a_restored_backup_is_noticed_although_nothing_was_signed_yet(tmp_path, line, monkeypatch):
+    """LibreWispr was closed right after it had sent something. Then a backup from before that was restored, and others went on from there: the numbers and the receipts all look fine."""
+    laptop, tablet = first(tmp_path, line), Device(tmp_path, "Tablet")
+    let_in(laptop, tablet)
+    settle(laptop, tablet)
+    line.app.store.backup(tmp_path / "backup.db")
+    laptop.store.add_word("Priyanka")
+    sign = sync.Sync._sign_receipt
+    monkeypatch.setattr(sync.Sync, "_sign_receipt", lambda self: (_ for _ in ()).throw(KeyboardInterrupt))
+    with pytest.raises(KeyboardInterrupt):
+        laptop.round()
+    monkeypatch.setattr(sync.Sync, "_sign_receipt", sign)
+    laptop.again()
+    line.app.store.restore(line.app.store.path.parent, tmp_path / "backup.db")
+    for n in range(5):
+        tablet.store.add_word(f"Word{n}")
+    tablet.round()
+    laptop.round()
+    tablet.round()
+    assert "Priyanka" in tablet.words() and not any("holding" in n for n in tablet.notices)
+
+
+def test_what_arrived_while_the_key_was_changed_gets_the_new_one(three, line):
+    """The answer got lost, so the device doesn't know that it's there. Another one has never seen it, and changes the key."""
+    laptop, tablet, stolen = three
+    tablet.store.add_word("Priyanka")
+    line.after = lambda s, m, path, *a: {"error": "offline"} if (m, path) == ("POST", "/v1/items") else None
+    with pytest.raises(Trouble):
+        tablet.round()
+    line.calm()
+    back = line.after
+    line.after = lambda s, m, path, body, q, got: {**got, "items": []} if (s, m, path) == (laptop.sync.server, "GET", "/v1/items") else None
+    laptop.sync.remove(stolen.sync.id)
+    line.after = back
+    settle(tablet, laptop)
+    settle(tablet, laptop)
+    assert "Priyanka" in laptop.words() and laptop.sync.items.marks() == tablet.sync.items.marks()

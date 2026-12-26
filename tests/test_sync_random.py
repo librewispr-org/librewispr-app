@@ -113,7 +113,7 @@ def test_they_agree_in_the_end(tmp_path, monkeypatch, seed):
     for d in devices:
         d.round()
     assert devices[0].sync.items.marks() == before, "and then they are quiet"
-    assert not any("damaged" in n or "different" in n or "left out" in n for d in devices for n in d.notices), [d.notices for d in devices]
+    assert not any("damaged" in n or "different" in n or "left out" in n or "holding" in n or "old key" in n or "undone" in n for d in devices for n in d.notices), [d.notices for d in devices]
 
 
 @pytest.mark.parametrize("seed", range(int(os.environ.get("SOTTO_SEEDS", 5))))
@@ -245,6 +245,7 @@ def test_they_agree_after_trouble(tmp_path, monkeypatch, seed):
             assert (started, who) not in named or part.partition(":")[0] in named[started, who], part
     assert here[0].sync.page.ways.keys() <= {sealed.phrase_keys(sealed.entropy_of(p)).sign for p in papers}, "a recovery phrase that nobody has seen"
     for d in here:
+        assert not any("holding back" in n for n in d.notices), "nobody holds anything back"
         d.notices.clear()
         d.round()
         assert not d.notices, "and then it's quiet"

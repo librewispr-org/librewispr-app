@@ -220,7 +220,13 @@ def directly(server, folder: Path):
     http = httpx.Client(timeout=30, headers={"Host": "localhost"})
 
     def call(self, method, path, body=None, **query):
-        r = http.request(method, server.url + path, json=body, params=query, headers={"Authorization": f"Bearer {self.token}"} if self.token else {})
+        for again in (True, False):
+            try:
+                r = http.request(method, server.url + path, json=body, params=query, headers={"Authorization": f"Bearer {self.token}"} if self.token else {})
+                break
+            except httpx.TransportError:  # the line to the server from before it was restarted
+                if not again:
+                    raise
         got = json.loads(r.content)
         if call.lose():
             raise sync.Trouble("lost", "offline")

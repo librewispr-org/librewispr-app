@@ -245,6 +245,7 @@ class Sync:
         self.keys = {int(e): unb64(k, 32) for e, k in data["keys"].items()}
         self.account, self.server, self.data = unb64(data["account"], 16), Server(data["server"]), data
         self.seen: dict[str, int] = {}  # when each device last signed a receipt
+        self.had: dict[str, int] = {}  # how many of its changes were here when that was last counted
         self._remember()
         self.items.start(self.id, data["name"], ["words", *(g for g in ("history", "recordings") if data["on"].get(g))])
 
@@ -560,11 +561,14 @@ class Sync:
             for id_, (version, mark) in i.marks().items() if listed is not None else ():
                 if version >= listed.get(id_, (0,))[0] and listed.get(id_) != (version, mark):
                     what.append(i.unlisted(id_, self.page.epoch, id_ in listed))
-        if n := what.count("back"):
-            self._afresh = True
-            self.notice(f"{n} change{'s' * (n != 1)} from another device {'were' if n != 1 else 'was'} undone, because {'they were' if n != 1 else 'it was'} made with a key that a removed device has. If one of your devices made {'them' if n != 1 else 'it'}, it sends {'them' if n != 1 else 'it'} again by itself")
+        self._afresh = self._afresh or "back" in what
         if n := what.count("aside"):
             self.notice(f"{n} thing{'s' * (n != 1)} came from another device with a key that a removed device has. If one of your devices made {'them' if n != 1 else 'it'}, it sends {'them' if n != 1 else 'it'} again by itself. Until then, or until you change {'them, they stay' if n != 1 else 'it, it stays'} on this one")
+
+    def _tell_undone(self) -> None:
+        n, self.items.undone = self.items.undone, 0
+        if n:
+            self.notice(f"{n} change{'s' * (n != 1)} from another device {'were' if n != 1 else 'was'} undone, because {'they were' if n != 1 else 'it was'} made with a key that a removed device has. If one of your devices made {'them' if n != 1 else 'it'}, it sends {'them' if n != 1 else 'it'} again by itself")
 
     def _post_page(self, server: Server, page: sealed.Page, marks: dict | None, seq: int) -> bool:
         try:
@@ -652,7 +656,7 @@ class Sync:
     def round(self) -> None:
         """Fetch what others changed, send what changed here, and leave a receipt."""
         self._look_back()
-        self._pull()
+        self._pull(everything=bool(self.items.get("unsigned")))
         if self._spent:  # before anything is sealed with it
             self._write_page(None, rotate=False)
         self._push()
@@ -750,6 +754,7 @@ class Sync:
             self.notice(f"{n} thing{'s' * (n != 1)} on the server {'are' if n != 1 else 'is'} sealed with an old key, so perhaps not from your devices, and {'were' if n != 1 else 'was'} ignored. If one of your devices made {'them' if n != 1 else 'it'}, it sends {'them' if n != 1 else 'it'} again by itself")
         if damaged:
             self.notice(f"{damaged} thing{'s' * (damaged != 1)} on the server {'were' if damaged != 1 else 'was'} damaged, or not from your devices, and {'were' if damaged != 1 else 'was'} ignored")
+        self._tell_undone()
         self._compare(got, whole=not start)
 
     def _take(self, id_: bytes, version: int, mark: bytes, item: dict | None, epoch: int) -> tuple[int, int]:
@@ -758,9 +763,15 @@ class Sync:
         have = known["version"] if known else 0
         if known and known["sent"] == mark:  # our own: it did arrive, only the answer got lost
             i.arrived(id_, version, mark, epoch)
+            if epoch < self.page.epoch and (version, mark) != sealed.read_inventory(i.get("listed", b"")).get(id_):  # while the key was changed, and the others don't take it like that
+                i.again(id_)
         elif known and known["state"] == "aside" and item is None:
             pass
         elif version < have:
+            if item is not None and i.news(id_, item):  # older by its number, but after a restored backup somebody has changed it there. Ours goes over it, with that in it
+                with suppress(Broken):
+                    i.take(id_, version, mark, item, epoch)
+                    i.raised(id_, have)
             return self._send_again(id_, version), 0
         elif version > have or mark != known["mark"] or known["state"] == "skipped" and known["kind"] in i.kinds:
             try:
@@ -793,6 +804,7 @@ class Sync:
         finally:
             if not done:  # somebody may write other ones instead: log in and compare again
                 self.server.token = ""
+        self._afresh = True  # it has forgotten more than that
         self.notice("The server went back to an older list of your devices, as it does when a backup is restored. This device put the newer one back")
 
     def _compare(self, got: dict, whole: bool) -> None:
@@ -821,6 +833,14 @@ class Sync:
                 mine = mine or H(sealed.inventory(i.marks()))
                 if r["inventory"] != mine and not self.over:
                     wrong = "The server is showing your devices different things"
+            who = b64(r["device"])
+            # What the server says of its own numbers doesn't matter here. A device that hasn't heard of a new key yet still has to send again what it made with the old one.
+            # And what is about to be sent again, over something older, may be in the way of a change there: then that device sends it again too.
+            if r["made"] > self.had.get(who, 0) and not self.over and r["page"] <= self.page.n and self.pages[r["page"] - 1].epoch == self.page.epoch:
+                self.had[who] = i.made(who)
+                if less := max(0, r["made"] - self.had[who]):
+                    name = next((d["name"] for d in self.devices() if d["id"] == who), "another device")
+                    wrong = wrong or f"The server is holding back at least {less} change{'s' * (less != 1)} that {name} made"
         if wrong and not whole and time.time() - float(i.get("again_at", 0)) > AGAIN_S:
             with i:
                 i.set("again_at", time.time())
@@ -833,6 +853,9 @@ class Sync:
         for n in range(8):
             behind = False
             for batch in i.outgoing(self.over):
+                if not i.get("unsigned"):  # until there's a receipt for it, nobody could tell that a restored backup has forgotten it
+                    with i:
+                        i.set("unsigned", 1)
                 envelopes = []
                 for id_, version, over, item in batch:
                     try:
@@ -895,8 +918,9 @@ class Sync:
         raw, seq = sealed.inventory(i.marks()), int(i.get("cursor", 0))
         now = self._short(self.page.hash, seq, H(raw))
         if i.get("receipt") != now or time.time() - float(i.get("receipt_at", 0)) > RECEIPT_S:
-            self._in(lambda: self.server.call("POST", "/v1/receipt", sealed.write_receipt(self.me, self.page, seq, raw, int(time.time()))), with_keys=True)
+            self._in(lambda: self.server.call("POST", "/v1/receipt", sealed.write_receipt(self.me, self.page, seq, raw, int(time.time()), i.made(self.id))), with_keys=True)
             with i:
+                i.set("unsigned", 0)
                 i.set("receipt", now)
                 i.set("receipt_at", time.time())
         self.seen[self.id] = int(time.time())

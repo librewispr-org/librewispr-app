@@ -85,7 +85,7 @@ def _make() -> dict:
         j: Joining = sealed.joining(a, "K7QM2XPD", pa, pb, key)
         return {"link_key": b64(key), "secret": b64(j.secret), "number": j.number, "from_new": b64(j.lock(True, hello)), "from_there": b64(j.lock(False, welcome))}
     challenge = fixed("challenge")
-    receipt = sealed.write_receipt(phone, three, 2, sealed.inventory(listed), 1766500000)
+    receipt = sealed.write_receipt(phone, three, 2, sealed.inventory(listed), 1766500000, 1)
     return {
         "about": "Examples for docs/sync-protocol.md. Bytes are base64url without padding. These keys are public: never use them for anything real.",
         "hash": [{"in": b64(b"sotto"), "out": b64(H(b"sotto"))}, {"in": b64(b"sotto"), "key": b64(link), "out": b64(H(b"sotto", link))}],

@@ -329,19 +329,20 @@ def content_keys(page: Page, me: Keys) -> dict[int, bytes]:
 
 # --- receipts and logging in --------------------------------------------------------------------------------
 
-def write_receipt(me: Keys, page: Page, seq: int, inventory_: bytes, at: int) -> dict:
+def write_receipt(me: Keys, page: Page, seq: int, inventory_: bytes, at: int, made: int) -> dict:
+    """made: how many changes of this device are in everything that it has, as `seen` counts them."""
     body = dumps({"v": 1, "account": b64(page.account), "device": b64(me.sign), "page": page.n, "page_hash": b64(page.hash), "seq": seq,
-                  "inventory": b64(H(inventory_)), "at": at})
+                  "inventory": b64(H(inventory_)), "at": at, "made": made})
     return {"body": b64(body), "sig": b64(me.signature(b"sotto receipt 1", body))}
 
 
 def read_receipt(wire: object, account: bytes) -> dict:
-    """{"device", "page", "page_hash", "seq", "inventory", "at"}. Whether that device still belongs is for the caller to check."""
+    """{"device", "page", "page_hash", "seq", "inventory", "at", "made"}. Versions before 0.10 don't write the last one, and then it's 0. Whether that device still belongs is for the caller to check."""
     try:
         body = unb64(wire["body"])
         r = loads(body)
-        got = {"device": unb64(r["device"], 32), "page": r["page"], "page_hash": unb64(r["page_hash"], 32), "seq": r["seq"], "inventory": unb64(r["inventory"], 32), "at": r["at"]}
-        for n in (got["page"], got["seq"], got["at"]):
+        got = {"device": unb64(r["device"], 32), "page": r["page"], "page_hash": unb64(r["page_hash"], 32), "seq": r["seq"], "inventory": unb64(r["inventory"], 32), "at": r["at"], "made": r.get("made", 0)}
+        for n in (got["page"], got["seq"], got["at"], got["made"]):
             u64(n)
         if r["v"] != 1 or unb64(r["account"]) != account or not signed_by(got["device"], b"sotto receipt 1", body, unb64(wire["sig"], 64)):
             raise Broken("a receipt that nobody signed")
