@@ -139,3 +139,59 @@ def test_what_an_earlier_version_let_through_is_noticed(three, monkeypatch):
     laptop.again()
     with pytest.raises(Trouble, match="swapped"):
         laptop.round()
+
+
+def test_a_way_in_of_an_unknown_kind_shows_and_goes(three, tmp_path):
+    """No LibreWispr so far makes one. A device that was stolen could, and it would outlive its removal and a new phrase."""
+    laptop, tablet, stolen = three
+    spy = sealed.new_keys()
+    write(stolen, ways_=ways(stolen.sync.page) | {spy.sign: ("later", spy.box)}, new_ways=(spy,))
+    settle(laptop, tablet)
+    for d in (laptop, tablet):
+        assert any("way into your account" in n for n in d.notices) and not any("phrase was changed" in n for n in d.notices)
+        assert [x["name"] for x in d.sync.devices() if x["id"] == b64(spy.sign)] == ["Unknown way in"]
+    laptop.sync.remove(stolen.sync.id)
+    laptop.new_phrase()
+    assert [w["kind"] for w in laptop.sync.page.ways.values()] == ["phrase"] and spy.sign not in laptop.sync.page.ways
+    with pytest.raises(Trouble) as e:
+        sync.Server("http://localhost").log_in(spy)
+    assert e.value.why == "removed"
+
+
+def test_a_way_in_can_be_taken_away_by_itself(three):
+    laptop, tablet, stolen = three
+    spy = sealed.new_keys()
+    write(stolen, ways_=ways(stolen.sync.page) | {spy.sign: ("phrase", spy.box)}, new_ways=(spy,))  # a second phrase, next to the real one
+    laptop.round()
+    assert any("way into your account" in n for n in laptop.notices)
+    theirs = b64(spy.sign)
+    assert theirs in {x["id"] for x in laptop.sync.devices()}
+    laptop.sync.remove(theirs)
+    settle(tablet, laptop)
+    assert spy.sign not in tablet.sync.page.ways and len(tablet.sync.page.ways) == 1 and tablet.sync.page.epoch == 2
+
+
+def test_removing_a_device_tells_what_it_brought_along(three, tmp_path):
+    laptop, tablet, stolen = three
+    more, words = Device(tmp_path, "Laptop2"), None
+    let_in(stolen, more)
+    more.round()
+    even_more = Device(tmp_path, "Laptop3")
+    let_in(more, even_more)
+    stolen.round()
+    words = stolen.new_phrase()
+    settle(more, even_more, laptop, tablet)
+    laptop.notices.clear()
+    laptop.sync.remove(stolen.sync.id)
+    said = " ".join(laptop.notices)
+    assert "Stolen" in said and "Laptop2" in said and "Laptop3" in said and "recovery phrase" in said and "Tablet" not in said, words
+    laptop.notices.clear()
+    laptop.sync.remove(tablet.sync.id)
+    assert not laptop.notices, "it brought nobody"
+
+
+def test_a_phrase_that_is_taken_away_is_missed(three):
+    laptop, _, stolen = three
+    write(stolen, ways_={}, keys={**stolen.sync.keys, 2: bytes(32)})
+    laptop.round()
+    assert any("no recovery phrase any more" in n for n in laptop.notices)

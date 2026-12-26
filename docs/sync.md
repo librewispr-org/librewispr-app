@@ -30,7 +30,7 @@ It doesn't protect a device itself. Someone who can use your unlocked computer c
 
 ## Set it up
 
-You need a server and an invitation from it. On your own server, [this command](self-hosting.md#3-make-an-invitation) makes one. If someone else runs the server, ask them.
+You need a server and an invitation from it. On your own server, [this command](self-hosting-upkeep.md#more-people) makes one. If someone else runs the server, ask them.
 
 1. Open **Settings**, find **Devices** and choose **Set up**. Paste the invitation.
 2. LibreWispr shows 12 words. **Write them down on paper** and keep them somewhere safe. If you ever lose all your devices, they're the only way back. Nobody can reset them, and whoever has them can read everything.
@@ -74,8 +74,9 @@ You get everything you said in the last session, also when that was on the lapto
 Do this soon, on any other device:
 
 1. **Settings > Devices**, find it in the list, **Remove**. From then on it gets nothing new, and there's a new key that it doesn't have.
-2. Look at the same list on your other devices, to see that it's gone there too.
-3. If the 12 words were lost with it, choose **More > New recovery phrase**.
+2. LibreWispr tells you which devices it had let in. If you don't know one of them, remove it too. The same goes for an **Unknown way in**.
+3. Look at the same list on your other devices, to see that it's gone there too.
+4. Choose **More > New recovery phrase**, if the 12 words were lost with it, or if somebody could use the device while it was unlocked.
 
 What was already on the device is still on it. LibreWispr can't delete that from a distance. A screen lock and disk encryption are what protect it.
 

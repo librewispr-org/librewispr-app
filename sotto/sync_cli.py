@@ -105,7 +105,7 @@ def _status(s: dict) -> None:
     print(f"Syncing with {s['server']}" + (f", last time {s['last']}" if s["last"] else ""))
     print(f"History: {'on' if s['history'] else 'off'}. Recordings: {'on' if s['recordings'] else 'off'}. Words, snippets and styles always sync\n")
     for d in s["devices"]:
-        print(f"  {d['name']}" + (" (this one)" if d["here"] else f", last synced {d['seen']}" if d["seen"] else ", hasn't synced yet"))
+        print(f"  {d['name']}" + (". It can open your account, and LibreWispr didn't make it. If you don't know what it is, remove it" if d.get("way") else " (this one)" if d["here"] else f", last synced {d['seen']}" if d["seen"] else ", hasn't synced yet"))
     if s["unwritten"]:
         print("\nYou haven't written down your 12 words yet. Without them, nobody can get your things back if you lose your devices. `librewispr sync phrase` shows you new ones")
     for n in s["notices"]:

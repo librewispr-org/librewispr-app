@@ -143,7 +143,7 @@ ColumnLayout {
                 id: row
                 required property var modelData
                 title: modelData.name + (modelData.here ? " (this one)" : "")
-                detail: modelData.here ? (root.s.last ? "Last synced: " + root.s.last : "Hasn't synced yet") : modelData.seen ? "Last synced: " + modelData.seen : "Hasn't synced yet"
+                detail: modelData.way ? "It can open your account, and LibreWispr didn't make it. If you don't know what it is, remove it." : modelData.here ? (root.s.last ? "Last synced: " + root.s.last : "Hasn't synced yet") : modelData.seen ? "Last synced: " + modelData.seen : "Hasn't synced yet"
                 Row {
                     Btn { visible: row.modelData.here; text: "Sync now"; enabled: !root.s.busy; onClicked: devices.syncNow() }
                     SureBtn { visible: !row.modelData.here; danger: true; what: "Remove"; ask: "Really remove"; about: row.modelData.id; enabled: !root.s.busy; onConfirmed: devices.remove(row.modelData.id) }

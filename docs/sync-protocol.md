@@ -107,7 +107,7 @@ page  = {"body": …, "by": who signed, "sig": Ed25519("sotto page 1" ‖ body),
 ```
 
 - `key` is the current content key, locked for that one device with `crypto_box_seal`.
-- `ways` are other ways in. Today that's the phrase. An app keeps kinds that it doesn't know, and locks new keys for them too.
+- `ways` are other ways in. Today that's the phrase. An app keeps kinds that it doesn't know, locks new keys for them too, and shows them in the list of devices, where they can be removed. The same goes for a second phrase next to the first. When the user makes a new phrase, every other way in goes, known or not.
 - `past` holds the earlier content keys, locked with the current one: `nonce ‖ XChaCha20-Poly1305(past key, nonce, JSON list, "sotto past 1" ‖ account ‖ epoch (u64))`. The list has them as base64url, the oldest first. So a new device can read everything, and a removed one gains nothing. In epoch 1 there are none, and `past` is empty.
 - `seq` is the number of the newest change on the server at that moment.
 - `inventory` is the hash of the list of everything on the server at that moment: `id ‖ version (u64) ‖ mark` for each item, sorted by id. The list goes to the server along with the page. It holds nothing that the server doesn't know.
@@ -142,7 +142,7 @@ Each device remembers the highest version and the mark of every item, also of de
 - **Different things for different devices**: after syncing, a device leaves a receipt, `{"v": 1, "account", "device", "page", "page_hash", "seq", "inventory", "at"}`, signed with "sotto receipt 1". It leaves one when something changed, and otherwise every hour. `at` is in seconds since 1970, and `inventory` is the hash of the same kind of list as on a page, with everything that the device has seen from the server: also what is deleted, put away, or of a kind that it doesn't know or has switched off. A device that is at the same point compares. If the inventories differ, it fetches everything again. If they still differ, or the page hashes do, it says so.
   A receipt that mentions something newer than what the server says it has gives the server away too.
 
-- **A new device or a new phrase**, signed by one of yours but not by you: every other device tells you when it hears of it.
+- **A new device, a new way in, a new phrase, or none any more**, signed by one of yours but not by you: every other device tells you when it hears of it. When you remove a device, the app names those that it had let in, and those that they had let in, because a thief may have added some. It doesn't remove them by itself: your first device has let in all the others.
 
 **What can't be noticed:**
 
@@ -263,7 +263,7 @@ If both changed a field, it depends. "The first" is the one that reached the ser
 Nothing here is built or planned for a date. It only shows that the format leaves room, so that it doesn't have to change for it.
 
 - **Signing in with a password**, the way password managers do it. The content key stays random. The app would add a second way in, `{"kind": "password", …}`, whose random 16 bytes are kept on the server, locked with a key made from the password by Argon2id. Its settings and salt are stored next to it, so they can be
-  raised later. The result is split with `kdf`: one part unlocks, the other proves to the server that you know the password. The server stores only a slow hash of the proof, and neither part can be worked out from the other. Apps from today would keep that way in without understanding it, and give it each new key.
+  raised later. The result is split with `kdf`: one part unlocks, the other proves to the server that you know the password. The server stores only a slow hash of the proof, and neither part can be worked out from the other. Apps from today would keep that way in without understanding it, show it as one that they don't know, and give it each new key until a new phrase is made.
 - **What that costs.** With pairing, the server's data is useless without a device or a 128-bit phrase. With a password, whoever holds the server's data can try passwords for as long as they like. Argon2id makes each guess slow, but doesn't save a weak password. So it must be a choice, never something that's switched on for you, and
   taking it away has to change the content key, like removing a device.
 - **Many accounts on one server.** Already so: everything the server stores belongs to an account number, a login is for one account, and size limits count per account.

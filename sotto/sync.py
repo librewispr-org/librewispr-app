@@ -233,8 +233,24 @@ class Sync:
         return self.pages[-1]
 
     def devices(self) -> list[dict]:
+        """Everything that has the key: the devices, and any way in besides the recovery phrase."""
         names = {r["id"]: r["name"] for r in self.items.db.execute("SELECT * FROM devices")}
-        return [{"id": d, "name": names.get(d) or (self.data["name"] if d == self.id else "New device"), "here": d == self.id, "seen": self.seen.get(d, 0)} for d in map(b64, self.page.devices)]
+        here = [{"id": d, "name": names.get(d) or (self.data["name"] if d == self.id else "New device"), "here": d == self.id, "seen": self.seen.get(d, 0), "way": False} for d in map(b64, self.page.devices)]
+        return here + [{"id": b64(w), "name": "Unknown way in", "here": False, "seen": 0, "way": True} for w in self._strange_ways()]
+
+    def _strange_ways(self) -> list[bytes]:
+        """No LibreWispr so far makes another way in than the phrase, and never two of those. The oldest phrase is the user's own."""
+        phrases = [w for w, v in self.page.ways.items() if v["kind"] == "phrase"]
+        since = {w: next(p.n for p in self.pages if w in p.ways) for w in phrases}
+        return [w for w in self.page.ways if w not in phrases or w != min(phrases, key=lambda w: since[w])]
+
+    def _brought(self, device: bytes) -> set[bytes]:
+        """Whom this device has let in, and those whom they have let in, and so on. Also a recovery phrase that it made, except the very first."""
+        found = {device}
+        for before, page in zip(self.pages, self.pages[1:]):
+            if page.by in found:
+                found |= {**page.devices, **page.ways}.keys() - {**before.devices, **before.ways}.keys()
+        return found - {device}
 
     def switch(self, group: str, on: bool) -> None:
         assert group in GROUPS and group != "words"
@@ -458,14 +474,17 @@ class Sync:
         self.pages, self.keys, self.over = theirs, keys, {}
         self._save()
         self._tell_changes(old)
-        if not self.page.ways:
-            self.notice("The server was restored from a backup, and there's no recovery phrase any more. Make a new one")
         return True
 
     def _tell_changes(self, before: sealed.Page) -> None:
         if self.page.devices.keys() - before.devices.keys():
             self.notice("Another device was let in. If that wasn't you, remove it here, and make a new recovery phrase")
-        if self.page.ways.keys() != before.ways.keys() and self.page.ways and self.data.get("phrase") not in map(b64, self.page.ways):
+        strange = self._strange_ways()
+        if {*strange} - before.ways.keys():
+            self.notice("Another way into your account was added, and this LibreWispr doesn't know what it is. If that wasn't you, remove it here, and make a new recovery phrase")
+        if before.ways and not self.page.ways:
+            self.notice("There's no recovery phrase any more. Make a new one")
+        elif {*self.page.ways} - {*strange} - before.ways.keys() and self.data.get("phrase") not in map(b64, self.page.ways):
             self.notice("The recovery phrase was changed on another device. The old one doesn't work any more")
 
     def _add_page(self, page: sealed.Page, keys: dict[int, bytes]) -> None:
@@ -514,8 +533,15 @@ class Sync:
 
     @_sensible
     def remove(self, device: str) -> None:
-        """Takes a device away, and changes the key for everything after it."""
-        self._write_page(lambda devices, ways: devices.pop(unb64(device, 32), None), rotate=True)
+        """Takes a device or a way in away, and changes the key for everything after it."""
+        gone = unb64(device, 32)
+        name = next((d["name"] for d in self.devices() if d["id"] == device), "It")
+        self._write_page(lambda devices, ways: (devices.pop(gone, None), ways.pop(gone, None)), rotate=True)
+        brought = self._brought(gone)
+        if came := [d["name"] for d in self.devices() if unb64(d["id"]) in brought]:
+            self.notice(f"{name} is out. It had let in: {', '.join(came)}. If you don't know one of them, remove it too")
+        if brought & self.page.ways.keys() - {*self._strange_ways()}:
+            self.notice(f"Your recovery phrase was made on {name}. If that device was stolen, make a new one")
 
     @_sensible
     def new_phrase(self, words: str) -> None:
@@ -528,8 +554,7 @@ class Sync:
         def change(devices, ways):
             self.data["phrase"] = b64(phrase.sign)  # on its way, see _settle_phrase
             self._save()
-            for w in [w for w, (kind, _) in ways.items() if kind == "phrase"]:
-                del ways[w]
+            ways.clear()  # also what this version doesn't know: whoever makes a new phrase wants nothing else to open the account
             ways[phrase.sign] = ("phrase", phrase.box)
         try:
             self._write_page(change, rotate=True, new_ways=(phrase,))
