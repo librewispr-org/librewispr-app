@@ -41,6 +41,7 @@ What you delete can be got back for six seconds, in case it was a slip. After th
 **The keyboard.** To notice your dictation key, LibreWispr gets told about every key press, as any app with a global shortcut does. It checks whether
 the key is the dictation key, Space, Escape, or one of the letters that do something together with the dictation key, and otherwise notes only that *something* was pressed. Which key it was is never
 stored, logged or sent. The code is in [`sotto/desktop`](../sotto/desktop).
+If you choose a [mouse button](install.md#a-mouse-button) for dictating, LibreWispr gets told about the buttons of the mouse as well, and on Windows also about its movements. It checks whether it is that button, and keeps nothing of the rest.
 There is one case in which it follows what you type: when you delete and retype something right after a dictation, it does the same on a copy of the text it has just typed, in memory, to see which word you put right and offer it for your
 dictionary. It begins only with a key that moves in that text or deletes, and ends with the first key that means anything else, with Enter, with a click, or once you've typed five words in a row. On Linux with X11 it also sees which word of that text you highlight with the mouse. The code is in [`sotto/retouch.py`](../sotto/retouch.py), and
 **Settings > Notice words I put right** switches it off.

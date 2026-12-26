@@ -1,7 +1,7 @@
 """X11: watch the hotkey globally, know which app has focus, and paste into it.
 
 Keys are observed through XInput2 raw events, so nothing is grabbed and every key keeps working as
-usual. Only the hotkey, Escape (while recording) and "some other key was pressed" are acted on; which
+usual. A mouse button that serves as the dictation key is the exception: that one belongs to LibreWispr, or the app in front would go back a page. Only the hotkey, Escape (while recording) and "some other key was pressed" are acted on; which
 other key it was is never looked at, kept or logged. There are two exceptions: right after a dictation, while its own words are being put right
 (retouch.py), and Ctrl+V while a new picture is on the clipboard (picture.py).
 """
@@ -27,10 +27,11 @@ HOTKEYS = {  # keysym name -> label
     "Menu": "Menu", "Pause": "Pause", "Insert": "Insert", "Scroll_Lock": "Scroll Lock",
     **{f"F{n}": f"F{n}" for n in range(1, 21)},
 }
+BUTTONS = {"back": 8, "forward": 9, "middle": 2}
 XK.load_keysym_group("xf86")
 XK.load_keysym_group("xkb")  # AltGr is in there
 XK_PRIMARY = 1  # the predefined atom
-_RAW_PRESS, _RAW_RELEASE, _RAW_BUTTON = 13, 14, 15
+_RAW_PRESS, _RAW_RELEASE, _RAW_BUTTON, _RAW_BUTTON_UP = 13, 14, 15, 16
 _TERMINALS = ("ghostty", "terminal", "kitty", "alacritty", "konsole", "wezterm", "tilix", "terminator", "foot", "guake", "tabby", "hyper")
 # These paste with Shift+Insert: a terminal in VS Code leaves Ctrl+V to the program in it, and in Emacs and Vim that means something else.
 _INSERT = ("xterm", "code", "code-oss", "code - insiders", "vscodium", "codium", "cursor", "windsurf", "devin", "emacs", "gvim")
@@ -108,6 +109,8 @@ class KeyWatcher(threading.Thread):
     _extra: list[int] = []    # and with which keys of Ctrl + Super they were asked for: the setting may change before they are given back
     _capitals = False         # what Shift + Caps Lock has chosen, while Caps Lock is the dictation key
     _caps_held = _real = False  # Caps Lock is down, and it went down with Shift
+    _mouse = _wanted = 0      # the number of the mouse button that counts as the dictation key, and the one that was chosen
+    _button = False           # it's down
 
     def __init__(self, hotkey: str, on_key: Callable[[str, float], None]):
         super().__init__(name="sotto-keys", daemon=True)
@@ -120,7 +123,7 @@ class KeyWatcher(threading.Thread):
         xinput.XIQueryVersion(display=self.d.display, opcode=self.d.display.get_extension_major(xinput.extname),
                               major_version=2, minor_version=2)
         self.root.xinput_select_events([(xinput.AllMasterDevices, xinput.RawKeyPressMask | xinput.RawKeyReleaseMask
-                                         | xinput.RawButtonPressMask)])
+                                         | xinput.RawButtonPressMask | xinput.RawButtonReleaseMask)])
         self.d.sync()
         self._down = False
         self._muted_until = 0.0
@@ -277,6 +280,25 @@ class KeyWatcher(threading.Thread):
             self.d.flush()
         self.d.sync()
 
+    def set_mouse(self, name: str) -> None:
+        self._wanted = BUTTONS.get(name, 0)
+        self._poke()
+
+    def mouse_held(self) -> bool:
+        return self._button
+
+    def _sync_mouse(self) -> None:
+        """Alone, with Shift, which means editing, and with Alt, for the reply key. With Ctrl or Super, it stays the other apps'."""
+        if self._wanted == self._mouse or self._button:
+            return
+        states = [held | lock for held in (0, X.ShiftMask, X.Mod1Mask) for lock in (0, X.LockMask, X.Mod2Mask, X.LockMask | X.Mod2Mask)]
+        for held in states if self._mouse else ():
+            self.root.ungrab_button(self._mouse, held, onerror=_ignore)
+        self._mouse = self._wanted
+        for held in states if self._mouse else ():  # another program may have asked for it first, such as one that gives buttons a meaning. Then both of us hear of it
+            self.root.grab_button(self._mouse, held, False, X.ButtonPressMask | X.ButtonReleaseMask, X.GrabModeAsync, X.GrabModeAsync, X.NONE, X.NONE, onerror=_ignore)
+        self.d.sync()
+
     def _hold(self, on: bool) -> bool:
         """Keep the whole keyboard while the reply key is held. Desktops give Ctrl+Alt+Escape a meaning of their own, such as closing a window, and the
         Enter that allows something must not reach the focused app. It fails when a menu or a lock screen has the keyboard: then there is no reply key."""
@@ -312,7 +334,8 @@ class KeyWatcher(threading.Thread):
         """The dictation key is up. First the other keys go back to the apps, and only then does it count as up: Space or a letter must never stay ours."""
         self._hold(False)
         self._grab(self._kept, False)
-        self._kept, self._down = [], False
+        self._kept, self._down, self._button = [], False, False
+        self._sync_mouse()
         self.on_key("up", now)
 
     def _held(self, codes: set[int]) -> bool:
@@ -341,7 +364,7 @@ class KeyWatcher(threading.Thread):
                     self._keep([ask])
                     with_it[self.d.keysym_to_keycode(ask)] = "ask"
                     continue
-                lost = self._down and not all(self._pressed(part) for part in self.pair or ({self.code},))  # its release was never told, or another key was chosen meanwhile
+                lost = self._down and not self._button and not all(self._pressed(part) for part in self.pair or ({self.code},))  # its release was never told, or another key was chosen meanwhile
                 if self.d.pending_events():  # these came while that was asked, and select() doesn't know of them
                     continue
                 if lost:
@@ -353,20 +376,28 @@ class KeyWatcher(threading.Thread):
                     os.read(self._wake_r, 64)
                     self._sync_escape()
                     self._sync_last()
+                    self._sync_mouse()
                     continue
             if not self.d.pending_events():
                 continue
             ev = self.d.next_event()
             kind = getattr(ev, "evtype", None)
             by_hand = False
-            if kind in (_RAW_BUTTON, _RAW_PRESS, _RAW_RELEASE):
+            if kind in (_RAW_BUTTON, _RAW_BUTTON_UP, _RAW_PRESS, _RAW_RELEASE):
                 by_hand = bool(self._pretend) and struct.unpack("=HIIH", bytes(ev._data["data"])[:12])[3] not in self._pretend
-                self.touched = time.monotonic() if by_hand and kind != _RAW_RELEASE else self.touched
-            if kind == _RAW_BUTTON:
-                if struct.unpack("=HII", bytes(ev._data["data"])[:10])[2] not in _WHEEL:
-                    self.on_key("click", time.monotonic())
-                continue
-            if ev.type == X.KeyRelease and not self._pressed({ev.detail}):  # while a key that is kept from other apps is down, there are no raw events, not even for the dictation key: this is all that tells when one comes up. Holding it down says so again and again
+                self.touched = time.monotonic() if by_hand and kind in (_RAW_BUTTON, _RAW_PRESS) else self.touched
+            mouse = None  # did the button that dictates go down (True) or up?
+            if kind in (_RAW_BUTTON, _RAW_BUTTON_UP) or kind is None and ev.type in (X.ButtonPress, X.ButtonRelease):  # it can be told both ways. While it's kept from the other apps, some servers only do the second
+                n = ev.detail if kind is None else struct.unpack("=HII", bytes(ev._data["data"])[:10])[2]
+                mouse = kind == _RAW_BUTTON or ev.type == X.ButtonPress
+                if n == self._mouse and (mouse == self._button or mouse and self._down):  # told already, or the key is held anyway
+                    continue
+                if n != self._mouse or mouse and self._held(controls | supers):
+                    if kind == _RAW_BUTTON and n not in _WHEEL:
+                        self.on_key("click", time.monotonic())
+                    continue
+                self._button, kind, code = mouse, _RAW_PRESS if mouse else _RAW_RELEASE, -1
+            elif ev.type == X.KeyRelease and not self._pressed({ev.detail}):  # while a key that is kept from other apps is down, there are no raw events, not even for the dictation key: this is all that tells when one comes up. Holding it down says so again and again
                 kind, code = _RAW_RELEASE, ev.detail
             elif kind not in (_RAW_PRESS, _RAW_RELEASE):
                 continue
@@ -388,9 +419,9 @@ class KeyWatcher(threading.Thread):
                 self.on_key("pasted", now)
             if code == self.code and self.key == "Caps_Lock" and self._for_capitals(kind == _RAW_PRESS, shifts):
                 continue
-            down = None if ours else self._dictates(code, kind == _RAW_PRESS)
+            down = mouse if mouse is not None else None if ours else self._dictates(code, kind == _RAW_PRESS)
             if down is not None:
-                if down == self._down:  # raw events can repeat while held
+                if down == self._down or self._button and mouse is None:  # raw events can repeat while held, and while the button is held, the key changes nothing
                     continue
                 due = None
                 if not down:

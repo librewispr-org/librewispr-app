@@ -23,7 +23,7 @@ from PySide6.QtWidgets import QFileDialog
 
 from . import __version__, computer, debug, locallm, localstt, microphones, providers, replace, sounds, writer
 from .config import DATA_DIR, DEFAULTS
-from .desktop import HOTKEYS
+from .desktop import BUTTONS, HOTKEYS
 from .system import FROZEN, LINUX, MAC, WINDOWS, memory_gb
 
 FORM = "https://github.com/librewispr-org/librewispr-app/issues/new"
@@ -32,7 +32,7 @@ BELOW = "It says so at the top of the report, in the last box."
 LETTERS = tuple("abcdefghijklmnopqrstuvwxyz")
 # What a setting may be, if it isn't a switch or a number.
 KNOWN = {"stt_source": ("builtin", "server"), "llm_source": ("builtin", "server"), "stt_local": localstt.MODELS, "stt_coming": localstt.MODELS, "llm_local": locallm.MODELS,
-         "notes_model": locallm.NOTES_MODELS, "language": localstt.LANGUAGES, "hotkey": HOTKEYS, "sound": sounds.CHOICES, "notes_kind": writer.KINDS, "theme": ("light", "dark"),
+         "notes_model": locallm.NOTES_MODELS, "language": localstt.LANGUAGES, "hotkey": HOTKEYS, "mouse": BUTTONS, "sound": sounds.CHOICES, "notes_kind": writer.KINDS, "theme": ("light", "dark"),
          "updates": ("yes", "no"), "ask_key": ("m", "a"), **dict.fromkeys(("notes_key", "fix_key", "hide_key", "rewrite_key"), LETTERS)}
 # Those that say nothing about a problem, or are in the report in another way.
 LEFT_OUT = {"name", "measured", "setup_done", "stt_local", "llm_local", "stt_coming", "dictionary_seen", "updates_seen", "tidied", "night_seen", "hide_told", "calls_asked", "capture_known"}

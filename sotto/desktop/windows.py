@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ctypes
 import math
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -19,6 +20,7 @@ HOTKEYS = {
     "Control_R": "Right Ctrl", "Alt_R": "Right Alt", "Shift_R": "Right Shift", "Caps_Lock": "Caps Lock", "Control_Super": "Ctrl + Win", "Menu": "Menu", "Pause": "Pause",
     "Insert": "Insert", "Scroll_Lock": "Scroll Lock", **{f"F{n}": f"F{n}" for n in range(1, 25)},
 }
+BUTTONS = {"back": 1, "forward": 2, "middle": 0}
 _CAPS, _PAIR = 0x14, ((0xA2, 0xA3), (0x5B, 0x5C))  # and the keys of Ctrl + Win, on either side
 _VK = {"Control_R": 0xA3, "Alt_R": 0xA5, "Shift_R": 0xA1, "Caps_Lock": _CAPS, "Menu": 0x5D, "Pause": 0x13, "Insert": 0x2D, "Scroll_Lock": 0x91,
        **{f"F{n}": 0x6F + n for n in range(1, 25)}}
@@ -41,6 +43,10 @@ class _KeyInput(ctypes.Structure):
 
 class _MouseInput(ctypes.Structure):  # only here to give the union its real size
     _fields_ = [("dx", w.LONG), ("dy", w.LONG), ("data", w.DWORD), ("flags", w.DWORD), ("time", w.DWORD), ("extra", _ULONG_PTR)]
+
+
+class _MOUSE(ctypes.Structure):  # what the hook for the mouse is given
+    _fields_ = [("x", w.LONG), ("y", w.LONG), ("data", w.DWORD), ("flags", w.DWORD), ("time", w.DWORD), ("extra", _ULONG_PTR)]
 
 
 class _Union(ctypes.Union):
@@ -126,6 +132,9 @@ class KeyWatcher(threading.Thread):
         self._check = 0         # the timer after which that is compared with what Windows says
         self._seen = self._looked = 0.0  # when a key last came through, and the time of day at the last look
         self._ready = threading.Event()
+        self._mouse = ""         # the button that counts as the dictation key too
+        self._button = False     # it's down, and nobody else knows
+        self._mouse_hook, self._mouse_seen = None, 0.0
         self._ask = 0
         self._since = math.inf  # when the dictation key went down, if no other key was pressed after it
         self._letters: dict[int, str] = {}
@@ -138,7 +147,7 @@ class KeyWatcher(threading.Thread):
     def set_hotkey(self, name: str) -> None:
         self.pair = name == "Control_Super"
         self.code = 0 if self.pair else _VK.get(name, _VK["Control_R"])
-        self._down, self._repeated = False, 0.0
+        self._down, self._button, self._repeated = False, False, 0.0
         if self.code == _CAPS and self.key != name and user32.GetKeyState(_CAPS) & 1:
             send_keys([(_CAPS, True), (_CAPS, False)])  # from now on it's for talking, so capitals mustn't be on for no visible reason
         self._capitals = False
@@ -148,6 +157,38 @@ class KeyWatcher(threading.Thread):
         """Is the dictation key down? Windows can't say that of one that is kept from it, because it never hears about it. Should its release have got lost, the key has stopped
         repeating itself. Keys that programs press never do that, so it only counts for one that has."""
         return self._down and not (self._repeated and time.monotonic() - self._repeated > 2)
+
+    def set_mouse(self, name: str) -> None:
+        self._mouse = name if name in BUTTONS else ""
+        sys.setswitchinterval(0.0005 if self._mouse else 0.005)  # the pointer waits for the hook, and the hook for whatever Python is busy with. If that's a lot, 99 of 100 waits are below 1.3 ms this way, and 7.5 as usual
+        if self._ready.is_set():
+            user32.PostThreadMessageW(self._thread_id, 0x0400, 0, 0)  # WM_USER: only the thread that has the hook can take it away
+
+    def mouse_held(self) -> bool:
+        return self._button
+
+    def _handle_mouse(self, message: int, data: int) -> bool:
+        """The mouse did something else than move. True to keep it from the app in front."""
+        if message in (0x0207, 0x0208):  # WM_MBUTTONDOWN, WM_MBUTTONUP
+            which = "middle"
+        elif message in (0x020B, 0x020C):  # WM_XBUTTONDOWN, WM_XBUTTONUP
+            which = {1: "back", 2: "forward"}.get(data >> 16)
+        else:
+            return False
+        if which != self._mouse:
+            return False
+        now = time.monotonic()
+        if message in (0x0208, 0x020C):
+            if self._button:
+                self._button = self._down = False
+                self.on_key("up", now)
+        elif self._button or not self._down:  # else the key is held anyway. If the button was down already, its release got lost
+            self._button = self._down = True
+            self._since, self._reply = now, _is_down(*_ALTS)
+            if self._reply:
+                send_keys([(0xE8, True), (0xE8, False)])  # Alt and nothing else would open the menu of the program in front, which never hears of the button
+            self.on_key("reply" if self._reply else "down", now)
+        return True
 
     def _dictation(self, vk: int, down: bool, now: float) -> bool:
         """The dictation key goes down or up, or one of the two. True to keep it from Windows, or Caps Lock would switch capitals on, and Menu open one."""
@@ -163,6 +204,8 @@ class KeyWatcher(threading.Thread):
                 self._check = user32.SetTimer(None, self._check, 150, None)
         if self.pair:
             down = down and all(vk in part or _is_down(*part) for part in _PAIR)
+        if self._button:  # that is holding already, and the key changes nothing
+            return kept
         if down == self._down:  # holding a key repeats it
             self._repeated = now if down else 0.0
             return kept
@@ -280,7 +323,26 @@ class KeyWatcher(threading.Thread):
             if old:
                 user32.UnhookWindowsHookEx(old)
 
+    def _renew_mouse(self) -> None:
+        """Only there while a button is chosen, because it's asked about every movement. Windows takes this one away too, when an answer was late."""
+        old, now = self._mouse_hook, time.monotonic()
+        if self._mouse and old and now - self._mouse_seen < _RENEW_S:
+            return
+        if self._mouse:
+            self._mouse_seen, self._mouse_hook = now, user32.SetWindowsHookExW(14, self._mouse_proc, kernel32.GetModuleHandleW(None), 0) or old  # WH_MOUSE_LL
+        else:
+            self._mouse_hook = None
+        if old and old != self._mouse_hook:
+            user32.UnhookWindowsHookEx(old)
+
     def run(self) -> None:
+        def mouse(n, message, lparam):
+            self._mouse_seen = time.monotonic()
+            if message != 0x0200 and n == 0 and self._handle_mouse(message, ctypes.cast(lparam, ctypes.POINTER(_MOUSE)).contents.data):  # WM_MOUSEMOVE comes up to a thousand times a second, and goes on at once
+                return 1
+            return user32.CallNextHookEx(None, n, message, lparam)
+        self._mouse_proc = _HOOKPROC(mouse)
+
         def proc(n, message, lparam):
             self._seen = time.monotonic()
             if n == 0 and self._handle(message, ctypes.cast(lparam, ctypes.POINTER(_KBD)).contents):
@@ -289,14 +351,17 @@ class KeyWatcher(threading.Thread):
         self._proc = _HOOKPROC(proc)  # keep a reference for as long as the hook lives
         self._thread_id = kernel32.GetCurrentThreadId()
         self._renew()
+        self._renew_mouse()
         user32.SetTimer(None, 0, _LOOK_S * 1000, None)
         self._ready.set()
         msg = w.MSG()
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
             if msg.message == 0x0113:  # WM_TIMER
-                self._put_back() if self._check and msg.wParam == self._check else self._renew()
-        if self._hook:
-            user32.UnhookWindowsHookEx(self._hook)
+                self._put_back() if self._check and msg.wParam == self._check else (self._renew(), self._renew_mouse())
+            elif msg.message == 0x0400:
+                self._renew_mouse()
+        for hook in filter(None, (self._hook, self._mouse_hook)):
+            user32.UnhookWindowsHookEx(hook)
 
 
 def _program(hwnd) -> tuple[str, int]:

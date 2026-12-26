@@ -74,3 +74,17 @@ def test_a_program_that_wants_to_listen_is_told_when_it_cant(typist):
     e.ask_hands_free()
     assert typist.wait(lambda: e.recorder, 1) and e.asking and e.free, "what a person chooses in the window comes as soon as the typing has stopped"
     e.cancel(silent=True)
+
+
+def test_a_button_of_the_mouse_is_held_like_the_key(quiet, monkeypatch):
+    """The key itself isn't down then, which must not be taken for a release that got lost. And a key that is pressed meanwhile makes no shortcut with a button."""
+    e = quiet.engine
+    held = [True]
+    monkeypatch.setattr(e.desktop, "key_down", lambda k: False, raising=False)
+    monkeypatch.setattr(e.keys, "mouse_held", lambda: held[0], raising=False)
+    e._on_key("down", time.monotonic())
+    e._on_key("other", time.monotonic())
+    quiet.wait(seconds=1.2)
+    assert e.recorder and e.state == "recording"
+    held[0] = False
+    assert quiet.wait(lambda: not e.recorder, 2)

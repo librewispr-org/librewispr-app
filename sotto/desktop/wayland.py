@@ -26,6 +26,7 @@ from collections.abc import Callable
 from . import datacontrol, evdev, portal, x11
 
 HOTKEYS = {k: v for k, v in x11.HOTKEYS.items() if k in evdev.KEYS}
+BUTTONS: dict[str, int] = {}  # no app can keep one from the app in front, and that would go back a page with each dictation
 _DESKTOP = os.environ.get("XDG_CURRENT_DESKTOP", "").lower()
 WLROOTS = bool(os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") or os.environ.get("NIRI_SOCKET")
                or any(n in _DESKTOP for n in ("sway", "hyprland", "niri", "river", "wayfire", "labwc", "wlroots")))
@@ -126,6 +127,12 @@ class KeyWatcher:
 
     def set_last(self, on: bool) -> None:
         pass  # `librewispr paste`, on a key chosen in the desktop's own settings
+
+    def set_mouse(self, name: str) -> None:
+        pass  # see BUTTONS
+
+    def mouse_held(self) -> bool:
+        return False
 
     def capture_escape(self, on: bool) -> None:
         if self.reader:

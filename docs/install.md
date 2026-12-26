@@ -123,7 +123,16 @@ It's **Right Ctrl** on Windows and Linux, and **Right Option** on a Mac. **Setti
   **Do Nothing**, and says so with an **Undo** button. When you choose another dictation key, it goes back to what it was. So do that before you remove LibreWispr. If pressing Fn twice still
   starts Apple's dictation, change its shortcut under **Keyboard > Dictation**.
 
-A mouse button works too if the program of your mouse can make it press a key from F13 to F24. On Wayland, the keys are chosen in the desktop's own window, as [described above](#wayland).
+On Wayland, the keys are chosen in the desktop's own window, as [described above](#wayland).
+
+### A mouse button
+
+If your mouse has more than two buttons, one of them can do the same as the key: choose **Back**, **Forward** or **Middle** under **Settings > Mouse button**. Hold it and talk, or press it twice for hands-free. The key goes on working next to it.
+
+- As long as a button is chosen, no other program gets it, so your browser no longer goes back a page with it. The left and the right button can't be chosen.
+- If nothing happens, the program that came with your mouse may have given the button another meaning. Set it back to its usual one there, or have it press a key from F13 to F20 and choose that as the dictation key.
+- **On Wayland** there is no such setting, because no program can keep a button from the one in front there. KDE Plasma 6 can turn a button into keys by itself: look for the extra buttons in System Settings, on the page for the mouse, and give yours the keys that you dictate with. On Sway and
+  Hyprland, have the button run `librewispr press` when it goes down and `librewispr release` when it comes up, as with a key. We haven't tried either yet.
 
 ## Something doesn't work
 

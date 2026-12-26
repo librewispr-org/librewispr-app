@@ -735,6 +735,7 @@ class Engine(QObject):
         self.keys.set_ask(config["ask_key"])
         self.keys.set_letters(self._letters())
         self.keys.set_last(config["paste_key"])
+        self.keys.set_mouse(config["mouse"])
         self.keys.start()
         self._globe = self._timer(3000, self._quiet_globe)
         if MAC:
@@ -875,7 +876,7 @@ class Engine(QObject):
         if self._menu:
             self.pressed.emit(what)
         if self._typing and what in ("down", "edit", "reply", "record", "space"):  # held, that key would turn the letters into shortcuts
-            self._after_typing = lambda: self._on_key(what, at) if self.desktop.key_down(self.config["hotkey"]) else None  # it was meant for talking
+            self._after_typing = lambda: self._on_key(what, at) if self._held() else None  # it was meant for talking
             return self._stop_typing.set()
         if what == "reply" and active and (self._free or self._tap.isActive()):
             what = "down"
@@ -973,9 +974,14 @@ class Engine(QObject):
             if not (self.on_us() if what == "click" else self.card and self.card.active):  # on the card, nothing happens to the text
                 self._moved(what == "click")
             # Hotkey plus another key is an ordinary shortcut, not dictation.
-            if what == "other" and active and not self._free and at - self._pressed_at < SHORTCUT_S and (self.config["hotkey"].endswith("_R") or self.config["hotkey"] in ("Fn", "Caps_Lock", "Control_Super")):
+            if what == "other" and active and not self._free and at - self._pressed_at < SHORTCUT_S and (self.config["hotkey"].endswith("_R") or self.config["hotkey"] in ("Fn", "Caps_Lock", "Control_Super")) \
+                    and not self.keys.mouse_held():
                 log("another key, so it's a shortcut")
                 self.cancel(silent=True)
+
+    def _held(self) -> bool:
+        """Is the dictation key down, or the mouse button that does the same?"""
+        return bool(self.keys.mouse_held() or self.desktop.key_down(self.config["hotkey"]))
 
     @property
     def spoke(self) -> bool:
@@ -1010,7 +1016,7 @@ class Engine(QObject):
             self.stop()
         elif self._free and self.session.asking and self._asked():
             self.stop()
-        elif not self._free and not self._tap.isActive() and not self.desktop.key_down(self.config["hotkey"]):
+        elif not self._free and not self._tap.isActive() and not self._held():
             self.stop()  # the release was missed
             self.keys.set_hotkey(self.config["hotkey"])  # and the watcher must not think it's still held
 
@@ -1295,7 +1301,7 @@ class Engine(QObject):
         session.start()
 
         def read(waited: int = 0) -> None:  # with the dictation key still down, copying would be another shortcut
-            if waited < 3000 and self.desktop.key_down(self.config["hotkey"]):
+            if waited < 3000 and self._held():
                 return QTimer.singleShot(15, lambda: read(waited + 15))
             self._read_selection(session)
         read()
@@ -1817,7 +1823,7 @@ class Engine(QObject):
             out, *self._parts = text.in_parts(out) or [out]
         if self.desktop.modifiers_down():  # held keys would turn the paste into some other shortcut
             # The dictation key gets longer: someone may still be holding it after the microphone dropped out, or be talking again.
-            talking = self.recorder and not self._free or waited < 60_000 and self.desktop.key_down(self.config["hotkey"])
+            talking = self.recorder and not self._free or waited < 60_000 and self._held()
             if waited < 1500 or talking:
                 QTimer.singleShot(15, lambda: self._paste(out, target, waited + 15, picture))
                 return
@@ -2272,6 +2278,7 @@ class Engine(QObject):
         self.keys.set_ask(self.config["ask_key"])
         self.keys.set_letters(self._letters())
         self.keys.set_last(self.config["paste_key"])
+        self.keys.set_mouse(self.config["mouse"])
         if not self.config["mic_ready"]:
             self._awake.close(unused=True)
         self.changed.emit()

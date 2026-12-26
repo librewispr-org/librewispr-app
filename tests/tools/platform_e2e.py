@@ -80,6 +80,12 @@ if sys.platform == "win32":
 
     def capitals():
         return bool(W.user32.GetKeyState(0x14) & 1)
+
+    def button(down, number=1):
+        """The back button of a mouse, or another movement of it."""
+        event = W.INPUT(0)
+        event.u.mi = W._MouseInput(number == 0, 0, number, 0x0001 if number == 0 else 0x0080 if down else 0x0100, 0, 0)  # MOVE, XDOWN, XUP
+        W.user32.SendInput(1, W.ctypes.byref(event), W.ctypes.sizeof(W.INPUT))
 elif sys.platform == "darwin":
     import Quartz as Q
     CODES = {"hot": 61, "space": 49, "escape": 53, "shift": 56, "reply": 55, "enter": 36, "two": 19, "control": 59, "v": 9, "n": 45, "j": 38, "r": 15, "tab": 48, "ask": 44}
@@ -96,6 +102,11 @@ elif sys.platform == "darwin":
             Q.CGEventSetType(e, Q.kCGEventFlagsChanged)
         Q.CGEventSetFlags(e, sum(FLAGS[h] for h in held))
         Q.CGEventPost(Q.kCGHIDEventTap, e)
+
+    def button(down):
+        """The back button of a mouse, where the pointer is."""
+        at = Q.CGEventGetLocation(Q.CGEventCreate(None))
+        Q.CGEventPost(Q.kCGHIDEventTap, Q.CGEventCreateMouseEvent(None, Q.kCGEventOtherMouseDown if down else Q.kCGEventOtherMouseUp, at, 3))
 else:
     from Xlib import XK, X, display
     from Xlib.ext import xtest
@@ -111,6 +122,11 @@ else:
 
     def capitals():
         return bool(_d.screen().root.query_pointer().mask & X.LockMask)
+
+    def button(down):
+        """The back button of a mouse."""
+        xtest.fake_input(_d, X.ButtonPress if down else X.ButtonRelease, 8)
+        _d.sync()
 
 if KEY == "Fn":
     from sotto.desktop import macos
@@ -504,12 +520,14 @@ expect(got == [{"answers": ["That"]}] and box.toPlainText() == before, f"a digit
 
 
 class Heard(QObject):
-    """The keys that reach the app in front."""
+    """The keys that reach the app in front, and the back button of the mouse."""
     def __init__(self):
         super().__init__()
-        self.keys = []
+        self.keys, self.backs = [], 0
 
     def eventFilter(self, _, e):
+        if e.type() in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick, QEvent.Type.MouseButtonRelease) and e.button() == Qt.MouseButton.BackButton:
+            self.backs += 1
         if e.type() == QEvent.Type.KeyPress:
             self.keys.append(e.key())
         return False
@@ -530,6 +548,52 @@ for wait, name in ((0.05, "pressed quickly, the two keys are the app's own short
     expect(len(SLASH & set(heard.keys)) == 1 and sum(k in SLASH for k in heard.keys) == 2 and a.asking.card["stage"] == "" and (alone or a.engine.state == "idle"), f"{name}: {[hex(k) for k in heard.keys]}, {a.engine.state}")
     pump(3 if alone else 0)  # until it has said that it heard nothing
     heard.keys.clear()
+# a button of the mouse, which does the same as the key
+from PySide6.QtGui import QCursor  # noqa: E402
+
+box.viewport().installEventFilter(heard)
+box.setPlainText("")
+QCursor.setPos(box.mapToGlobal(box.rect().center()))
+pump(0.5)
+button(True)
+pump(0.1)
+button(False)
+reaches = pump(1, lambda: heard.backs >= 2) and a.engine.recorder is None
+print(f"     without a choice in Settings, the back button is the app's: {reaches}, {heard.backs}", flush=True)
+if sys.platform == "win32":
+    def crossing():
+        begun = time.perf_counter()
+        for _ in range(2000):
+            button(True, 0)
+        return (time.perf_counter() - begun) / 2000 * 1e6
+    alone = crossing()
+a.hub.set("mouse", "back")
+pump(0.5)
+if sys.platform == "win32":
+    print(f"     one movement of the mouse: {alone:.0f} µs, and {crossing():.0f} µs while a button of it dictates", flush=True)
+    QCursor.setPos(box.mapToGlobal(box.rect().center()))
+heard.backs = 0
+button(True)
+expect(pump(2, lambda: a.engine.state == "recording"), "holding the back button of the mouse starts recording")
+pump(5.4)
+expect(a.engine.recorder is not None, "for as long as it's held")
+button(False)
+expect(pump(10, lambda: "report" in box.toPlainText()), f"and letting go types the text: {box.toPlainText()!r}")
+expect(heard.backs == 0, f"the app in front hears nothing of the button: {heard.backs}")
+for _ in range(2):
+    button(True)
+    pump(0.06)
+    button(False)
+    pump(0.12)
+expect(pump(1, lambda: a.engine.free), "pressing it twice goes hands-free")
+a.engine.cancel(silent=True)
+key("hot", True)
+expect(pump(2, lambda: a.engine.state == "recording"), "and the key still works")
+key("hot", False)
+a.engine.cancel(silent=True)
+a.hub.set("mouse", "")
+pump(9, lambda: QGuiApplication.clipboard().text() == "ORIGINAL")
+heard.keys.clear()
 box.setPlainText(before)  # on a Mac, Option and / write a sign
 kept = len(a.store.history(limit=999))
 key("hot", True)

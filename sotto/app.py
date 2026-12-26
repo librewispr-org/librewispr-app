@@ -32,7 +32,7 @@ from .cards import Cards
 from .client import Client, ServerError
 from .config import DATA_DIR, Config
 from .deck import Deck
-from .desktop import HOTKEYS, ask_permission
+from .desktop import BUTTONS, HOTKEYS, ask_permission
 from .desktop import permission as permission_needed
 from .devices import Devices
 from .engine import Engine, plain
@@ -851,6 +851,7 @@ class Hub(QObject):
     still = Property(bool, lambda s: s._still, notify=themeChanged)
 
     hotkeys = Property(list, lambda s: [{"value": k, "label": v} for k, v in HOTKEYS.items()], constant=True)
+    buttons = Property(list, lambda s: [{"value": "", "label": "None"}, *({"value": b, "label": b.title()} for b in BUTTONS)] if BUTTONS else [], constant=True)  # of the mouse, for dictating
     version = Property(str, lambda s: __version__, constant=True)
     updates = Property(QObject, lambda s: s._updates, constant=True)
     teach = Property(QObject, lambda s: s._teach, constant=True)

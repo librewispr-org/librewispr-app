@@ -1020,3 +1020,25 @@ def test_home_shows_who_was_let_in_until_it_is_confirmed(window):
     w.devices.changed.emit()
     w.wait()
     assert not w.find("Another device was let in")
+
+
+def test_a_button_of_the_mouse_is_chosen_in_settings(window, monkeypatch):
+    """Only one that nobody needs all the time, and not at all where the app in front would get it too."""
+    from sotto import app, desktop
+    assert set(desktop.BUTTONS) in ({"back", "forward", "middle"}, set())
+    monkeypatch.setattr(app, "BUTTONS", {"back": 8, "forward": 9, "middle": 2})
+    w, told = window(), []
+    monkeypatch.setattr(w.engine.keys, "set_mouse", told.append, raising=False)
+    w.page(6)
+    title = w.find("Mouse button")
+    box = next(i for i in w.items() if i.property("label") == "Mouse button" and i.property("value") is not None)
+    assert title and [m["label"] for m in box.property("model")] == ["None", "Back", "Forward", "Middle"]
+    box.picked.emit("back")
+    assert w.config["mouse"] == "back" and told == ["back"]
+
+
+def test_no_button_is_offered_where_the_app_in_front_would_get_it_too(window, monkeypatch):
+    from sotto import app
+    monkeypatch.setattr(app, "BUTTONS", {})
+    w = window().page(6)
+    assert w.find("Dictation key") and not w.find("Mouse button")

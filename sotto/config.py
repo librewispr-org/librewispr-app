@@ -39,6 +39,7 @@ DEFAULTS: dict = {
     # {wav} is the recording; the transcript is read from stdout.
     "offline_command": "",
     "hotkey": "Alt_R" if MAC else "Control_R",  # MacBooks have no right Ctrl
+    "mouse": "",        # a mouse button that does the same as that key: back | forward | middle, or empty for none
     "paste_token": "",  # Wayland: the desktop's record that it may let LibreWispr press the paste keys
     "mic": "",          # empty = system default
     "mics": [],         # those that are wanted, the best one first, as {"value", "label"}: when "mic" isn't connected, the next one is used

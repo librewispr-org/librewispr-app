@@ -1,4 +1,5 @@
 """The dictation key on Windows, on a stand-in for its keyboard. With real keys: tests/tools/platform_e2e.py, on GitHub."""
+import sys
 import time
 
 import pytest
@@ -19,7 +20,9 @@ def windows(monkeypatch):
         k.run()
         module.user32.UnhookWindowsHookEx = unhook
         return k
-    return module, board, said, watch
+    usual = sys.getswitchinterval()
+    yield module, board, said, watch
+    sys.setswitchinterval(usual)
 
 
 HOT = 0xA3
@@ -311,3 +314,89 @@ def test_a_clock_that_stands_still_for_a_moment_changes_nothing(windows, monkeyp
     board.key(CAPS, False)
     board.key(SHIFT, False)
     assert board.capitals and k._capitals
+
+
+DOWN, UP, MIDDLE, MIDDLE_UP, LEFT, MOVE = 0x020B, 0x020C, 0x0207, 0x0208, 0x0201, 0x0200
+
+
+def test_a_button_of_the_mouse_dictates_too(windows):
+    module, board, said, watch = windows
+    k = watch("Control_R")
+    k.set_mouse("back")
+    k._renew_mouse()
+    board.button(DOWN, 1)
+    assert said == ["down"] and k.mouse_held()
+    board.button(UP, 1)
+    assert said == ["down", "up"] and not k.mouse_held() and not board.reached, "the program in front hears nothing of it"
+    for message, number in ((DOWN, 2), (UP, 2), (MIDDLE, 0), (MIDDLE_UP, 0), (LEFT, 0), (MOVE, 0)):
+        board.button(message, number)
+    assert said == ["down", "up"] and len(board.reached) == 6, "the others are as they were"
+    k.set_mouse("middle")
+    board.button(MIDDLE)
+    board.button(MIDDLE_UP)
+    board.button(DOWN, 1)
+    assert said == ["down", "up"] * 2 and board.reached[6:] == [(DOWN, 1)]
+    board.key(HOT, True)
+    board.key(HOT, False)
+    assert said == ["down", "up"] * 3, "and so is the key"
+
+
+def test_the_key_and_the_button_at_once_are_one_dictation(windows):
+    module, board, said, watch = windows
+    k = watch("Caps_Lock")
+    k.set_mouse("back")
+    k._renew_mouse()
+    board.button(DOWN, 1)
+    board.key(CAPS, True)
+    board.key(CAPS, False)
+    board.button(UP, 1)
+    assert said == ["down", "up"] and not board.capitals
+    board.key(CAPS, True)
+    board.button(DOWN, 1)
+    board.button(UP, 1)
+    assert said == ["down", "up", "down"] and not k.mouse_held()
+    board.key(CAPS, False)
+    assert said == ["down", "up"] * 2 and board.reached == []
+
+
+def test_a_button_with_alt_answers_an_agent(windows):
+    module, board, said, watch = windows
+    k = watch("Control_R")
+    k.set_mouse("forward")
+    k._renew_mouse()
+    board.key(ALT, True)
+    board.button(DOWN, 2)
+    assert said == ["other", "reply"] and (NOTHING, True) in board.reached, "or letting go of Alt alone would open a menu"
+    board.button(UP, 2)
+    assert said[-1] == "up"
+
+
+def test_a_button_whose_release_got_lost_works_again(windows):
+    module, board, said, watch = windows
+    k = watch("Control_R")
+    k.set_mouse("back")
+    k._renew_mouse()
+    board.button(DOWN, 1)
+    board.button(DOWN, 1)
+    board.button(UP, 1)
+    assert said == ["down", "down", "up"] and not k.mouse_held()
+
+
+def test_the_mouse_is_only_watched_while_a_button_is_chosen(windows):
+    """Windows asks a hook about every movement, and the pointer waits for the answer."""
+    module, board, said, watch = windows
+    k = watch("Control_R")
+    usual = sys.getswitchinterval()
+    assert board.mice == []
+    k.set_mouse("back")
+    assert sys.getswitchinterval() < usual
+    k._renew_mouse()
+    k._renew_mouse()
+    assert len(board.mice) == 1
+    board.mice.clear()  # taken away without a word
+    k._mouse_seen -= 16
+    k._renew_mouse()
+    assert len(board.mice) == 1
+    k.set_mouse("")
+    k._renew_mouse()
+    assert board.mice == [] and k._mouse_hook is None and sys.getswitchinterval() == usual

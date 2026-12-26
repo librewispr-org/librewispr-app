@@ -200,3 +200,35 @@ def test_macos_says_what_is_on_the_keys():
     from sotto.desktop import macos
     there = macos._signs(0, 2)
     assert {("v", 9), ("m", 46), ("?", 44)} <= set(there) and macos.key_for("v") == 9, there  # CI has a US keyboard
+
+
+def test_a_button_of_the_mouse_dictates_too(mac):
+    m, q, said = mac.start(), mac.quartz, []
+    k = m.KeyWatcher("Alt_R", lambda what, at: said.append(what))
+    k.set_mouse("back")
+
+    def button(n, down, flags=0):
+        return k._handle(q.kCGEventOtherMouseDown if down else q.kCGEventOtherMouseUp, {"flags": flags, q.kCGMouseEventButtonNumber: n})
+
+    def option(down):
+        return k._handle(q.kCGEventFlagsChanged, {"flags": q.kCGEventFlagMaskAlternate | 0x40 if down else 0, q.kCGKeyboardEventKeycode: 61})
+    assert button(3, True) and k.mouse_held() and button(3, False) and said == ["down", "up"] and not k.mouse_held(), "and the app in front gets neither"
+    for other in (2, 4, 5):
+        assert not button(other, True) and not button(other, False)
+    assert said == ["down", "up"]
+    option(True)
+    assert button(3, True) and button(3, False) and said == ["down", "up", "down"], "the key is held already"
+    option(False)
+    assert said == ["down", "up"] * 2
+    button(3, True)
+    option(True)
+    option(False)
+    assert said == ["down", "up"] * 2 + ["down"], "and the other way round"
+    button(3, True)  # the release got lost
+    button(3, False)
+    assert said == ["down", "up"] * 2 + ["down", "down", "up"]
+    button(3, True, q.kCGEventFlagMaskCommand | 0x8)
+    button(3, False)
+    assert said[-2:] == ["reply", "up"]
+    k.set_mouse("")
+    assert not button(3, True) and not button(3, False)

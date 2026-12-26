@@ -19,7 +19,7 @@ CODES = {"Control_R": 105, "F9": 75, "space": 65, "n": 57, "Control_L": 37, "Sup
 class Server:
     """Writes down what it is asked to keep back, and how much had been asked for each time something was sent."""
     def __init__(self):
-        self.kept, self.sent = [], []
+        self.kept, self.sent, self.buttons = [], [], []
         self.first = {}  # what a key is by itself, where that isn't what it's called above
 
     def keysym_to_keycode(self, sym):
@@ -36,6 +36,12 @@ class Server:
 
     def ungrab_key(self, code, held, **_):
         self.kept.remove((code, held))
+
+    def grab_button(self, button, held, *_, **__):
+        self.buttons.append((button, held))
+
+    def ungrab_button(self, button, held, **_):
+        self.buttons.remove((button, held))
 
     def flush(self):
         self.sent.append(len(self.kept))
@@ -141,7 +147,7 @@ def test_a_caps_lock_that_changes_the_language_is_left_alone(monkeypatch):
 
 
 def run(monkeypatch, key, steps):
-    """The watcher's own loop. `steps`: (code, "down" or "up", the keys that are down then), with "old" for the news that comes while a key is kept from other apps, or
+    """The watcher's own loop. `steps`: (code, "down" or "up", the keys that are down then), with "button" for one of the mouse, with "old" for the news that comes while a key is kept from other apps, or
     something to do once it waits. What it said, and what it still keeps."""
     w, server = watcher(key)
     said, steps = [], list(steps)
@@ -152,6 +158,9 @@ def run(monkeypatch, key, steps):
 
     def next_event():
         code, what, w.down = steps.pop(0)
+        if "button" in what:
+            kind = {"old button down": X.ButtonPress, "old button up": X.ButtonRelease}.get(what)
+            return SimpleNamespace(type=kind, detail=code) if kind else SimpleNamespace(type=35, evtype=15 if what == "button down" else 16, _data={"data": struct.pack("=HIIH", 2, 0, code, 9)})
         if what.startswith("old"):
             return SimpleNamespace(type=X.KeyRelease if what == "old up" else X.KeyPress, detail=code)
         return SimpleNamespace(type=35, evtype=13 if what == "down" else 14, _data={"data": struct.pack("=HIIH", 2, 0, code, 9)})
@@ -181,3 +190,44 @@ def test_saving_a_setting_while_the_key_is_held(monkeypatch):
     assert run(monkeypatch, "Control_R", [(105, "down", {105}), lambda w: w.set_hotkey("Control_R"), (105, "up", set())]) == (["down", "up"], [])
     both = [(37, "down", {37}), (133, "down", {37, 133})]
     assert run(monkeypatch, "Control_Super", [*both, lambda w: w.set_hotkey("F9")]) == (["down", "up"], []), "also with another key chosen"
+
+
+def test_a_button_of_the_mouse_dictates_too(monkeypatch):
+    """The server tells of it in two ways at once, or only in one. Both are one press."""
+    choose = lambda w: (w.set_mouse("back"), w._sync_mouse())  # noqa: E731
+    both = [(8, "button down", set()), (8, "old button down", set()), (8, "button up", set()), (8, "old button up", set())]
+    for steps in (both, both[::2], both[1::2], [both[0], both[1], both[3]]):
+        assert run(monkeypatch, "Control_R", [choose, *steps]) == (["down", "up"], [])
+    assert run(monkeypatch, "Control_R", both[::2])[0] == ["click"], "it isn't anything special unless it's chosen"
+    others = [(n, "button down", set()) for n in (1, 2, 3, 9, 4, 5)]
+    assert run(monkeypatch, "Control_R", [choose, *others])[0] == ["click"] * 4, "and the wheel isn't a click"
+    said, kept = run(monkeypatch, "Control_R", [choose, both[0], (57, "down", {57}), (57, "up", set()), both[2]])
+    assert said == ["down", "notes", "up"] and not kept, "with the letters, as with the key"
+
+
+def test_the_key_and_the_button_at_once_are_one_dictation(monkeypatch):
+    choose = lambda w: (w.set_mouse("back"), w._sync_mouse())  # noqa: E731
+    key, button = [(105, "down", {105}), (105, "up", set())], [(8, "button down", set()), (8, "button up", set())]
+    assert run(monkeypatch, "Control_R", [choose, button[0], *key, button[1]])[0] == ["down", "up"]
+    assert run(monkeypatch, "Control_R", [choose, key[0], (8, "button down", {105}), (8, "button up", {105}), key[1]])[0] == ["down", "up"]
+    assert run(monkeypatch, "Control_R", [choose, button[0], lambda w: None, lambda w: None, button[1]])[0] == ["down", "up"], "it counts as held, although no key is"
+
+
+def test_the_button_is_kept_from_the_apps_only_while_it_is_chosen():
+    w, server = watcher("Control_R")
+    w._wake_w = os.open(os.devnull, os.O_WRONLY)
+    w.set_mouse("back")
+    w._sync_mouse()
+    assert {b for b, _ in server.buttons} == {8} and (8, 0) in server.buttons and (8, X.ShiftMask) in server.buttons and not any(held & (X.ControlMask | X.Mod4Mask) for _, held in server.buttons)
+    w.set_mouse("middle")
+    w._button = True
+    w._sync_mouse()
+    assert {b for b, _ in server.buttons} == {8}, "not in the middle of a dictation"
+    w._button = False
+    w._sync_mouse()
+    assert {b for b, _ in server.buttons} == {2}
+    for name in ("left", "right", ""):
+        w.set_mouse(name)
+        w._sync_mouse()
+        assert server.buttons == []
+    os.close(w._wake_w)

@@ -32,18 +32,30 @@ class Library:
 
 class Keyboard:
     def __init__(self):
+        self.mice = []  # the hooks for the mouse, in the same way
         self.hooks, self.held, self.capitals, self.reached = [], set(), False, []  # reached: what the app in front got
         self.set, self.queue = 0, []
         self.busy = False  # then Windows doesn't wait for what a hook says, and the key goes through
 
-    def hook(self, _kind, proc, *_):
+    def hook(self, kind, proc, *_):
         self.set += 1
-        self.hooks.insert(0, (self.set, proc))
+        (self.mice if kind == 14 else self.hooks).insert(0, (self.set, proc))
         return self.set
 
     def unhook(self, handle):
-        self.hooks = [h for h in self.hooks if h[0] != handle]
+        self.hooks, self.mice = ([h for h in hooks if h[0] != handle] for hooks in (self.hooks, self.mice))
         return 1
+
+    def button(self, message, number=0):
+        """A mouse button, or a movement."""
+        for _, proc in list(self.mice):
+            m = self.module._MOUSE(5, 5, number << 16, 0, 0, 0)
+            if proc(0, message, ctypes.addressof(m)):
+                break
+        else:
+            self.reached.append((message, number))
+        while self.queue:
+            self._one(*self.queue.pop(0))
 
     def key(self, vk, down, extra=0):
         self._one(vk, down, extra)

@@ -3,6 +3,7 @@
 Every backend provides the same names:
 
   HOTKEYS                       {setting: label} for keys that can be the dictation key
+  BUTTONS                       {setting: number} for the buttons of a mouse that can do the same, empty where they can't be kept from the app in front. Never the left or the right one
   KeyWatcher(hotkey, on_key)    a thread calling on_key(what, time) with
         "down" / "up"           the dictation key
         "space"                 Space while the dictation key is held (swallowed, so apps don't see it)
@@ -18,6 +19,7 @@ Every backend provides the same names:
         "enter", "1" to "9"     Enter or a digit while the reply key is held (swallowed)
         "edit" / "record"       a separate shortcut for editing, or for a long recording (Wayland)
         "other" / "click"       something else was pressed; what it was is never looked at or kept
+        set_mouse(setting) names the button of the mouse that counts as the dictation key too, or none. The app in front doesn't get it then. mouse_held() says whether it's down
   Desktop()                     focused() (with "window", a number that tells two windows apart, where that can be known), paste(target), copy(target), press_enter(), modifiers_down(), shift_down(),
                                 key_down(name), overlay(window id)
                                 swap(words, target, stopped, done), only on X11: highlight exactly these words, which end at the cursor, and paste over them
@@ -40,12 +42,12 @@ def stroke(key: str, shift: bool, by_word: bool) -> str:
 
 
 if sys.platform == "darwin":
-    from .macos import HOTKEYS, Desktop, KeyWatcher, ask_permission, permission
+    from .macos import BUTTONS, HOTKEYS, Desktop, KeyWatcher, ask_permission, permission
 elif sys.platform == "win32":
-    from .windows import HOTKEYS, Desktop, KeyWatcher, ask_permission, permission
+    from .windows import BUTTONS, HOTKEYS, Desktop, KeyWatcher, ask_permission, permission
 elif os.environ.get("XDG_SESSION_TYPE") == "wayland" or os.environ.get("WAYLAND_DISPLAY"):
-    from .wayland import HOTKEYS, Desktop, KeyWatcher, ask_permission, permission
+    from .wayland import BUTTONS, HOTKEYS, Desktop, KeyWatcher, ask_permission, permission
 else:
-    from .x11 import HOTKEYS, Desktop, KeyWatcher, ask_permission, permission
+    from .x11 import BUTTONS, HOTKEYS, Desktop, KeyWatcher, ask_permission, permission
 
-__all__ = ["HOTKEYS", "Desktop", "KeyWatcher", "ask_permission", "permission"]
+__all__ = ["BUTTONS", "HOTKEYS", "Desktop", "KeyWatcher", "ask_permission", "permission"]

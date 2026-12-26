@@ -24,6 +24,7 @@ from . import ASK_S, stroke
 
 HOTKEYS = {"Alt_R": "Right Option", "Super_R": "Right Command", "Fn": "Fn", "Control_R": "Right Control", "Shift_R": "Right Shift",
            **{f"F{n}": f"F{n}" for n in range(1, 21)}}
+BUTTONS = {"back": 3, "forward": 4, "middle": 2}
 _CODES = {"Alt_R": 61, "Super_R": 54, "Fn": 63, "Control_R": 62, "Shift_R": 60, "F1": 122, "F2": 120, "F3": 99, "F4": 118, "F5": 96,
           "F6": 97, "F7": 98, "F8": 100, "F9": 101, "F10": 109, "F11": 103, "F12": 111, "F13": 105, "F14": 107, "F15": 113,
           "F16": 106, "F17": 64, "F18": 79, "F19": 80, "F20": 90}
@@ -253,6 +254,7 @@ class KeyWatcher(threading.Thread):
         self._since = math.inf  # when the dictation key went down, if no other key was pressed after it
         self._letters: dict[int, str] = {}
         self._follow = False
+        self._mouse, self._button = -1, False  # the button that counts as the dictation key too, and whether it's down
         self._v = key_for("v")
         self.watch_paste = False  # say when somebody pastes by hand: only while a new picture is on the clipboard
         self.on_edit: Callable[[str], None] = lambda key: None
@@ -261,7 +263,13 @@ class KeyWatcher(threading.Thread):
     def set_hotkey(self, name: str) -> None:
         self.name = name if name in _CODES else "Alt_R"
         self.code = _CODES[self.name]
-        self._down = False
+        self._down = self._button = False
+
+    def set_mouse(self, name: str) -> None:
+        self._mouse = BUTTONS.get(name, -1)
+
+    def mouse_held(self) -> bool:
+        return self._button
 
     def quiet_globe(self) -> tuple | None:
         """Fn is the dictation key from now on, so nothing else may happen when it's pressed: (what has changed, the way back). Done once. Whoever changes it
@@ -349,7 +357,19 @@ class KeyWatcher(threading.Thread):
         if kind == Q.kCGEventLeftMouseDown:
             self.on_key("click", time.monotonic())
             return False
+        if kind in (Q.kCGEventOtherMouseDown, Q.kCGEventOtherMouseUp):
+            if Q.CGEventGetIntegerValueField(event, Q.kCGMouseEventButtonNumber) != self._mouse:
+                return False
+            down = kind == Q.kCGEventOtherMouseDown
+            if down and self._button:  # its release got lost, so what is on its way ends here
+                self._down = False
+            if down and not self._down or not down and self._button:  # else the key is held anyway
+                self._button = down
+                self._set_down(down, Q.CGEventGetFlags(event))
+            return True
         code = Q.CGEventGetIntegerValueField(event, Q.kCGKeyboardEventKeycode)
+        if self._button and code == self.code:  # the button is holding already, and the key changes nothing
+            return False
         if kind == Q.kCGEventFlagsChanged:
             if code == self.code and self.name in _BITS:
                 self._set_down(bool(Q.CGEventGetFlags(event) & _BITS[self.name]), Q.CGEventGetFlags(event))
@@ -393,7 +413,7 @@ class KeyWatcher(threading.Thread):
         def callback(_proxy, kind, event, _ref):
             return None if self._handle(kind, event) else event
         mask = 0
-        for kind in (Q.kCGEventKeyDown, Q.kCGEventKeyUp, Q.kCGEventFlagsChanged, Q.kCGEventLeftMouseDown):
+        for kind in (Q.kCGEventKeyDown, Q.kCGEventKeyUp, Q.kCGEventFlagsChanged, Q.kCGEventLeftMouseDown, Q.kCGEventOtherMouseDown, Q.kCGEventOtherMouseUp):
             mask |= Q.CGEventMaskBit(kind)
         while self._running:
             with objc.autorelease_pool():
