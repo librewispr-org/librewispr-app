@@ -1589,9 +1589,15 @@ class Engine(QObject):
         return folder
 
     @staticmethod
-    def _drop_spool(session: Session) -> None:
+    def _drop_spool(session: Session, tries: int = 5) -> None:
         if session.spool:
-            session.spool.unlink(missing_ok=True)
+            try:
+                session.spool.unlink(missing_ok=True)
+            except PermissionError:  # on Windows, while something else is looking at it, such as a virus scanner. The words are safe and mustn't wait for that
+                if tries:
+                    again = threading.Timer(2, Engine._drop_spool, [session, tries - 1])
+                    again.daemon = True
+                    again.start()
 
     def _recover(self) -> None:
         """A dictation that was under way when LibreWispr or the computer stopped: put it in the history, ready to try again."""

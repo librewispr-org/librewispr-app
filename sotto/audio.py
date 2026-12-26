@@ -682,6 +682,9 @@ class Recorder:
         self.source.stop()
         if self._thread:
             self._thread.join(3)
+        spool, self._spool = self._spool, None
+        if spool:  # closed already, unless that thread has failed or still waits for a microphone that has gone. Windows deletes no file that is open
+            spool.close()
         self.source.close()
         return bytes(self._buf)
 

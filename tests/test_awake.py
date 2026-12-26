@@ -70,7 +70,8 @@ def test_the_sound_that_ended_the_last_one_is_left_out(awake):
     one.stop()
     time.sleep(0.05)
     at = Mic.opened[0].n
-    assert numbers(awake.take("", Mic, time.monotonic()), 1)[0] >= at
+    tick = time.get_clock_info("monotonic").resolution  # on Windows this clock moves every 16 ms, and until it does, what came just before has the same time
+    assert numbers(awake.take("", Mic, time.monotonic()), 1)[0] >= at - round(tick / 0.004)
 
 
 def test_two_at_once_both_hear_everything(awake):

@@ -2,6 +2,7 @@ import os
 import secrets
 import shutil
 import tempfile
+import threading
 from pathlib import Path
 
 # Never touch the real settings or history, whatever a test does.
@@ -166,6 +167,7 @@ class Window:
         self.qt.clipboard().clear()  # without a screen, Qt lets go of what is on it only after Python has gone, and crashes
         if self.engine.recorder:  # the test ended in the middle of a dictation
             self.engine.recorder.stop()
+        self.wait(lambda: not any(t.name == "sotto-mic" for t in threading.enumerate()), 3)  # or just after one, whose last syllable is still being recorded. Without the events, that would never end, and its file stay open
         self.notes.shutdown()
         self.hub.updates._soon.stop()  # 20 seconds later it would clear up in the folder of another test
         self.win.close()

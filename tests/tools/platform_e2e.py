@@ -551,15 +551,57 @@ for wait, name in ((0.05, "pressed quickly, the two keys are the app's own short
 # a button of the mouse, which does the same as the key
 from PySide6.QtGui import QCursor  # noqa: E402
 
+other = QPlainTextEdit()  # another window next to it, which the pointer can be on while somebody types in the first one
+other.setWindowTitle("The other box")
 box.viewport().installEventFilter(heard)
 box.setPlainText("")
-QCursor.setPos(box.mapToGlobal(box.rect().center()))
-pump(0.5)
+room = QGuiApplication.primaryScreen().availableGeometry()
+half = room.width() // 2 - 30
+for w, x in ((other, room.x() + half + 40), (box, room.x() + 20)):
+    w.resize(half, 260)
+    w.move(x, room.y() + 50)
+    w.show()
+
+
+def to_front():
+    """In front, and not only with the keyboard: windows that an earlier test has left open can lie on top of it, and a click then puts them in front."""
+    if hasattr(a.engine.desktop, "to_front"):
+        a.engine.desktop.to_front(int(box.winId()))
+        pump(0.2)
+    box.raise_()
+    box.activateWindow()
+    box.setFocus()
+    pump(0.5)
+
+
+def point_at(window):
+    QCursor.setPos(window.mapToGlobal(window.rect().center()))
+    pump(0.3)
+
+
+def tell(when):
+    """Whose keyboard it is, what lies under the pointer, and where a text went: for whoever reads the log of a computer that isn't there."""
+    under = ""
+    if sys.platform == "win32":
+        at, name = W.w.POINT(), W.ctypes.create_unicode_buffer(100)
+        W.user32.GetCursorPos(W.ctypes.byref(at))
+        W.user32.WindowFromPoint.argtypes, W.user32.WindowFromPoint.restype = [W.w.POINT], W.ctypes.c_void_p
+        W.user32.GetWindowTextW(W.user32.WindowFromPoint(at), name, 100)
+        under = f", under the pointer {name.value!r}"
+    f = a.engine.desktop.focused() or {}
+    print(f"     {when}: in front {f.get('class')!r} {f.get('title')!r}, the box has the keyboard: {box.isActiveWindow()}{under}, clipboard {QGuiApplication.clipboard().text()!r}, "
+          f"box {box.toPlainText()!r}, other {other.toPlainText()!r}, state {a.engine.state} {a.engine.notice!r}", flush=True)
+
+
+to_front()
+point_at(box)
+tell("before")
 button(True)
 pump(0.1)
 button(False)
 reaches = pump(1, lambda: heard.backs >= 2) and a.engine.recorder is None
-print(f"     without a choice in Settings, the back button is the app's: {reaches}, {heard.backs}", flush=True)
+(expect if sys.platform != "darwin" else lambda ok, what: print(f"     {ok}: {what}", flush=True))(reaches, f"without a choice in Settings, the back button is the app's: {heard.backs}")  # what a made-up press does on a Mac isn't known yet
+to_front()
 if sys.platform == "win32":
     def crossing():
         begun = time.perf_counter()
@@ -571,15 +613,26 @@ a.hub.set("mouse", "back")
 pump(0.5)
 if sys.platform == "win32":
     print(f"     one movement of the mouse: {alone:.0f} µs, and {crossing():.0f} µs while a button of it dictates", flush=True)
-    QCursor.setPos(box.mapToGlobal(box.rect().center()))
-heard.backs = 0
-button(True)
-expect(pump(2, lambda: a.engine.state == "recording"), "holding the back button of the mouse starts recording")
-pump(5.4)
-expect(a.engine.recorder is not None, "for as long as it's held")
-button(False)
-expect(pump(10, lambda: "report" in box.toPlainText()), f"and letting go types the text: {box.toPlainText()!r}")
-expect(heard.backs == 0, f"the app in front hears nothing of the button: {heard.backs}")
+for window, where in ((box, "the pointer on it"), (other, "the pointer on another window")):  # the second is how it's used: typing here, and the mouse somewhere else. The press mustn't bring that to the front
+    box.setPlainText("")
+    other.setPlainText("")
+    to_front()
+    point_at(window)
+    heard.backs = 0
+    tell("before the button")
+    button(True)
+    expect(pump(2, lambda: a.engine.state == "recording"), f"holding the back button of the mouse starts recording, {where}")
+    pump(1)
+    tell("while it's held")
+    expect(box.isActiveWindow() and not other.isActiveWindow(), "and leaves the keyboard where it was")
+    pump(4.4)
+    expect(a.engine.recorder is not None, "for as long as it's held")
+    button(False)
+    arrived = pump(10, lambda: "report" in box.toPlainText())
+    tell("afterwards")
+    expect(arrived and not other.toPlainText(), f"and letting go types the text: {box.toPlainText()!r}")
+    expect(heard.backs == 0, f"the app in front hears nothing of the button: {heard.backs}")
+    pump(3, lambda: not a.engine.working)
 for _ in range(2):
     button(True)
     pump(0.06)
@@ -593,6 +646,8 @@ key("hot", False)
 a.engine.cancel(silent=True)
 a.hub.set("mouse", "")
 pump(9, lambda: QGuiApplication.clipboard().text() == "ORIGINAL")
+other.close()
+to_front()
 
 
 # the pill, dragged to another place with the left button
@@ -643,6 +698,18 @@ expect(room.contains(a.pill.property("hotAbove").toRect().translated(a.pill.posi
 screen(f"{sys.platform}-pill-moved")
 a.engine._dismiss()
 pump(0.4)
+clicked = Heard()
+clicked.presses = 0
+clicked.eventFilter = lambda o, e: setattr(clicked, "presses", clicked.presses + (e.type() == QEvent.Type.MouseButtonPress)) or False
+box.move(room.x() + 20, room.y() + 90)  # below the pill, inside of the window that the pill is drawn in
+to_front()
+box.viewport().installEventFilter(clicked)
+glide(px + 60, py + 60, False)
+pump(0.3)
+left(True)
+left(False)
+expect(pump(1, lambda: clicked.presses > 0) and a.engine.recorder is None, f"a click next to the pill still reaches the app below: {clicked.presses}")
+box.viewport().removeEventFilter(clicked)
 glide(px, py, False)
 pump(0.6)
 left(True)
