@@ -192,13 +192,21 @@ class Ears:
         self.asked.append(("all", len(pcm), bool(talk)))
         return f"heard {len(pcm)}"
 
-    checked, thinks_ahead, quick, short_s, short_pieces = True, False, "", 8, False
+    checked, thinks_ahead, quick, short_s, short_pieces, is_writing = True, False, "", 8, False, False
 
     def clean(self, raw, *a):
         return raw, False
 
     def clean_ahead(self, halt, *about):
         return self.clean(*about)
+
+
+def until(what, seconds=5):
+    """Waits for something to happen, not for a time in which it should have: a busy computer begins later."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end and not what():
+        time.sleep(0.005)
+    return what()
 
 
 @pytest.fixture
@@ -209,29 +217,46 @@ def talk(tmp_path, monkeypatch):
     s = engine.Session(ears, None, Personal(), [], lambda s, result: (got.update(result), there.set()))
     s.start()
 
-    def until(what, seconds=3):
-        end = time.monotonic() + seconds
-        while time.monotonic() < end and not what():
-            time.sleep(0.005)
-        return what()
-
     def text():
         assert there.wait(5)
         return got["text"]
-    s.until, s.text, s.ears = until, text, ears
+    s.text, s.ears = text, ears
     return s
 
 
 def test_what_was_heard_in_advance_counts_if_it_was_everything(talk):
     talk.look(b"a" * 1000)
-    assert talk.until(lambda: talk._ahead)
+    assert until(lambda: talk._ahead)
     talk.finish(b"a" * 1200, time.monotonic(), said_all=True)
     assert talk.text() == "heard 1000" and talk.ears.asked == [("peek", 1000)], "nothing is heard twice"
 
 
+def test_the_end_of_a_piece_doesnt_break_off_what_is_heard_of_it(talk):
+    """Somebody pauses after six seconds, which ends the piece, and lets go of the key. The look that had begun in that pause was thrown away, and all of it was heard once more."""
+    talk.ears.wait.clear()
+    talk.look(b"a" * 1000)
+    assert until(lambda: talk.ears.asked)
+    talk.feed(b"a" * 1200, said_all=True)
+    talk.finish(b"", time.monotonic(), said_all=True)
+    assert not talk.ears.hurried
+    talk.ears.wait.set()
+    assert talk.text().startswith("heard 1000") and [a for a in talk.ears.asked if a[1]] == [("peek", 1000)], "once"
+
+
+def test_but_a_look_at_less_than_all_of_it_is(talk):
+    talk.ears.wait.clear()
+    talk.look(b"a" * 1000)
+    assert until(lambda: talk.ears.asked)
+    talk.feed(b"a" * 1600, said_all=False)
+    assert talk.ears.hurried == 1
+    talk.ears.wait.set()
+    talk.finish(b"", time.monotonic(), said_all=True)
+    assert talk.text().startswith("heard 1600")
+
+
 def test_and_not_if_something_came_after_it(talk):
     talk.look(b"a" * 1000)
-    assert talk.until(lambda: talk._ahead)
+    assert until(lambda: talk._ahead)
     talk.finish(b"a" * 1600, time.monotonic(), said_all=False)
     assert talk.text() == "heard 1600" and talk.ears.asked[-1] == ("all", 1600, True) and talk.ears.hurried == 1
 
@@ -239,7 +264,7 @@ def test_and_not_if_something_came_after_it(talk):
 def test_one_that_is_still_going_on_is_waited_for_if_it_is_everything(talk):
     talk.ears.wait.clear()
     talk.look(b"a" * 1000)
-    assert talk.until(lambda: talk._hearing)
+    assert until(lambda: talk._hearing)
     talk.finish(b"a" * 1200, time.monotonic(), said_all=True)
     assert talk.ears.hurried == 0
     talk.ears.wait.set()
@@ -249,7 +274,7 @@ def test_one_that_is_still_going_on_is_waited_for_if_it_is_everything(talk):
 def test_an_older_look_is_never_taken_for_the_newest(talk):
     talk.ears.wait.clear()
     talk.look(b"a" * 1000)
-    assert talk.until(lambda: talk._hearing)
+    assert until(lambda: talk._hearing)
     talk.look(b"a" * 2000)  # more was said, and nobody has listened to it yet
     talk.finish(b"a" * 2200, time.monotonic(), said_all=True)
     assert talk.ears.hurried == 1, "the running one is of no use any more"
@@ -259,7 +284,7 @@ def test_an_older_look_is_never_taken_for_the_newest(talk):
 
 def test_pieces_are_kept_apart(talk):
     talk.look(b"a" * 1000)
-    assert talk.until(lambda: talk._ahead)
+    assert until(lambda: talk._ahead)
     talk.feed(b"a" * 1100, said_all=True)
     talk.finish(b"b" * 500, time.monotonic(), said_all=True)  # it's quiet since the last look, but that was at the piece before
     assert talk.text() == "heard 1000 heard 500"
@@ -268,7 +293,7 @@ def test_pieces_are_kept_apart(talk):
 def test_a_cancelled_one_stops_at_once(talk):
     talk.ears.wait.clear()
     talk.look(b"a" * 1000)
-    assert talk.until(lambda: talk._hearing)
+    assert until(lambda: talk._hearing)
     talk.abandon()
     assert talk.ears.hurried == 1
     talk.ears.wait.set()
@@ -445,9 +470,9 @@ def test_one_that_is_halfway_is_waited_for(thinker):
 
 def test_somebody_who_goes_on_talking_gets_all_of_it(thinker):
     thinker.look(sound(3))
-    time.sleep(0.1)
+    assert until(lambda: len(thinker.ears.cleaned) == 1)
     thinker.look(sound(5))  # the next pause
-    time.sleep(0.1)
+    assert until(lambda: len(thinker.ears.cleaned) == 2)
     thinker.finish(sound(7), time.monotonic())
     assert thinker.there.wait(3) and thinker.got["text"] == "W0 W1 W2 W3 W4 W5 W6."
     assert thinker.ears.halted == ["w0 w1 w2.", "w0 w1 w2 w3 w4."], "what is out of date is given up at once"
@@ -484,7 +509,7 @@ def test_a_long_dictation_is_cleaned_up_while_it_goes_on(thinker):
 
 def test_what_was_begun_without_the_open_project_makes_way(thinker):
     thinker.look(sound(3))
-    time.sleep(0.1)
+    assert until(lambda: thinker.ears.cleaned)
     thinker.project = object()  # found in the meantime
     thinker.finish(sound(3), time.monotonic(), said_all=True)
     assert thinker.there.wait(3) and thinker.ears.halted == ["w0 w1 w2."] and thinker.ears.cleaned == ["w0 w1 w2."] * 2
@@ -503,10 +528,9 @@ def test_words_from_a_server_dont_wait_for_the_project(tmp_path, monkeypatch):
 
 def test_a_cancelled_dictation_stops_thinking(thinker):
     thinker.look(sound(3))
-    time.sleep(0.1)
+    assert until(lambda: thinker.ears.cleaned)
     thinker.abandon()
-    time.sleep(0.2)
-    assert thinker.ears.halted == ["w0 w1 w2."] and not thinker.got
+    assert until(lambda: thinker.ears.halted) and thinker.ears.halted == ["w0 w1 w2."] and not thinker.got
 
 
 @to_the_moment
@@ -560,7 +584,7 @@ def pair(thinker, monkeypatch):
 
 def test_the_large_one_hears_what_there_is_time_for(pair):
     pair.feed(sound(12))
-    time.sleep(0.8)
+    assert until(lambda: ("large done", 12) in pair.heard)
     begun = time.monotonic()
     pair.finish(sound(9), begun)
     assert pair.there.wait(2) and pair.got["text"] == "large12 quick9" and time.monotonic() - begun < 0.25
@@ -569,16 +593,19 @@ def test_the_large_one_hears_what_there_is_time_for(pair):
 def test_nobody_waits_for_the_large_one_once_the_key_is_up(pair):
     pair.feed(sound(12))
     pair.feed(sound(10))
-    time.sleep(0.15)  # it's in the middle of the first
+    assert until(lambda: ("large", 12) in pair.heard)
+    time.sleep(0.1)  # it's in the middle of the first
     begun = time.monotonic()
     pair.finish(sound(8), begun)
     assert pair.there.wait(2) and pair.got["text"] == "quick12 quick10 quick8" and time.monotonic() - begun < 0.45
 
 
-def test_the_large_one_may_finish_if_it_is_nearly_done(pair):
+def test_the_large_one_may_finish_if_it_is_nearly_done(pair, monkeypatch):
+    monkeypatch.setattr(engine, "GRACE_S", 0.3)  # so that it may also wake up late
     pair.ears.pace.sample_ms = 290  # that makes half a second for twelve, as it takes here
     pair.feed(sound(12))
-    time.sleep(0.45)
+    assert until(lambda: ("large", 12) in pair.heard)
+    time.sleep(0.4)
     pair.finish(sound(8), time.monotonic())
     assert pair.there.wait(2) and pair.got["text"] == "large12 quick8"
 
@@ -596,11 +623,34 @@ def test_a_large_one_that_is_late_is_not_waited_for(pair, monkeypatch):
     assert pair.there.wait(2) and pair.got["text"] == "quick2" and time.monotonic() - begun < 0.4
 
 
+def test_one_that_is_writing_already_may_finish(pair, monkeypatch):
+    """It was given up half a second after the key, and was done a hundredth of a second later. Somebody waited for the quick one instead, from the beginning."""
+    monkeypatch.setattr(engine, "LARGE_S", 0.3)
+    large = pair.ears.transcribe
+
+    def writes(pcm, talk="", over=None):
+        threading.Timer(0.2, setattr, (pair.ears, "is_writing", True)).start()
+        return large(pcm, talk, over)
+    pair.ears.transcribe = writes
+    pair.finish(sound(2), time.monotonic())
+    assert pair.there.wait(2) and pair.got["text"] == "large2" and ("quick", 2) not in pair.heard
+
+
+def test_but_not_for_ever(pair, monkeypatch):
+    monkeypatch.setattr(engine, "LARGE_S", 0.1)
+    monkeypatch.setattr(engine, "WRITES_S", 0.1)
+    pair.ears.is_writing = True
+    begun = time.monotonic()
+    pair.ears.pace.sample_ms = 50
+    pair.finish(sound(2), begun)
+    assert pair.there.wait(2) and pair.got["text"] == "quick2" and time.monotonic() - begun < 0.45
+
+
 def test_nor_is_a_look_that_is_late(pair, monkeypatch):
     monkeypatch.setattr(engine, "LARGE_S", 0.2)
     pair.ears.peek = lambda pcm, talk, wanted: time.sleep(1) or "large, much later"
     pair.look(sound(2))
-    time.sleep(0.05)
+    assert until(lambda: pair._hearing)
     begun = time.monotonic()
     pair.finish(sound(2), begun, said_all=True)
     assert pair.there.wait(2) and pair.got["text"] == "quick2" and time.monotonic() - begun < 0.4
@@ -641,11 +691,11 @@ def test_a_large_one_that_is_slow_right_now_isnt_even_asked(pair):
     """It can't be interrupted while it takes in the sound, and both share one graphics chip."""
     pair.ears.peek = lambda pcm, talk, wanted: pair.heard.append(("large", 2)) or "large2"
     pair.look(sound(2))
-    time.sleep(0.1)
+    assert until(lambda: pair._ahead)
     for _ in range(4):
         pair.ears.pace.took(3, 2.0)
     pair.look(sound(3))
-    time.sleep(0.15)
+    assert until(lambda: ("quick", 3) in pair.heard)
     pair.finish(sound(3), time.monotonic(), said_all=True)
     assert pair.there.wait(2) and pair.got["text"] == "quick3" and pair.heard == [("large", 2), ("quick", 3)]
 
@@ -674,7 +724,7 @@ def test_one_that_is_still_being_loaded_is_no_help(pair, monkeypatch):
 
 def test_a_pause_is_listened_to_by_the_quick_one(pair):
     pair.look(sound(7))
-    time.sleep(0.2)
+    assert until(lambda: pair._ahead)
     begun = time.monotonic()
     pair.finish(sound(7), begun, said_all=True)
     assert pair.there.wait(2) and pair.got["text"] == "quick7" and time.monotonic() - begun < 0.1 and pair.heard == [("quick", 7)]
