@@ -1,8 +1,10 @@
 """`librewispr sync`: the same as Settings > Devices, for the terminal. It asks the running app, which does the work."""
 from __future__ import annotations
 
+import shlex
 import sys
 import time
+import unicodedata
 
 from .agent import NotRunning, ask
 
@@ -29,15 +31,22 @@ class Failed(Exception):
     pass
 
 
+def _plain(x):
+    """Without anything that would move the cursor or change the order of letters: names and messages may come from another device, or from the server."""
+    if isinstance(x, str):
+        return "".join(c if unicodedata.category(c) not in ("Cc", "Cf", "Zl", "Zp") else " " * (c in "\n\t") for c in x)
+    return {k: _plain(v) for k, v in x.items()} if isinstance(x, dict) else [_plain(v) for v in x] if isinstance(x, list) else x
+
+
 def _do(act: str = "", **more) -> dict:
     """Asks for something, waits until it's done, and returns how things are then."""
-    got = ask({"do": "sync", "act": act, **more})
+    got = _plain(ask({"do": "sync", "act": act, **more}))
     state = got.get("sync") or {"refused": got.get("error", "LibreWispr didn't answer")}
     if state.get("refused"):
         raise Failed(state["refused"])
     while state["busy"]:
         time.sleep(0.2)
-        state = ask({"do": "sync"}).get("sync") or state
+        state = _plain(ask({"do": "sync"}).get("sync")) or state
     if state["error"] and act:
         raise Failed(state["error"])
     return state
@@ -125,9 +134,9 @@ def command(args: list[str]) -> int:
             if s["link"]:
                 import segno
                 segno.make(s["link"], error="l").terminal(compact=True)
-                print(f"This is for a phone's camera. On another computer, run:\n\n   librewispr sync join '{s['link']}'\n")
+                print(f"This is for a phone's camera. On another computer, run:\n\n   librewispr sync join {shlex.quote(s['link'])}\n")
             else:
-                print(f"On the other device, run:\n\n   librewispr sync join {s['server']} {s['code']}\n")
+                print(f"On the other device, run:\n\n   librewispr sync join {shlex.quote(s['server'])} {shlex.quote(s['code'])}\n")
             print("Or open Settings there, find Devices, and choose \"Join my other devices\". Works for 10 minutes.")
             _meet(s)
             print("It's in")

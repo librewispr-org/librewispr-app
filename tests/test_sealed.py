@@ -168,6 +168,11 @@ def test_joining():
 
 def test_codes_and_numbers():
     assert [sync.room_code(r["typed"]) for r in V["rooms"]] == [r["room"] for r in V["rooms"]]
+    assert not any(sync.ROOM.fullmatch(r) for r in V["rooms_refused"]) and all(sync.ROOM.fullmatch(r["room"]) for r in V["rooms"])
+    assert sync.read_link(V["links"]["good"])["room"] == "K7QM2XPD"
+    for wrong in V["links"]["wrong"]:
+        with pytest.raises(sync.Trouble):
+            sync.read_link(wrong)
     assert [sealed.Joining(unb64(n["secret"])).number for n in V["numbers"]] == [n["number"] for n in V["numbers"]]
 
 

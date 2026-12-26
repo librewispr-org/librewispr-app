@@ -154,7 +154,7 @@ Each device remembers the highest version and the mark of every item, also of de
 ## Letting a device in
 
 The server passes notes between the two devices in a **room**, which is gone after 10 minutes. Its code is 8 characters out of `0123456789ABCDEFGHJKMNPQRSTVWXYZ`, and people see it with a dash: `K7QM-2XPD`. However someone types it, small letters, dashes and spaces don't matter, O is read as 0, and I and L as 1.
-What goes to the server and into `s` is the code in capitals, without the dash. The device that's already in is A, the new one is B.
+What goes to the server and into `s` is the code in capitals, without the dash. An app takes nothing else for a code, neither from a person nor from the server: exactly these 8 characters. The code ends up in links and in commands that people copy, and the server could put something else there. The device that's already in is A, the new one is B.
 
 ```
 B → A   commit = H("sotto join commit 1" ‖ b_public)          b, a: X25519 pairs made for this only
@@ -171,7 +171,7 @@ A → B   account, page number and page hash                    locked with kdf(
 The number always has six digits, such as `006001`. The last two notes are `nonce ‖ XChaCha20-Poly1305` with "sotto join message 1" bound to them. Inside is JSON: `{"name", "system", "sign", "box"}`, where `system` is `linux`, `windows`, `macos` or `android`, and then `{"account", "page", "page_hash"}`. Because of the commitment, someone in between has one chance in a million per try, and a failed try shows as different numbers.
 
 With the QR code or link there's also a random **link key** of 32 bytes, which goes from screen to camera and not through the server. A server in between then can't get in even if nobody looks at the numbers. The device that shows the code decides which of the two ways is used, so the server can't
-choose the weaker one.
+choose the weaker one. The link has `server`, `room` and `key`, each exactly once. An app refuses a link in which one is missing or there twice, because otherwise somebody else's key could count.
 
 ## Logging in
 

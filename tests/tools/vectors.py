@@ -114,6 +114,8 @@ def _make() -> dict:
         "joining": {"room": "K7QM2XPD", "there_secret": b64(a), "there": b64(pa), "new_secret": b64(b), "new": b64(pb), "commit": b64(sealed.commitment(pb)),
                     "hello": hello, "welcome": welcome, "link": joined(link), "typed": joined(b"")},
         "rooms": [{"typed": t, "room": sync.room_code(t)} for t in ("K7QM2XPD", "k7qm-2xpd", " k7qm 2xpd ", "kOqm-lxpi")],
+        "rooms_refused": ["ABCDEFGH'; touch x; '", "ABCDEFGH&key=AAAA", "ABCDEFG", "ABCDEFGHJ", "abcdefgh", "ABCDEFGU", "ABCD-EFG", "ABCDEFG\n", ""],
+        "links": {"good": GOOD_LINK.replace("KEY", b64(link)), "wrong": [x.replace("KEY", b64(link)) for x in WRONG_LINKS]},
         "numbers": [{"secret": b64(s), "number": Joining(s).number} for s in map(fixed, ("number 1", "number 2", small_number()))],
         "addresses": {"good": {a: sync.check_address(a) for a in GOOD}, "wrong": WRONG},
         "login_hosts": [{"address": a, "host": sync._host(a)} for a in ("https://sync.example.com", "https://Sync.Example.COM:8443/sotto", "http://192.168.1.5:8000", "http://[fd00::1]:8000", "https://müller.example")],
@@ -129,6 +131,9 @@ GOOD = [" sync.example.com/ ", "https://home.example.com:8443/sotto/", "https://
         "http://localhost:8000", "http://box.local", "http://box.localhost", "http://[fd00::1]:8000", "http://[fe80::1]", "http://[::1]:8000"]
 WRONG = ["http://sync.example.com", "http://box", "http://8.8.8.8", "http://172.32.0.1", "http://100.128.0.1", "http://[2001:4860:4860::8888]", "http://box.local.example.com", "ftp://x", "", "https://", "http://a b",
          "https://me:pw@x.com", "https://x:99999999", "https://x.com/?a=b"]
+
+GOOD_LINK = "sotto:join?server=https%3A%2F%2Fsync.example.com&room=K7QM2XPD&key=KEY"
+WRONG_LINKS = [GOOD_LINK + "&key=KEY", GOOD_LINK.replace("room=", "room=AAAAAAAA&room="), GOOD_LINK.replace("&key=KEY", ""), GOOD_LINK + "A", GOOD_LINK.replace("XPD", "XPD%27"), GOOD_LINK.replace("&room=K7QM2XPD", "")]
 
 # Two devices changed the same thing. base: what both last had, None if they never agreed on anything. Then what is here, and what comes from the server.
 WORD = {"word": "Qwen", "sounds": "quen", "source": "used", "uses": 5, "near": {"model": 3}}

@@ -725,6 +725,28 @@
    "room": "K0QM1XP1"
   }
  ],
+ "rooms_refused": [
+  "ABCDEFGH'; touch x; '",
+  "ABCDEFGH&key=AAAA",
+  "ABCDEFG",
+  "ABCDEFGHJ",
+  "abcdefgh",
+  "ABCDEFGU",
+  "ABCD-EFG",
+  "ABCDEFG\n",
+  ""
+ ],
+ "links": {
+  "good": "sotto:join?server=https%3A%2F%2Fsync.example.com&room=K7QM2XPD&key=3mN99uzeH5nBQ7I4OAKAQuhU7fGD8NthyomU5AgV6Cc",
+  "wrong": [
+   "sotto:join?server=https%3A%2F%2Fsync.example.com&room=K7QM2XPD&key=3mN99uzeH5nBQ7I4OAKAQuhU7fGD8NthyomU5AgV6Cc&key=3mN99uzeH5nBQ7I4OAKAQuhU7fGD8NthyomU5AgV6Cc",
+   "sotto:join?server=https%3A%2F%2Fsync.example.com&room=AAAAAAAA&room=K7QM2XPD&key=3mN99uzeH5nBQ7I4OAKAQuhU7fGD8NthyomU5AgV6Cc",
+   "sotto:join?server=https%3A%2F%2Fsync.example.com&room=K7QM2XPD",
+   "sotto:join?server=https%3A%2F%2Fsync.example.com&room=K7QM2XPD&key=3mN99uzeH5nBQ7I4OAKAQuhU7fGD8NthyomU5AgV6CcA",
+   "sotto:join?server=https%3A%2F%2Fsync.example.com&room=K7QM2XPD%27&key=3mN99uzeH5nBQ7I4OAKAQuhU7fGD8NthyomU5AgV6Cc",
+   "sotto:join?server=https%3A%2F%2Fsync.example.com&key=3mN99uzeH5nBQ7I4OAKAQuhU7fGD8NthyomU5AgV6Cc"
+  ]
+ },
  "numbers": [
   {
    "secret": "HWWY5gjgBcg5LwDreyAnoV7l-KbNnOrfYkqVgIG5EJA",

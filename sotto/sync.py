@@ -9,6 +9,7 @@ import ipaddress
 import json
 import os
 import queue
+import re
 import secrets
 import socket
 import ssl
@@ -60,7 +61,7 @@ def check_address(typed: str) -> str:
         host, _, sent = _host(u.geturl()), u.port, httpx.URL(u.geturl()).netloc.decode()
     except (ValueError, httpx.InvalidURL):
         host = ""
-    if not host or u.scheme not in ("http", "https") or u.username or u.query or " " in typed:
+    if not host or u.scheme not in ("http", "https") or u.username or u.query or " " in typed or not typed.isprintable():
         raise Trouble("That doesn't look like the address of a server")
     if u.scheme == "http" and not _private(host):
         raise Trouble("Use an address that starts with https:// so that others on the network can't watch or interfere")
@@ -87,10 +88,21 @@ def read_link(link: str) -> dict:
     u = urlsplit(link.strip())
     if u.scheme != "sotto" or u.path not in ("setup", "join"):
         raise Trouble("That isn't a link from LibreWispr")
-    q = {k: v[0] for k, v in parse_qs(u.query).items()}
-    if not q.get("server") or not q.get("invite" if u.path == "setup" else "room"):
+    q = parse_qs(u.query, keep_blank_values=True)
+    if any(len(v) > 1 for v in q.values()):  # whoever put in the second one wants it to count
+        raise Trouble("Something was added to this link. Don't use it, and make a new one")
+    q = {k: v[0] for k, v in q.items()}
+    if not all(q.get(k) for k in (("server", "invite") if u.path == "setup" else ("server", "room", "key"))):
         raise Trouble("Part of the link is missing. Copy all of it")
+    if u.path == "join":
+        with suppress(Broken):
+            if ROOM.fullmatch(q["room"]) and unb64(q["key"], 32):
+                return {"do": "join", "server": check_address(q["server"]), "room": q["room"], "key": q["key"]}
+        raise Trouble("That link was changed on the way. Copy all of it, or make a new one")
     return {"do": u.path, **q, "server": check_address(q["server"])}
+
+
+ROOM = re.compile("[0-9A-HJKMNP-TV-Z]{8}")  # what a code looks like. The server makes it, and it ends up in a link and in a command that people copy
 
 
 def room_code(typed: str) -> str:
@@ -811,7 +823,9 @@ class LetIn(Meeting):
 
     def __init__(self, sync: Sync, by_link: bool = True):
         self.sync = sync
-        room = str(sync._in(lambda: sync.server.call("POST", "/v1/rooms", {})).get("room"))
+        room = sync._in(lambda: sync.server.call("POST", "/v1/rooms", {})).get("room")
+        if not isinstance(room, str) or not ROOM.fullmatch(room):
+            raise Trouble("The server's answers don't make sense (not a code)", "offline")
         super().__init__(sync.server, room, secrets.token_bytes(32) if by_link else b"")
         self.code = f"{room[:4]}-{room[4:]}"
         self.link = f"sotto:join?server={quote(sync.server.address, safe='')}&room={room}&key={b64(self.link_key)}" if by_link else ""
@@ -844,7 +858,10 @@ class ComeIn(Meeting):
     """The side of the new device."""
 
     def __init__(self, sync: Sync, address: str, room: str, name: str, key: str = ""):
-        super().__init__(Server(check_address(address)), room_code(room), unb64(key, 32) if key else b"")
+        room = room_code(room)
+        if not ROOM.fullmatch(room):
+            raise Trouble("The code has 8 letters and digits, such as K7QM-2XPD. Check what you typed")
+        super().__init__(Server(check_address(address)), room, unb64(key, 32) if key else b"")
         self.sync, self.name, self.me = sync, name, sealed.new_keys()
         self._say("commit", sealed.commitment(self.public))
 

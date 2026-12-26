@@ -16,8 +16,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/bits"
+	"net/url"
 	"os"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -114,6 +116,11 @@ type vectors struct {
 	Numbers []struct {
 		Secret Bytes
 		Number string
+	}
+	RoomsRefused []string `json:"rooms_refused"`
+	Links        struct {
+		Good  string
+		Wrong []string
 	}
 }
 
@@ -453,6 +460,35 @@ func TestLettingADeviceIn(t *testing.T) {
 	for _, x := range load(t).Numbers {
 		if number(x.Secret) != x.Number {
 			t.Error(number(x.Secret), "should be", x.Number)
+		}
+	}
+}
+
+func TestCodesAndLinks(t *testing.T) {
+	v := load(t)
+	code := regexp.MustCompile(`^[` + letters + `]{8}\z`)
+	for range 1000 {
+		if c := newCode(8); !code.MatchString(c) {
+			t.Fatal("the server makes a code that no device takes:", c)
+		}
+	}
+	for _, r := range v.RoomsRefused {
+		if code.MatchString(r) {
+			t.Error("not a code:", r)
+		}
+	}
+	fine := func(link string) bool {
+		u, err := url.Parse(link)
+		q := u.Query()
+		key, wrong := unb64(q.Get("key"))
+		return err == nil && u.Scheme == "sotto" && u.Opaque == "join" && len(q["server"]) == 1 && len(q["room"]) == 1 && len(q["key"]) == 1 && code.MatchString(q.Get("room")) && wrong == nil && len(key) == 32
+	}
+	if !fine(v.Links.Good) {
+		t.Error("a good link was refused")
+	}
+	for _, l := range v.Links.Wrong {
+		if fine(l) {
+			t.Error("a link that must be refused:", l)
 		}
 	}
 }
