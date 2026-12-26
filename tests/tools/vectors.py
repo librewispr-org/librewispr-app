@@ -132,9 +132,10 @@ def small_number() -> str:
 
 
 GOOD = [" sync.example.com/ ", "https://home.example.com:8443/sotto/", "https://müller.example", "http://192.168.1.5:8000", "http://10.0.0.7", "http://172.16.3.4", "http://169.254.1.2", "http://100.90.1.2:8000", "http://127.0.0.1:8000",
-        "http://localhost:8000", "http://box.local", "http://box.localhost", "http://[fd00::1]:8000", "http://[fe80::1]", "http://[::1]:8000"]
+        "http://localhost:8000", "http://box.local", "http://box.localhost", "http://[fd00::1]:8000", "http://[fe80::1]", "http://[::1]:8000",
+        "192.168.1.5:8000", "box.local:8000", "localhost:8000", "100.90.1.2", "[fd00::1]:8000", "8.8.8.8", "https://192.168.1.5"]
 WRONG = ["http://sync.example.com", "http://box", "http://8.8.8.8", "http://172.32.0.1", "http://100.128.0.1", "http://[2001:4860:4860::8888]", "http://box.local.example.com", "ftp://x", "", "https://", "http://a b",
-         "https://me:pw@x.com", "https://x:99999999", "https://x.com/?a=b"]
+         "https://me:pw@x.com", "http://[2002:808:808::1]", "http://203.0.113.9", "http://240.1.1.1", "http://0.0.0.0", "http://[2001:db8::1]", "http://[::ffff:192.168.1.5]", "https://x:99999999", "https://x.com/?a=b"]
 
 GOOD_LINK = "sotto:join?server=https%3A%2F%2Fsync.example.com&room=K7QM2XPD&key=KEY"
 WRONG_LINKS = [GOOD_LINK + "&key=KEY", GOOD_LINK.replace("room=", "room=AAAAAAAA&room="), GOOD_LINK.replace("&key=KEY", ""), GOOD_LINK + "A", GOOD_LINK.replace("XPD", "XPD%27"), GOOD_LINK.replace("&room=K7QM2XPD", "")]

@@ -13,7 +13,7 @@ USAGE = """usage: librewispr sync [command]
   (nothing)                          how it stands: devices, what syncs, last time
   setup LINK                         start, with the invitation from your server. Or: setup ADDRESS INVITATION
   connect [--type]                   let another device in. Shows a QR code and a link, or with --type a short code
-  join LINK                          join your other devices, with what "connect" shows there. Or: join ADDRESS CODE
+  join                               join your other devices. It asks for the link that "connect" shows there. Or: join ADDRESS CODE
   recover ADDRESS                    get back in with the recovery phrase. It asks for the words
   history on|off, recordings on|off  sync these too. Each device has its own switch
   now                                sync right away
@@ -134,13 +134,14 @@ def command(args: list[str]) -> int:
             if s["link"]:
                 import segno
                 segno.make(s["link"], error="l").terminal(compact=True)
-                print(f"This is for a phone's camera. On another computer, run:\n\n   librewispr sync join {shlex.quote(s['link'])}\n")
+                print(f"This is for a phone's camera. On another computer, run `librewispr sync join`, and paste this link when it asks:\n\n   {s['link']}\n")
             else:
                 print(f"On the other device, run:\n\n   librewispr sync join {shlex.quote(s['server'])} {shlex.quote(s['code'])}\n")
             print("Or open Settings there, find Devices, and choose \"Join my other devices\". Works for 10 minutes.")
             _meet(s)
             print("It's in")
-        elif cmd == "join" and len(rest) in (1, 2):
+        elif cmd == "join" and len(rest) in (0, 1, 2):
+            rest = rest or [input("Paste the link: ").strip()]  # as part of the command, it would be in the shell's history, and in the list of processes
             _meet(_do("join", address=rest[0], code=rest[-1], name=name))
             print("This device is in. Everything arrives in a moment. History and recordings have their own switch: `librewispr sync history on`")
         elif cmd == "recover" and len(rest) == 1:

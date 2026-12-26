@@ -24,7 +24,7 @@ History and recordings have a switch on each device. A dictation goes from one d
 
 Your devices lock everything before they send it, and only your devices have the key. The server can't open it, and neither can someone who steals the server or its backups.
 
-The server does see that you have an account, how many devices you have, when they sync and from which address, how many things you've stored and roughly how big they are. [The full list](sync-protocol.md#what-each-party-can-and-cant-get)
+The server does see that you have an account, how many devices you have, when they sync and from which address, which version of LibreWispr they run, how many things you've stored, which device changed them, and roughly how big they are. From that it can guess some of what they are, for example that something long is a recording. [The full list](sync-protocol.md#what-each-party-can-and-cant-get)
 
 It doesn't protect a device itself. Someone who can use your unlocked computer can read what's in LibreWispr, as before.
 
@@ -93,7 +93,7 @@ What was already on the device is still on it. LibreWispr can't delete that from
 ```sh
 librewispr sync setup 'sotto:setup?server=…&invite=…'   # the link from your server
 librewispr sync connect                                 # shows a QR code and a link for the other device
-librewispr sync join 'sotto:join?server=…'              # on the other device
+librewispr sync join                                    # on the other device. It asks for the link
 librewispr sync history on
 librewispr sync remove Phone
 ```

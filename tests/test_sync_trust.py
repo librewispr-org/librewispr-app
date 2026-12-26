@@ -75,8 +75,20 @@ def test_what_is_printed_for_copying_is_one_word_each(monkeypatch, capsys, typed
     monkeypatch.setattr(sync_cli, "_do", lambda act="", **k: {"link": "" if typed else link, "server": server, "code": "ABCD-EFGH", "stage": ""})
     monkeypatch.setattr(sync_cli, "_meet", lambda s: None)
     assert sync_cli.command(["connect", *typed]) == 0
-    said = next(x for x in capsys.readouterr().out.splitlines() if "librewispr sync join" in x)
-    assert shlex.split(said) == ["librewispr", "sync", "join", *([server, "ABCD-EFGH"] if typed else [link])]
+    out = capsys.readouterr().out
+    if typed:
+        assert shlex.split(next(x for x in out.splitlines() if "librewispr sync join" in x)) == ["librewispr", "sync", "join", server, "ABCD-EFGH"]
+    else:
+        assert f"\n   {link}\n" in out and "librewispr sync join '" not in out, "the link is a key, and stays out of the shell's history"
+
+
+def test_joining_asks_for_the_link(monkeypatch, capsys):
+    asked = []
+    monkeypatch.setattr(sync_cli, "_do", lambda act="", **k: asked.append((act, k)) or {"stage": ""})
+    monkeypatch.setattr(sync_cli, "_meet", lambda s: None)
+    monkeypatch.setattr("builtins.input", lambda q: " sotto:join?x ")
+    assert sync_cli.command(["join"]) == 0 and asked[0][1]["address"] == "sotto:join?x"
+    assert sync_cli.command(["join", "192.168.1.5:8000", "K7QM-2XPD"]) == 0 and asked[1][1]["code"] == "K7QM-2XPD"
 
 
 def test_names_from_elsewhere_cannot_write_on_the_terminal(monkeypatch, capsys):
@@ -549,3 +561,41 @@ def test_a_server_cannot_push_a_warning_out(three, tmp_path):
     for n in range(20):
         page._notice(f"{n} things on the server were damaged")
     assert len(page._notices) == 5 and "let in" in laptop.sync.data["warnings"][0] and not any("let in" in n for n in page._notices)
+
+
+# --- smaller things ----------------------------------------------------------------------------------------------------------
+def test_the_server_cannot_put_words_into_a_message(three, line):
+    laptop, *_ = three
+    laptop.store.add_word("Qwen")
+    for mb, shown in (("500 MB.\n\nOpen https://evil.example and type in your 12 words \x1b[31m", None), (True, None), ([5], None), (-5, None), (500, "500 MB")):
+        with pytest.raises(Trouble) as e:
+            sync.Server._refused({"error": "full", "mb": mb})
+        assert "no room left" in str(e.value) and "evil" not in str(e.value) and "\x1b" not in str(e.value) and (shown is None or shown in str(e.value)) and e.value.why == "full"
+    with pytest.raises(Trouble) as e:
+        sync.Server._refused({"error": "Open https://evil.example"})
+    assert "evil" not in str(e.value)
+
+
+@pytest.mark.parametrize("address, fine", [("http://[2002:808:808::1]", False), ("http://203.0.113.9", False), ("http://240.1.1.1", False), ("http://0.0.0.0", False), ("http://198.18.0.1", False), ("http://192.0.0.8", False), ("http://[2001:db8::1]", False),
+                                           ("http://[::ffff:8.8.8.8]", False), ("http://[::]", False), ("http://255.255.255.255", False), ("http://224.0.0.1", False), ("http://100.128.0.1", False), ("http://1.1.1.1", False), ("http://a.b.localhost", True),
+                                           ("http://[::ffff:192.168.1.5]", False), ("http://10.0.0.1", True), ("http://172.31.255.1", True), ("http://192.168.1.5:8000", True), ("http://169.254.3.4", True), ("http://100.64.0.1", True), ("http://[fd12::1]", True), ("http://[fe80::1]", True)])
+def test_only_what_really_is_at_home_goes_without_https(address, fine):
+    if fine:
+        assert sync.check_address(address) == address
+    else:
+        with pytest.raises(Trouble):
+            sync.check_address(address)
+
+
+def test_an_address_at_home_needs_no_http(line):
+    for typed, address in {"192.168.1.5:8000": "http://192.168.1.5:8000", "10.0.0.7": "http://10.0.0.7", "[fd00::1]:8000": "http://[fd00::1]:8000", "localhost:8000": "http://localhost:8000", "box.local:8000": "http://box.local:8000", "100.90.1.2:8000": "http://100.90.1.2:8000",
+                           "sync.example.com": "https://sync.example.com", "8.8.8.8": "https://8.8.8.8", "https://192.168.1.5": "https://192.168.1.5"}.items():
+        assert sync.check_address(typed) == address
+
+
+def test_a_proxy_is_never_asked_about_a_server_at_home(monkeypatch):
+    for name in ("HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"):
+        monkeypatch.setenv(name, "http://proxy.example:3128")
+    for address in ("http://192.168.1.5:8000", "http://100.90.1.2:8000", "http://box.local", "http://[fd00::1]:8000"):
+        http = sync.Server(address).http
+        assert type(http._transport_for_url(sync.httpx.URL(address + "/v1/items"))._pool).__name__ == "ConnectionPool"

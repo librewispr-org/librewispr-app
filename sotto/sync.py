@@ -59,10 +59,12 @@ SAYS = {  # what the server's refusals mean
 
 
 def check_address(typed: str) -> str:
-    """https://host[:port][/path], or http:// for a server on this computer, in this house or in a private network. A name with an umlaut becomes its xn-- form."""
+    """https://host[:port][/path], or http:// for a server on this computer, in this house or in a private network. Without either, it's what fits the address. A name with an umlaut becomes its xn-- form."""
     typed = typed.strip()
     try:
         u = urlsplit(typed if "://" in typed else f"https://{typed}")
+        if "://" not in typed and _private(u.hostname or ""):  # a server at home has no certificate, unless somebody has gone to some trouble. They know, and type https://
+            u = urlsplit(f"http://{typed}")
         host, _, sent = _host(u.geturl()), u.port, httpx.URL(u.geturl()).netloc.decode()
     except (ValueError, httpx.InvalidURL):
         host = ""
@@ -78,12 +80,16 @@ def _host(address: str) -> str:
     return httpx.URL(address).raw_host.decode().lower()
 
 
+# What nobody on the internet can have. Python's own is_private also counts addresses that belong to nobody, or that lead somewhere else. The last one of the first six is Tailscale's.
+HOME = [ipaddress.ip_network(n) for n in ("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "100.64.0.0/10", "::1/128", "fc00::/7", "fe80::/10")]
+
+
 def _private(host: str) -> bool:
     if host == "localhost" or host.endswith((".localhost", ".local")):
         return True
     try:
         ip = ipaddress.ip_address(host)
-        return ip.is_private or ip.is_loopback or ip in ipaddress.ip_network("100.64.0.0/10")  # the last one is Tailscale's
+        return any(ip in net for net in HOME if net.version == ip.version)
     except (ValueError, TypeError):
         return False
 
@@ -125,7 +131,7 @@ class Server:
     def _fresh(self) -> None:
         trust = ssl.create_default_context(cafile=certifi.where())
         trust.load_default_certs()  # also the system's, for people who run their own certificate authority
-        self.http = httpx.Client(mounts=HERE, verify=trust, timeout=httpx.Timeout(20, connect=8), headers={"User-Agent": f"LibreWispr/{__version__}"})
+        self.http = httpx.Client(mounts={**HERE, "http://": None}, verify=trust, timeout=httpx.Timeout(20, connect=8), headers={"User-Agent": f"LibreWispr/{__version__}"})
 
     def call(self, method: str, path: str, body: dict | None = None, **query) -> dict:
         got: queue.Queue = queue.Queue()
@@ -164,9 +170,14 @@ class Server:
             raise Trouble("There's something at that address, but it isn't a LibreWispr sync server" if status in (200, 404, 405) else "The server isn't answering properly", "offline") from None
         if status == 200:
             return data
-        why = str(data.get("error", ""))
+        self._refused(data)
+
+    @staticmethod
+    def _refused(data: dict) -> None:
+        """Nothing that the server says is shown as it is: it could tell people to type in their 12 words somewhere."""
+        why, mb = str(data.get("error", "")), data.get("mb")
         if why == "full":
-            raise Trouble(f"There's no room left for you on the server. Its limit is {data.get('mb', '?')} MB for each account", why)
+            raise Trouble("There's no room left for you on the server" + (f". Its limit is {mb} MB for each account" if type(mb) is int and 0 < mb < 10**9 else ""), why)
         raise Trouble(SAYS.get(why, "The server didn't understand. One of the two may need an update"), why)
 
     def log_in(self, me: Keys, account: bytes | None = None) -> bytes:

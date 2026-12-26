@@ -817,7 +817,14 @@
    "http://box.localhost": "http://box.localhost",
    "http://[fd00::1]:8000": "http://[fd00::1]:8000",
    "http://[fe80::1]": "http://[fe80::1]",
-   "http://[::1]:8000": "http://[::1]:8000"
+   "http://[::1]:8000": "http://[::1]:8000",
+   "192.168.1.5:8000": "http://192.168.1.5:8000",
+   "box.local:8000": "http://box.local:8000",
+   "localhost:8000": "http://localhost:8000",
+   "100.90.1.2": "http://100.90.1.2",
+   "[fd00::1]:8000": "http://[fd00::1]:8000",
+   "8.8.8.8": "https://8.8.8.8",
+   "https://192.168.1.5": "https://192.168.1.5"
   },
   "wrong": [
    "http://sync.example.com",
@@ -832,6 +839,12 @@
    "https://",
    "http://a b",
    "https://me:pw@x.com",
+   "http://[2002:808:808::1]",
+   "http://203.0.113.9",
+   "http://240.1.1.1",
+   "http://0.0.0.0",
+   "http://[2001:db8::1]",
+   "http://[::ffff:192.168.1.5]",
    "https://x:99999999",
    "https://x.com/?a=b"
   ]

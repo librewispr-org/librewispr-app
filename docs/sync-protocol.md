@@ -17,15 +17,15 @@ For people who want to check it, or write another app that speaks it. If you onl
 
 | | Can | Can't |
 | --- | --- | --- |
-| **A curious server**, or someone who copies its disk or backups | See what is listed below | Read or change any item, or find out names of devices or what kind of thing an item is |
+| **A curious server**, or someone who copies its disk or backups | See what is listed below | Read or change any item, or find out names of devices. It isn't told what kind of thing an item is, but size and time often give it away |
 | **A hacked or hostile server** | All of that, and refuse, delete, delay, or hide new things from some of your devices (see "What can't be noticed"), or tell a device that it was removed when it wasn't (see [Requests](#requests)) | Read items, make up items, swap or mix them, bring back an old version of something a device has seen, add a device, or keep a removed device's key in use on a device that knows about the removal |
-| **Someone on the network** | With HTTPS: see that you use this server, when, and how much. Without: also what the server sees, and disturb it | Read or change items. Take over the joining of a device, if you compare the numbers |
-| **A stolen laptop, unlocked or without disk encryption** | Everything on it, as with every app, and everything that syncs until you remove it | Read anything written after it was removed. Get the recovery phrase: it isn't stored on any device |
+| **Someone on the network** | With HTTPS: see that you use this server, when, and how much. Without: also what the server sees, disturb it, and use a login to delete the account on the server | Read or change items. Take over the joining of a device, if you compare the numbers |
+| **A stolen laptop, unlocked or without disk encryption** | Everything on it, as with every app, and everything that syncs until you remove it | Read anything written after it was removed, once your other devices know of it, and you have also removed what it let in. Get the recovery phrase: it isn't stored on any device. But it can put a new one in its place, and your other devices tell you |
 | **A lost phone, locked** | Nothing, as long as the phone's own encryption holds | |
 | **Someone with your recovery phrase and your server's address** | Everything. It's a spare key | Anything written after you made a new phrase |
 
-**What the server sees:** a random account number; how many devices, their public keys, and when one joined or left; how many items, their ids, how often each one changes, and their size, rounded up; when each device talks to it, and from which network address. Someone who watches for long can guess when you
-work and how much you dictate. The server program doesn't write times or addresses down, but whoever runs it could.
+**What the server sees:** a random account number; how many devices, their public keys, and when one joined or left; how many items, their ids, how often each one changes, which device changes it, and their size, rounded up; when each device talks to it, from which network address, and which version of the app it has. Someone who watches for long can guess when you
+work and how much you dictate, and often what an item is: a recording is long, a word is short, and the counts of your words come once an hour, all together. The server program doesn't write times or addresses down, but whoever runs it could.
 
 **Not protected:** a device with malware on it, what a device keeps in its own files (LibreWispr's database and keys are readable by your user account), and the moment a text leaves LibreWispr. A device that was removed keeps what it already had.
 
@@ -186,7 +186,7 @@ A device that knows its account number sends it as `account`, and then only that
 
 The host name is the one in the `Host` header of the request, in lower case, without the port and without the brackets of an IPv6 address. A name with other letters than a to z is there in its `xn--` form (IDNA 2008, where `ß` isn't `ss`): for `https://müller.example:8443` the device signs `xn--mller-kva.example`.
 
-**Addresses** start with `https://`. An app takes `http://` only for what can't be on the internet: `localhost` and names that end in `.localhost` or `.local`, this computer (127.0.0.0/8, ::1), private networks (such as 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, fc00::/7 and fe80::/10), and 100.64.0.0/10, which Tailscale uses.
+**Addresses** start with `https://`. An app takes `http://` only for what can't be on the internet, and uses it by itself if somebody types one of those without either: `localhost` and names that end in `.localhost` or `.local`, this computer (127.0.0.0/8, ::1), private networks (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, fc00::/7 and fe80::/10), 100.64.0.0/10, which Tailscale uses, and nothing else. Such a server is asked directly, and never through a proxy.
 
 ## Requests
 
