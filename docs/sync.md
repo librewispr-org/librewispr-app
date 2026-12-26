@@ -61,6 +61,7 @@ You get everything you said in the last session, also when that was on the lapto
 - **Offline** everything works as usual. LibreWispr catches up when it can.
 - **Deleting** something deletes it on all devices that sync it. **Delete history** too. The server drops it as well, but backups of the server still have the sealed copy.
 - **"Keep for"** counts for what you dictate on that device. After that time it's deleted everywhere. What came from other devices then goes from this device only.
+- **Update LibreWispr on all your devices.** Versions before 0.10 work together with newer ones, but check less, and that weakens the protection of all of them. The list of devices shows which ones still need it.
 - **Going back to an earlier LibreWispr** for a while is fine. It knows nothing of sync, so what you delete there goes from your other devices only if it was said on this one.
 - **If you change the same thing on two devices** while one is offline, nothing is lost quietly. Two different texts for one snippet both stay, one with the device's name behind it. [All the rules](sync-protocol.md#when-two-devices-change-the-same-thing)
 - **Deleted here, changed there:** if you changed it by hand, it stays.

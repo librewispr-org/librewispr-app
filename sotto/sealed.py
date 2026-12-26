@@ -337,11 +337,11 @@ def write_receipt(me: Keys, page: Page, seq: int, inventory_: bytes, at: int, ma
 
 
 def read_receipt(wire: object, account: bytes) -> dict:
-    """{"device", "page", "page_hash", "seq", "inventory", "at", "made"}. Versions before 0.10 don't write the last one, and then it's 0. Whether that device still belongs is for the caller to check."""
+    """{"device", "page", "page_hash", "seq", "inventory", "at", "made"}. Versions before 0.10 don't write the last one. Then it's 0, and "old" is true. Whether that device still belongs is for the caller to check."""
     try:
         body = unb64(wire["body"])
         r = loads(body)
-        got = {"device": unb64(r["device"], 32), "page": r["page"], "page_hash": unb64(r["page_hash"], 32), "seq": r["seq"], "inventory": unb64(r["inventory"], 32), "at": r["at"], "made": r.get("made", 0)}
+        got = {"device": unb64(r["device"], 32), "page": r["page"], "page_hash": unb64(r["page_hash"], 32), "seq": r["seq"], "inventory": unb64(r["inventory"], 32), "at": r["at"], "made": r.get("made", 0), "old": "made" not in r}
         for n in (got["page"], got["seq"], got["at"], got["made"]):
             u64(n)
         if r["v"] != 1 or unb64(r["account"]) != account or not signed_by(got["device"], b"sotto receipt 1", body, unb64(wire["sig"], 64)):

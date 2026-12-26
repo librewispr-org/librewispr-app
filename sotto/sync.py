@@ -31,6 +31,7 @@ TOO_SLOW_S = 60          # for one request, however slowly the answer trickles i
 ANSWER = 12_000_000      # bytes in one answer
 LIST, LIST_S = 40_000_000, 300  # the same two for the list of everything that a page of the register is about. The server takes as much
 RECEIPT_S = 3600         # say "still here" this often, for "last synced" on the other devices
+STRANGE = "Another way into your account was added, and this LibreWispr doesn't know what it is. If that wasn't you, remove it here, and make a new recovery phrase"
 CHECKS = 1               # goes up when sealed.follows learns to refuse something more
 AGAIN_S = 3600           # look at everything again at most this often when something doesn't add up
 
@@ -245,6 +246,7 @@ class Sync:
         self.keys = {int(e): unb64(k, 32) for e, k in data["keys"].items()}
         self.account, self.server, self.data = unb64(data["account"], 16), Server(data["server"]), data
         self.seen: dict[str, int] = {}  # when each device last signed a receipt
+        self.old: set[str] = set()  # devices with a LibreWispr from before 0.10
         self.had: dict[str, int] = {}  # how many of its changes were here when that was last counted
         self._remember()
         self.items.start(self.id, data["name"], ["words", *(g for g in ("history", "recordings") if data["on"].get(g))])
@@ -284,8 +286,8 @@ class Sync:
     def devices(self, page: sealed.Page | None = None) -> list[dict]:
         """Everything that has the key: the devices, and any way in besides the recovery phrase."""
         names = {r["id"]: r["name"] for r in self.items.db.execute("SELECT * FROM devices")}
-        here = [{"id": d, "name": names.get(d) or (self.data["name"] if d == self.id else "New device"), "here": d == self.id, "seen": self.seen.get(d, 0), "way": False} for d in map(b64, (page or self.page).devices)]
-        return here + [{"id": b64(w), "name": "Unknown way in", "here": False, "seen": 0, "way": True} for w in self._strange_ways()]
+        here = [{"id": d, "name": names.get(d) or (self.data["name"] if d == self.id else "New device"), "here": d == self.id, "seen": self.seen.get(d, 0), "way": False, "old": d in self.old} for d in map(b64, (page or self.page).devices)]
+        return here + [{"id": b64(w), "name": "Unknown way in", "here": False, "seen": 0, "way": True, "old": False} for w in self._strange_ways()]
 
     def _strange_ways(self) -> list[bytes]:
         """No LibreWispr so far makes another way in than the phrase, and never two of those. The oldest phrase is the user's own."""
@@ -440,6 +442,8 @@ class Sync:
             for n in range(1, len(self.pages)):
                 self._check(self.pages[n], self.pages[n - 1], self.pages[:n - 1])
             self.data["checked"] = CHECKS
+            if self._strange_ways():
+                self._warn(STRANGE)
             self._save()
 
     @staticmethod
@@ -542,7 +546,7 @@ class Sync:
             self._warn(f"No longer among your devices: {', '.join(left)}. Either it was removed on another one, or somebody stopped sync on it")
         strange = self._strange_ways()
         if {*strange} - before.ways.keys():
-            self._warn("Another way into your account was added, and this LibreWispr doesn't know what it is. If that wasn't you, remove it here, and make a new recovery phrase")
+            self._warn(STRANGE)
         if before.ways and not self.page.ways:
             self._warn("There's no recovery phrase any more. Make a new one")
         elif {*self.page.ways} - {*strange} - before.ways.keys() and self.data.get("phrase") not in map(b64, self.page.ways):
@@ -832,6 +836,7 @@ class Sync:
             r = sealed.read_receipt(wire, self.account)
             if r["device"] not in self.page.devices or r["device"] == self.me.sign or not r["page"]:  # what this device saw before doesn't matter
                 continue
+            (self.old.add if r["old"] else self.old.discard)(b64(r["device"]))
             self.seen[b64(r["device"])] = max(r["at"], self.seen.get(b64(r["device"]), 0))
             if r["page"] <= self.page.n and self.pages[r["page"] - 1].hash != r["page_hash"]:
                 raise Trouble("The server is showing your devices different lists of devices. Sync has stopped. Don't trust this server until you know why", "forged")

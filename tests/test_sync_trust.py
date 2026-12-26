@@ -172,6 +172,21 @@ def test_a_way_in_of_an_unknown_kind_shows_and_goes(three, tmp_path):
     assert e.value.why == "removed"
 
 
+def test_an_unknown_way_in_from_before_the_update_is_told(three):
+    """Version 0.9 said that the phrase was changed, and nothing more."""
+    laptop, _, stolen = three
+    spy = sealed.new_keys()
+    write(stolen, ways_=ways(stolen.sync.page) | {spy.sign: ("later", spy.box)}, new_ways=(spy,))
+    laptop.round()
+    del laptop.sync.data["checked"], laptop.sync.data["warnings"]
+    laptop.sync._save()
+    laptop.again()
+    laptop.notices.clear()
+    laptop.round()
+    laptop.round()
+    assert laptop.notices == [sync.STRANGE]
+
+
 def test_a_way_in_can_be_taken_away_by_itself(three):
     laptop, tablet, stolen = three
     spy = sealed.new_keys()
@@ -727,3 +742,22 @@ def test_a_full_register_leaves_the_old_phrase(tmp_path, line):
     new.sync.recover("http://localhost", laptop.paper, "New")
     new.round()
     assert set(new.words()) == {"Qwen"}
+
+
+def test_the_list_names_devices_that_check_less(three, monkeypatch):
+    """A device with 0.9 goes on working, but passes on what a removed device made, and doesn't count its changes."""
+    laptop, tablet, stolen = three
+    assert not any(d["old"] for d in laptop.sync.devices())
+    dumps = sealed.dumps
+    monkeypatch.setattr(sealed, "dumps", lambda o: dumps({k: v for k, v in o.items() if k != "made"} if isinstance(o, dict) else o))
+    tablet.store.add_word("Qwen")
+    tablet.round()
+    monkeypatch.setattr(sealed, "dumps", dumps)
+    laptop.round()
+    assert [d["name"] for d in laptop.sync.devices() if d["old"]] == ["Tablet"]
+    laptop.again()
+    laptop.round()
+    assert [d["name"] for d in laptop.sync.devices() if d["old"]] == ["Tablet"]
+    tablet.store.add_word("Ghostty")
+    settle(tablet, laptop)
+    assert not any(d["old"] for d in laptop.sync.devices())
