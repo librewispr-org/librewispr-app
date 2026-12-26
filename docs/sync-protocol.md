@@ -216,7 +216,7 @@ Deleting the account needs no signature of its own, only the login. A signature 
 
 **`full` can also be the answer to a page.** The register has a limit of its own, so that nobody can fill the server with pages. A page that takes a device away is always accepted. Others still go through a few times when the limit is reached, and after that once an hour. If a new phrase is refused, the old one goes on working, and the app says so.
 
-**`signature` also comes when the server knows its own name, and the device used another one.** `host` is then the name that the device used.
+**`signature` also comes when the server knows its own name, and the device used another one,** when logging in and when making an account. The invitation stays valid then. `host` is then the name that the device used.
 
 **`removed` and `unknown` are only the server's word.** Nothing signed comes with them, so a server that lies can stop a device from syncing, which it could anyway. An app must not delete anything because of them. If it offers to take away what came from the other devices, it asks first. The desktop app leaves everything where it is.
 

@@ -572,6 +572,9 @@ func (s *Server) signUp(c *call) (any, error) {
 	if err := s.signups.take(c.from); err != nil {
 		return nil, err
 	}
+	if host := hostOf(c.Request); !s.isMe(host) { // nobody could log in afterwards, and the invitation would be gone
+		return nil, &Refusal{403, "signature", map[string]any{"host": host}}
+	}
 	var b struct {
 		Invitation json.RawMessage `json:"invitation"`
 		Page       *wirePage       `json:"page"`
@@ -629,6 +632,11 @@ func hostOf(r *http.Request) string {
 	return strings.ToLower(u.Hostname())
 }
 
+// isMe: may a device call this server by that name?
+func (s *Server) isMe(host string) bool {
+	return len(s.names) == 0 || slices.Contains(s.names, strings.TrimSuffix(host, "."))
+}
+
 // strangeNames says in the log, once for each, under which other names devices of an account here have come. Whoever runs the server knows whether they are theirs.
 type strangeNames struct {
 	mu   sync.Mutex
@@ -671,7 +679,7 @@ func (s *Server) logIn(c *call) (any, error) {
 	if !s.challenges.ours(b.Challenge) || !signed(b.Device, "sotto login 1", append(bytes.Clone(b.Challenge), host...), b.Sig) || !s.challenges.use(b.Challenge) {
 		return nil, &Refusal{403, "signature", map[string]any{"host": host}}
 	}
-	if len(s.names) > 0 && !slices.Contains(s.names, strings.TrimSuffix(host, ".")) {
+	if !s.isMe(host) {
 		// It has signed for another server, which passes this on to get in here. Or this server has a name that nobody has told it.
 		s.strange.tell(s.store, b.Device, host)
 		return nil, &Refusal{403, "signature", map[string]any{"host": host}}

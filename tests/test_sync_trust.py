@@ -5,10 +5,10 @@ import shlex
 
 import pytest
 
-from sotto import sealed, sync, sync_cli
+from sotto import devices, sealed, sync, sync_cli
 from sotto.sealed import b64
 from sotto.sync import ComeIn, LetIn, Trouble, read_link
-from syncing import Device, directly, let_in, settle
+from syncing import Device, RealServer, directly, let_in, settle
 
 
 @pytest.fixture
@@ -770,3 +770,39 @@ def test_the_list_names_devices_that_check_less(three, monkeypatch):
     tablet.store.add_word("Ghostty")
     settle(tablet, laptop)
     assert not any(d["old"] for d in laptop.sync.devices())
+
+
+# --- a server that goes by another name -----------------------------------------------------------------------------------
+def test_an_invitation_survives_a_wrong_address(tmp_path):
+    """Somebody types the address in their house, and the server only knows its name. Until now the account was made, nobody could log in, and the invitation was used up."""
+    s = RealServer(tmp_path / "server", LIBREWISPR_URL="https://sync.example.com")
+    laptop, invitation = Device(tmp_path, "Laptop"), s.invite()
+    with pytest.raises(Trouble, match="doesn't go by this address"):
+        laptop.sync.set_up(s.url, invitation, "Laptop")
+    assert not laptop.sync.on and b"0 accounts" in s.run("accounts").stdout
+    s.stop()
+    s.settings = {}
+    s.start()
+    laptop.sync.set_up(s.url, invitation, "Laptop")
+    laptop.round()
+    s.stop()
+
+
+def test_what_is_wrong_stays_in_the_window_until_it_works_again(tmp_path, window, monkeypatch):
+    """The next click made it disappear, and sync looked as if it was fine."""
+    s = RealServer(tmp_path / "server")
+    monkeypatch.setattr(devices, "DATA_DIR", tmp_path)
+    w = window()
+    w.devices.setUp(s.url, s.invite(), "Laptop")
+    assert w.wait(lambda: w.devices.state["stage"] == "phrase", 10)
+    w.devices.wordsWritten()
+    assert w.wait(lambda: w.devices.state["last"], 10) and not w.devices.state["error"]
+    s.stop()
+    w.devices.syncNow()
+    assert w.wait(lambda: "Can't reach the server" in w.devices.state["error"], 10)
+    w.devices.noticed()  # a click on something that doesn't need the server
+    assert w.wait(lambda: not w.devices.state["busy"], 10) and "Can't reach the server" in w.devices.state["error"]
+    s.start()
+    w.devices.syncNow()
+    assert w.wait(lambda: not w.devices.state["error"] and not w.devices.state["busy"], 10)
+    s.stop()

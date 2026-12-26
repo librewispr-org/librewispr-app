@@ -52,7 +52,7 @@ SAYS = {  # what the server's refusals mean
     "invitation": "The invitation isn't valid any more. Each one works once, and only for some days",
     "removed": "This device was removed from your synced devices. What's already on it stays",
     "unknown": "The server doesn't know this device. If it was restored from a backup, let your other devices sync first. If that doesn't help, stop sync here and join again",
-    "signature": "The server didn't accept this device's signature. If there's a proxy in front of it, it has to pass on the host name",
+    "signature": "The server doesn't go by this address. Use the one in the link that it printed. If there's a proxy in front of it, it has to pass on the host name",
     "room": "That code isn't valid any more. Start again on the other device",
     "busy": "The server is busy. LibreWispr will try again", "slow down": "The server asks to go slower. LibreWispr will try again",
     "too big": "The server refused something as too big", "server trouble": "The server has a problem of its own. Its log may say more",

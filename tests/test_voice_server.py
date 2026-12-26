@@ -185,8 +185,9 @@ def test_a_server_that_still_downloads_can_be_connected(server):
     assert settings["stt_model"] == "cohere-transcribe-2.0" and "this computer does the work" in said
 
 
-def test_a_server_without_a_writer(server):
+def test_a_server_without_a_writer(server, monkeypatch):
     del server.about["writer"], server.about["cleanup"]
+    monkeypatch.setattr(voice.time, "monotonic", lambda: 100.0)  # the clock of Windows goes in steps, and an answer can come within one
     settings, said = voice.meet(server.link)
     assert "llm_url" not in settings and "llm_source" not in settings and said.startswith("Connected. It hears with Cohere Transcribe 2.0. A")
 

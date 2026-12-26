@@ -298,7 +298,9 @@ def test_a_login_for_another_server_is_worth_nothing_here(serve):
     """Somebody else's server passes a login on, name and all, and gets in as that device."""
     s = serve(LIBREWISPR_URL="https://sync.example.com, https://home.example.org:8443/")
     c = Client(s)
-    c.ask("POST", "/v1/accounts", {"invitation": s.invite(), "page": c.page.wire()})
+    invitation = s.invite()
+    assert c.ask("POST", "/v1/accounts", {"invitation": invitation, "page": c.page.wire()}, 403, headers={"Host": "evil.example"}) == {"error": "signature", "host": "evil.example"}
+    c.ask("POST", "/v1/accounts", {"invitation": invitation, "page": c.page.wire()}, headers={"Host": "sync.example.com"})  # it's still good
 
     def come(name: str, status: int = 200) -> dict:
         challenge = sealed.unb64(c.ask("POST", "/v1/challenge", {}, headers={"Host": name})["challenge"])

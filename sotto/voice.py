@@ -94,7 +94,7 @@ def meet(link: str, wait: float = READY_S, over: Callable[[], bool] = lambda: Fa
                 time.sleep(1)
             if about["state"] == "stuck":
                 raise Trouble(f"The server can't start: {str(about.get('fault', ''))[:200]}")
-            took = 0.0
+            took = None
             if about["state"] == "ready":
                 begun = time.monotonic()
                 r = web.post(to["address"] + "/v1/audio/transcriptions", data={"language": "en"} if "en" in (about["speech"].get("languages") or ["en"]) else {}, files={"file": ("speech.wav", computer.SAMPLE.read_bytes(), "audio/wav")})
@@ -117,5 +117,5 @@ def meet(link: str, wait: float = READY_S, over: Callable[[], bool] = lambda: Fa
         out |= {"llm_url": url, "llm_key": to["key"], "llm_model": ids.get("cleanup", ""), "llm_writer": ids.get("writer", ""), "llm_guard": ""}
     if "cleanup" in ids:
         out |= {"cleanup": True, "llm_source": "server"}
-    state = f"A sentence takes {f'{took:.1f} seconds' if took >= 0.1 else 'less than a tenth of a second'}, there and back." if took else "It's still downloading its models. Until it's done, this computer does the work." if about["state"] == "downloading" else "It's still loading its models."
+    state = f"A sentence takes {f'{took:.1f} seconds' if took >= 0.1 else 'less than a tenth of a second'}, there and back." if took is not None else "It's still downloading its models. Until it's done, this computer does the work." if about["state"] == "downloading" else "It's still loading its models."
     return out, f"Connected. It {jobs}. {state}"

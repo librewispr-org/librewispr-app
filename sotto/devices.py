@@ -232,7 +232,7 @@ class Devices(QObject):
     @Slot(bool)
     def stop(self, delete: bool) -> None:
         def job():
-            self._meeting, self._last, self._notices = None, 0, []
+            self._meeting, self._last, self._notices, self._failed = None, 0, [], ""
             self._no_words()
             self.sync.stop(delete)
         self._ask(job)
@@ -270,7 +270,7 @@ class Devices(QObject):
 
     def _work(self) -> None:
         self._meeting: LetIn | ComeIn | None = None
-        self._error = ""
+        self._error = self._failed = ""  # what went wrong with the last thing that was asked for, and with syncing itself
         self._no_words()
         self._notices: list[str] = []
         self._last = self._looked = self._wait = 0.0  # when it last worked, when it was last tried, how much longer to wait after trouble
@@ -299,19 +299,24 @@ class Devices(QObject):
                     job()
             except Exception as e:  # never leave the interface waiting
                 known = isinstance(e, Trouble)
-                self._error, self._halted = str(e) if known else f"Something went wrong: {type(e).__name__}", known and e.why == "forged"
-                if known and e.why in ("slow down", "busy") and not asked:
-                    self._error = ""  # it just tries again later, and there's nothing that anybody could do
+                self._error, self._halted = self._says(e) if asked else "", known and e.why == "forged"
                 if not self._halted:
                     self._wait = min(AT_MOST_S, max(EVERY_S, self._wait * 2)) if known else AT_MOST_S
                 if job == self._look_there:
                     self._meeting = None
 
+    @staticmethod
+    def _says(e: Exception) -> str:
+        return str(e) if isinstance(e, Trouble) else f"Something went wrong: {type(e).__name__}"
+
     def _round(self) -> None:
         self._halted, self._looked = False, time.monotonic()
         try:
             self.sync.round()
-            self._last, self._wait, self._error = time.time(), 0.0, ""
+            self._last, self._wait, self._error, self._failed = time.time(), 0.0, "", ""
+        except Exception as e:  # this stays until it works again, whatever else is done in the meantime
+            self._failed = "" if isinstance(e, Trouble) and e.why in ("slow down", "busy") else self._says(e)  # then it just tries again later, and there's nothing that anybody could do
+            raise
         finally:
             kept, clashes = self.sync.items.kept, self.sync.items.clashes
             for c in clashes:
@@ -347,7 +352,7 @@ class Devices(QObject):
     def _report(self) -> None:
         s, m = self.sync, self._meeting
         warnings = list(s.data.get("warnings", []))
-        now = {**NOTHING, "done": self._done, "error": self._error, "notices": [*warnings, *self._notices], "warnings": warnings, "stage": m.stage if m else self._stage, "words": self._words, "replaces": self._replaces, "name": device_name()}
+        now = {**NOTHING, "done": self._done, "error": self._error or (self._failed if s.on else ""), "notices": [*warnings, *self._notices], "warnings": warnings, "stage": m.stage if m else self._stage, "words": self._words, "replaces": self._replaces, "name": device_name()}
         if s.on:
             now |= {"on": True, "unwritten": s.unwritten, "server": s.data["server"], "name": s.data["name"], "history": s.data["on"]["history"], "recordings": s.data["on"]["recordings"], "last": when(self._last),
                     "devices": [{**d, "seen": when(d["seen"])} for d in s.devices()]}

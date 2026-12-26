@@ -160,6 +160,10 @@ def go(name):
         pump(0.3)
         e._ended = e._caret = None
         found = look()
+        for _ in range(2):  # on a busy computer an answer can take longer than anybody would wait for it. Then the words come as they are, and that is right
+            if not found:
+                pump(0.5)
+                found = look()
         expect(found and (found[0][-20:], found[1], found[2]) == (before[-20:], after, marked), f"around the cursor: {found!r}")
         dictate(words)
         expect(text().rstrip("\n") == then, f"{text()!r}")
