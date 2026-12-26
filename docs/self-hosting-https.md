@@ -44,7 +44,13 @@ docker run -d --name librewispr --restart unless-stopped -p 127.0.0.1:8000:8000 
 
 With the single file, `--listen 127.0.0.1:8000` lets only programs on the same computer reach it.
 
-The proxy has to pass on the host name, or nobody can log in: each device signs which server it is talking to. It should also set `X-Forwarded-For`, so that limits count for each visitor and not for the proxy.
+The proxy has to pass on the host name, or nobody can log in: each device signs which server it is talking to. It also has to set `X-Forwarded-For`, because limits count for each visitor. Without it, all visitors together count as one.
+
+**If your devices use more than one address,** write all of them, with commas between them. The first one is used in links. The server doesn't accept logins for a name that it doesn't know.
+
+```sh
+./librewispr-server --url https://sync.example.com,http://192.168.1.5:8000
+```
 
 **Caddy**
 
