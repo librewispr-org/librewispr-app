@@ -170,6 +170,7 @@ class Desktop(x11.Desktop):
         self._keyboard: evdev.Keyboard | None = None
         self._remote: portal.RemoteKeys | None = None
         self.can_type = False
+        self.lacks: list[str] = []  # what isn't installed, on desktops like Sway, where nothing else can type
         self._saved_token: Callable[[str], None] = lambda t: None
         _now["desktop"] = self
 
@@ -183,10 +184,13 @@ class Desktop(x11.Desktop):
                 return
             except OSError:
                 pass
-        if WLROOTS and shutil.which("wtype"):
-            self.can_type = True
+        lacks = [package for program, package in (("wtype", "wtype"), ("wl-copy", "wl-clipboard")) if WLROOTS and not shutil.which(program)]
+        if WLROOTS and "wtype" not in lacks:
+            self.can_type, self.lacks = True, lacks
             return
         self._remote = portal.RemoteKeys(token, on_token)
+        if lacks:
+            threading.Thread(target=lambda: setattr(self, "lacks", [] if portal.remote() else lacks), daemon=True).start()
         if token:
             threading.Thread(target=self.ask, daemon=True).start()  # silent: the desktop recognises the token
 
@@ -198,7 +202,7 @@ class Desktop(x11.Desktop):
 
     @property
     def may_ask(self) -> bool:
-        return self._remote is not None and not self.can_type
+        return self._remote is not None and not self.can_type and not self.lacks
 
     def ask_soon(self, allowed: Callable[[], None] = lambda: None) -> None:
         def work():
@@ -322,6 +326,8 @@ def permission() -> str:
         return "Choose the keys for dictation. Your desktop opens a window for it."
     if keys and keys.state == "unset":
         return "Dictation has no keys yet. Choose them in System Settings, under Keyboard, Shortcuts, LibreWispr."
+    if desktop and desktop.lacks:
+        return f"To type into your other apps on this desktop, LibreWispr needs {' and '.join(f'`{p}`' for p in desktop.lacks)}. Install {'them' if len(desktop.lacks) > 1 else 'it'} with your package manager, then open LibreWispr again."
     if desktop and not desktop.can_type and desktop._remote:
         return "Let LibreWispr type into your other apps. Your computer will ask once, and calls it remote control."
     return ""
