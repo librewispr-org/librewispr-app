@@ -501,6 +501,9 @@ func TestTheProgram(t *testing.T) {
 	if err != nil || !strings.Contains(string(link), "sotto:models?server=https%3A%2F%2F127.0.0.1%3A") {
 		t.Error(string(link), err)
 	}
+	if out, err := run("health").CombinedOutput(); err != nil || !strings.Contains(string(out), `"ok":true`) { // without being told the port
+		t.Error(string(out), err)
+	}
 	c.Process.Signal(os.Interrupt)
 	if err := c.Wait(); err != nil {
 		t.Error(err)

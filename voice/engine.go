@@ -73,7 +73,9 @@ func (c *Card) worth() float64 {
 // kinds: which builds of the engine to try on this computer, the best one first.
 var kinds = func() []string {
 	out := []string{}
-	if _, err := os.Stat("/dev/nvidiactl"); err == nil {
+	_, device := os.Stat("/dev/nvidiactl")
+	_, tool := exec.LookPath("nvidia-smi") // in Windows' own Linux (WSL) there is no such device
+	if device == nil || tool == nil {
 		out = append(out, "cuda")
 	}
 	if found, _ := filepath.Glob("/dev/dri/renderD*"); len(found) > 0 || len(out) > 0 {

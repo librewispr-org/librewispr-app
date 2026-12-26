@@ -1,0 +1,11 @@
+# The voice server of LibreWispr. The guide is docs/voice-server.md
+services:
+  librewispr-voice:
+    image: ghcr.io/librewispr-org/librewispr-voice
+    container_name: librewispr-voice
+    restart: unless-stopped
+    network_mode: host        # so that it can say how to reach it. It listens on port 8645
+    volumes: ["librewispr-voice:/data"]
+    gpus: all                 # NVIDIA. For AMD and Intel, write this instead:  devices: ["/dev/dri"]
+volumes:
+  librewispr-voice:

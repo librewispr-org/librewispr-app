@@ -185,8 +185,19 @@ func (s *Settings) list() {
 
 func (s *Settings) port() string { return s.listen[strings.LastIndex(s.listen, ":")+1:] }
 
+// running says how to reach the server that uses this folder: it may have been started with other settings than this command.
+func (s *Settings) running() (known []string, own bool, port string) {
+	raw, _ := os.ReadFile(filepath.Join(s.data, "address"))
+	if f := strings.Fields(string(raw)); len(f) > 1 {
+		return f[2:], f[0] == "own", f[1]
+	}
+	known, own = s.addresses()
+	return known, own, s.port()
+}
+
 func (s *Settings) health() error {
-	r, err := (&http.Client{Timeout: 4 * time.Second}).Get("http://127.0.0.1:" + s.port() + "/health")
+	_, _, port := s.running()
+	r, err := (&http.Client{Timeout: 4 * time.Second}).Get("http://127.0.0.1:" + port + "/health")
 	if err != nil {
 		return errors.New("the server doesn't answer")
 	}
@@ -209,14 +220,8 @@ func (s *Settings) link() error {
 	if err != nil {
 		return err
 	}
-	if raw, err := os.ReadFile(filepath.Join(s.data, "address")); err == nil && s.url == "" { // of the running server, which may have been started with other settings
-		if known := strings.Fields(string(raw)); len(known) > 1 {
-			fmt.Print(howTo(door, known[1:], known[0] == "own", s.port()))
-			return nil
-		}
-	}
-	known, own := s.addresses()
-	fmt.Print(howTo(door, known, own, s.port()))
+	known, own, port := s.running()
+	fmt.Print(howTo(door, known, own, port))
 	return nil
 }
 
@@ -260,7 +265,7 @@ func (s *Settings) serve(version string) error {
 		return err
 	}
 	known, own := s.addresses()
-	if err := os.WriteFile(filepath.Join(s.data, "address"), []byte(map[bool]string{true: "own", false: "here"}[own]+"\n"+strings.Join(known, "\n")+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(s.data, "address"), []byte(map[bool]string{true: "own", false: "here"}[own]+" "+s.port()+"\n"+strings.Join(known, "\n")+"\n"), 0o600); err != nil {
 		return err
 	}
 	fmt.Printf("LibreWispr voice server %s, on port %s\n\n  Data      %s\n", version, s.port(), s.data)
@@ -295,7 +300,7 @@ func (s *Settings) serve(version string) error {
 			case <-time.After(later):
 			}
 		}
-		if _, err := os.Stat(joined); err != nil {
+		if _, err := os.Stat(joined); err != nil && os.Getenv("INVOCATION_ID") == "" { // as a service, "install" has printed it, and the key has no business in the system's log
 			fmt.Printf("\n%s\n", howTo(door, known, own, s.port()))
 		} else {
 			fmt.Printf("\nTo connect another device: librewispr-voice link\n")
