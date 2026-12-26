@@ -1,5 +1,7 @@
 # Terminals and coding agents
 
+Talk to a coding agent instead of typing, answer its questions from any window, and let it use what you've said.
+
 ## Dictate into a terminal
 
 Hold the dictation key and talk, as anywhere else. Two things are different in a terminal:

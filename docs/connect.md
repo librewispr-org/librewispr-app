@@ -1,10 +1,12 @@
 # Connect your coding agents
 
+One command connects LibreWispr with the coding agents on this computer, and one takes it out again.
+
 ```sh
 librewispr connect
 ```
 
-finds the coding agents on this computer, shows exactly what it would change in which file, asks once, and plugs LibreWispr in. `librewispr disconnect` puts everything back as it was, to the byte.
+This finds the coding agents on this computer, shows exactly what it would change in which file, asks once, and plugs LibreWispr in. `librewispr disconnect` puts everything back as it was, to the byte.
 
 | Agent | From version | The mark |
 | --- | --- | --- |

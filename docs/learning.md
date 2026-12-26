@@ -1,5 +1,7 @@
 # How LibreWispr learns your words
 
+LibreWispr finds out which names and unusual words you use, and spells them right.
+
 Speech models know everyday language. They don't know your sister's name, your company's products or the tools you use, so they
 write down whatever sounds closest. LibreWispr fixes that after the fact, the way a phone keyboard fixes typing.
 

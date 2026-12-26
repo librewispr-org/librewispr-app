@@ -1,5 +1,7 @@
 # LibreWispr and Wispr Flow
 
+What the two have in common, what only one of them has, and which one suits you.
+
 Checked on **25 December 2026**. The facts about Flow come from Wispr's own pages, linked below, and may have changed since. We haven't tested the two side by
 side, so this page says nothing about which one hears you better. LibreWispr is an independent project. It isn't affiliated with Wispr or endorsed by it.
 
