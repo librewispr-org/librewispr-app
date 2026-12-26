@@ -55,6 +55,16 @@ This version was tested by programs that dictate at random, with slow disks, bus
 - **Space and the letters never stop working.** On GNU/Linux with X11 they could, if the dictation key was let go of a moment before the key pressed with it.
 - **Microphones.** One that is connected later is found without a restart. If a microphone is silent, wakes up late or stops in the middle, LibreWispr says so and names it. A capture goes on when the sound system hiccups.
 
+## Sync is safer
+
+**If you sync with version 0.9, update LibreWispr on all your devices.** A review of the encryption found 12 mistakes, and all of them are corrected. Nobody could read your things by copying the server's disk or by listening on the network. But somebody who had taken over your server, or who had one of your devices, could do more than [the documentation](https://github.com/librewispr-org/librewispr-app/blob/main/docs/sync-protocol.md) promised:
+
+- **A server could slip a command of its own** into the line that LibreWispr shows for connecting another computer, and could get at what a new device sent.
+- **A stolen device could leave a way back** into the account that survived its removal and a new recovery phrase. Every way into the account is now shown under **Settings > Devices** and can be removed.
+- **A server could hide a change** from one of your devices, or bring back a device that you had removed. Your devices notice both now, and warnings stay until you have confirmed them.
+
+After the update, open **Settings > Devices**. If there is something that you don't know, remove it, and make a new recovery phrase. The review was made for the project with the help of AI. Nobody outside the project has examined the encryption yet.
+
 ## Your own server
 
 - **One command, or one file.** The server that keeps your devices the same starts with a single `docker run`, or as one file that runs on every GNU/Linux system and needs nothing else. It prints a link to paste into LibreWispr. [How to start it](https://github.com/librewispr-org/librewispr-app/blob/main/docs/self-hosting.md)
