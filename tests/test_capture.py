@@ -145,7 +145,7 @@ def made(qt, tmp_path, monkeypatch):
         def transcribe(self, pcm):
             return ""
 
-        def check(self, warm=False):
+        def check(self, warm=False, about=None):
             return {}
     monkeypatch.setattr(playing, "Playing", Silent)
     monkeypatch.setattr(playing, "available", lambda: True)

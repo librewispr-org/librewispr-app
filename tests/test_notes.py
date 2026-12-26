@@ -21,7 +21,7 @@ class FakeClient:
     def __init__(self):
         self.lengths = []
 
-    def check(self, warm=False):
+    def check(self, warm=False, about=None):
         return {}
 
     def transcribe(self, pcm):

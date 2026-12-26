@@ -340,8 +340,9 @@ class Session(threading.Thread):
         return " ".join(b[1] for b in self._blocks)
 
     def _check(self) -> None:
+        about = None if self.editing or self.as_heard else (self.category, self.style, self.personal.relevant(""))
         with suppress(Exception):
-            self.client.check(warm=True)
+            self.client.check(warm=True, about=about)
 
     def _prepare(self) -> None:
         """What a text needs besides the words. On a busy disk this can take a while, and nobody should have to wait for it."""

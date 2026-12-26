@@ -22,6 +22,7 @@ This version was tested by programs that dictate at random, with slow disks, bus
 - **A fan or a noisy room no longer holds you up.** LibreWispr couldn't tell the end of a sentence from the hum of a computer, so it listened to nearly every dictation twice. Now it goes by the range in which voices are, and by how much the room itself goes up and down.
 - **Several dictations in a row come out evenly.** Each is typed as soon as the key is up, in the order in which they were said. Until now, the first of several quick ones could wait for ten seconds, and a short one could overtake a long one.
 - **A busy computer holds you up less.** LibreWispr knows how quick the large speech model is at the moment. If it wouldn't be done in time, the small one hears the end of a dictation. A slow disk, a clean-up server that sleeps and a large project no longer hold anything up.
+- **Your own words cost no time.** The clean-up model reads what comes before the words, such as your dictionary, while you are still talking, and goes on from there. Until now, it read all of it again whenever one of your words had been said, and that took about half a second.
 - **The first dictations after a start are as quick as the others.** The clean-up model practises for a quarter of a minute when it's loaded, as long as nobody is talking. If the graphics chip failed once, it's tried again later.
 
 ## The right words

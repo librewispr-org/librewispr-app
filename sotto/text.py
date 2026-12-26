@@ -126,7 +126,7 @@ def is_tuned(model: str) -> bool:
 
 def tuned_messages(raw: str, category: str, style: str, words: list[str], hints=()) -> list[dict]:
     system = [TUNED_SYSTEM, TUNED_LANGUAGE]
-    names = list(dict.fromkeys([*(h.word for h in hints), *words]))
+    names = list(dict.fromkeys([*words, *(h.word for h in hints)]))  # those that are always the same come first: see Personal.relevant
     if names:
         system.append(TUNED_DICTIONARY + ", ".join(names))
     if style in TUNED_TONES:  # "formal" here means ordinary written English, which is what it does without a tone

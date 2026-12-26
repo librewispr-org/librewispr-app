@@ -175,7 +175,7 @@ class Ears:
         self.asked, self.hurried, self.wait, self.pace = [], 0, threading.Event(), localstt.Pace()
         self.wait.set()
 
-    def check(self, warm=False):
+    def check(self, warm=False, about=None):
         return {}
 
     def hurry(self):
@@ -526,7 +526,7 @@ def test_a_slow_disk_or_server_holds_no_words_up(tmp_path, monkeypatch):
     """Which project is open, and whether the clean-up server is there: that used to come before the first word was heard."""
     monkeypatch.setattr(audio, "voice", lambda pcm, own=(), least=5: True)
     ears, got, there = Ears(tmp_path), {}, threading.Event()
-    ears.check = lambda warm=False: time.sleep(4)
+    ears.check = lambda warm=False, about=None: time.sleep(4)
     s = engine.Session(ears, None, Personal(), [], lambda s, result: (got.update(result), there.set()))
     begun = time.monotonic()
     s.start()

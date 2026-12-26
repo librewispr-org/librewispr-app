@@ -65,7 +65,8 @@ class Client:
         self._asks, self._newest = itertools.count(1), 0
         self._slow_until = 0.0   # it kept somebody waiting, so the model on this computer does it until then
         self._here = threading.local()
-        self._warmed = 0.0
+        self._warmed = 0.0  # when the clean-up model on this computer was last asked something
+        self._has_read = ("", "")  # which one that was, and what came before the words
         self._talked = 0.0  # when a dictation last wanted something
         self.away = False  # the speech server couldn't be reached at the last check
         self._plain: set[tuple[str, str]] = set()  # models that reject our optional settings
@@ -121,8 +122,9 @@ class Client:
         except (httpx.HTTPError, ValueError):
             return False
 
-    def check(self, warm: bool = False) -> dict:
-        """What works right now. warm=True (as a dictation starts) also gets models into memory, and doesn't wait for the clean-up server: no word needs it yet."""
+    def check(self, warm: bool = False, about: tuple[str, str, list[str]] | None = None) -> dict:
+        """What works right now. warm=True (as a dictation starts) also gets models into memory, and doesn't wait for the clean-up server: no word needs it yet.
+        about: the kind of text that is coming, its style, and the vocabulary."""
         c = self.config
         speech = ""
         if warm:
@@ -143,7 +145,7 @@ class Client:
             self.away = speech == "Can't reach it"
             speech = {"Can't reach it": "Can't reach the speech server", "It rejected the API key": "The speech server rejected the API key"}.get(speech, speech)
         if warm:
-            threading.Thread(target=self._warm, args=(self._asking,), daemon=True).start()
+            threading.Thread(target=self._warm, args=(self._asking, about), daemon=True).start()
             return {"ok": not speech, "message": speech}
         clean = self._find_cleaner()
         return {"ok": not speech, "message": speech, "llm": bool(self.polisher), "clean": clean}
@@ -170,10 +172,10 @@ class Client:
             self._newest, self.llm_ready, self.checked = number, ready, True
         return clean
 
-    def _warm(self, asking: threading.Thread) -> None:
+    def _warm(self, asking: threading.Thread, about: tuple[str, str, list[str]] | None = None) -> None:
         asking.join()
         if self.polisher == "builtin":
-            self.warm_up()
+            self.warm_up(about)
         elif self.llm_ready and urlsplit(self.config["llm_url"]).port == 11434:
             self._wake_ollama()
 
@@ -191,12 +193,13 @@ class Client:
             self.warm_up()  # should the server keep somebody waiting
         self._talked = 0.0  # that was only us
 
-    def warm_up(self) -> None:
-        """Get the built-in model into memory, and its fixed instructions read, while the user is still talking."""
-        if self.local_llm.ensure(self._built_in()) and time.monotonic() - self._warmed > 120:
-            self._warmed = time.monotonic()
-            msgs = text.tuned_messages("", "other", "formal", [])
-            self._stream({"model": "local", "messages": msgs, "stream": True, "max_tokens": 1, "temperature": 0}, 1, builtin=True)
+    def warm_up(self, about: tuple[str, str, list[str]] | None = None) -> None:
+        """Get the built-in model into memory while the user is still talking, and have it read what comes before their words. It goes on from there, if that is exactly what it's asked
+        with later: reading it anew takes half a second."""
+        if self.local_llm.ensure(self._built_in()):
+            msgs = text.tuned_messages("", *(about or ("other", "formal", [])))
+            if time.monotonic() - self._warmed > 120 or about and self._has_read != (self.local_llm.key, msgs[0]["content"]):
+                self._stream(self._body(msgs, 1, False, "http://127.0.0.1", "local"), 1, builtin=True, cut=True)
         if self.local_llm.fresh:
             self.local_llm.fresh = False
             threading.Thread(target=self.practise, name="sotto-practice", daemon=True).start()
@@ -218,6 +221,7 @@ class Client:
             if server.key != begun or not server.running:  # it has ended, or was started anew
                 return
             path, body = steps[0]
+            self._has_read = ("", "")
             try:
                 with server.busy(), self._turn(_whenever):
                     for _ in line.ask(httpx.Request("POST", server.url.removesuffix("/v1") + path, headers={"Authorization": f"Bearer {server.key}"}, json=body), 20, over):
@@ -576,6 +580,8 @@ class Client:
                             if not row.startswith("data:") or row.endswith("[DONE]"):
                                 continue
                             got = json.loads(row[5:])
+                            if builtin and not begun:  # from here on, it has read all that it was asked with
+                                self._warmed, self._has_read = time.monotonic(), (local.key, body["messages"][0]["content"])
                             begun, about = begun or time.monotonic(), got.get("timings") or about
                             choice = (got.get("choices") or [{}])[0]
                             out.append((choice.get("delta") or {}).get("content") or "")

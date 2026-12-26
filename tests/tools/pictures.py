@@ -116,7 +116,7 @@ def pages() -> None:
     from PySide6.QtGui import QCursor
 
     from sotto import app
-    app.Client.check = lambda self, warm=False: {"ok": True, "llm": True, "message": "", "clean": ""}
+    app.Client.check = lambda self, warm=False, about=None: {"ok": True, "llm": True, "message": "", "clean": ""}
     a = app.App(sys.argv[:1])
     made.append(a)
     s, now = a.store, time.time()

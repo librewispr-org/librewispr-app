@@ -21,7 +21,7 @@ from syncing import Device, RealServer  # noqa: E402
 from sotto import app  # noqa: E402
 from sotto.sync import ComeIn, LetIn, read_link  # noqa: E402
 
-app.Client.check = lambda self, warm=False: {"ok": True, "llm": True, "message": "", "clean": ""}
+app.Client.check = lambda self, warm=False, about=None: {"ok": True, "llm": True, "message": "", "clean": ""}
 server = RealServer(tmp / "server", SOTTO_URL="https://sync.example.com")
 a = app.App(["sotto"])
 a.config.data.update(name="Sam", setup_done=True, stt_source="builtin")

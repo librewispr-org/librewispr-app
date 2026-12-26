@@ -167,6 +167,81 @@ def test_waiting_in_line_counts_too(small):
     assert len(Fake.seen) == 1
 
 
+# --- what comes before the words is read while somebody talks ----------------------------------------------------------
+
+NAMES = ["Priyanka", "Caddy", "Debian", "Qwen"]
+
+
+@pytest.fixture
+def here(small, monkeypatch):
+    """The same model, and it can be prepared."""
+    monkeypatch.setattr(small.local_llm, "ensure", lambda name: True)
+    Fake.waits = {}
+    small.config.data.update(stt_source="builtin", tool_names=False)
+    monkeypatch.setattr(localstt, "installed", lambda name: name == "cohere")
+    monkeypatch.setattr(small.local, "load", lambda name: None)
+    return small
+
+
+def heard_first() -> list[str]:
+    """What the model was given before the words, each time it was asked."""
+    return [s[2]["messages"][0]["content"] for s in Fake.seen]
+
+
+def dictate(client, said, person, kind="prompts", style="casual"):  # noqa: F811
+    s = engine.Session(client, {"class": "ghostty" if kind == "prompts" else ""}, person, [], lambda *a: None)
+    s.category, s.style = kind, style
+    n = len(Fake.seen)
+    s._check()
+    client._asking.join()
+    end = time.monotonic() + 2
+    while len(Fake.seen) == n and time.monotonic() < end and client._has_read[1] != clients.text.tuned_messages("", kind, style, person.relevant(""))[0]["content"]:
+        time.sleep(0.01)
+    time.sleep(0.05)
+    return client.clean(said, kind, style, person)
+
+
+def test_the_model_has_read_all_that_comes_before_the_words(here):
+    """It goes on from there only if it's exactly the same: another tone, or names in another order, and somebody waited half a second longer."""
+    uses = dict.fromkeys(NAMES, 1)
+    for said in ("um ask priyanka about it no wait ask caddy", "um send it by friday no wait thursday", "um put debian on it no wait qwen"):
+        dictate(here, said, Personal([Term(w, uses=uses[w]) for w in NAMES]))
+        uses |= {w: uses[w] + 1 for w in NAMES if w.lower() in said}  # as after each dictation
+    first = heard_first()
+    assert len(set(first)) == 1 and "Caddy, Debian, Priyanka, Qwen" in first[0] and "casual" in first[0]
+    assert len(Fake.seen) == 4 and Fake.seen[0][2]["max_tokens"] == 1, "prepared once, and after that it knows"
+
+
+def test_another_kind_of_text_is_prepared_as_soon_as_the_key_is_down(here):
+    me = Personal([Term(w, uses=3) for w in NAMES])
+    for kind, style in (("prompts", "casual"), ("email", "formal"), ("email", "formal")):
+        dictate(here, SAID, me, kind, style)
+    ready, asked, ready2, asked2, again = heard_first()
+    assert ready == asked != ready2 == asked2 == again
+
+
+def test_what_a_new_model_has_read_is_not_known_from_the_old_one(here):
+    me = Personal([Term(w, uses=3) for w in NAMES])
+    dictate(here, SAID, me)
+    here.local_llm.key = "started anew"
+    here._warmed = time.monotonic()
+    n = len(Fake.seen)
+    here.warm_up(("prompts", "casual", me.relevant("")))
+    assert len(Fake.seen) == n + 1
+
+
+def test_names_that_were_only_guessed_come_after_the_usual_ones():
+    from sotto.learn import Hint
+    usual = clients.text.tuned_messages("x", "other", "formal", NAMES)[0]["content"]
+    assert clients.text.tuned_messages("x", "other", "formal", NAMES, [Hint("quen", "Qwen", 0.6)])[0]["content"] == usual
+    assert clients.text.tuned_messages("x", "other", "formal", NAMES, [Hint("pria", "Priya", 0.6)])[0]["content"].startswith(usual)
+
+
+def test_a_rare_name_that_was_said_is_there_among_many():
+    many = Personal([Term(f"Name{n}", uses=100 - n) for n in range(60)])
+    assert "Name59" in many.relevant("ask name59 about it") and len(many.relevant("ask name59 about it")) == 40 and many.relevant("") == many.relevant("nothing special")
+
+
 # --- one request is enough --------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("said, typed, words", [

@@ -389,10 +389,11 @@ class Personal:
         return said, hints
 
     def relevant(self, said: str, limit: int = 40) -> list[str]:
-        """The vocabulary worth mentioning to the clean-up model for this text."""
+        """The vocabulary worth mentioning to the clean-up model for this text. Always in the same order: a model on this computer goes on from what it has read before, up to the
+        first difference. When a word that was said came first, it read everything again, for half a second, while somebody waited."""
         low = said.lower()
         ranked = sorted(self.terms, key=lambda t: (t.word.lower() not in low, not t.trusted, -t.uses, t.word.lower()))
-        return [t.word for t in ranked[:limit]]
+        return sorted((t.word for t in ranked[:limit]), key=lambda w: (w.lower(), w))
 
 
 # --- learning ----------------------------------------------------------------------------------------------

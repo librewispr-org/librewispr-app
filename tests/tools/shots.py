@@ -16,7 +16,7 @@ from PySide6.QtCore import QObject, QTimer  # noqa: E402
 
 from sotto import app  # noqa: E402
 
-app.Client.check = lambda self, warm=False: {"ok": True, "llm": True, "message": "", "clean": ""}
+app.Client.check = lambda self, warm=False, about=None: {"ok": True, "llm": True, "message": "", "clean": ""}
 app.microphones = lambda: [{"value": v, "label": v or "System default"} for v in ("", "Built-in microphone", "USB headset")]
 a = app.App(sys.argv[:1])
 s = a.store
