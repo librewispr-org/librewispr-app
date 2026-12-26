@@ -9,13 +9,14 @@ import sqlite3
 import threading
 import time
 from contextlib import suppress
+from dataclasses import replace
 from pathlib import Path
 from typing import NamedTuple
 
 from PySide6.QtCore import Property, QMimeData, QObject, QTimer, Signal, Slot
 from PySide6.QtGui import QClipboard, QGuiApplication, QImage
 
-from . import audio, learn, localstt, microphones, project, providers, sounds, text
+from . import audio, learn, localstt, microphones, project, providers, route, sounds, text
 from .client import Client, ServerError
 from .config import DATA_DIR, Config
 from .debug import log
@@ -144,6 +145,7 @@ class Session(threading.Thread):
         self.selected = threading.Event()
         self.project: project.Project | None = None  # the code project open in the terminal being dictated into
         self.guess = False  # the project may not be what the words are for
+        self.takes_files = lambda: None  # does whoever gets the words know what @index.ts is? The folder that they're in, or None. See route.py
         self.reply = None  # called with the text instead of pasting it, for `librewispr listen` and agents
         self.about = ""  # the question of an agent that this answers
         self.asking = False  # it's a question about what was said earlier: not something to keep
@@ -357,6 +359,9 @@ class Session(threading.Thread):
                     found = project.of_terminal(self.target.get("pid", 0), told=text.categorize(window, "") == "prompts")
                 elif not window:  # Wayland doesn't say what is in front. Names can only help, but this may be an email: don't keep it with the project
                     found, guess = project.of_session(), True
+                if self.category == "prompts" and not guess and not self.reply and not self.folder and (folder := self.takes_files()) is not None:
+                    found = project.of_folder(Path(folder)) if folder else found  # in tmux, say, the agent in front may not be the one that was used last
+                    found = found and replace(found, tags=True)
                 self.guess, self.project = guess, found
 
     _heard = 0.0  # when the last words were
@@ -1065,6 +1070,7 @@ class Engine(QObject):
             elsewhere = self.config["llm_source"] == "server" and not providers.is_local(self.config["llm_url"])
             session.know(learn.names_in(session.target.get("title", ""), self.config["name"], session.target["class"]), elsewhere)
         session.may_begin = bool((target or {}).get("terminal")) and not editing
+        session.takes_files = lambda: route.takes_files(self.desktop, session.target)
         return session
 
     def _start(self, free: bool, editing: bool = False, answering: bool = False, prepare=lambda session: None) -> None:

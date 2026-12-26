@@ -25,7 +25,7 @@ linux = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="looks i
     ([{5: "herdr"}], "pi"), ([{5: "tmux: client"}], ""), ([{5: "ssh"}], ""), ([], "")])
 def test_which_agent_is_in_front(monkeypatch, fronts, kind):
     monkeypatch.setattr(picture, "TAKES", {"claude", "pi"})
-    monkeypatch.setattr(route, "in_front", lambda program, client: {"herdr": "pi"}.get(program, ""))
+    monkeypatch.setattr(route, "in_front", lambda program, client: {"herdr": ("pi", "/work")}.get(program, ("", "")))
     desktop = type("Desktop", (), {"in_front": staticmethod(lambda target: fronts)})
     assert picture.agent(desktop, {"title": ""}) == kind
 
@@ -39,17 +39,17 @@ def test_with_several_tabs_the_title_says_it(title, kind):
 
 @linux
 def test_agents_behind_herdr_and_tmux(monkeypatch):
-    says = {"herdr": '{"result": {"agents": [{"agent": "claude", "focused": false}, {"agent": "pi", "focused": true}]}}', "tmux": "7\tclaude\t/dev/pts/9\t0\n8\tbash\t/dev/pts/8\t0\n9\tclaude\t/dev/pts/7\t1\n"}
+    says = {"herdr": '{"result": {"agents": [{"agent": "claude", "focused": false}, {"agent": "pi", "focused": true, "cwd": "/work/web"}]}}', "tmux": "7\tclaude\t/dev/pts/9\t0\t/work/api\n8\tbash\t/dev/pts/8\t0\t/work\n9\tclaude\t/dev/pts/7\t1\t/work\n"}
     monkeypatch.setattr(route, "_run", lambda name, *a, **k: (True, says[name]))
     me = os.getpid()
     monkeypatch.setattr(project.Path, "read_bytes", lambda self: b"herdr\0")
-    assert route.in_front("herdr", me) == "pi"
+    assert route.in_front("herdr", me) == ("pi", "/work/web")
     monkeypatch.setattr(project.Path, "read_bytes", lambda self: b"herdr\0--remote\0somewhere\0")
-    assert route.in_front("herdr", me) == ""  # that one runs on another computer
-    assert [route.in_front("tmux", n) for n in (7, 8, 9, 10)] == ["claude", "", "", ""]  # 9 is reading back
+    assert route.in_front("herdr", me) == ("", "")  # that one runs on another computer
+    assert [route.in_front("tmux", n) for n in (7, 8, 9, 10)] == [("claude", "/work/api"), ("", ""), ("", ""), ("", "")]  # 9 is reading back
     says["herdr"] = "it answers differently now"
     monkeypatch.setattr(project.Path, "read_bytes", lambda self: b"herdr\0")
-    assert route.in_front("herdr", me) == ""
+    assert route.in_front("herdr", me) == ("", "")
 
 
 @linux

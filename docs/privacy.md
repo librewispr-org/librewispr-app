@@ -29,6 +29,9 @@ also tells LibreWispr which folder it works in, so that names from the project a
 screen. To see when you've answered in the terminal, it looks for the result in the session's log. What LibreWispr is doing (ready, listening or tidying up), and nothing about what you say, is in one small file in its cache folder,
 for the mark in your terminal. See [terminals and agents](agents.md).
 
+**The project in your terminal.** While you dictate into a terminal or an editor, LibreWispr looks at which folder is open there. It reads the names of the files, and the names of functions and classes in files that were changed recently, so that they are spelled right and
+files can be [tagged by voice](agents.md#dictate-into-a-terminal). For tagging, only the names of files and folders are looked at, never what is in them. All of it stays in memory, on this computer. Settings has a switch for it.
+
 **Asking what you've said.** For this, LibreWispr keeps an index of the words in your history and recordings, in the same database. Searching it happens on your computer. To write an answer, your question and up to ten passages at a time go to the general model you
 use: the one on this computer, your own server, or the service whose API key you entered. LibreWispr says which, next to every answer and in Settings, and there's a switch to do without. Three more switches keep dictations, recordings or work with agents out of the index.
 What you delete can be got back for six seconds, in case it was a slip. After that, or when you close the window, it's gone from the index and overwritten in the file. Questions aren't stored. An agent that asks gets an answer and the passages behind it. See [Ask what you've said](memory.md).

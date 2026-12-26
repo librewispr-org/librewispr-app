@@ -370,8 +370,8 @@ _DOES = "has|have|like|use|uses|using|add|put|type|write|replace|remove|rename|e
 _WHICH = "leading|trailing|double|single|character|sign|symbol|prefix|key|word|only|some|many|other|new|old|ready"
 # What can't be the first half of a name: small words, and what people do with a file ("edit dot js files").
 _NOT_A_NAME = rf"(?!(?:{_SMALL}|{_DOES}|{_WHICH})\b)"
-# Nor may a name of several words begin with what only says which file is meant: "the broken form dot tsx".
-_BIT = rf"(?!(?:{_SMALL}|{_DOES}|{_WHICH}|main|whole|big|small|large|huge|long|short|simple|wrong|right|same|first|last|next|current|original|broken|existing|entire|actual|own|real|different|ugly|correct|empty|missing|extra|legacy|latest|final|previous|second|third|" \
+# Nor may a name of several words begin with what only says which file is meant: "the broken form dot tsx", "the file index dot ts", "in tag index dot ts".
+_BIT = rf"(?!(?:{_SMALL}|{_DOES}|{_WHICH}|files?|tag|main|whole|big|small|large|huge|long|short|simple|wrong|right|same|first|last|next|current|original|broken|existing|entire|actual|own|real|different|ugly|correct|empty|missing|extra|legacy|latest|final|previous|second|third|" \
        r"plain|vanilla|modern|shared|official|internal|unused|buggy|slow|fast|nice|good|bad|better|best|tiny|little|full|separate|additional|duplicate|frontend|backend|server|client|root|react|vue|angular|svelte|python|typescript|javascript)\b)[a-z][a-z0-9]*"
 _THING = r"(?:file|function|variable|column|folder|field|method|class|called|named|table|script|test|module|branch|key|parameter|argument|constant|package|import|def)"
 _DOT, _LINK = r"(?: dot |\.(?=\w))", r"(?: dot |\.(?=\w)| dash | hyphen |-)"
@@ -427,8 +427,8 @@ def _site(m) -> str:
 _JOINED = {"tsx": "Aa", "jsx": "Aa", "java": "Aa", "ts": "aA", "js": "aA", "py": "_", "rs": "_", "rb": "_", "go": "_", "sql": "_", "css": "-", "html": "-"}
 _LIBRARIES = set("node next nuxt vue react three express ember angular alpine chart d3 p5 discord moment solid backbone svelte".split())  # "our internal Node.js server"
 _KNOWN = {"docker compose", "package lock", "pnpm lock", "pre commit config"}
-_LONG = re.compile(rf"(?:(?P<dirs>(?<![\w/])(?:(?:tilde|dot dot|dot|{_NOT_A_NAME}(?:dot )?[a-z][\w-]*) )?(?:slash (?:dot )?[a-z][\w-]* )*slash )|\b(?P<cue>{_DOES}|is|was|a|an|the|my|our|your|this|in|to|from|of|for|with|into|called|named|than) )"
-                   rf"(?P<name>{_BIT}(?: {_NOT_A_NAME}[a-z][a-z0-9]*){{0,2}})(?P<more>(?:{_DOT}[a-z][\w-]*)*?){_DOT}(?P<end>{_FILE})\b(?! dot\b|\.\w)", re.I)
+_LONG = re.compile(rf"(?:(?P<dirs>(?<![\w/])(?:(?:tilde|dot dot|dot|{_NOT_A_NAME}(?:dot )?[a-z][\w-]*) )?(?:slash (?:dot )?[a-z][\w-]* )*slash )|\b(?P<cue>{_DOES}|is|was|a|an|the|my|our|your|this|in|to|from|of|for|with|into|called|named|than|file|tag) )"
+                   rf"(?P<name>{_BIT}(?: (?!files?\b){_NOT_A_NAME}[a-z][a-z0-9]*){{0,2}})(?P<more>(?:{_DOT}[a-z][\w-]*)*?){_DOT}(?P<end>{_FILE})\b(?! dot\b|\.\w)", re.I)
 
 
 def _long(m) -> str:

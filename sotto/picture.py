@@ -10,7 +10,6 @@ For everybody else the picture stays on the clipboard, and they paste it where t
 from __future__ import annotations
 
 import hashlib
-import re
 import threading
 import time
 
@@ -28,19 +27,12 @@ SLOW_S = 0.8         # if it took longer than this, it's busy, and gets more tim
 
 TAKES = {"claude", "grok"} if WINDOWS else {"claude", "codex", "gemini", "grok", "opencode", "pi"}  # agents that take a picture from the clipboard with the keys in paste_picture
 _SPACE = {"claude", "opencode"}  # those that put a space after it themselves. Pi, for one, writes the name of a file and nothing after it
-_AROUND = {"tmux: client", "tmux", "herdr"}  # what these show runs elsewhere
-_BUSY = re.compile(r"(?:^|\u2014 )[\u2733\u2800-\u28ff] ")  # Claude Code begins its title with a star, or with dots that move. Apple's Terminal puts the folder and a dash before it
 
 
 def agent(desktop, target: dict) -> str:
     """The agent that takes pictures and is in front in this window, or "". It may take a moment, so not for the main thread."""
-    kinds = set()
-    for programs in desktop.in_front(target):
-        around = next(((n.partition(":")[0], p) for p, n in programs.items() if n in _AROUND), None)
-        kinds.add(route.in_front(*around) if around else next((kind for n in programs.values() if (kind := route.kind_of(n)) in route.KINDS), ""))
-    if len(kinds) > 1 and "claude" in kinds and _BUSY.search(target.get("title", "")):
-        return "claude"
-    return kind if len(kinds) == 1 and (kind := kinds.pop()) in TAKES else ""  # with a shell beside it, it isn't sure which one is in front
+    kind, _ = route.shown(desktop.in_front(target), target.get("title", ""))
+    return kind if kind in TAKES else ""
 
 
 def kind_of(data: QMimeData | None) -> str:

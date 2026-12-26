@@ -15,9 +15,13 @@ from pathlib import Path
 
 from . import project
 from .learn import alike, ordinary, sound
-from .system import WINDOWS
+from .system import LINUX, WINDOWS
 
 KINDS = {"claude", "codex", "pi", "opencode", "gemini", "cursor-agent", "amp", "aider", "goose", "droid", "copilot", "agy", "kimi", "qwen", "grok"}
+FILES = KINDS - {"aider", "goose"}  # these know that @src/index.ts is a file. Aider has a command for it
+_EDITORS = re.compile(r"cursor|windsurf|antigravity|\bzed\b", re.I)  # and so does the chat in these
+_AROUND = {"tmux: client", "tmux", "herdr"}  # what these show runs elsewhere
+_BUSY = re.compile(r"(?:^|\u2014 )[\u2733\u2800-\u28ff] ")  # Claude Code begins its title with a star, or with dots that move. Apple's Terminal puts the folder and a dash before it
 
 
 @dataclass(frozen=True)
@@ -73,11 +77,11 @@ class Herdr:
         ok, out = _run("herdr", "agent", "prompt", to.pane.removeprefix("herdr:"), " " * words.startswith("-") + words)  # a dash would make it an option
         return "" if ok else f"{to.name} is waiting for an answer" if "agent_blocked" in out else f"Couldn't reach {to.name}"
 
-    def in_front(self, client: int) -> str:
+    def in_front(self, client: int) -> tuple[str, str]:
         if project.arguments(client):  # with options it may show another computer, or another session
-            return ""
+            return "", ""
         ok, out = _run("herdr", "agent", "list")
-        return next((a["agent"] for a in json.loads(out)["result"]["agents"] if a.get("focused") and a.get("agent")), "") if ok else ""
+        return next(((a["agent"], a.get("cwd") or "") for a in json.loads(out)["result"]["agents"] if a.get("focused") and a.get("agent")), ("", "")) if ok else ("", "")
 
     def mine(self) -> str:
         return "herdr:" + os.environ["HERDR_PANE_ID"] if os.environ.get("HERDR_PANE_ID") else ""
@@ -111,11 +115,11 @@ class Tmux:
         time.sleep(0.15)  # an Enter that comes right with a paste is taken as part of it
         return "" if ok and _run("tmux", "send-keys", "-t", pane, "Enter")[0] else f"Couldn't reach {to.name}"
 
-    def in_front(self, client: int) -> str:
+    def in_front(self, client: int) -> tuple[str, str]:
         """Of the usual server only."""
-        ok, out = _run("tmux", "list-clients", "-F", "#{client_pid}\t#{pane_current_command}\t#{pane_tty}\t#{pane_in_mode}")
+        ok, out = _run("tmux", "list-clients", "-F", "#{client_pid}\t#{pane_current_command}\t#{pane_tty}\t#{pane_in_mode}\t#{pane_current_path}")
         rows = [r.split("\t") for r in out.splitlines()] if ok else []
-        return next((kind for r in rows if len(r) == 4 and r[0] == str(client) and r[3] != "1" and (kind := self._program(r[1], r[2])) in KINDS), "")
+        return next(((kind, r[4]) for r in rows if len(r) == 5 and r[0] == str(client) and r[3] != "1" and (kind := self._program(r[1], r[2])) in KINDS), ("", ""))
 
     def mine(self) -> str:
         return f"tmux:{os.environ['TMUX'].split(',')[0]}:{os.environ['TMUX_PANE']}" if os.environ.get("TMUX") and os.environ.get("TMUX_PANE") else ""
@@ -124,11 +128,48 @@ class Tmux:
 TERMINALS = {"herdr": Herdr(), "tmux": Tmux()}
 
 
-def in_front(program: str, client: int) -> str:
-    """Which agent is shown by this program, running as this process. "" if there is none, or if it can't be known."""
+def in_front(program: str, client: int) -> tuple[str, str]:
+    """Which agent is shown by this program, running as this process, and in which folder it is. Nothing if there is none, or if it can't be known."""
     try:
         return TERMINALS[program].in_front(client)
     except (ValueError, KeyError, TypeError, OSError):
+        return "", ""
+
+
+def shown(tabs: list[dict[int, str]], title: str) -> tuple[str, str]:
+    """Which agent is in front in a terminal's window, and its folder, if something like tmux shows it: `tabs` has what runs in each one that could be. Nothing with a shell
+    beside it, because then nobody can be sure."""
+    found = set()
+    for programs in tabs:
+        around = next(((n.partition(":")[0], p) for p, n in programs.items() if n in _AROUND), None)
+        found.add(in_front(*around) if around else (next((kind for n in programs.values() if (kind := kind_of(n)) in KINDS), ""), ""))
+    if len({kind for kind, _ in found}) > 1 and _BUSY.search(title):
+        found = {f for f in found if f[0] == "claude"}
+    return found.pop() if len(found) == 1 else (found.pop()[0], "?") if len({kind for kind, _ in found}) == 1 else ("", "")
+
+
+def takes_files(desktop, target: dict) -> str | None:
+    """Does whoever gets the words in this window know what "@src/index.ts" is? Then the folder that it's in, or "" if that is the one of the program in front. None if not, or if
+    nobody can be sure. It may take a moment, so not for the main thread."""
+    if _EDITORS.search(target.get("class", "")):
+        return ""
+    look = getattr(desktop, "in_front", None)
+    tabs = look(target) if look else []
+    if not tabs and LINUX and target.get("pid"):  # an editor with a terminal in it
+        tabs = project.in_front(target["pid"])
+    kind, folder = shown(tabs, target.get("title", ""))
+    if kind not in FILES or folder == "?":
+        return None
+    if folder:
+        return folder
+    there = {_folder(p) for programs in tabs for p, n in programs.items() if kind_of(n) == kind}  # with two of them side by side, it has to be the same one
+    return there.pop() if len(there) == 1 and (len(tabs) == 1 or there != {""}) else None
+
+
+def _folder(pid: int) -> str:
+    try:
+        return os.readlink(f"/proc/{pid}/cwd")
+    except OSError:
         return ""
 
 

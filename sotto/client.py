@@ -48,6 +48,17 @@ def _whenever() -> float:
     return math.inf
 
 
+def _tags_kept(before: str, after: str) -> str | None:
+    """The text with its files exactly as they were tagged: "@src/index.ts" is a path, not a word to be tidied. None if one is missing."""
+    for tag in dict.fromkeys(re.findall(r"(?<!\S)@[\w./-]*\w", before)):
+        if not re.search(rf"(?<![\w@]){re.escape(tag)}(?![\w/])", after):
+            letters = r"[\W_]*".join(re.escape(c) for c in re.sub(r"[\W_]", "", tag))
+            after, n = re.subn(rf"@?\b{letters}\b", lambda m: tag, after, flags=re.I)
+            if not n:
+                return None
+    return after
+
+
 class Client:
     def __init__(self, config: Config):
         self.config = config
@@ -671,6 +682,7 @@ class Client:
             fixed = fixed if own_way else text.figures(fixed, named)
         elif not before:
             fixed = text.drop_opener(fixed)  # before the model sees it: of "okay so remember" it often leaves the "okay"
+        fixed = project.tag(fixed) if project else fixed
         if who:
             if hints or self.config["style_notes"].get(category) or text.needs_llm(fixed, style, category, small=bool(rules)):
                 try:
@@ -682,6 +694,7 @@ class Client:
                     self._here.hurried = False
             else:
                 done = text.tidy(text.quick_clean(fixed), style)
+        done = _tags_kept(fixed, done) if done and project else done
         out = done if done is not None else text.quick_clean(fixed)
         if rules or done is None:
             out = out if own_way else text.figures(out, named)
@@ -690,4 +703,5 @@ class Client:
         elif not before:
             out = text.drop_opener(out)
         out = personal.fix(out)[0]
+        out = (_tags_kept(fixed, out) or out) if project else out
         return text.letter(out) if category == "email" else out, done is not None

@@ -5,6 +5,7 @@ in recently changed files. They only help with spelling for that one dictation. 
 from __future__ import annotations
 
 import os
+import posixpath
 import re
 import subprocess
 import time
@@ -12,6 +13,7 @@ from collections import Counter
 from contextlib import suppress
 from dataclasses import dataclass, field
 from functools import lru_cache
+from itertools import islice
 from pathlib import Path
 
 from .learn import Sounds, alike, sound
@@ -20,6 +22,7 @@ from .system import MAC
 _DEFINED = re.compile(r"^[ \t]*(?:export\s+|pub(?:\([a-z]+\))?\s+|public\s+|private\s+|static\s+|async\s+|default\s+)*"
                       r"(?:def|class|function|func|fn|struct|enum|trait|interface|type|const|component)\s+\*?([A-Za-z_][A-Za-z0-9_]{2,40})", re.M)
 _CODE = {".py", ".js", ".ts", ".tsx", ".jsx", ".go", ".rs", ".java", ".kt", ".swift", ".c", ".h", ".cpp", ".cs", ".rb", ".php", ".qml", ".sh", ".lua", ".vue", ".svelte"}
+MANY = 100_000  # with more files than this, none is tagged: listing them would take too long
 _SHELLS = {"bash", "zsh", "fish", "nu", "sh", "dash", "pwsh", "elvish", "xonsh"}
 
 
@@ -178,21 +181,23 @@ def _top(folder: Path) -> Path | None:
     return next((p for p in (folder, *folder.parents) if (p / ".git").exists()), None)
 
 
-def _files(folder: Path) -> list[Path]:
+def _files(folder: Path) -> tuple[str, list[str]]:
+    """The top of the project, and its files as they are called from there. What .gitignore names is left out. Without Git, only the files that lie right in this folder."""
     try:
         r = subprocess.run(["git", "-C", str(folder), "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--full-name", ":/"],
-                           capture_output=True, text=True, timeout=1)
-        top = subprocess.run(["git", "-C", str(folder), "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=1).stdout.strip()
+                           capture_output=True, encoding="utf-8", errors="replace", timeout=1)
+        top = subprocess.run(["git", "-C", str(folder), "rev-parse", "--show-toplevel"], capture_output=True, encoding="utf-8", errors="replace", timeout=1).stdout.strip()
         if r.returncode == 0 and top:
-            return [Path(top, f) for f in r.stdout.split("\0") if f][:6000]
+            return top, r.stdout.removesuffix("\0").split("\0") if r.stdout else []
     except (OSError, subprocess.TimeoutExpired):
         pass
     if folder in (Path.home(), Path("/")):  # not a project
-        return []
+        return str(folder), []
     try:
-        return [p for p in folder.iterdir() if p.is_file() and not p.name.startswith(".")][:500]
+        with os.scandir(folder) as there:
+            return str(folder), [f.name for f in islice((f for f in there if f.is_file() and not f.name.startswith(".")), 500)]
     except OSError:
-        return []
+        return str(folder), []
 
 
 # How the ends of file names are said, or misheard.
@@ -224,11 +229,42 @@ def _ending(end: str) -> tuple[re.Pattern, re.Pattern]:
     return re.compile(dot, re.I), re.compile(rf"((?:[\w'-]+ ){{0,3}}[\w'-]+){dot}", re.I)
 
 
+# --- tagging a file -----------------------------------------------------------------------------------------
+# Agents read a file that is named with an @: "@src/index.ts". It's said as "tag index dot ts", or "at index dot ts" where "at" can't be an ordinary one.
+
+_NAME = r"(?:\.{0,2}/)?(?:[\w.-]+(?: ?/ ?| slash )|(?:[\w-]+ ){2}slash )*\.?[\w-]+(?:\.[\w-]+)*\.[A-Za-z]\w{0,7}(?![\w/])(?!\.\w)"
+_TAG = re.compile(rf"(?<![^\s(\"'])(?P<cue>(?:tag[,:]?|at[ -]mention|at sign|at)(?= )|@) ?(?P<the>the )?(?:file (?:called |named )?)?(?P<name>{_NAME})(?P<file> file\b)?", re.I)
+_MORE = re.compile(rf"(?P<link>,? and |, )(?P<name>{_NAME})", re.I)
+_BARE = re.compile(r"(?<![^\s(\"'])tag (?:the )?(?P<name>(?:docker|make|just|proc|gem|rake|vagrant|jenkins|container) ?file)\b(?! \w+ file\b)", re.I)
+_STEM = re.compile(r"(?<![^\s(\"'])tag the (?P<name>[\w-]+(?: [\w-]+){0,2}) file\b", re.I)
+# "The old tag index.ts" is one, and so is a "git tag". And whoever says "tag index.ts as done" means just that, unless something else is done with it: "compare tag index.ts with ..."
+_A_TAG = re.compile(r"\b(?:(?:an?|the|this|that|these|those|each|every|any|no|which|what|its?|my|your|our|their)(?: (?!in\b|at\b|to\b|with\b)[\w-]+)?|git|html|xml|docker|image|version|release|script|style|meta|price|name|dog|skin|to|of)$", re.I)
+_LABELS = re.compile(r"(?:^|[.!?:;,\n]|\b(?:please|and|then|you|just|also|so|now|we|i))$", re.I)
+_BEGINS = re.compile(r"(?:^|[.!?:\n])\s*$")  # after a comma it's mostly an ordinary one: "it stops twice, at main.py and at the end"
+_LEAD = r"(?:^|[.!?:;,\n]\s*|\b(?:please|then|and|to|now|also|just|let's|first|next|finally|so|okay|ok|(?:can|could|would|will|should) (?:you|we|i))\s+)"
+_TAKES = re.compile(rf"(?:\b(?:in|to|from|with|of|for|into|about|at)|{_LEAD}(?:open|read|fix|edit|update|refactor|review|explain|compare|rename|delete|remove|import|follow|debug|simplify|rewrite|revert|include))$", re.I)
+_WHERE = re.compile(r"[\s,]*(?:lines?|\d+|around|near|there(?:'s)?|we(?:'\w+)?|you(?:'\w+)?|it(?:'s)?|i(?:'\w+)?|he|she|they(?:'\w+)?|the|this|that|these|those|our|your|my|an?|nothing|something|somebody|everything)\b", re.I)  # "At main.py we call it twice"
+_ALSO = {"source": "src", "sources": "src", "documentation": "docs", "doc": "docs", "library": "lib"}  # how folders are said
+
+
+def _plain(s: str) -> str:
+    return re.sub(r"[\W_]+", "", s.lower())
+
+
+def _said(name: str) -> str:
+    """A file by its letters, and its ending: "User-Card.tsx" and "usercard.tsx" are said the same."""
+    stem, dot, end = name.rpartition(".")
+    return f"{_plain(stem)}.{end.lower()}" if dot and stem else _plain(name)
+
+
 @dataclass
 class Project:
     files: dict[str, dict[str, str]] = field(default_factory=dict)  # ending -> {letters of the stem: file name}
     folder: str = ""  # the top of the project
     names: dict[str, str] = field(default_factory=dict)  # letters of an identifier with several words -> the identifier
+    here: str = ""  # the folder that the agent is in, and what `paths` are counted from
+    paths: dict[str, list[str]] = field(default_factory=dict)  # how a file is said -> where such files are
+    tags: bool = False  # whoever gets the text knows what @index.ts is
     _heard: dict[str, tuple[Sounds, dict[str, str]]] = field(default_factory=dict, repr=False, compare=False)  # ending -> how the files sound
 
     def fix(self, said: str) -> str:
@@ -242,6 +278,62 @@ class Project:
             said = re.sub(rf"((?:[\w'-]+ ){{1,4}})({_CUE})\b", lambda m: self._before(m), said, flags=re.I)
             said = self._long(said)
         return said
+
+    def tag(self, said: str) -> str:
+        """"Look at tag index.ts" -> "Look at @src/index.ts", if there is exactly one file that this can be. Otherwise the words stay as they are."""
+        if not self.tags or not self.paths:
+            return said
+        out, done, last = [], 0, ("", -1)  # the cue of the tag before, and where it ended
+
+        def put(m: re.Match, start: int, end: int, path: str) -> None:
+            nonlocal done
+            out.extend((said[done:start], "@", path))
+            done = end
+        for m in sorted([*_TAG.finditer(said), *_BARE.finditer(said), *_STEM.finditer(said)], key=lambda m: m.start()):
+            if m.start() < done:
+                continue
+            cue, before, after = (m.groupdict().get("cue") or "tag").lower().rstrip(",:"), said[:m.start()].rstrip(), said[m.end():]
+            if cue == "tag" and (_A_TAG.search(before) or re.match(r" (?:as|with) ", after) and _LABELS.search(before)):
+                continue
+            if cue == "at" and not (_TAKES.search(before) or _BEGINS.search(said[:m.start()]) and not _WHERE.match(after)
+                                    or re.fullmatch(r",?\s+(?:and|or)\s+", said[last[1]:m.start()] if last[1] >= 0 else "") and last[0] != "tag"):
+                continue
+            path = self._stem(m["name"]) if m.re is _STEM else self._path(m["name"])
+            if not path:
+                continue
+            end = m.end() if m.re is not _TAG or not m["file"] or m["the"] else m.start("file")
+            put(m, m.start(), end, path)
+            while cue == "tag" and (more := _MORE.match(said, done)) and (path := self._path(more["name"])):  # "tag index.ts and main.ts"
+                put(more, more.start("name"), more.end(), path)
+            last = cue, done
+        return "".join(out) + said[done:]
+
+    def _path(self, name: str) -> str:
+        """Where the one file is that can be meant, or nothing. One that lies right here goes before others of that name, because that's all of its path."""
+        *folders, name = re.split(r"\s*/\s*| slash ", name.removeprefix("./"))
+        above, same, whole, ends = [_plain(f) for f in folders if f], [], [], []
+
+        def usual(way: list[str]) -> list[str]:
+            return [_ALSO.get(f, f) for f in way]
+        for path in self.paths.get(_said(name), ()):
+            there = [_plain(f) if f != ".." else f for f in path.split("/")[:-1]]
+            if there == above:
+                same.append(path)
+            elif usual(there) == usual(above):
+                whole.append(path)
+            elif not above or usual(there)[-len(above):] == usual(above):
+                ends.append(path)
+        return self._sure(same or whole or ends)
+
+    def _stem(self, name: str) -> str:
+        """The same for "the engine file"."""
+        low = _plain(name)
+        return self._sure([p for said, paths in self.paths.items() if said.rpartition(".")[0] == low for p in paths]) if low not in _LITTLE else ""
+
+    def _sure(self, found: list[str]) -> str:
+        """It has to be there still. A name with a space can't be told from the words after it."""
+        there = [p for p in found if os.path.isfile(os.path.join(self.here, p))] if len(found) < 20 else []
+        return there[0] if len(there) == 1 and not re.search(r"\s", there[0]) else ""
 
     def sounds(self, end: str) -> tuple[Sounds, dict[str, str]]:
         """How the files with this ending sound: there may be thousands, so that's worked out once."""
@@ -292,11 +384,26 @@ class Project:
         return "".join(out) + said[at:]
 
 
+def _from(way: str, path: str) -> str:
+    """A file, seen from a folder that lies `way` below the top."""
+    if way == ".":
+        return path
+    if path.startswith(way + "/"):
+        return path[len(way) + 1:]
+    return posixpath.relpath(path, way)
+
+
 @lru_cache(maxsize=8)
 def _read(folder: Path, _minute: int) -> Project:
     end, project = time.monotonic() + 0.8, Project()
-    files = _files(folder)
+    top, listed = _files(folder)
+    files = [Path(top, f) for f in listed[:6000]]
     project.folder = str(_top(folder) or folder)
+    project.here = str(folder)
+    if len(listed) <= MANY:
+        way = os.path.relpath(folder.resolve(), Path(top).resolve()).replace(os.sep, "/")  # from the top to here
+        for f in listed:
+            project.paths.setdefault(_said(f.rpartition("/")[2]), []).append(_from(way, f))
     counts: Counter = Counter(f.name for f in files)
     for f in sorted(files, key=lambda f: (counts[f.name], len(f.parts))):
         stem, dot, ending = f.name.rpartition(".")
