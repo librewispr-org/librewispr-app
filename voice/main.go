@@ -196,6 +196,9 @@ func (s *Settings) running() (known []string, own bool, port string) {
 }
 
 func (s *Settings) health() error {
+	if err := s.lower(); err != nil {
+		return err
+	}
 	_, _, port := s.running()
 	r, err := (&http.Client{Timeout: 4 * time.Second}).Get("http://127.0.0.1:" + port + "/health")
 	if err != nil {
@@ -215,6 +218,9 @@ func (s *Settings) link() error {
 		return errors.New("the server on this computer belongs to the administrator. Put sudo in front")
 	} else if err != nil {
 		return errors.New("there is no server here yet. Start it first")
+	}
+	if err := s.lower(); err != nil {
+		return err
 	}
 	door, err := openDoor(s.data)
 	if err != nil {
@@ -236,6 +242,11 @@ func howTo(d *Door, known []string, own bool, port string) string {
 		out += "\n  Or, for a device that uses Tailscale:\n\n  " + d.link(more, own) + "\n"
 	}
 	return out + "\n  The link contains the key to this server, so keep it to yourself.\n"
+}
+
+// webServer gives everybody little time from the first byte on. Whoever has the key gets more, see ServeHTTP.
+func webServer(app http.Handler) *http.Server {
+	return &http.Server{Handler: app, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16_000, ErrorLog: log.New(io.Discard, "", 0)} // what it writes can hold addresses
 }
 
 func (s *Settings) serve(version string) error {
@@ -276,9 +287,9 @@ func (s *Settings) serve(version string) error {
 	ctx, done := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer done()
 	joined := filepath.Join(s.data, "joined")
-	app := &Server{door: door, version: version, state: "looking", big: make(chan struct{}, 3), joined: func() { os.WriteFile(joined, nil, 0o600) }}
-	hall := newHall(l, door.cert)
-	web := &http.Server{Handler: app, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 16_000, ErrorLog: log.New(io.Discard, "", 0)} // what it writes can hold addresses
+	app := &Server{door: door, version: version, proxied: own, state: "looking", big: make(chan struct{}, 3), joined: func() { os.WriteFile(joined, nil, 0o600) }}
+	hall := newHall(l, door.cert, own)
+	web := webServer(app)
 	failed := make(chan error, 1)
 	go func() { failed <- web.Serve(hall) }()
 

@@ -48,37 +48,82 @@ func installed() bool {
 	return err == nil
 }
 
+// The rule for everything here: the data folder belongs to a user without rights, who can put links into it. So the administrator's rights are given up
+// before anything in it is opened.
+
+// owner says who the data folder belongs to. A link on the way there has to be the administrator's own.
+func (s *Settings) owner() (uid, gid int, err error) {
+	for at := s.data; at != filepath.Dir(at); at = filepath.Dir(at) {
+		about, err := os.Lstat(at)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return 0, 0, err
+		}
+		if about.Mode()&fs.ModeSymlink != 0 && about.Sys().(*syscall.Stat_t).Uid != 0 {
+			return 0, 0, fmt.Errorf("%s is a link that another user has made. Give the folder itself", at)
+		}
+	}
+	about, err := os.Stat(s.data)
+	if err != nil {
+		return 0, 0, err
+	}
+	who := about.Sys().(*syscall.Stat_t)
+	return int(who.Uid), int(who.Gid), nil
+}
+
 // settle prepares the data folder and gives up the administrator's rights where that is possible: whoever owns the folder is who this program goes on as.
 func (s *Settings) settle() error {
 	syscall.Umask(0o077)
+	if os.Geteuid() == 0 { // before the folder is made. Anybody else may have as many links as they like
+		if _, _, err := s.owner(); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
 	if err := os.MkdirAll(s.data, 0o700); err != nil {
 		return fmt.Errorf("can't make the folder for the models: %w", err)
 	}
-	if os.Geteuid() == 0 {
-		about, err := os.Stat(s.data)
-		if err != nil {
-			return err
-		}
-		owner := about.Sys().(*syscall.Stat_t)
-		uid, gid := int(owner.Uid), int(owner.Gid)
-		if uid == 0 && inContainer() {
-			uid, gid = container, container
-			if err := giveTo(s.data, uid, gid); err != nil {
-				return fmt.Errorf("can't take over %s: %w", s.data, err)
-			}
-		}
-		if uid != 0 {
-			if err := errors.Join(syscall.Setgroups(graphicsGroups()), syscall.Setgid(gid), syscall.Setuid(uid)); err != nil {
-				return fmt.Errorf("can't give up the administrator's rights: %w", err)
-			}
-			os.Setenv("HOME", s.data) // drivers keep what they have worked out there
-		}
+	if err := s.lower(); err != nil {
+		return err
 	}
 	try := filepath.Join(s.data, ".try")
 	if err := os.WriteFile(try, nil, 0o600); err != nil {
 		return fmt.Errorf("can't write to %s. It has to belong to the user that runs this, or to nobody but root", s.data)
 	}
 	return errors.Join(os.Remove(try), os.MkdirAll(filepath.Join(s.data, "engines"), 0o700))
+}
+
+// lower gives up the administrator's rights.
+func (s *Settings) lower() error {
+	if os.Geteuid() != 0 {
+		return nil
+	}
+	uid, gid, err := s.owner()
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if uid == 0 && inContainer() {
+		uid, gid = container, container
+		if err := giveTo(s.data, uid, gid); err != nil {
+			return fmt.Errorf("can't take over %s: %w", s.data, err)
+		}
+	}
+	if uid == 0 {
+		return nil // it's the administrator's own folder
+	}
+	os.Setenv("HOME", s.data) // drivers keep what they have worked out there
+	return become(uid, gid)
+}
+
+func become(uid, gid int) error {
+	if syscall.Setgroups(graphicsGroups()) != nil || syscall.Setgid(gid) != nil || syscall.Setuid(uid) != nil {
+		return fmt.Errorf("this can't go on as user %d, who owns the models. A container without any rights has to be started as that user: --user %d:%d", uid, uid, gid)
+	}
+	return nil
 }
 
 // graphicsGroups are the ones that may use the graphics card.
@@ -96,12 +141,25 @@ func graphicsGroups() (out []int) {
 	return out
 }
 
+// giveTo makes everything in a folder somebody's. It never leaves the folder, whatever is changed in it meanwhile.
 func giveTo(folder string, uid, gid int) error {
-	return filepath.WalkDir(folder, func(path string, _ fs.DirEntry, err error) error {
+	root, err := os.OpenRoot(folder)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return fs.WalkDir(root.FS(), ".", func(path string, _ fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		return os.Lchown(path, uid, gid)
+		about, err := root.Lstat(path)
+		if err != nil {
+			return err
+		}
+		if !about.IsDir() && about.Sys().(*syscall.Stat_t).Nlink > 1 {
+			return fmt.Errorf("%s is also somewhere else, under another name. Take it out of this folder", filepath.Join(folder, path))
+		}
+		return root.Lchown(path, uid, gid)
 	})
 }
 
@@ -217,7 +275,13 @@ func (s *Settings) install(version string) error {
 			groups = append(groups, about.Name)
 		}
 	}
-	if err := errors.Join(os.MkdirAll(s.data, 0o700), giveTo(s.data, uid, gid), os.WriteFile(unit, []byte(service(s.given, groups)), 0o644)); err != nil {
+	if installed() {
+		do("systemctl", "stop", "librewispr-voice")
+	}
+	if err := s.handOver(uid, gid); err != nil {
+		return err
+	}
+	if err := errors.Join(os.WriteFile(unit, []byte(service(s.given, groups)), 0o644), os.Chmod(unit, 0o644)); err != nil {
 		return err
 	}
 	for _, step := range [][]string{{"daemon-reload"}, {"enable", "librewispr-voice"}, {"restart", "librewispr-voice"}} {
@@ -234,32 +298,54 @@ func (s *Settings) install(version string) error {
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
-	fmt.Printf("LibreWispr voice server %s runs now, and starts with this computer. The first time it downloads its models. To watch it: journalctl -fu librewispr-voice\n\n", version)
-	if err := s.settle(); err != nil {
+	if err := s.settle(); err != nil { // the rest needs no rights
 		return err
 	}
+	fmt.Printf("LibreWispr voice server %s runs now, and starts with this computer. The first time it downloads its models. To watch it: journalctl -fu librewispr-voice\n\n", version)
 	return s.link()
 }
 
+// handOver makes the data folder the service's own. It is that already, or the administrator's, or it is left from a user that no longer exists.
+func (s *Settings) handOver(uid, gid int) error {
+	was, _, err := s.owner()
+	if errors.Is(err, os.ErrNotExist) {
+		err = os.Mkdir(s.data, 0o700)
+	}
+	if err != nil || was == uid {
+		return err
+	}
+	if who, err := user.LookupId(strconv.Itoa(was)); was != 0 && err == nil {
+		return fmt.Errorf("%s belongs to %s. Move it away, or give it to root", s.data, who.Username)
+	}
+	return errors.Join(giveTo(s.data, uid, gid), os.Chmod(s.data, 0o700))
+}
+
+// copyProgram puts the program that is running, and not whatever has its name by now, into its place.
 func copyProgram() error {
 	me, err := os.Executable()
-	if err != nil {
+	if err == nil {
+		me, err = filepath.EvalSymlinks(me)
+	}
+	if err != nil || me == program {
 		return err
 	}
-	if me, err = filepath.EvalSymlinks(me); err != nil || me == program {
-		return err
-	}
-	in, err := os.Open(me)
+	in, err := os.Open("/proc/self/exe")
 	if err != nil {
 		return err
 	}
 	defer in.Close()
-	out, err := os.OpenFile(program+".new", os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+	out, err := os.CreateTemp(filepath.Dir(program), ".librewispr-voice-*")
 	if err != nil {
 		return err
 	}
 	_, err = io.Copy(out, in)
-	return errors.Join(err, out.Chmod(0o755), out.Close(), os.Rename(program+".new", program))
+	if err = errors.Join(err, out.Chmod(0o755), out.Close()); err == nil {
+		err = os.Rename(out.Name(), program)
+	}
+	if err != nil {
+		os.Remove(out.Name())
+	}
+	return err
 }
 
 func uninstall() error {

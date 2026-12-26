@@ -113,16 +113,22 @@ func (s *Settings) install() error {
 	if _, err := os.Stat(unit); err == nil {
 		do("systemctl", "stop", "librewispr-server")
 	}
-	if err := s.takeAlong(); err != nil {
+	if err := s.handOver(uid, gid); err != nil {
 		return err
 	}
-	if err := errors.Join(os.MkdirAll(s.data, 0o700), giveTo(s.data, uid, gid), os.WriteFile(unit, []byte(service(s.given)), 0o644)); err != nil {
+	if err := s.takeAlong(uid, gid); err != nil {
+		return err
+	}
+	if err := errors.Join(os.WriteFile(unit, []byte(service(s.given)), 0o644), os.Chmod(unit, 0o644)); err != nil {
 		return err
 	}
 	for _, step := range [][]string{{"daemon-reload"}, {"enable", "librewispr-server"}, {"restart", "librewispr-server"}} {
 		if err := do("systemctl", step...); err != nil {
 			return err
 		}
+	}
+	if err := s.settle(); err != nil { // the rest needs no rights
+		return err
 	}
 	for i := 0; s.health() != nil; i++ {
 		if i == 40 {
@@ -134,9 +140,6 @@ func (s *Settings) install() error {
 	fmt.Printf("LibreWispr server %s runs now, and starts with this computer.\n\n  Data      %s\n%s  Its log   journalctl -u librewispr-server\n", version, s.data, at.text())
 	if s.domain != "" {
 		fmt.Println("\n" + s.whenCertified())
-	}
-	if err := s.settle(); err != nil {
-		return err
 	}
 	store, err := openStore(s.data)
 	if err != nil {
@@ -165,31 +168,53 @@ func (s *Settings) whenCertified() string {
 	return "There is no certificate for " + s.domain + " yet. This says why: journalctl -u librewispr-server"
 }
 
+// copyProgram puts the program that is running, and not whatever has its name by now, into its place.
 func copyProgram() error {
 	me, err := os.Executable()
-	if err != nil {
+	if err == nil {
+		me, err = filepath.EvalSymlinks(me)
+	}
+	if err != nil || me == program {
 		return err
 	}
-	if me, err = filepath.EvalSymlinks(me); err != nil || me == program {
-		return err
-	}
-	in, err := os.Open(me)
+	in, err := os.Open("/proc/self/exe")
 	if err != nil {
 		return err
 	}
 	defer in.Close()
-	out, err := os.OpenFile(program+".new", os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+	out, err := os.CreateTemp(filepath.Dir(program), ".librewispr-server-*")
 	if err != nil {
 		return err
 	}
 	_, err = io.Copy(out, in)
-	return errors.Join(err, out.Chmod(0o755), out.Close(), os.Rename(program+".new", program))
+	if err = errors.Join(err, out.Chmod(0o755), out.Close()); err == nil {
+		err = os.Rename(out.Name(), program)
+	}
+	if err != nil {
+		os.Remove(out.Name())
+	}
+	return err
 }
 
-// takeAlong: somebody tried the server as themselves first, and now makes it a service. Their account comes along.
-func (s *Settings) takeAlong() error {
+// handOver makes the data folder the service's own. It is that already, or the administrator's, or it is left from a user that no longer exists.
+func (s *Settings) handOver(uid, gid int) error {
+	was, _, err := s.owner()
+	if errors.Is(err, os.ErrNotExist) {
+		err = os.Mkdir(s.data, 0o700)
+	}
+	if err != nil || was == uid {
+		return err
+	}
+	if who, err := user.LookupId(strconv.Itoa(was)); was != 0 && err == nil {
+		return fmt.Errorf("%s belongs to %s. Move it away, or give it to root", s.data, who.Username)
+	}
+	return errors.Join(giveTo(s.data, uid, gid), os.Chmod(s.data, 0o700))
+}
+
+// takeAlong: somebody tried the server as themselves first, and now makes it a service. Their account comes along. One program reads it as them, and another one writes it as the service.
+func (s *Settings) takeAlong(uid, gid int) error {
 	name := os.Getenv("SUDO_USER")
-	if _, err := os.Stat(filepath.Join(s.data, "sync.db")); err == nil || name == "" || name == "root" {
+	if _, err := os.Lstat(filepath.Join(s.data, "sync.db")); err == nil || name == "" || name == "root" {
 		return nil
 	}
 	who, err := user.Lookup(name)
@@ -200,27 +225,32 @@ func (s *Settings) takeAlong() error {
 	if _, err := os.Stat(filepath.Join(folder, "sync.db")); err != nil {
 		return nil
 	}
-	lock, err := onlyOne(folder)
+	fromUID, _ := strconv.Atoi(who.Uid)
+	fromGID, _ := strconv.Atoi(who.Gid)
+	if list, err := self(fromUID, fromGID, folder, "accounts").Output(); err != nil {
+		return fmt.Errorf("what you tried before can't be read. To begin anew, move %s away", folder)
+	} else if string(list) == "0 accounts\n" {
+		return nil
+	}
+	give, take := self(fromUID, fromGID, folder, "backup", "-"), self(uid, gid, s.data, "restore", "-")
+	give.Env = append(give.Env, "LIBREWISPR_ONLY_STOPPED=1")
+	said := &strings.Builder{}
+	give.Stderr, take.Stderr = said, nil
+	between, err := give.StdoutPipe()
 	if err != nil {
 		return err
 	}
-	if lock == nil {
-		return errors.New("the server that you started before is still running. Stop it first (Ctrl + C)")
-	}
-	defer lock.Close()
-	old, err := openStore(folder)
-	if err != nil {
+	take.Stdin = between
+	if err := errors.Join(take.Start(), give.Start()); err != nil {
 		return err
 	}
-	defer old.close()
-	if rows, err := old.accounts(); err != nil || len(rows) == 0 {
-		return err
+	between.Close() // it's theirs now, and if one of them ends, the other one notices
+	taken, given := take.Wait(), give.Wait()
+	if given != nil {
+		return errors.New(strings.TrimSpace(said.String()))
 	}
-	if err := os.MkdirAll(s.data, 0o700); err != nil {
-		return err
-	}
-	if err := old.backup(filepath.Join(s.data, "sync.db")); err != nil {
-		return err
+	if taken != nil {
+		return fmt.Errorf("the account from %s can't be taken along: %w", folder, taken)
 	}
 	fmt.Printf("The account from %s comes along. That folder isn't needed any more.\n\n", folder)
 	return nil

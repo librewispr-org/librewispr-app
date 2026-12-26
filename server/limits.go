@@ -13,11 +13,11 @@ import (
 	"time"
 )
 
-// Share: so many requests a minute for each caller, with some room for bursts. Callers are kept in memory only, and only for a few minutes.
+// Share: so many requests a minute for each caller, with some room for bursts. Callers are kept in memory only, and only until they have their full share again.
 type Share struct {
-	mu   sync.Mutex
-	most float64
-	left map[string]*bucket
+	mu           sync.Mutex
+	most, minute float64
+	left         map[string]*bucket
 }
 
 type bucket struct {
@@ -25,18 +25,38 @@ type bucket struct {
 	at   time.Time
 }
 
-func newShare(aMinute int) *Share { return &Share{most: float64(aMinute), left: map[string]*bucket{}} }
+func newShare(most, aMinute float64) *Share {
+	return &Share{most: most, minute: aMinute, left: map[string]*bucket{}}
+}
 
 func (s *Share) take(who string) error {
 	if s == nil { // no limits, for tests
 		return nil
 	}
-	now := time.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if b := s.of(who); b.left >= 1 {
+		b.left--
+		return nil
+	}
+	return refuse(429, "slow down")
+}
+
+// give: somebody may do it more often than usual, because of what they did.
+func (s *Share) give(who string, n float64) {
+	if s != nil {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		b := s.of(who)
+		b.left = min(s.most, b.left+n)
+	}
+}
+
+func (s *Share) of(who string) *bucket {
+	now := time.Now()
 	if len(s.left) > 10_000 {
 		for k, b := range s.left {
-			if now.Sub(b.at).Minutes()*s.most >= s.most { // full again, so there is nothing to remember
+			if b.left+now.Sub(b.at).Minutes()*s.minute >= s.most {
 				delete(s.left, k)
 			}
 		}
@@ -46,16 +66,11 @@ func (s *Share) take(who string) error {
 		b = &bucket{s.most, now}
 		s.left[who] = b
 	}
-	b.left = min(s.most, b.left+now.Sub(b.at).Minutes()*s.most)
-	b.at = now
-	if b.left < 1 {
-		return refuse(429, "slow down")
-	}
-	b.left--
-	return nil
+	b.left, b.at = min(s.most, b.left+now.Sub(b.at).Minutes()*s.minute), now
+	return b
 }
 
-// Crowd lets each account have only so many requests under way, because every answer takes room until it has been fetched.
+// Crowd: so many requests at once for each caller, each device and each account.
 type Crowd struct {
 	mu sync.Mutex
 	in map[string]int
@@ -77,6 +92,63 @@ func (c *Crowd) leave(who string) {
 	if c.in[who]--; c.in[who] <= 0 {
 		delete(c.in, who)
 	}
+}
+
+// Budget is the memory that all large requests and answers together may take. A device gets a part of its account's, and an account a part of the whole, so that
+// a stolen laptop can't keep the others from removing it, and nobody can keep other people out.
+type Budget struct {
+	mu      sync.Mutex
+	free    int64
+	of      map[string]int64
+	changed chan struct{}
+}
+
+const (
+	budgetAll     = 230 << 20
+	budgetAccount = 150 << 20
+	budgetDevice  = 110 << 20
+	budgetWait    = 10 * time.Second
+)
+
+// take waits for a while if there isn't enough. The answer to give is `busy` if there still isn't.
+func (b *Budget) take(account, device string, n int64) error {
+	n = min(n, budgetDevice)
+	over := time.After(budgetWait)
+	for {
+		b.mu.Lock()
+		if b.free >= n && b.of[account]+n <= budgetAccount && b.of[device]+n <= budgetDevice {
+			b.free -= n
+			b.of[account] += n
+			b.of[device] += n
+			b.mu.Unlock()
+			return nil
+		}
+		changed := b.changed
+		b.mu.Unlock()
+		select {
+		case <-changed:
+		case <-over:
+			return refuse(503, "busy")
+		}
+	}
+}
+
+func (b *Budget) give(account, device string, n int64) {
+	n = min(n, budgetDevice)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.free += n
+	for _, who := range []string{account, device} {
+		if b.of[who] -= n; b.of[who] <= 0 {
+			delete(b.of, who)
+		}
+	}
+	close(b.changed)
+	b.changed = make(chan struct{})
+}
+
+func newBudget() *Budget {
+	return &Budget{free: budgetAll, of: map[string]int64{}, changed: make(chan struct{})}
 }
 
 // Rooms are forgotten after ten minutes. A restart forgets them all.
@@ -252,17 +324,31 @@ func caller(addr string) string {
 	return ip.String()
 }
 
-// Door lets in only so many connections at once, in all and from each address, so that nobody can hold them all.
+// inside: is that an address inside of a house, a computer or a private network? A proxy in front of this server has one.
+func inside(addr string) bool {
+	ip, err := netip.ParseAddrPort(addr)
+	if err != nil {
+		return false
+	}
+	a := ip.Addr().Unmap()
+	return a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast() || tailscale.Contains(a)
+}
+
+var tailscale = netip.MustParsePrefix("100.64.0.0/10")
+
+// Door lets in only so many connections at once, in all and from each address, so that nobody can hold them all. A proxy may hold as many as it likes: whom
+// it speaks for is only known when a request has come, and then ServeHTTP counts.
 type Door struct {
 	net.Listener
 	mu        sync.Mutex
 	in        int
 	from      map[string]int
 	most, own int
+	proxied   bool
 }
 
-func newDoor(l net.Listener, most, own int) *Door {
-	return &Door{Listener: l, from: map[string]int{}, most: most, own: own}
+func newDoor(l net.Listener, most, own int, proxied bool) *Door {
+	return &Door{Listener: l, from: map[string]int{}, most: most, own: own, proxied: proxied}
 }
 
 func (d *Door) Accept() (net.Conn, error) {
@@ -273,7 +359,7 @@ func (d *Door) Accept() (net.Conn, error) {
 		}
 		who := caller(c.RemoteAddr().String())
 		d.mu.Lock()
-		if d.in >= d.most || d.own > 0 && d.from[who] >= d.own {
+		if d.in >= d.most || d.from[who] >= d.own && !(d.proxied && inside(c.RemoteAddr().String())) {
 			d.mu.Unlock()
 			c.Close()
 			continue
