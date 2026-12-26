@@ -12,7 +12,9 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -21,17 +23,19 @@ const rate = 16000 // samples a second, as the speech models want them
 var (
 	errSound = errors.New("this isn't a recording that can be read")
 	errLong  = errors.New("the engine can't read it in one piece")
+	errHours = errors.New("this recording is too long")
+	errFull  = errors.New("no memory is left for another recording")
 )
 
 // decode reads a recording: WAV by itself, and nearly everything else with ffmpeg if that is there. It gives nil for one that only the engine can read.
 func decode(ctx context.Context, raw []byte) ([]int16, error) {
 	if len(raw) > 12 && string(raw[:4]) == "RIFF" && string(raw[8:12]) == "WAVE" {
-		if pcm, err := wav(raw); err == nil {
-			return pcm, nil
+		if pcm, err := wav(raw); !errors.Is(err, errSound) {
+			return pcm, err
 		}
 	}
 	if tool, err := exec.LookPath("ffmpeg"); err == nil {
-		return convert(ctx, tool, raw)
+		return convert(ctx, tool, raw, reads(tool))
 	}
 	if bytes.HasPrefix(raw, []byte("ID3")) || bytes.HasPrefix(raw, []byte("fLaC")) || len(raw) > 2 && raw[0] == 0xff && raw[1]&0xe0 == 0xe0 {
 		return nil, nil
@@ -84,55 +88,111 @@ func samples(body []byte, kind, channels, bits, hz int) ([]int16, error) {
 		return nil, errSound
 	}
 	wide := bits / 8
-	x := make([]float64, len(body)/wide/channels)
-	for i := range x {
-		for c := range channels {
-			x[i] += one(body[(i*channels+c)*wide:]) / float64(channels)
-		}
-	}
+	n := len(body) / wide / channels
+	long := n
 	if hz != rate {
-		x = resample(x, hz)
+		long = int(float64(n) / (float64(hz) / rate))
 	}
-	out := make([]int16, len(x))
-	for i, v := range x {
-		if v == v { // not "not a number"
-			out[i] = int16(math.Round(max(-32768, min(32767, v))))
+	out, err := space(long)
+	if err != nil {
+		return nil, err
+	}
+	out = out[:long]
+	x := func(i int) (v float64) { // the sound stays as it was sent, because unpacked it would take many times as much
+		for c := range channels {
+			v += one(body[(i*channels+c)*wide:]) / float64(channels)
 		}
+		return v
+	}
+	if hz == rate {
+		for i := range out {
+			out[i] = whole(x(i))
+		}
+	} else {
+		resample(out, x, n, hz)
 	}
 	return out, nil
 }
 
-// resample brings sound to 16,000 samples a second, without letting what is too high for that fold back into it.
-func resample(x []float64, hz int) []float64 {
+// space is an empty recording with room for this many samples, if there is so much memory. "stock.give" has to follow, with its capacity.
+func space(samples int) ([]int16, error) {
+	if samples > longest {
+		return nil, errHours
+	}
+	if !stock.take(samples * aSample) {
+		return nil, errFull
+	}
+	return make([]int16, 0, samples), nil
+}
+
+func whole(v float64) int16 {
+	if v != v { // "not a number"
+		return 0
+	}
+	return int16(math.Round(max(-32768, min(32767, v))))
+}
+
+// resample brings n samples to 16,000 a second, without letting what is too high for that fold back into it.
+func resample(out []int16, x func(int) float64, n, hz int) {
 	step := float64(hz) / rate
 	width := max(1, step) // of the filter, in samples of the input
 	const lobes = 16
 	reach := lobes * width
-	out := make([]float64, int(float64(len(x))/step))
+	near, first := make([]float64, 0, 2*int(reach)+3), 0 // the samples around this place
 	for i := range out {
 		at := float64(i) * step
+		from, to := max(0, int(math.Ceil(at-reach))), min(n-1, int(at+reach))
+		if skip := min(from-first, len(near)); skip > 0 {
+			near = near[:copy(near, near[skip:])]
+		}
+		first = from
+		for len(near) < to-from+1 {
+			near = append(near, x(from+len(near)))
+		}
 		sum, all := 0.0, 0.0
-		for j := max(0, int(math.Ceil(at-reach))); j <= min(len(x)-1, int(at+reach)); j++ {
+		for j := from; j <= to; j++ {
 			d := (float64(j) - at) / width
 			w := 0.5 + 0.5*math.Cos(math.Pi*d/lobes)
 			if d != 0 {
 				w *= math.Sin(math.Pi*d) / (math.Pi * d)
 			}
-			sum += w * x[j]
+			sum += w * near[j-from]
 			all += w
 		}
 		if all > 0 {
-			out[i] = sum / all
+			out[i] = whole(sum / all)
 		}
 	}
-	return out
 }
 
-// A playlist can call itself talk.mp3 and have ffmpeg open other files or addresses. So only formats that hold their own sound are read.
+// A playlist can call itself talk.mp3 and have ffmpeg open other files or addresses. So only formats that hold their own sound are read, and nothing can be opened by a name.
 const formats = "wav,w64,mp3,mov,mp4,m4a,3gp,aac,flac,ogg,matroska,webm,asf,aiff,avi,caf,amr,au,mpeg,mpegts,flv,wv,ape,tta,ac3,eac3,dts,rm,gsm,voc"
 
+// reads is how ffmpeg gets the recording. A pipe wouldn't do: the files of iPhones say at their end how to read them. Since 6.1, ffmpeg can be told to read what is
+// already open, and may then open nothing else at all. Before that, it has to be allowed files. Of these formats only QuickTime can name another one, and that is
+// off unless somebody asks for it (enable_drefs).
+func reads(tool string) []string {
+	if canRead(tool) {
+		return []string{"-protocol_whitelist", "fd", "-format_whitelist", formats, "-fd", "3", "-i", "fd:"}
+	}
+	return []string{"-protocol_whitelist", "file", "-format_whitelist", formats, "-i", "/proc/self/fd/3"}
+}
+
+var known sync.Map
+
+func canRead(tool string) bool {
+	if v, ok := known.Load(tool); ok {
+		return v.(bool)
+	}
+	said, _ := exec.Command(tool, "-hide_banner", "-protocols").Output()
+	in, _, _ := strings.Cut(string(said), "Output:")
+	can := slices.Contains(strings.Fields(in), "fd")
+	known.Store(tool, can)
+	return can
+}
+
 // convert lets ffmpeg read it from memory: the file has no name, and is never on a disk.
-func convert(ctx context.Context, tool string, raw []byte) ([]int16, error) {
+func convert(ctx context.Context, tool string, raw []byte, reads []string) ([]int16, error) {
 	f, err := os.CreateTemp("/dev/shm", "librewispr-")
 	if err != nil {
 		return nil, err
@@ -144,32 +204,58 @@ func convert(ctx context.Context, tool string, raw []byte) ([]int16, error) {
 	if _, err := f.Write(raw); err != nil {
 		return nil, err
 	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
 	ctx, stop := context.WithTimeout(ctx, 10*time.Minute)
 	defer stop()
-	c := exec.CommandContext(ctx, tool, "-nostdin", "-v", "error", "-protocol_whitelist", "file", "-format_whitelist", formats, "-i", "/proc/self/fd/3", "-vn", "-sn", "-dn", "-f", "s16le", "-ac", "1", "-ar", fmt.Sprint(rate), "-")
+	c := exec.CommandContext(ctx, tool, slices.Concat([]string{"-nostdin", "-v", "error"}, reads, []string{"-vn", "-sn", "-dn", "-f", "s16le", "-ac", "1", "-ar", fmt.Sprint(rate), "-"})...)
 	c.ExtraFiles = []*os.File{f}
-	var out bytes.Buffer
-	c.Stdout = &limited{&out, 12 * 3600 * rate * 2}
-	if err := c.Run(); err != nil || out.Len() < 2 {
+	out := &growing{}
+	c.Stdout = out
+	err = c.Run()
+	if out.fault != nil || err != nil || len(out.pcm) == 0 {
+		stock.give(cap(out.pcm) * aSample)
+		if out.fault != nil {
+			return nil, out.fault
+		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
 		return nil, errSound
 	}
-	pcm := make([]int16, out.Len()/2)
-	return pcm, binary.Read(&out, binary.LittleEndian, pcm)
+	return out.pcm, nil
 }
 
-type limited struct {
-	to   io.Writer
-	left int
+// growing takes the samples as they come, for as long as there is memory.
+type growing struct {
+	pcm   []int16
+	odd   []byte // half a sample
+	fault error
 }
 
-func (l *limited) Write(p []byte) (int, error) {
-	if l.left -= len(p); l.left < 0 {
-		return 0, errors.New("too long")
+func (g *growing) Write(p []byte) (int, error) {
+	n := len(p)
+	if len(g.odd) > 0 {
+		p, g.odd = append(g.odd, p...), nil
 	}
-	return l.to.Write(p)
+	if want := len(g.pcm) + len(p)/2; want > cap(g.pcm) {
+		more, err := space(min(max(want, 2*cap(g.pcm), 60*rate), max(want, longest)))
+		if err != nil {
+			g.fault = err
+			return 0, err
+		}
+		more = append(more, g.pcm...)
+		stock.give(cap(g.pcm) * aSample)
+		g.pcm = more
+	}
+	for ; len(p) > 1; p = p[2:] {
+		g.pcm = append(g.pcm, int16(binary.LittleEndian.Uint16(p)))
+	}
+	if len(p) == 1 {
+		g.odd = []byte{p[0]}
+	}
+	return n, nil
 }
 
 // cut: speech models hear half a minute at a time. Pieces of at most 27 seconds, cut at the quietest tenth of a second after the fifteenth.

@@ -72,14 +72,16 @@ func kept(path string, first func() ([]byte, error)) ([]byte, error) {
 	return got, os.WriteFile(path, got, 0o600)
 }
 
+// newCertificate makes one for this server alone: it can't sign others. LibreWispr knows it by its fingerprint, so a new one means that every device has to be connected
+// again. That is why it lasts for ten years.
 func newCertificate() ([]byte, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, err
 	}
 	number, _ := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 120))
-	about := &x509.Certificate{SerialNumber: number, Subject: pkix.Name{CommonName: "LibreWispr voice server"}, NotBefore: time.Now().Add(-48 * time.Hour), NotAfter: time.Now().AddDate(30, 0, 0),
-		KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, BasicConstraintsValid: true, IsCA: true, DNSNames: []string{"librewispr-voice"}}
+	about := &x509.Certificate{SerialNumber: number, Subject: pkix.Name{CommonName: "LibreWispr voice server"}, NotBefore: time.Now().Add(-48 * time.Hour), NotAfter: time.Now().AddDate(10, 0, 0),
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, BasicConstraintsValid: true, DNSNames: []string{"librewispr-voice"}}
 	cert, err := x509.CreateCertificate(rand.Reader, about, about, &key.PublicKey, key)
 	if err != nil {
 		return nil, err
@@ -103,15 +105,16 @@ func (d *Door) link(address string, own bool) string {
 // A Hall takes encrypted and plain connections on one port. LibreWispr comes encrypted. Many other programs can't be told to trust a certificate, so they may come without.
 type Hall struct {
 	net.Listener
-	config *tls.Config
-	in     chan net.Conn
-	shut   chan struct{}
-	once   sync.Once
-	places chan struct{}
+	config  *tls.Config
+	in      chan net.Conn
+	shut    chan struct{}
+	once    sync.Once
+	lines   Crowd
+	proxied bool
 }
 
-func newHall(l net.Listener, cert tls.Certificate) *Hall {
-	h := &Hall{Listener: l, config: &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"}}, in: make(chan net.Conn), shut: make(chan struct{}), places: make(chan struct{}, 200)}
+func newHall(l net.Listener, cert tls.Certificate, proxied bool) *Hall {
+	h := &Hall{proxied: proxied, Listener: l, config: &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"}}, in: make(chan net.Conn), shut: make(chan struct{})}
 	go h.meet()
 	return h
 }
@@ -123,14 +126,21 @@ func (h *Hall) meet() {
 			h.Close()
 			return
 		}
-		select {
-		case h.places <- struct{}{}:
-		default: // full
+		from, each := "from "+caller(c.RemoteAddr().String()), linesEach
+		if h.proxied && inside(c.RemoteAddr().String()) {
+			each = linesAtOnce // whom a proxy speaks for is only known when a request has come
+		}
+		if !h.lines.enter("all", linesAtOnce) {
+			c.Close()
+			continue
+		}
+		if !h.lines.enter(from, each) {
+			h.lines.leave("all")
 			c.Close()
 			continue
 		}
 		go func() {
-			v := &visitor{Conn: c, leave: func() { <-h.places }}
+			v := &visitor{Conn: c, leave: func() { h.lines.leave("all"); h.lines.leave(from) }}
 			c.SetReadDeadline(time.Now().Add(10 * time.Second))
 			r := bufio.NewReaderSize(c, 4096)
 			first, err := r.Peek(1)
@@ -199,11 +209,13 @@ func (s *Settings) addresses() (known []string, own bool) {
 		main = netip.MustParseAddrPort(c.LocalAddr().String()).Addr().String()
 		c.Close()
 	}
-	tailscale, tail := netip.MustParsePrefix("100.64.0.0/10"), ""
+	tail := ""
 	all, _ := net.InterfaceAddrs()
 	for _, i := range all {
 		if p, err := netip.ParsePrefix(i.String()); err == nil && tailscale.Contains(p.Addr()) {
 			tail = p.Addr().String()
+		} else if err == nil && main == "" && p.Addr().Is4() && p.Addr().IsPrivate() { // a network that leads nowhere
+			main = p.Addr().String()
 		}
 	}
 	for _, ip := range []string{main, tail} {

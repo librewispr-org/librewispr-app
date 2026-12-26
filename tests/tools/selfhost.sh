@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Follows docs/self-hosting.md and the pages next to it, in containers on this computer. It runs the commands as they are in the guide, taken out of it, with two real devices.
-# selfhost.sh FOLDER [PART…]   Works in a new folder inside FOLDER. Parts: docker domain compose proxies file service root arm. Without one, all of them, at the same time.
+# selfhost.sh FOLDER [PART…]   Works in a new folder inside FOLDER. Parts: docker domain compose proxies file service root voice arm. Without one, all of them, at the same time.
 # Needs Docker, curl and openssl. What it makes is called lwhost-… and goes away at the end. It uses the ports 28010 to 28079 on this computer only.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/../.." && pwd)
@@ -10,7 +10,7 @@ system_image() {  # a Debian that starts like a computer
 if [ "${2:-}" = "" ]; then
   mkdir -p "$1"; logs=$(mktemp -d "$(cd "$1" && pwd)/selfhost-XXXXXX"); failed=0; declare -A at
   docker build -q -t lwhost-image --build-arg VERSION=1.2.3 "$here/server" > /dev/null; system_image
-  for p in docker domain compose proxies file service root arm; do "$0" "$logs" $p > "$logs/$p.log" 2>&1 & at[$p]=$!; done
+  for p in docker domain compose proxies file service root voice arm; do "$0" "$logs" $p > "$logs/$p.log" 2>&1 & at[$p]=$!; done
   for p in "${!at[@]}"; do if wait "${at[$p]}"; then echo "ok      $p"; else echo "FAILED  $p"; tail -40 "$logs/$p.log"; failed=1; fi; done
   docker image rm lwhost-image lwhost-systemd > /dev/null 2>&1 || true
   exit $failed
@@ -57,6 +57,10 @@ computer() {  # one that isn't in the internet, with the server's file in sam's 
   local id; id=$(docker create lwhost-image); docker cp -q "$id:/usr/local/bin/librewispr-server" got; docker rm "$id" > /dev/null; chmod 755 got; docker cp -q got $box:/home/sam/librewispr-server
 }
 sam() { docker exec -u sam -w /home/sam $box bash -euo pipefail -c "$1"; }
+
+root() { docker exec -w /root $box bash -c "$1"; }
+evil() { docker exec -u "$1" $box bash -c "$2"; }
+state() { root 'find / -xdev \( -path /proc -o -path /sys -o -path /run -o -path /tmp -o -path /var/lib/librewispr-server -o -path /var/lib/librewispr-voice -o -path /home/sam -o -path /var/log -o -path /var/lib/systemd -o -path /root/mine \) -prune -o -printf "%p %i %U:%G %m %s %C@ %l\n" | grep -v -e "^/usr/local/bin/librewispr-" -e "^/home/sam" -e "^/usr/local/bin [0-9]" -e "^/etc/systemd/system" -e "^/root [0-9]" -e "^/etc/.pwd.lock" -e "^/var/lib [0-9]" -e "^/ " | sort'; }
 
 case $part in
 docker)
@@ -208,9 +212,6 @@ service)
 
 root)  # whoever has the service's user, or sam's, puts links where the administrator's commands will write. Nothing outside may change
   computer
-  root() { docker exec -w /root $box bash -c "$1"; }
-  evil() { docker exec -u "$1" $box bash -c "$2"; }
-  state() { root 'find / -xdev \( -path /proc -o -path /sys -o -path /run -o -path /tmp -o -path /var/lib/librewispr-server -o -path /home/sam -o -path /var/log -o -path /var/lib/systemd -o -path /root/mine \) -prune -o -printf "%p %i %U:%G %m %s %C@ %l\n" | grep -v -e "^/usr/local/bin/librewispr-server " -e "^/usr/local/bin [0-9]" -e "^/etc/systemd/system" -e "^/root [0-9]" -e "^/etc/.pwd.lock" -e "^/var/lib [0-9]" -e "^/ " | sort'; }
   S=/var/lib/librewispr-server
   root 'cp /home/sam/librewispr-server . && ./librewispr-server install > /dev/null && echo precious > /etc/important && mkdir /etc/drop /root/mine'
   root 'librewispr-server backup mine/good.db'
@@ -243,6 +244,34 @@ root)  # whoever has the service's user, or sam's, puts links where the administ
   sam 'sudo ./librewispr-server install || true'; sam 'sudo rm -r ~/.local/share/librewispr-server; sudo ./librewispr-server install > /dev/null; sudo librewispr-server accounts'
   state > after.txt; diff before.txt after.txt
   [ "$(root 'cat /etc/important; ls /etc/drop | wc -l' | tr '\n' ' ')" = "precious 0 " ];;
+
+voice)  # the same with the voice server, which may download nothing here
+  docker build -q -t lwhost-voice "$here/voice" > /dev/null
+  computer
+  id=$(docker create lwhost-voice); docker cp -q "$id:/usr/local/bin/librewispr-voice" gotvoice; docker rm "$id" > /dev/null; docker image rm lwhost-voice > /dev/null
+  chmod 755 gotvoice; docker cp -q gotvoice $box:/home/sam/librewispr-voice
+  S=/var/lib/librewispr-voice
+  say "As a service"
+  root 'cp /home/sam/librewispr-voice . && ./librewispr-voice install --mirror http://127.0.0.1:1' | tee said.txt; grep -q "runs now" said.txt; grep -q "sotto:models?server=https%3A%2F%2F172" said.txt
+  root 'mkdir /etc/drop && echo precious > /etc/important; librewispr-voice link; librewispr-voice health; ls -la /var/lib/librewispr-voice; ps -o user:20=,args= -C librewispr-voice'
+  [ "$(root "find $S -not -user librewispr-voice | wc -l")" = 0 ]
+  say "Every command, with links in the data folder"
+  state > before.txt
+  for links in .try "lock address joined" "key certificate.pem engines models"; do
+    echo "--- $links"
+    for command in link health install link; do
+      evil librewispr-voice "cd $S; for f in $links; do rm -rf \$f; ln -sfn /etc/drop/\$f \$f; done; [ ! -L .try ] || ln -sfn /etc/important .try"
+      root "librewispr-voice $command > /tmp/out 2>&1; echo \"\$?  librewispr-voice $command: \$(tr -cd '[:print:]' < /tmp/out | head -c 90)\""
+      root 'systemctl reset-failed librewispr-voice; systemctl start librewispr-voice' 2> /dev/null || true
+    done
+    state > after.txt; diff before.txt after.txt || { echo "something outside has changed"; exit 1; }
+    evil librewispr-voice "cd $S; find . -type l -delete"; root "systemctl restart librewispr-voice"; sleep 1
+  done
+  say "A key that is a link to a secret"
+  evil librewispr-voice "cd $S; ln -sf /etc/shadow key"; root 'librewispr-voice link > /tmp/out 2>&1; cat /tmp/out; ! grep -q root: /tmp/out'
+  evil librewispr-voice "cd $S; rm key"; root 'systemctl restart librewispr-voice; sleep 1; librewispr-voice link' | grep "sotto:models"
+  state > after.txt; diff before.txt after.txt
+  root 'librewispr-voice uninstall';;
 
 arm)
   docker build -q --platform linux/arm64 --target file -o . "$here/server" > /dev/null; mv librewispr-server linux-arm64
