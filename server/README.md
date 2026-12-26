@@ -1,19 +1,30 @@
-# LibreWispr sync server
+# LibreWispr server
 
 Keeps [LibreWispr](https://github.com/librewispr-org/librewispr-app) the same on all of a person's devices, without being able to read any of it. The devices seal everything before they send it. The server stores sealed envelopes, public keys and counters, and nothing else.
 
-**[How to run it](../docs/self-hosting.md)** · [How the protocol works](../docs/sync-protocol.md) · New, and not independently audited yet
+**[How to run it](../docs/self-hosting.md)** · [How the protocol works](../docs/sync-protocol.md) · New, and not audited by anybody outside the project
 
 | File | |
 | --- | --- |
-| `sotto_server/api.py` | What the server answers |
-| `sotto_server/store.py` | The tables: everything it keeps |
-| `sotto_server/__main__.py` | The commands: `invite`, `accounts`, `remove`, `backup`, `check`, `restore` |
-| `compose.yaml` | How to run it with Docker, with or without Caddy for HTTPS |
-| `compose.traefik.yaml` | The same behind Traefik |
+| `api.go` | What the server answers |
+| `store.go` | The tables: everything it keeps |
+| `limits.go` | How often anybody may ask, logins, and the rooms where two devices meet |
+| `main.go` | The commands and settings |
+| `web.go` | Listening, certificates for HTTPS, and what it prints when it starts |
+| `system.go`, `service.go` | Whose files it writes, and how it becomes a service |
+| `vectors_test.go` | The cryptography of the app, worked out a second time without libsodium |
 
-It needs Python 3.11 or later, [PyNaCl](https://pynacl.readthedocs.io) to check signatures and [waitress](https://docs.pylonsproject.org/projects/waitress) to speak HTTP. `sotto-server help` lists the commands and settings.
-The tests are in [`../tests`](../tests): `uv run pytest tests/test_sync_server.py tests/test_sync_hostile.py`.
+## Building it
+
+With [Go](https://go.dev/dl) 1.27 or later, in this folder:
+
+```sh
+CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version=0.10.0" -o librewispr-server .
+```
+
+It becomes one file that needs nothing else. With the same version of Go, anybody gets exactly the file that is in the release for that version. `sha256sum` shows whether that is so.
+
+`go test .` runs the tests of this folder. Those with real devices are in [`../tests`](../tests): `uv run pytest tests/test_server_program.py tests/test_sync_server.py tests/test_sync_hostile.py`.
 
 ## Licence
 

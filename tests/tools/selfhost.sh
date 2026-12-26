@@ -1,123 +1,208 @@
 #!/usr/bin/env bash
-# Follows docs/self-hosting.md, in containers on this computer. It runs the commands as they are in the guide, taken out of it, with two real devices.
-# selfhost.sh FOLDER [BRANCH]   Works in a new folder inside FOLDER. With BRANCH, the source comes from GitHub, as in the guide, otherwise from here.
-# Needs Docker, curl and openssl. Its containers are called sotto-synctest… and go away at the end. It uses the ports 28000 and 28080 to 28446 on 127.0.0.1.
+# Follows docs/self-hosting.md and the pages next to it, in containers on this computer. It runs the commands as they are in the guide, taken out of it, with two real devices.
+# selfhost.sh FOLDER [PART…]   Works in a new folder inside FOLDER. Parts: docker domain compose proxies file service arm. Without one, all of them, at the same time.
+# Needs Docker, curl and openssl. What it makes is called lwhost-… and goes away at the end. It uses the ports 28010 to 28079 on this computer only.
 set -euo pipefail
-here=$(cd "$(dirname "$0")/../.." && pwd); mkdir -p "$1"; work=$(mktemp -d "$(cd "$1" && pwd)/selfhost-XXXXXX"); branch=${2:-}; page=$here/docs/self-hosting.md
+here=$(cd "$(dirname "$0")/../.." && pwd)
+if [ "${2:-}" = "" ]; then
+  mkdir -p "$1"; logs=$(mktemp -d "$(cd "$1" && pwd)/selfhost-XXXXXX"); failed=0; declare -A at
+  docker build -q -t lwhost-image --build-arg VERSION=1.2.3 "$here/server" > /dev/null
+  for p in docker domain compose proxies file service arm; do "$0" "$logs" $p > "$logs/$p.log" 2>&1 & at[$p]=$!; done
+  for p in "${!at[@]}"; do if wait "${at[$p]}"; then echo "ok      $p"; else echo "FAILED  $p"; tail -40 "$logs/$p.log"; failed=1; fi; done
+  docker image rm lwhost-image lwhost-systemd > /dev/null 2>&1 || true
+  exit $failed
+fi
+part=$2; work=$(mktemp -d "$(cd "$1" && pwd)/$part-XXXXXX"); cd "$work"; mkdir devices
 export TMPDIR=$work
+[ -n "$(docker images -q lwhost-image)" ] || docker build -q -t lwhost-image --build-arg VERSION=1.2.3 "$here/server" > /dev/null
+docs=$here/docs; box=lwhost-$part
+clean() {
+  docker ps -aq --filter "name=^$box" | xargs -r docker rm -fv > /dev/null 2>&1 || true
+  docker volume ls -q --filter "name=^$box" | xargs -r docker volume rm > /dev/null 2>&1 || true
+  docker network rm $box > /dev/null 2>&1 || true
+  docker run --rm -v "$work:/w" --entrypoint librewispr-server lwhost-image version > /dev/null 2>&1 || true
+}
+clean; trap clean EXIT
 devices() { "$here/.venv/bin/python" "$here/tests/tools/selfhost.py" "$1" "$work/devices" "${@:2}"; }
 say() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
-clean() {
-  docker rm -f sotto-synctest-proxy > /dev/null 2>&1 || true
-  for p in sotto-synctest sotto-synctest-new; do docker compose -p $p -f "$work/empty.yaml" --profile '*' down --remove-orphans > /dev/null 2>&1 || true; done
-  docker volume rm sotto-synctest_data sotto-synctest_certificates sotto-synctest-new_data > /dev/null 2>&1 || true
-  docker network rm sotto-synctest-traefik > /dev/null 2>&1 || true
-  docker image rm sotto-synctest-sync sotto-synctest-new-sync > /dev/null 2>&1 || true
+up() { curl -sf --retry 40 --retry-all-errors --retry-delay 1 --max-time 60 "$1"; echo; }
+guide() {  # guide PAGE "TEXT" [N]: the Nth block of code after the first line that begins with TEXT
+  local out; out=$(awk -v from="$2" -v n="${3:-1}" 'index($0, from) == 1 {on = 1} on && /^ *```/ {k++; next} on && k == 2 * n - 1 {print} on && k >= 2 * n {exit}' "$docs/$1.md")
+  [ -n "$out" ] || { echo "The guide $1 has no commands after \"$2\"" >&2; return 1; }
+  printf '%s\n' "$out"
 }
-mkdir "$work/devices"; echo "services: {none: {image: scratch}}" > "$work/empty.yaml"
-clean; trap clean EXIT
-
-guide() {  # guide "TEXT" [N]: the Nth block of code after the first line that begins with TEXT
-  awk -v from="$1" -v n="${2:-1}" 'index($0, from) == 1 {on = 1} on && /^ *```/ {k++; next} on && k == 2 * n - 1 {sub(/^   /, ""); print} on && k >= 2 * n {exit}' "$page"
+real() {  # what has to differ on this computer: the names, the ports, and where the image comes from
+  sed -E "s#ghcr.io/librewispr-org/librewispr-server#lwhost-image#g; s#--name librewispr#--name $box#; s#-v librewispr:#-v $box:#; s#(docker (logs|stop|start|rm -f|exec|exec -i)|--volumes-from) librewispr( |\$)#\1 $box\3#g; s#^docker pull#echo not here: docker pull#; s#~/librewispr#$work/nights#g; ${change:-}"
 }
-real() {  # what has to differ on this computer: the name, the folder, and where the source comes from
-  if [ -n "$branch" ]; then sed "s#archive/main.tar.gz#archive/refs/heads/$branch.tar.gz#; s#librewispr-main/#sotto-$branch/#"; else sed "s#^curl -L https://github.com.*#cp -R '$here/server/.' .#"; fi |
-    sed "s#sync.example.com#localhost#g; s#pi.tail1234.ts.net#localhost#g; s#~/sotto-sync#$work/$folder#g; s#^sudo tailscale#echo not here: tailscale#"
+run() { real > commands; echo; sed 's/^/$ /' commands; bash -euo pipefail commands; }
+link() { grep -o 'sotto:setup[^ ]*' | tail -1 | tr -d '\r'; }
+
+ca() {  # a certificate authority of our own that behaves like Let's Encrypt, in the network $box
+  docker network create $box > /dev/null
+  docker create --name $box-look ghcr.io/letsencrypt/pebble:latest > /dev/null
+  docker cp -q $box-look:/test/certs/pebble.minica.pem ca.pem; docker cp -q $box-look:/test/config/pebble-config.json pebble.json; docker rm $box-look > /dev/null
+  sed -i 's/"httpPort": [0-9]*/"httpPort": 80/; s/"tlsPort": [0-9]*/"tlsPort": 443/' pebble.json; chmod 644 ca.pem pebble.json
+  docker run -d --name $box-ca --network $box --network-alias pebble -e PEBBLE_VA_NOSLEEP=1 -v "$PWD/pebble.json:/c.json:ro" -p "127.0.0.1:$1:15000" ghcr.io/letsencrypt/pebble:latest -config /c.json > /dev/null
+  for _ in $(seq 40); do curl -sfk "https://127.0.0.1:$1/roots/0" > root.pem && break; sleep 0.5; done
 }
-run() { real > "$work/commands"; echo; sed 's/^/$ /' "$work/commands"; bash -euo pipefail "$work/commands"; }
-up() { curl -sf --retry 30 --retry-all-errors --retry-delay 1 "$1"; echo; }
 
-export COMPOSE_PROJECT_NAME=sotto-synctest COMPOSE_FILE=compose.yaml:ports.yaml SOTTO_LISTEN=127.0.0.1:28000
-folder=sotto-sync; mkdir "$work/$folder"
-printf 'services:\n  caddy:\n    ports: !override ["127.0.0.1:28080:80", "127.0.0.1:28443:443"]\n' > "$work/$folder/ports.yaml"
+case $part in
+docker)
+  change='s#lwhost-image$#lwhost-image --listen 127.0.0.1:28010#'
+  say "At home"
+  guide self-hosting "At home:" | run
+  up http://127.0.0.1:28010 > page.html; grep -q "server is running" page.html
+  guide self-hosting "This shows the link" | run | tee said.txt
+  devices setup "$(link < said.txt)"
+  docker top $box -o pid,uid,args; [ "$(docker top $box -o pid,uid | awk 'END {print $2}')" = 10001 ]
+  say "Ten thousand dictations"
+  devices many
+  docker stats --no-stream --format '{{.MemUsage}}' $box
+  docker logs $box > server.log 2>&1; if grep -E '127\.0\.0\.1:[0-9]{5}.*(GET|POST)|"(GET|POST)"' server.log; then exit 1; else echo "it doesn't write down who asks for what"; fi
+  say "Backups"
+  change=''
+  guide self-hosting-upkeep "## Backups" | run
+  guide self-hosting-upkeep "Every night" | sed 's/^0 4 \* \* \* //; s/\\%/%/g' | run; ls nights
+  guide self-hosting-upkeep "**Is a backup any good?**" | run
+  devices change                                                       # something changes after the backup
+  if docker run --rm -i --volumes-from $box lwhost-image restore - < librewispr.db; then exit 1; else echo "refused while it runs, as it should be"; fi
+  guide self-hosting-upkeep "**Restore one:**" | run
+  up http://127.0.0.1:28010/health
+  devices healed
+  say "An update"
+  guide self-hosting-upkeep "**Docker:** remove" | run
+  change='s#lwhost-image$#lwhost-image --listen 127.0.0.1:28010#'; guide self-hosting "At home:" | run
+  up http://127.0.0.1:28010/health
+  devices same
+  say "More people"
+  change=''
+  guide self-hosting-upkeep "Everybody has an account" | run | tee said.txt; [ -n "$(link < said.txt)" ]
+  guide self-hosting-upkeep "This lists the accounts" | run | tee said.txt; grep -q "^1 account" said.txt
+  change="s#NUMBER#$(grep -oEm1 '^[0-9a-f]{32}' said.txt)#"; guide self-hosting-upkeep "To delete an account" | run
+  [ "$(docker exec $box librewispr-server accounts)" = "0 accounts" ]
+  say "A container without any rights"
+  docker rm -f $box > /dev/null
+  docker run -d --name $box -p 127.0.0.1:28010:8000 -v $box-tight:/data $(grep -o -- '--user 10001.*no-new-privileges' "$docs/self-hosting-upkeep.md") lwhost-image > /dev/null
+  up http://127.0.0.1:28010/health;;
 
-say "The short way"
-begun=$SECONDS
-guide "### 2. Start it" | run
-cd "$work/$folder"
-for _ in $(seq 60); do docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$work/root.crt" > /dev/null 2>&1 && break; sleep 0.5; done
-export SSL_CERT_FILE=$work/root.crt                   # "localhost" gets a certificate from Caddy itself. A real name gets one that everybody trusts
-up https://localhost:28443 | tee page.txt; grep -q "LibreWispr sync server" page.txt
-echo "after $((SECONDS - begun)) seconds"
-docker compose ps --format '{{.Service}} {{.Status}}'
-guide "### 3. Make an invitation" | run | tee invitation.txt
-devices setup "$(grep -o 'sotto:setup.*' invitation.txt | tr -d '\r' | sed 's/localhost/localhost%3A28443/')"
-id=$(docker compose ps -q sync)
-[ "$(docker inspect -f '{{.HostConfig.Memory}} {{.Config.User}} {{.HostConfig.ReadonlyRootfs}}' "$id")" = "536870912 10001:10001 true" ]
-docker compose exec -T sync sh -c '[ "$(id -u)" = 10001 ] && ! touch /app/x 2> /dev/null && touch /data/x && rm /data/x && echo "not root, and can write to /data only"'
+domain)
+  ca 28020
+  change="s#-p 80:80 -p 443:443#--network $box --network-alias sync.localhost -p 127.0.0.1:28021:80 -p 127.0.0.1:28022:443 -p [::1]:28022:443 -e LIBREWISPR_ACME_DIRECTORY=https://pebble:14000/dir -e LIBREWISPR_ACME_CA=/ca.pem -v $work/ca.pem:/ca.pem:ro#; s#sync.example.com#sync.localhost#"
+  say "With a domain name"
+  guide self-hosting "With a domain name:" | run
+  export SSL_CERT_FILE=$work/root.pem
+  for _ in $(seq 40); do curl -sf --cacert root.pem https://sync.localhost:28022/health && break; sleep 0.5; done
+  docker logs $box | tee said.txt; grep -q "HTTPS works for sync.localhost" said.txt
+  devices setup "$(link < said.txt | sed 's/sync.localhost/sync.localhost%3A28022/')"
+  [ "$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -H 'Host: sync.localhost' http://127.0.0.1:28021/x)" = "301 https://sync.localhost/x" ] && echo "http leads to https"
+  docker restart $box > /dev/null; up https://sync.localhost:28022/health; [ "$(docker logs $box-ca 2>&1 | grep -c 'Issued certificate')" = 1 ] && echo "the certificate was kept"
+  devices same;;
 
-say "Ten thousand dictations, with 512 MB"
-devices many
-docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' "$id"
-docker compose logs sync --no-log-prefix > sync.log; cat sync.log; [ "$(wc -l < sync.log)" = 1 ]
-[ "$(docker compose logs caddy --no-log-prefix 2>&1 | grep -c remote_ip || true)" = 0 ] && echo "no addresses in the logs"
+compose)
+  ca 28030
+  mkdir set; cd set; mkdir data                                        # a folder of the user's own, as many people make it
+  guide self-hosting "Save this as" 1 | sed 's/sync.example.com/sync.localhost/; s#ghcr.io/librewispr-org/librewispr-server#lwhost-image#' | tee compose.yaml
+  cat > here.yaml <<Y
+services:
+  librewispr:
+    container_name: $box
+    ports: !override ["127.0.0.1:28031:80", "127.0.0.1:28032:443", "[::1]:28032:443"]
+    environment: {LIBREWISPR_ACME_DIRECTORY: "https://pebble:14000/dir", LIBREWISPR_ACME_CA: /ca.pem}
+    volumes: ["$work/ca.pem:/ca.pem:ro"]
+    networks: {default: {aliases: [sync.localhost]}}
+networks: {default: {name: $box, external: true}}
+Y
+  cmp <(sed 's/sync.example.com/sync.localhost/; s#ghcr.io/librewispr-org/librewispr-server#lwhost-image#' "$here/server/compose.yaml") compose.yaml && echo "the same as server/compose.yaml"
+  export COMPOSE_FILE=compose.yaml:here.yaml COMPOSE_PROJECT_NAME=$box SSL_CERT_FILE=$work/root.pem
+  guide self-hosting "Save this as" 2 | run
+  for _ in $(seq 40); do curl -sf --cacert ../root.pem https://sync.localhost:28032/health && break; sleep 0.5; done
+  docker compose logs --no-log-prefix > said.txt; devices setup "$(link < said.txt | sed 's/sync.localhost/sync.localhost%3A28032/')"
+  [ "$(stat -c %u data/sync.db)" = "$(id -u)" ] && echo "the files belong to whoever made the folder"
+  guide self-hosting-upkeep "**Docker Compose:**" | sed 's/^docker compose pull/echo not here: docker compose pull/' | run
+  docker compose exec -T librewispr librewispr-server accounts
+  devices same
+  docker compose down -v;;
 
-say "Backups"
-guide "## Backups" 1 | run
-guide "## Backups" 2 | sed 's/^0 4 \* \* \* //; s/\\%/%/g' | run; ls backups
-guide "**Is a backup any good?**" | run
-devices change                                       # something changes after the backup
-if docker compose run --rm -T sync restore - < sotto-backup.db; then exit 1; else echo "refused while it runs, as it should be"; fi
-guide "**Restore one:**" | run
-up https://localhost:28443/health
-devices healed
+proxies)
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 -subj /CN=localhost -addext "subjectAltName=DNS:localhost" -keyout key.pem -out cert.pem 2> /dev/null
+  chmod 644 key.pem; export SSL_CERT_FILE=$work/cert.pem
+  change='s#127.0.0.1:8000:8000#127.0.0.1:28040:8000#; s#https://sync.example.com#https://localhost:28041#'
+  guide self-hosting-https "## Behind a proxy" | run
+  up http://127.0.0.1:28040/health
+  proxy=(docker run -d --name $box-proxy --memory 128m -v "$work/cert.pem:/tls/cert.pem:ro" -v "$work/key.pem:/tls/key.pem:ro")
+  try() { up "$1/health" || { docker logs $box-proxy; exit 1; }; if [ -e set ]; then devices move "$1"; else devices setup "$(docker logs $box | link)"; touch set; fi; docker rm -f $box-proxy > /dev/null; }
+  say "nginx"
+  guide self-hosting-https "**nginx**" | sed 's/listen 443/listen 127.0.0.1:28041/; s/server_name .*/server_name localhost;/; s#/etc/letsencrypt.*fullchain.pem#/tls/cert.pem#; s#/etc/letsencrypt.*privkey.pem#/tls/key.pem#; s/:8000/:28040/' | tee nginx.conf
+  "${proxy[@]}" --network host -v "$work/nginx.conf:/etc/nginx/conf.d/default.conf:ro" nginx:alpine > /dev/null
+  try https://localhost:28041
+  say "Caddy"
+  { printf '{\n    admin off\n    auto_https disable_redirects\n}\n'; guide self-hosting-https "**Caddy**" | sed 's/^sync.example.com {/https:\/\/localhost:28042 {\n    tls \/tls\/cert.pem \/tls\/key.pem/; s/:8000/:28040/'; } | tee Caddyfile
+  "${proxy[@]}" --network host -v "$work/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine > /dev/null
+  try https://localhost:28042
+  say "Traefik"
+  docker exec $box librewispr-server backup - > copy.db; docker network create $box > /dev/null; mkdir data
+  guide self-hosting-https "**Traefik**" | sed "s#ghcr.io/librewispr-org/librewispr-server#lwhost-image#; s/sync.example.com/localhost/g; s/^    external: true/    external: true\n    name: $box/; s/^    restart:.*/&\n    container_name: $box-behind/" | tee compose.yaml
+  docker run --rm -i -v "$PWD/data:/data" lwhost-image restore - < copy.db
+  docker compose -p $box up -d
+  printf 'tls: {certificates: [{certFile: /tls/cert.pem, keyFile: /tls/key.pem}]}\n' > tls.yaml
+  "${proxy[@]}" --network $box -p 127.0.0.1:28043:443 -v /var/run/docker.sock:/var/run/docker.sock:ro -v "$work/tls.yaml:/tls.yaml:ro" traefik:v3 \
+    --entrypoints.websecure.address=:443 --providers.docker=true --providers.docker.exposedbydefault=false "--providers.docker.constraints=Label(\`com.docker.compose.project\`,\`$box\`)" --providers.file.filename=/tls.yaml \
+    --certificatesresolvers.letsencrypt.acme.tlschallenge=true --certificatesresolvers.letsencrypt.acme.storage=/acme.json > /dev/null
+  try https://localhost:28043
+  docker compose -p $box down > /dev/null;;
 
-say "Updates"
-guide "## Updates" | run
-up https://localhost:28443/health
-devices same
+file)  # as somebody without rights, in systems that have almost nothing in them
+  id=$(docker create lwhost-image); docker cp -q "$id:/usr/local/bin/librewispr-server" got; docker rm "$id" > /dev/null; ls -la got; cp got linux-x64
+  for system in alpine:latest debian:13-slim ubuntu:20.04 fedora:latest; do
+    say "$system"
+    # the commands of the guide, with the file from here in place of the download
+    guide self-hosting "It runs on every GNU/Linux system" | sed "s#^wget .*#cp /linux-x64 librewispr-server#; s#^\./librewispr-server#timeout 3 ./librewispr-server || true#" > in.sh
+    printf './librewispr-server --listen :8000 > said & sleep 1; ./librewispr-server health && echo answers; ./librewispr-server invite; ./librewispr-server backup b.db && ./librewispr-server check b.db; kill %%1; ls -la ~/.local/share/librewispr-server\n' >> in.sh
+    docker run --rm --name "$box-$RANDOM" --user 1234:1234 -e HOME=/tmp -w /tmp -v "$work/linux-x64:/linux-x64:ro" -v "$work/in.sh:/in.sh:ro" "$system" sh /in.sh | tee said.txt
+    grep -q "^answers" said.txt; [ "$(grep -c 'sotto:setup?server=http%3A%2F%2F1[0-9.]*%3A8000&invite=' said.txt)" = 2 ]
+  done;;
 
-say "Others on the server"
-guide "## Others on your server" | grep -v remove | run
-echo "SOTTO_ACCOUNT_MB=100" >> .env; docker compose up -d
-[ "$(docker compose exec -T sync printenv SOTTO_ACCOUNT_MB)" = 100 ]
+service)
+  docker image inspect lwhost-systemd > /dev/null 2>&1 || printf 'FROM debian:13-slim\nRUN apt-get update -qq && apt-get install -yqq --no-install-recommends systemd sudo curl procps > /dev/null && useradd -m sam && echo "sam ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/sam\nSTOPSIGNAL SIGRTMIN+3\nCMD ["/lib/systemd/systemd"]\n' | docker build -q -t lwhost-systemd - > /dev/null
+  docker network create --internal $box > /dev/null                    # it must not ask the real Let's Encrypt
+  docker run -d --name $box --network $box --cgroupns=private --security-opt writable-cgroups=true --tmpfs /run --tmpfs /run/lock --tmpfs /tmp:exec lwhost-systemd > /dev/null
+  for _ in $(seq 40); do docker exec $box systemctl is-system-running > /dev/null 2>&1 && break; sleep 0.5; done
+  id=$(docker create lwhost-image); docker cp -q "$id:/usr/local/bin/librewispr-server" got; docker rm "$id" > /dev/null; chmod 755 got; docker cp -q got $box:/home/sam/librewispr-server
+  sam() { docker exec -u sam -w /home/sam $box bash -euo pipefail -c "$1"; }
+  say "Tried first as oneself"
+  docker exec -d -u sam -w /home/sam $box sh -c './librewispr-server > said 2>&1'; sleep 1
+  sam 'cat said' > said.txt; devices setup "$(link < said.txt)"
+  if sam 'sudo ./librewispr-server install' 2> wrong.txt; then exit 1; else cat wrong.txt; fi
+  sam 'pkill librewispr-serv; sleep 1'
+  say "Then as a service"
+  guide self-hosting "To let it start with the computer" > commands; cat commands; sam "$(cat commands)" | tee said.txt
+  grep -q "comes along" said.txt; if grep "invite=" said.txt; then exit 1; fi
+  devices same
+  sam 'curl -sf http://localhost:8000/health; sudo systemctl is-enabled librewispr-server; ps -o user:20,args -C librewispr-server; sudo librewispr-server accounts; sudo librewispr-server backup b.db; sudo ls -la /var/lib/librewispr-server b.db'
+  [ "$(docker exec $box ps -o user:20= -C librewispr-server | tr -d ' ')" = librewispr-server ]
+  [ "$(docker exec $box find /var/lib/librewispr-server -not -user librewispr-server | wc -l)" = 0 ] && echo "nothing in there belongs to root"
+  if sam './librewispr-server invite' 2> wrong.txt; then exit 1; else cat wrong.txt; fi
+  say "After a restart of the computer"
+  docker restart -t 5 $box > /dev/null; for _ in $(seq 40); do sam './librewispr-server health; curl -sf http://localhost:8000/health' 2> /dev/null && break; sleep 0.5; done
+  say "Restore"
+  sam "$(grep -o 'sudo systemctl stop librewispr-server' "$docs/self-hosting-upkeep.md"); sudo librewispr-server backup - > librewispr.db; $(grep -o 'sudo librewispr-server restore librewispr.db' "$docs/self-hosting-upkeep.md"); $(grep -o 'sudo systemctl start librewispr-server' "$docs/self-hosting-upkeep.md"); sleep 1; curl -sf http://localhost:8000/health"
+  say "With a domain name, and again as an update"
+  sed -n '/func (s \*Settings) whenCertified/,/^}/p' "$here/server/service.go" | grep -q "range 60"   # it waits half a minute for a certificate that can't come here
+  sam 'sudo ./librewispr-server install --domain sync.example.com' | tee said.txt; grep -q "There is no certificate" said.txt; grep -q "Address   https://sync.example.com" said.txt
+  sam 'curl -sf http://localhost/health; ps -o user:20=,args= -C librewispr-server'
+  docker exec $box grep -q 'ExecStart=/usr/local/bin/librewispr-server "--domain=sync.example.com"' /etc/systemd/system/librewispr-server.service
+  sam 'sudo ./librewispr-server install --url https://sync.example.com' | tee said.txt; docker exec $box grep ExecStart /etc/systemd/system/librewispr-server.service
+  guide self-hosting "To let it start with the computer" > commands; sam "$(cat commands)" > said.txt; grep -q "https://sync.example.com" said.txt && echo "an update keeps the settings"
+  say "And away again"
+  sam 'sudo librewispr-server uninstall; ls /usr/local/bin; sudo ls /var/lib/librewispr-server'
+  say "From the beginning"
+  sam 'sudo rm -r /var/lib/librewispr-server ~/.local/share/librewispr-server; sudo ./librewispr-server install' | tee said.txt
+  grep -q 'sotto:setup?server=http%3A%2F%2F172[0-9.]*%3A8000&invite=' said.txt; rm devices/* -r; devices setup "$(link < said.txt)";;
 
-say "Move to another server, set up as for Tailscale, with another address"
-docker compose exec -T sync sotto-server backup - > sotto-backup.db
-docker compose down
-export COMPOSE_PROJECT_NAME=sotto-synctest-new COMPOSE_FILE=compose.yaml; folder=new-sync
-guide "3. Start the server with that name" | run
-cd "$work/$folder"; cp ../sotto-sync/sotto-backup.db .
-[ "$(docker compose ps -q | wc -l)" = 1 ]            # without Caddy
-guide "**Restore one:**" | run
-up http://127.0.0.1:28000/health
-devices move http://127.0.0.1:28000
-
-openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 -subj /CN=localhost -addext "subjectAltName=DNS:localhost" -keyout "$work/key.pem" -out "$work/cert.pem" 2> /dev/null
-chmod 644 "$work/key.pem"; export SSL_CERT_FILE=$work/cert.pem
-proxy=(docker run -d --name sotto-synctest-proxy --memory 128m -v "$work/cert.pem:/tls/cert.pem:ro" -v "$work/key.pem:/tls/key.pem:ro")
-try() { up "$1/health" || { docker logs sotto-synctest-proxy; exit 1; }; devices move "$1"; docker rm -f sotto-synctest-proxy > /dev/null; }
-
-say "nginx"
-guide "**nginx**" | sed 's/listen 443/listen 127.0.0.1:28444/; s/server_name .*/server_name localhost;/; s#/etc/letsencrypt.*fullchain.pem#/tls/cert.pem#; s#/etc/letsencrypt.*privkey.pem#/tls/key.pem#; s/:8000/:28000/' | tee "$work/nginx.conf"
-"${proxy[@]}" --network host -v "$work/nginx.conf:/etc/nginx/conf.d/default.conf:ro" nginx:alpine > /dev/null
-try https://localhost:28444
-
-say "Caddy"
-{ printf '{\n    admin off\n    auto_https disable_redirects\n}\n'; guide "**Caddy**" | sed 's/^sync.example.com {/https:\/\/localhost:28445 {\n    tls \/tls\/cert.pem \/tls\/key.pem/; s/:8000/:28000/'; } | tee "$work/Caddyfile"
-"${proxy[@]}" --network host -v "$work/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine > /dev/null
-try https://localhost:28445
-
-say "Traefik"
-docker network create sotto-synctest-traefik > /dev/null
-guide "**Traefik**" | sed 's/TRAEFIK_NETWORK=.*/TRAEFIK_NETWORK=sotto-synctest-traefik/' | tee -a .env
-unset COMPOSE_FILE; docker compose up -d
-printf 'tls: {certificates: [{certFile: /tls/cert.pem, keyFile: /tls/key.pem}]}\n' > "$work/tls.yaml"
-"${proxy[@]}" --network sotto-synctest-traefik -p 127.0.0.1:28446:443 -v /var/run/docker.sock:/var/run/docker.sock:ro -v "$work/tls.yaml:/tls.yaml:ro" traefik:v3 \
-  --entrypoints.websecure.address=:443 --providers.docker=true --providers.docker.exposedbydefault=false \
-  '--providers.docker.constraints=Label(`com.docker.compose.project`,`sotto-synctest-new`)' --providers.file.filename=/tls.yaml \
-  --certificatesresolvers.letsencrypt.acme.tlschallenge=true --certificatesresolvers.letsencrypt.acme.storage=/acme.json > /dev/null
-try https://localhost:28446
-
-say "Removing an account"
-number=$(docker compose exec -T sync sotto-server accounts | awk 'NR == 1 {print $1}')
-guide "## Others on your server" | grep remove | sed "s/NUMBER/$number/" | run
-[ "$(docker compose exec -T sync sotto-server accounts)" = "0 accounts" ]
-
-if command -v uv > /dev/null; then
-  say "Without Docker"
-  docker compose down
-  unset SSL_CERT_FILE  # uv talks to the real internet here
-  { guide "## Without Docker" | sed "s#\$HOME/sotto-sync-data#$work/plain#; s#^export #export SOTTO_PORT=28000 #; \$s/\$/ \&/"; echo 'server=$!; for _ in $(seq 60); do uv run --no-project --with-requirements requirements.txt python -m sotto_server health && break; sleep 0.5; done; kill $server'; } | run
-fi
-say "All of it works"
+arm)
+  docker build -q --platform linux/arm64 --target file -o . "$here/server" > /dev/null; mv librewispr-server linux-arm64
+  docker run --rm --name $box -v "$work:/w" -w /w debian:13-slim sh -euc 'apt-get update -qq; apt-get install -yqq --no-install-recommends qemu-user file > /dev/null 2>&1; file linux-arm64
+    q=qemu-aarch64; export LIBREWISPR_DATA=/tmp/d; $q ./linux-arm64 > said & sleep 4; $q ./linux-arm64 health && echo answers; $q ./linux-arm64 invite; $q ./linux-arm64 backup b.db; $q ./linux-arm64 check b.db; rm b.db said' | tee out.txt
+  grep -q "ARM aarch64.*statically linked" out.txt; grep -q "^answers" out.txt;;
+esac
+say "ok: $part"

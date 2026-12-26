@@ -1,12 +1,23 @@
 """For the tests of sync: the real server as a program of its own, and devices that each have their own folder."""
 from __future__ import annotations
 
+import functools
+import getpass
+import hashlib
+import json
 import os
 import re
+import shutil
+import sqlite3
 import subprocess
 import sys
+import tempfile
 import time
+from contextlib import contextmanager
 from pathlib import Path
+
+import httpx
+import pytest
 
 from sotto.config import Config
 from sotto.items import Styles
@@ -17,28 +28,78 @@ from sotto.sync import ComeIn, LetIn, Sync
 HERE = Path(__file__).parents[1]
 
 
+@functools.cache
+def program() -> str:
+    """The server, built from server/. LIBREWISPR_SERVER: one that is there already."""
+    if ready := os.environ.get("LIBREWISPR_SERVER"):
+        return ready
+    if not (go := shutil.which("go")):
+        why = "The sync server is written in Go, and Go isn't here: https://go.dev/dl"
+        pytest.fail(why) if os.environ.get("CI") else pytest.skip(why)
+    source = hashlib.sha256(b"".join(f.name.encode() + f.read_bytes() for f in sorted((HERE / "server").iterdir()) if f.suffix in (".go", ".mod", ".sum", ".html"))).hexdigest()[:16]
+    folder = Path(os.environ.get("SOTTO_TESTS_IN") or tempfile.gettempdir()) / f"librewispr-server-{getpass.getuser()}"  # one for all that run at the same time, and for the next time
+    folder.mkdir(mode=0o700, exist_ok=True)
+    if sys.platform != "win32" and (folder.stat().st_uid != os.getuid() or folder.stat().st_mode & 0o077):
+        pytest.fail(f"{folder} isn't ours")
+    end = ".exe" * (sys.platform == "win32")
+    file, new = folder / f"{source}{end}", folder / f"{source}-{os.getpid()}{end}"
+    if file.exists():
+        return str(file)
+    for old in folder.iterdir():
+        if time.time() - old.stat().st_mtime > 86400:
+            old.unlink(missing_ok=True)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("XDG_")} | {"CGO_ENABLED": "0"}
+    if sys.platform != "win32":  # the tests have a home of their own, and what Go has built before is in the real one
+        import pwd
+        env["HOME"] = pwd.getpwuid(os.getuid()).pw_dir
+    subprocess.run([go, "build", "-o", str(new), "."], cwd=HERE / "server", env=env, check=True)
+    try:
+        new.replace(file)
+    except PermissionError:  # on Windows, when another one was quicker and is using it
+        new.unlink()
+    return str(file)
+
+
 class RealServer:
+    running: list[RealServer] = []
+
     def __init__(self, folder: Path, **settings):
         self.folder, self.settings, self.port = folder, settings, 0
         self.start()
 
     def env(self) -> dict:
-        return {**os.environ, "PYTHONPATH": str(HERE / "server"), "SOTTO_DATA": str(self.folder), "SOTTO_PORT": str(self.port), "SOTTO_HOST": "127.0.0.1", **self.settings}
+        return {**os.environ, "LIBREWISPR_DATA": str(self.folder), "LIBREWISPR_LISTEN": f"127.0.0.1:{self.port}", "LIBREWISPR_TEST_STDIN": "1", **self.settings}
 
     def start(self) -> None:
         self.log = open(self.folder.with_suffix(".log"), "ab+")
-        self.proc = subprocess.Popen([sys.executable, "-m", "sotto_server"], env=self.env(), stdout=subprocess.PIPE, stderr=self.log)
-        self.port = int(re.search(rb"port (\d+)", self.proc.stdout.readline())[1])
+        for _ in range(40):
+            said = self.log.seek(0, os.SEEK_END)
+            self.proc = subprocess.Popen([program()], env=self.env(), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log)  # it ends when this end is closed, so none is left when a test breaks off
+            if at := re.search(rb"port (\d+)", self.proc.stdout.readline()):
+                break
+            self.proc.wait(10)
+            self.log.seek(said)
+            why = self.log.read().decode()
+            if "already uses" not in why:
+                pytest.fail(f"The server doesn't start: {why}")
+            time.sleep(0.25)  # when it starts again, a test beside this one may have been given its port for a moment
+        else:
+            pytest.fail(why)
+        self.port = int(at[1])
         self.url = f"http://127.0.0.1:{self.port}"
+        self.running.append(self)
 
     def stop(self) -> None:
+        if self in self.running:
+            self.running.remove(self)
         self.proc.terminate()
         self.proc.wait(10)
+        self.proc.stdin.close()
         self.proc.stdout.close()
         self.log.close()
 
     def run(self, *args: str, **kw) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, "-m", "sotto_server", *args], env=self.env(), capture_output=True, check=kw.pop("check", True), **kw)
+        return subprocess.run([program(), *args], env=self.env(), capture_output=True, check=kw.pop("check", True), **kw)
 
     def invite(self) -> str:
         return re.search(rb"[0-9A-Z]{5}(-[0-9A-Z]{5}){3}", self.run("invite").stdout)[0].decode()
@@ -111,27 +172,62 @@ def settle(*devices: Device) -> None:
             d.round()
 
 
-def directly(server, folder: Path):
-    """The same server without a network or limits, for tests that ask it thousands of things."""
-    import io
-    import json
-    sys.path.insert(0, str(HERE / "server"))
-    from sotto_server import api, store
+class Tables:
+    """What the server keeps, for looking at, for changing as only a hostile server would, and for backups."""
 
+    def __init__(self, server: RealServer):
+        self.server, self.path = server, server.folder / "sync.db"
+
+    @contextmanager
+    def open(self, write: bool = False):
+        db = sqlite3.connect(self.path, timeout=15, isolation_level=None)
+        db.row_factory = sqlite3.Row
+        try:
+            db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+            yield db
+            db.execute("COMMIT")
+        finally:
+            db.close()
+
+    def invite(self, days: float) -> str:
+        return re.search(rb"[0-9A-Z]{5}(-[0-9A-Z]{5}){3}", self.server.run("invite", "--days", str(days)).stdout)[0].decode()
+
+    def backup(self, to: Path) -> None:
+        self.server.run("backup", str(to))
+
+    @staticmethod
+    def restore(folder: Path, copy: Path) -> None:
+        """`from sotto_server import store; store.restore(…)`, as the tests write it since the server was a Python program."""
+        server = next(s for s in RealServer.running if s.folder == folder)
+        server.stop()
+        server.run("restore", str(copy))
+        server.start()
+
+
+sys.modules["sotto_server"] = type("SottoServer", (), {"store": Tables})
+
+
+_direct: list[RealServer] = []
+
+
+def directly(server, folder: Path):
+    """The same server without limits, and with answers that can get lost, for tests that ask it thousands of things."""
     from sotto import sync
-    app = api.Server(store.Store(folder))
-    app.members = app.strangers = app.signups = type("Free", (), {"take": lambda *a: None})()
+    while _direct:  # of the test before this one
+        _direct.pop().stop()
+    server = RealServer(folder, LIBREWISPR_TEST_UNLIMITED="1")
+    _direct.append(server)
+    http = httpx.Client(timeout=30, headers={"Host": "localhost"})
 
     def call(self, method, path, body=None, **query):
-        raw, status = json.dumps(body).encode() if body is not None else b"", []
-        env = {"REQUEST_METHOD": method, "PATH_INFO": path, "QUERY_STRING": "&".join(f"{k}={v}" for k, v in query.items()), "CONTENT_LENGTH": str(len(raw)), "wsgi.input": io.BytesIO(raw),
-               "HTTP_HOST": "localhost", "HTTP_AUTHORIZATION": f"Bearer {self.token}"}
-        got = json.loads(b"".join(app(env, lambda s, h: status.append(int(s[:3])))))
+        r = http.request(method, server.url + path, json=body, params=query, headers={"Authorization": f"Bearer {self.token}"} if self.token else {})
+        got = json.loads(r.content)
         if call.lose():
             raise sync.Trouble("lost", "offline")
-        if status[0] != 200:
+        if r.status_code != 200:
             raise sync.Trouble(got["error"], got["error"])
         return got
     call.lose = lambda: False
-    call.app = app
+    forget = type("Nothing", (), {"clear": lambda self: None})()  # it was restarted, and has forgotten all logins
+    call.app = type("App", (), {"store": Tables(server), "logins": type("Logins", (), {"things": forget})(), "server": server})()
     return call
