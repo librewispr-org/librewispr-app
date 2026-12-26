@@ -195,6 +195,108 @@ def test_the_key_for_asking_is_where_its_sign_is(mac, monkeypatch, layout, sign,
         said.clear()
 
 
+@pytest.fixture
+def watcher(mac, monkeypatch):
+    """The dictation key's watcher, whose thread is this test. `do`: what happens, one after the other."""
+    m, said = mac.start(), []
+
+    def watch(*do, hotkey="Alt_R"):
+        k = m.KeyWatcher(hotkey, lambda what, at: said.append(what))
+        mac.taps.turns = [*(lambda f=f: f() if callable(f) else mac.taps.says(*f) for f in do), k.stop]
+        k.run()
+        return k
+    monkeypatch.setattr(m.time, "sleep", lambda s: said.append("waits"))
+    return type("Watcher", (), {"m": m, "said": said, "watch": staticmethod(watch), "taps": mac.taps, "down": (mac.quartz.kCGEventFlagsChanged, {"flags": 0x40, mac.quartz.kCGKeyboardEventKeycode: 61})})()
+
+
+def test_an_answer_that_took_too_long_ends_nothing(mac, watcher):
+    k = watcher.watch(mac.taps.switched_off, watcher.down)
+    assert len(mac.taps.all) == 1 and watcher.said == ["down"] and not k.deaf() and watcher.m.permission() == ""
+
+
+@pytest.mark.parametrize("stale", [False, True])
+def test_the_keyboard_is_given_back_when_the_permission_is_taken_away(mac, watcher, stale):
+    """Switched on again and again, LibreWispr would have held up every key of the Mac, also those with which somebody tries to end it."""
+    def gone():
+        mac.listed, mac.posts, mac.taps.stale = False, False, stale
+        mac.taps.switched_off()
+        seen.append((mac.taps.waiting, watcher.m.permission(), k_deaf()))
+        watcher.m.time.sleep = lambda s: (naps.append(mac.taps.waiting), back() if len(naps) == 4 else None)
+
+    def back():
+        mac.listed, mac.taps.stale = True, False
+    seen, naps, k_deaf = [], [], lambda: "taken" if watcher.m._state["taken"] else ""
+    k = watcher.watch(watcher.down, gone, watcher.down)
+    assert seen[0][0] is False and "Accessibility" in seen[0][1] and seen[0][2] == "taken"
+    assert naps == [False] * 4 and len(mac.taps.all) == 2, "a new one is made as soon as it's allowed again, without a restart"
+    assert watcher.said == ["down", "up", "down"], "the key that was held is let go"
+    assert k.deaf() == "" and watcher.m.permission() == ""
+
+
+def test_a_tap_that_is_switched_off_all_the_time_makes_room(mac, watcher):
+    """Whatever the reason is, and whatever macOS says about the permission."""
+    free = []
+    watcher.m.time.sleep = lambda s: free.append(mac.taps.waiting)
+    k = watcher.watch(*[mac.taps.switched_off] * 3, lambda: free.append(mac.taps.waiting), mac.taps.switched_off, watcher.down)
+    assert free == [True, False] and len(mac.taps.all) == 2 and watcher.said == ["down"] and not k.deaf()
+
+
+def test_one_that_was_switched_off_without_a_word_is_noticed(mac, watcher):
+    watcher.watch(lambda: mac.taps.all[-1].update(on=False), lambda: None, watcher.down)
+    assert mac.taps.all[-1]["on"] and watcher.said == ["down"]
+
+
+def test_another_program_keeps_the_keyboard_to_itself(mac, monkeypatch):
+    """Measured by others: letters and F-keys no longer come, Option and its kind do."""
+    m, on = mac.start(), []
+
+    class Carbon:
+        @staticmethod
+        def IsSecureEventInputEnabled():
+            return bool(on)
+    monkeypatch.setattr(m.ctypes, "CDLL", lambda path: type("L", (), {"IsSecureEventInputEnabled": type("F", (), {"__call__": lambda s: len(on)})()})() if "Carbon" in path else None)
+    f5, option = (m.KeyWatcher(name, lambda *a: None) for name in ("F5", "Alt_R"))
+    assert f5.deaf() == option.deaf() == ""
+    on.append(1)
+    assert f5.deaf() == "secure" and option.deaf() == ""
+
+
+@pytest.mark.parametrize("said, means", [(0, ""), (1, "no"), (2, "no"), (3, "yes")])
+def test_what_was_answered_about_the_microphone(mac, said, means):
+    mac.access = said
+    assert mac.start().microphone_access() == means
+
+
+def test_without_an_answer_from_macos_nothing_is_claimed(mac, monkeypatch):
+    m = mac.start()
+    monkeypatch.setattr(m.objc, "lookUpClass", lambda name: 1 / 0)
+    assert m.microphone_access() == "yes"
+    assert m.lid_closed() is False
+
+
+def test_the_lid(mac, monkeypatch):
+    m = mac.start()
+    for said, closed in (('    "AppleClamshellState" = Yes\n', True), ('    "AppleClamshellState" = No\n', False), ("", False)):  # the last one: a Mac without a lid
+        monkeypatch.setattr(m.subprocess, "run", lambda *a, said=said, **k: type("R", (), {"stdout": said})())
+        assert m.lid_closed() == closed
+
+
+def test_opened_from_the_disk_image(mac, monkeypatch):
+    m = mac.start()
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    for where, wrong in (("/Volumes/LibreWispr/LibreWispr.app/Contents/MacOS/LibreWispr", True), ("/private/var/folders/x/T/AppTranslocation/1/d/LibreWispr.app/Contents/MacOS/LibreWispr", True),
+                         ("/Applications/LibreWispr.app/Contents/MacOS/LibreWispr", False), ("/Users/x/Applications/LibreWispr.app/Contents/MacOS/LibreWispr", False)):
+        monkeypatch.setattr(sys, "executable", where)
+        assert m.misplaced() == wrong
+
+
+def test_nothing_can_be_pasted_without_the_permission(mac):
+    m = mac.start()
+    assert m.Desktop.refuses({}) == ""
+    mac.listed = mac.posts = False
+    assert m.Desktop.refuses({}) == "macOS doesn't let LibreWispr type into your other apps yet"
+
+
 @pytest.mark.skipif(sys.platform != "darwin", reason="asks macOS")
 def test_macos_says_what_is_on_the_keys():
     from sotto.desktop import macos
