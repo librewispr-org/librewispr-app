@@ -35,6 +35,10 @@ CHECKS = 1               # goes up when sealed.follows learns to refuse somethin
 AGAIN_S = 3600           # look at everything again at most this often when something doesn't add up
 
 
+class Old(Broken):
+    """It opens, but with a key that somebody has who was removed, and it isn't on the list from the moment when the key was changed."""
+
+
 class Trouble(Exception):
     """Sync can't go on now. The message is for the user; `why` is for the program."""
 
@@ -193,6 +197,7 @@ class Sync:
         self.data: dict = {}
         self.server: Server | None = None
         self.over: dict[bytes, int] = {}  # what the server has, where that's older than what we have
+        self._afresh = False  # something here was taken back, so everything has to be looked at again
         try:
             self._open(json.loads(self.file.read_text(encoding="utf-8")))
         except FileNotFoundError:
@@ -331,8 +336,8 @@ class Sync:
                 return
         raise Trouble("Your devices are changing too much right now. Try again in a minute")
 
-    def _survey(self, server: Server, page: sealed.Page, keys: dict[int, bytes]) -> tuple[dict, int]:
-        """The marks of everything on the server that is really ours, without keeping any of it yet."""
+    def _survey(self, server: Server, page: sealed.Page, keys: dict[int, bytes], known: dict | None = None) -> tuple[dict, int]:
+        """The marks of everything on the server that is really ours, without keeping any of it yet. known: the key in use can't be trusted any more, so only what is on the list or in here counts."""
         listed, marks, after = self._get_list(server, page), {}, 0
         if listed is None:
             raise Trouble("The server left out the list of what should be there. Nothing was changed")
@@ -341,7 +346,8 @@ class Sync:
             for id_, version, epoch, seq, envelope in self._read(got, after):
                 with suppress(Broken):
                     self._unseal(id_, version, epoch, envelope, page, keys, listed)
-                    marks[id_] = (version, H(envelope))
+                    if known is None or (version, H(envelope)) in (known.get(id_), listed.get(id_)):
+                        marks[id_] = (version, H(envelope))
                 after = max(after, seq)
             if not got.get("more"):
                 return marks, got["seq"]
@@ -476,7 +482,7 @@ class Sync:
         keys = sealed.content_keys(now, self.me)
         spent = H(keys[max(keys)]) in self.spent
         if spent or devices.keys() != now.devices.keys() or ways.keys() != now.ways.keys():
-            marks, seq = self._survey(self.server, now, keys)
+            marks, seq = self._survey(self.server, now, keys, self.items.marks() if spent or gone & sealed.members(now) else None)
             if spent or gone & sealed.members(now):
                 keys = {**keys, max(keys) + 1: secrets.token_bytes(32)}
             page = sealed.write_page(self.me, now, self.account, keys, devices, ways, seq, sealed.inventory(marks))
@@ -510,7 +516,7 @@ class Sync:
         self._save()
 
     def _fetch_list(self) -> None:
-        listed = self._get_list(self.server, self.page)
+        listed, what = self._get_list(self.server, self.page), []
         with self.items as i:
             i.set("listed", sealed.inventory(listed or {}))
             i.set("listed_page", 0 if listed is None else self.page.n)  # 0: _compare says so, and the next round asks again
@@ -518,7 +524,12 @@ class Sync:
             # What this device sent before it knew this page, and whoever wrote the page hadn't seen, may be sealed with a key that the others don't trust any more.
             for id_, (version, mark) in i.marks().items() if listed is not None else ():
                 if version >= listed.get(id_, (0,))[0] and listed.get(id_) != (version, mark):
-                    i.again(id_)
+                    what.append(i.unlisted(id_, self.page.epoch, id_ in listed))
+        if n := what.count("back"):
+            self._afresh = True
+            self.notice(f"{n} change{'s' * (n != 1)} from another device {'were' if n != 1 else 'was'} undone, because {'they were' if n != 1 else 'it was'} made with a key that a removed device has. If one of your devices made {'them' if n != 1 else 'it'}, it sends {'them' if n != 1 else 'it'} again by itself")
+        if n := what.count("aside"):
+            self.notice(f"{n} thing{'s' * (n != 1)} came from another device with a key that a removed device has. If one of your devices made {'them' if n != 1 else 'it'}, it sends {'them' if n != 1 else 'it'} again by itself. Until then, or until you change {'them, they stay' if n != 1 else 'it, it stays'} on this one")
 
     def _post_page(self, server: Server, page: sealed.Page, marks: dict | None, seq: int) -> bool:
         try:
@@ -635,12 +646,15 @@ class Sync:
             raise Broken("not what was asked for") from None
 
     def _unseal(self, id_: bytes, version: int, epoch: int, envelope: bytes, page: sealed.Page, keys: dict[int, bytes], listed: dict) -> dict:
-        if epoch not in keys or epoch < page.epoch and listed.get(id_) != (version, H(envelope)):
-            raise Broken("sealed with a key that isn't in use")
-        return sealed.unseal(keys[epoch], page.account, id_, version, epoch, envelope)
+        if epoch not in keys:
+            raise Broken("sealed with a key that nobody knows")
+        item = sealed.unseal(keys[epoch], page.account, id_, version, epoch, envelope)
+        if epoch < page.epoch and listed.get(id_) != (version, H(envelope)):
+            raise Old("sealed with a key that isn't in use any more")
+        return item
 
     def _pull(self, everything: bool = False) -> None:
-        i = self.items
+        i, everything, self._afresh = self.items, everything or self._afresh, False
         if everything:
             with i:
                 i.set("cursor", 0)
@@ -648,6 +662,7 @@ class Sync:
         cursor = start = int(i.get("cursor", 0))
         found: set[bytes] = set()
         older = damaged = 0
+        old: set[bytes] = set()
         while True:
             got = self._in(lambda: self.server.call("GET", "/v1/items", after=cursor))
             if int(i.get("cursor", 0)) != cursor or start and self._forgotten(got):  # logging in has changed more than that, or a backup was restored: then the numbers don't say what is new
@@ -659,6 +674,8 @@ class Sync:
                 self._put_pages_back(got["page"], got["seq"])
             if int(i.get("listed_page", 0)) != self.page.n:
                 self._fetch_list()
+            if self._afresh:
+                return self._pull()
             if got["seq"] < cursor:  # it knows less than it did: a restored backup, or worse
                 return self._pull(everything=True)
             listed = sealed.read_inventory(i.get("listed", b""))
@@ -667,15 +684,18 @@ class Sync:
                 for id_, version, epoch, seq, envelope in rows[at:at + 100]:
                     try:
                         item = self._unseal(id_, version, epoch, envelope, self.page, self.keys, listed)
-                    except Broken:
+                    except Broken as e:
                         item = None
+                        known = i.known(id_)
+                        if isinstance(e, Old) and not (known and known["state"] == "aside" and known["mark"] == H(envelope)):  # for that one, it was said before
+                            old.add(id_)
                     # Styles are in the settings, which belong to the interface's thread. Never hold on to the database while waiting for it.
-                    (styles if item and item.get("kind") == "style" else opened).append((id_, version, H(envelope), item))
+                    (styles if item and item.get("kind") == "style" else opened).append((id_, version, H(envelope), item, epoch))
                     found.add(id_)
                 with i:
                     for row in opened:
                         was_older, was_damaged = self._take(*row)
-                        older, damaged = older + was_older, damaged + was_damaged
+                        older, damaged = older + was_older, damaged + (was_damaged and row[0] not in old)
                 for row in styles:
                     was_older, was_damaged = self._take(*row)
                     older, damaged = older + was_older, damaged + was_damaged
@@ -691,23 +711,27 @@ class Sync:
                 older += sum(self._send_again(id_, 0) for id_ in lost)
         if older:
             self.notice(f"The server went back to an older state, as it does when a backup is restored. This device is putting back {older} thing{'s' * (older != 1)}. If you didn't restore a backup, find out why")
+        if n := len(old):
+            self.notice(f"{n} thing{'s' * (n != 1)} on the server {'are' if n != 1 else 'is'} sealed with an old key, so perhaps not from your devices, and {'were' if n != 1 else 'was'} ignored. If one of your devices made {'them' if n != 1 else 'it'}, it sends {'them' if n != 1 else 'it'} again by itself")
         if damaged:
             self.notice(f"{damaged} thing{'s' * (damaged != 1)} on the server {'were' if damaged != 1 else 'was'} damaged, or not from your devices, and {'were' if damaged != 1 else 'was'} ignored")
         self._compare(got, whole=not start)
 
-    def _take(self, id_: bytes, version: int, mark: bytes, item: dict | None) -> tuple[int, int]:
+    def _take(self, id_: bytes, version: int, mark: bytes, item: dict | None, epoch: int) -> tuple[int, int]:
         """One envelope from the server. item: what was in it, None if it didn't open. Returns whether it was older than ours, and whether it was damaged."""
         i, known = self.items, self.items.known(id_)
         have = known["version"] if known else 0
         if known and known["sent"] == mark:  # our own: it did arrive, only the answer got lost
-            i.arrived(id_, version, mark)
+            i.arrived(id_, version, mark, epoch)
+        elif known and known["state"] == "aside" and item is None:
+            pass
         elif version < have:
             return self._send_again(id_, version), 0
         elif version > have or mark != known["mark"] or known["state"] == "skipped" and known["kind"] in i.kinds:
             try:
                 if item is None:
                     raise Broken("doesn't open")
-                i.take(id_, version, mark, item)
+                i.take(id_, version, mark, item, epoch)
             except Broken:
                 self._send_again(id_, version)
                 return 0, 1
@@ -803,7 +827,7 @@ class Sync:
                 with i:
                     for id_, version, _, _, envelope in envelopes:
                         if id_ in done:
-                            i.arrived(id_, version, H(envelope))
+                            i.arrived(id_, version, H(envelope), self.page.epoch)
                             self.over.pop(id_, None)
                     i.returned([x[0] for x in envelopes if x[0] not in done])
                     for id_, there in late.items():

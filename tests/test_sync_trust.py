@@ -317,3 +317,80 @@ def test_who_leaves_by_itself_does_not_know_the_next_key(three, line):
     n = laptop.sync.page.n
     settle(tablet, laptop)
     assert laptop.sync.page.n == n, "once is enough"
+
+
+# --- things that were made with an old key ------------------------------------------------------------------------------
+def fakes(stolen: Device, version: int = 1) -> list[tuple]:
+    """Made by the removed device with the key that it still has: the user's own snippet with another text, and one of its own."""
+    s = stolen.sync
+    row = s.items.db.execute("SELECT id, version, seen FROM sync_items WHERE kind='snippet'").fetchone()
+    return [(row["id"], row["version"] + 1, {"kind": "snippet", "data": {"trigger": "iban", "text": "XX99 the thief's"}, "seen": {**json.loads(row["seen"]), s.id[:8]: 1}}),
+            (bytes(range(16)), version, {"kind": "snippet", "data": {"trigger": "pay to", "text": "the thief"}, "seen": {s.id[:8]: 1}})]
+
+
+@pytest.fixture
+def late(three, line):
+    """The tablet hears of the removal late, and gets things from the thief until then."""
+    laptop, tablet, stolen = three
+    key, n, made = stolen.sync.keys[1], laptop.sync.page.n, fakes(stolen)
+    laptop.sync.remove(stolen.sync.id)
+    laptop.round()
+    start = int(tablet.sync.items.get("cursor"))
+
+    def hide(server, method, path, body, query):
+        if server is not tablet.sync.server or (method, path) not in (("GET", "/v1/items"), ("POST", "/v1/receipt")):
+            return None
+        if method == "POST":
+            return {}
+        with line.app.store.open() as db:
+            mine = [json.loads(r[0]) for r in db.execute("SELECT receipt FROM receipts")]
+        rows = [{"id": b64(i), "version": v, "epoch": 1, "seq": start + 1 + x, "envelope": b64(sealed.seal(key, tablet.sync.account, i, v, 1, item))} for x, (i, v, item) in enumerate(made)]
+        return {"items": [r for r in rows if r["seq"] > query["after"]], "more": False, "seq": start + 2, "page": n, "receipts": [r for r in mine if sealed.read_receipt(r, tablet.sync.account)["device"] == tablet.sync.me.sign]}
+    line.before = hide
+    tablet.round()
+    assert tablet.snippets() == {"iban": "XX99 the thief's", "pay to": "the thief"}, "that much can't be noticed"
+    line.calm()
+    tablet.sync.server.token = ""
+    for d in (laptop, tablet):
+        d.notices.clear()
+    return laptop, tablet, stolen
+
+
+def test_a_late_device_does_not_pass_on_what_a_thief_made(late):
+    laptop, tablet, _ = late
+    settle(tablet, laptop)
+    settle(tablet, laptop)
+    assert laptop.snippets() == {"iban": "DE00 mine"} and laptop.sync.items.marks() == tablet.sync.items.marks()
+    assert tablet.snippets() == {"iban": "DE00 mine", "pay to": "the thief"}, "what was the user's is back. What is new stays where it is"
+    assert any("1 thing" in n and "stays on this one" in n for n in tablet.notices), tablet.notices
+    tablet.notices.clear()
+    tablet.sync._pull(everything=True)
+    settle(tablet, laptop)
+    assert not tablet.notices + laptop.notices and "pay to" not in laptop.snippets(), "and then it's quiet"
+
+
+def test_what_stays_on_one_device_goes_out_when_the_user_changes_it(late):
+    laptop, tablet, _ = late
+    settle(tablet, laptop)
+    tablet.store.add_snippet("pay to", "somebody I know")
+    settle(tablet, laptop)
+    assert laptop.snippets() == tablet.snippets() == {"iban": "DE00 mine", "pay to": "somebody I know"} and laptop.sync.items.marks() == tablet.sync.items.marks()
+
+
+def test_what_stays_on_one_device_can_be_deleted(late):
+    laptop, tablet, _ = late
+    settle(tablet, laptop)
+    tablet.store.delete_snippet(next(s["id"] for s in tablet.store.snippets() if s["trigger"] == "pay to"))
+    settle(tablet, laptop)
+    assert laptop.snippets() == tablet.snippets() == {"iban": "DE00 mine"} and laptop.sync.items.marks() == tablet.sync.items.marks()
+
+
+def test_another_list_does_not_let_in_what_a_removed_device_made(twice, line):
+    """The same as with the list of devices: an older state of the server, with things in it that were made after the removal."""
+    laptop, tablet, stolen, page, listed = twice
+    s = stolen.sync
+    back_to(line, page, listed, items=[(i, v, sealed.seal(s.keys[1], s.account, i, v, 1, item)) for i, v, item in fakes(stolen)])
+    settle(laptop, tablet)
+    settle(laptop, tablet)
+    assert laptop.snippets() == tablet.snippets() == {"iban": "DE00 mine", "pin": "after the removal"} and laptop.sync.items.marks() == tablet.sync.items.marks()
+    assert any("old key" in n for n in laptop.notices)

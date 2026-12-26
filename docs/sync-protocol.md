@@ -134,7 +134,9 @@ A new phrase can't be put back that way, because that needs the words. The one t
 So the app remembers the new phrase's public key, never the words, and tells the user as soon as it knows. The other way round, a lost answer would leave them with an old phrase that no longer works and a new one that nobody has seen.
 
 **Items under an older key** are accepted only if they are on the newest page's inventory with the same version and mark. Otherwise a removed device and a hostile server could write "old" items together. A joining device also checks that nothing on the inventory is missing, and says so if the server shows another list than the one that the page has the hash of, or none.
-A device that reads a new page seals again what it had sent before and doesn't find on the inventory, because the others may not trust the old key any more. That happens when a server was restored from a backup, or held back a page for a while.
+A device that reads a new page looks for everything it has under an old key that isn't on the inventory. That happens when a server was restored from a backup, or held back a page for a while. What the device made itself, it seals again with the new key and sends. For that, it remembers of each item whether the last change was its own. Counting (`uses`, `near`) and sending the same content once more don't make a change its own.
+What came from another device isn't passed on, because the removed device has the old key too, and nobody can tell which of them made it. If the inventory has an earlier version, that one is fetched again and counts. If the item isn't on the inventory at all, it stays on the device, but isn't sent anywhere until its author sends it again or the user changes it there. The device tells the user about both. So nothing is lost, and nothing that a removed device made gets a new key.
+The same goes for a device that takes over another register after a restored backup: on the inventory of its new page there is only what was on the last one, or what it knows itself.
 
 ## Noticing a server that misbehaves
 

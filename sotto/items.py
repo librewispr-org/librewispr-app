@@ -23,12 +23,14 @@ BY_ITSELF = {"habit"}           # kinds that only LibreWispr changes. A person c
 MANY = 20                       # when more than this has vanished, and more than what's left, it's taken for an accident
 TRUST = ("used", "notes", "fixed", "you")
 SCHEMA = """
--- state: here (row `local` stands for it), gone (deleted everywhere), hidden (too old for this device only), skipped (a kind that is off here).
+-- state: here (row `local` stands for it), gone (deleted everywhere), hidden (too old for this device only), skipped (a kind that is off here), aside (here, but nobody vouches for it, see `unlisted`).
 -- version, mark: of the envelope that the server has, 0 if none. seen: whose changes are in what was agreed on, and how many of each. dirty: 1 may have changed, 2 has to be sent again anyway,
 -- 4 was picked up for sending, and nothing more is known.
--- sent, sent_base, sent_seen: the mark and content of an envelope that is on its way, or whose arrival nobody confirmed.
+-- sent, sent_base, sent_seen, sent_own: the mark and content of an envelope that is on its way, or whose arrival nobody confirmed.
+-- own: was the last change made on this device? epoch: of the key that the envelope is sealed with. 0: from before version 0.10, which didn't write it down.
 CREATE TABLE IF NOT EXISTS sync_items(id BLOB PRIMARY KEY, kind TEXT NOT NULL, local TEXT, state TEXT NOT NULL DEFAULT 'here', version INTEGER NOT NULL DEFAULT 0,
-  mark BLOB NOT NULL DEFAULT x'', base TEXT NOT NULL DEFAULT '{}', dirty INTEGER NOT NULL DEFAULT 1, sent BLOB, sent_base TEXT, seen TEXT NOT NULL DEFAULT '{}', sent_seen TEXT);
+  mark BLOB NOT NULL DEFAULT x'', base TEXT NOT NULL DEFAULT '{}', dirty INTEGER NOT NULL DEFAULT 1, sent BLOB, sent_base TEXT, seen TEXT NOT NULL DEFAULT '{}', sent_seen TEXT,
+  own INTEGER NOT NULL DEFAULT 1, epoch INTEGER NOT NULL DEFAULT 0, sent_own INTEGER NOT NULL DEFAULT 0);
 CREATE UNIQUE INDEX IF NOT EXISTS sync_items_local ON sync_items(kind, local) WHERE local IS NOT NULL;
 CREATE INDEX IF NOT EXISTS sync_items_dirty ON sync_items(dirty) WHERE dirty;
 CREATE TABLE IF NOT EXISTS sync_meta(key TEXT PRIMARY KEY, value);
@@ -107,6 +109,7 @@ class Items:
         self.db.execute("PRAGMA synchronous=NORMAL")
         self.kept = Kept(self.db, styles)
         self.clashes: list[str] = []
+        self._epoch = 0  # of what is being taken in
 
     def __enter__(self):
         self.db.execute("BEGIN IMMEDIATE")
@@ -130,8 +133,10 @@ class Items:
         self.kept.me, self.kept.name = me, name
         self.kinds = {k for g in groups for k in GROUPS[g]}
         self.db.executescript(SCHEMA)
-        for col in {"seen", "sent_seen"} - {r["name"] for r in self.db.execute("PRAGMA table_info(sync_items)")}:  # from a test version of 0.8
-            self.db.execute(f"ALTER TABLE sync_items ADD COLUMN {col} TEXT" + " NOT NULL DEFAULT '{}'" * (col == "seen"))
+        there = {r["name"] for r in self.db.execute("PRAGMA table_info(sync_items)")}
+        for col, what in {"seen": "TEXT NOT NULL DEFAULT '{}'", "sent_seen": "TEXT", "own": "INTEGER NOT NULL DEFAULT 1", "epoch": "INTEGER NOT NULL DEFAULT 0", "sent_own": "INTEGER NOT NULL DEFAULT 0"}.items():
+            if col not in there:
+                self.db.execute(f"ALTER TABLE sync_items ADD COLUMN {col} {what}")
         with self:
             self.db.execute("UPDATE sync_items SET dirty=3 WHERE sent IS NOT NULL")  # LibreWispr stopped while these were on their way
             for kind in (k for g in GROUPS.values() for k in g):
@@ -156,7 +161,7 @@ class Items:
                         elif not row["dirty"] and (data := self.kept.read(kind, local)) and changed(json.loads(row["base"]), data):
                             self.db.execute("UPDATE sync_items SET dirty=1 WHERE id=?", (row["id"],))
             with self:
-                gone = {r["local"] for r in self.db.execute("SELECT local FROM sync_items WHERE kind=? AND state='here'", (kind,))} - set(here)
+                gone = {r["local"] for r in self.db.execute("SELECT local FROM sync_items WHERE kind=? AND state IN ('here','aside')", (kind,))} - set(here)
                 gone -= set(self.kept.all(kind)) if gone else set()
                 if len(gone) > MANY and len(gone) > len(here):
                     # Nobody deletes that much one by one, so it's rather a disk that isn't there or a folder that was moved. Don't delete it everywhere: get it back.
@@ -198,11 +203,12 @@ class Items:
     def _map(self, id_: bytes, kind: str, local: str | None, state: str, version: int, mark: bytes, base: dict, seen: dict, dirty: int) -> None:
         if local is not None:
             self.db.execute("DELETE FROM sync_items WHERE kind=? AND local=? AND id<>?", (kind, local, id_))
-        self.db.execute("INSERT OR REPLACE INTO sync_items(id, kind, local, state, version, mark, base, seen, dirty) VALUES(?,?,?,?,?,?,?,?,?)",
-                        (id_, kind, local, state, version, mark, json.dumps(base), json.dumps(seen), int(dirty)))
+        self.db.execute("INSERT OR REPLACE INTO sync_items(id, kind, local, state, version, mark, base, seen, dirty, own, epoch) VALUES(?,?,?,?,?,?,?,?,?,0,?)",
+                        (id_, kind, local, state, version, mark, json.dumps(base), json.dumps(seen), int(dirty), self._epoch))
 
-    def take(self, id_: bytes, version: int, mark: bytes, item: dict) -> None:
+    def take(self, id_: bytes, version: int, mark: bytes, item: dict, epoch: int = 0) -> None:
         """An envelope was opened, and it's newer than what we have. All of it happens, or nothing."""
+        self._epoch = epoch
         if not self.db.in_transaction:  # a style: see Sync._pull
             return self._take(id_, version, mark, item)
         self.db.execute("SAVEPOINT one")
@@ -247,6 +253,8 @@ class Items:
                 # The same thing, added on two devices. If both are out there already, the lower id stays and the other one is deleted.
                 other = self._one("SELECT * FROM sync_items WHERE kind=? AND local=?", kind, local)
                 mine = self.kept.read(kind, local) or data
+                if other and other["state"] == "aside" and not by_hand(kind, json.loads(other["base"]), mine):
+                    mine = data  # nobody vouches for that one
                 merged, spare = merge(kind, {}, mine, data)
                 if other and (other["version"] or other["sent"] is not None) and other["id"] < id_:
                     self.kept.write(kind, local, merged)
@@ -289,6 +297,9 @@ class Items:
                         break
                     after, id_ = r["rowid"], r["id"]
                     clean = "UPDATE sync_items SET dirty=0 WHERE id=?"
+                    if r["state"] == "aside" and by_hand(r["kind"], json.loads(r["base"]), self.kept.read(r["kind"], r["local"]) or {}):  # now it's the user's
+                        self.db.execute("UPDATE sync_items SET state='here' WHERE id=?", (id_,))
+                        r = {**r, "state": "here"}
                     if r["state"] == "gone":
                         item, news = {"kind": r["kind"], "gone": True}, r["base"] != "{}"
                         if not r["version"] and id_ not in over:  # it never got there
@@ -323,10 +334,12 @@ class Items:
 
     def leaving(self, id_: bytes, mark: bytes | None, item: dict) -> None:
         """mark: None if it can't be sent at all."""
-        self.db.execute("UPDATE sync_items SET dirty=dirty&~4, sent=?, sent_base=?, sent_seen=? WHERE id=?", (mark, json.dumps(agreed(item.get("data") or {})), json.dumps(item["seen"]), id_))
+        row = self.known(id_)
+        own = bool(row) and (row["base"] == "{}" or bool(item.get("gone")) or bool(by_hand(row["kind"], json.loads(row["base"]), item.get("data") or {})))  # and not only counted, or sent once more
+        self.db.execute("UPDATE sync_items SET dirty=dirty&~4, sent=?, sent_base=?, sent_seen=?, sent_own=? WHERE id=?", (mark, json.dumps(agreed(item.get("data") or {})), json.dumps(item["seen"]), own, id_))
 
-    def arrived(self, id_: bytes, version: int, mark: bytes) -> None:
-        self.db.execute("UPDATE sync_items SET version=?, mark=?, base=sent_base, seen=sent_seen, sent=NULL, dirty=dirty&1 WHERE id=?", (version, mark, id_))
+    def arrived(self, id_: bytes, version: int, mark: bytes, epoch: int = 0) -> None:
+        self.db.execute("UPDATE sync_items SET version=?, mark=?, base=sent_base, seen=sent_seen, sent=NULL, dirty=dirty&1, own=max(own, sent_own), epoch=? WHERE id=?", (version, mark, epoch, id_))
 
     def returned(self, ids: list[bytes], surely: bool = True) -> None:
         """surely: the server said no. Otherwise the answer got lost, and the envelope may have arrived all the same."""
@@ -335,6 +348,22 @@ class Items:
     def again(self, id_: bytes) -> bool:
         """The server lost this or has an older one: send ours once more. False if we don't have it."""
         return bool(self.db.execute("UPDATE sync_items SET dirty=dirty|2 WHERE id=? AND state IN ('here','gone')", (id_,)).rowcount)
+
+    def unlisted(self, id_: bytes, epoch: int, listed: bool) -> str:
+        """Somebody wrote a new page, and this isn't on their list as it is here. What this device made itself, it sends again with the new key. What came from another one with an old key may be from somebody
+        who was removed and has that key, so its author has to send it again. listed: they have an older version of it. epoch: of the page. Returns what became of it: again, back, aside or nothing."""
+        row = self.known(id_)
+        mine = self.kept.read(row["kind"], row["local"]) if row["local"] is not None and row["dirty"] & 1 else None
+        if row["own"] or row["epoch"] == epoch or mine and by_hand(row["kind"], json.loads(row["base"]), mine):
+            return "again" if self.again(id_) else ""
+        if listed:  # that one comes back in the place of this
+            self.db.execute("UPDATE sync_items SET version=0, mark=x'', base='{}', seen='{}', sent=NULL, dirty=0 WHERE id=?", (id_,))
+            return "back"
+        if row["state"] == "here":  # it stays, so that nothing is lost, but it goes nowhere
+            self.db.execute("UPDATE sync_items SET state='aside', version=0, sent=NULL, dirty=0 WHERE id=?", (id_,))
+            return "aside"
+        self.db.execute("DELETE FROM sync_items WHERE id=?", (id_,))
+        return ""
 
     def known(self, id_: bytes) -> sqlite3.Row | None:
         return self._one("SELECT * FROM sync_items WHERE id=?", id_)
