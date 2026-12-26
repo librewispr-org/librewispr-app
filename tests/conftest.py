@@ -1,9 +1,13 @@
 import os
+import secrets
+import shutil
 import tempfile
+from pathlib import Path
 
 # Never touch the real settings or history, whatever a test does.
-# Test workers are started from here and would nest their folders, until the paths of sockets are too long for macOS.
-_tmp = tempfile.mkdtemp(prefix="sotto-tests-", dir=os.environ.setdefault("SOTTO_TESTS_IN", tempfile.gettempdir()))
+# Test workers are started from here and would nest their folders, until the paths of sockets are too long for macOS. So they lie side by side, and the name says which run they belong to.
+_in, _run = os.environ.setdefault("SOTTO_TESTS_IN", tempfile.gettempdir()), os.environ.setdefault("SOTTO_TESTS_RUN", secrets.token_hex(2))
+_tmp = tempfile.mkdtemp(prefix=f"sotto-{_run}-", dir=_in)
 for _v in ("CONFIG", "DATA", "CACHE"):
     os.environ[f"XDG_{_v}_HOME"] = _tmp
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -18,6 +22,25 @@ import gc  # noqa: E402
 import time  # noqa: E402
 
 import pytest  # noqa: E402
+
+
+def pytest_unconfigure(config):
+    """Nothing is left of a run in which everything passed. After another one, its folders stay for a day, for whoever looks for the fault."""
+    if hasattr(config, "workerinput"):
+        return
+    if getattr(config, "all_passed", False):
+        for folder in Path(_in).glob(f"sotto-{_run}-*"):
+            shutil.rmtree(folder, ignore_errors=True)
+    for folder in Path(_in).glob("sotto-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-????????"):
+        try:
+            if time.time() - folder.stat().st_mtime > 86400:
+                shutil.rmtree(folder, ignore_errors=True)
+        except OSError:
+            pass  # another run was quicker
+
+
+def pytest_sessionfinish(session, exitstatus):
+    session.config.all_passed = exitstatus == 0
 
 
 @pytest.fixture(autouse=True)
