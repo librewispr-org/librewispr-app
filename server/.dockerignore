@@ -1,6 +1,7 @@
 *
-!sotto_server
-!sotto-server
-!requirements.txt
+!*.go
+!go.mod
+!go.sum
+!welcome.html
 !LICENSE
-**/__pycache__
+*_test.go
