@@ -1,5 +1,8 @@
 # Your own sync server
 
+> [!WARNING]
+> **Sync in 0.9 has known security problems. Wait for version 0.10 before you use it.**
+
 This gets a small server running that keeps LibreWispr [the same on all your devices](sync.md). It takes about five minutes if Docker is there already. You need to be able to type commands, and nothing else: each one is on this page.
 
 The server stores sealed envelopes that it can't open. It uses very little: 25 MB of memory with ten thousand dictations on it. It's new, and it hasn't been independently audited yet.

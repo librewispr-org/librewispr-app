@@ -1,5 +1,8 @@
 # The same LibreWispr on all your devices
 
+> [!WARNING]
+> **Sync in 0.9 has known security problems. Wait for version 0.10 before you use it.**
+
 LibreWispr can keep your words, snippets and styles the same on every device you use, and your history too if you want. Dictate on one, and pick up on the other.
 
 It goes through a server that you run yourself, for example on a Raspberry Pi. [Your own server](self-hosting.md) shows how, in about five minutes. Without a server, nothing changes: LibreWispr works as it always did.
