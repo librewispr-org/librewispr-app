@@ -30,6 +30,8 @@ DEFAULTS: dict = {
     "llm_url": "",
     "llm_key": "",
     "llm_model": "",
+    "llm_writer": "",  # another model on the same server, for notes and editing by voice. Empty = the same one, if it isn't one that can only tidy up
+    "server_certs": {},  # certificates that voice servers made themselves, each trusted for its own address only: voice.py
     # llama-swap only: use the clean-up model only while this model is already loaded, so that
     # dictating never swaps a GPU model out from under someone else. Empty = always call it.
     "llm_guard": "",

@@ -30,6 +30,7 @@ uv run sotto             # SOTTO_DEBUG=1 prints state changes and timings, never
 | `sotto/app.py`, `sotto/ui/` | Windows, tray and QML |
 | `sotto/connect/` | `librewispr connect`: one small file for each coding agent, see [docs/connect.md](docs/connect.md) |
 | `server/` | The sync server. Its licence is the AGPL, not the GPL |
+| `voice/` | The [voice server](docs/voice-server.md), written in Go. Its licence is the AGPL too. `cd voice && go test ./...` |
 | `packaging/` | Installers, built by `.github/workflows/build.yml` |
 
 ## Before you open a pull request

@@ -36,7 +36,7 @@ ColumnLayout {
     ColumnLayout {
         visible: !root.cloud; spacing: 6; Layout.fillWidth: true
         Label { text: "Address" }
-        Field { Layout.fillWidth: true; text: root.cloud ? "" : root.url; label: "Address"; placeholderText: "http://localhost:8080/v1"; onEditingFinished: if (!root.cloud && text.trim() !== root.url) root.save({ url: text.trim() }) }
+        Field { Layout.fillWidth: true; text: root.cloud ? "" : root.url; label: "Address"; placeholderText: "http://localhost:8080/v1"; onEditingFinished: if (text.trim().startsWith("sotto:models")) { hub.connectServer(text); text = Qt.binding(() => root.cloud ? "" : root.url) } else if (!root.cloud && text.trim() !== root.url) root.save({ url: text.trim() }) }
     }
     ColumnLayout {
         visible: !root.cloud || root.current !== null; spacing: 6; Layout.fillWidth: true

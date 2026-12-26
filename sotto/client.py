@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 import httpx
 import numpy as np
 
-from . import audio, jargon, line, locallm, localstt, providers, text
+from . import audio, jargon, line, locallm, localstt, providers, text, voice
 from .config import Config
 from .debug import log
 from .habits import Earlier, made_up
@@ -43,6 +43,15 @@ class ServerError(Exception):
     """Message is shown to the user."""
 
 
+def _said(r: httpx.Response) -> str:
+    """Why a server said no, in its own words, if they are fit to be read."""
+    try:
+        why = r.json()["error"]["message"]
+        return why if isinstance(why, str) and 0 < len(why) < 200 and "\n" not in why else ""
+    except (ValueError, KeyError, TypeError, httpx.HTTPError):
+        return ""
+
+
 def _whenever() -> float:
     """Until when a text may take if nobody is waiting for it."""
     return math.inf
@@ -62,7 +71,8 @@ def _tags_kept(before: str, after: str) -> str | None:
 class Client:
     def __init__(self, config: Config):
         self.config = config
-        self.http = httpx.Client(mounts=HERE, timeout=httpx.Timeout(60, connect=3), limits=httpx.Limits(keepalive_expiry=120), follow_redirects=True)
+        self._http: httpx.Client | None = None
+        self._certs: dict = {}
         self.local = localstt.Recognizer()
         self.local_quick = localstt.Recognizer()  # hears the last words, while the usual one may still be busy with those before
         self.short_s = localstt.short_s({})  # up to so many seconds of sound, the usual one hears the last words too. best.py knows how quick it is here
@@ -83,6 +93,19 @@ class Client:
         self._plain: set[tuple[str, str]] = set()  # models that reject our optional settings
         self._blind: set[tuple[str, str]] = set()  # models that can't take pictures
 
+    @property
+    def http(self) -> httpx.Client:
+        """For everything that goes to a server. A voice server is recognised by its own certificate, and a proxy has no business with it."""
+        certs = self.config["server_certs"]
+        if not self._http or certs != self._certs:
+            keep = httpx.Limits(keepalive_expiry=120)
+            own = {}
+            for address, pem in certs.items():
+                with suppress(ValueError, TypeError, OSError):  # the settings can be edited by hand. Without its certificate, that server just can't be reached
+                    own[address] = httpx.HTTPTransport(verify=voice.trust(pem), limits=keep)
+            self._http, self._certs = httpx.Client(mounts={**HERE, **own}, timeout=httpx.Timeout(60, connect=3), limits=keep, follow_redirects=True), dict(certs)
+        return self._http
+
     def _headers(self, which: str) -> dict:
         return providers.headers(self.config[f"{which}_url"], self.config.secret(f"{which}_key"))
 
@@ -92,6 +115,12 @@ class Client:
     @property
     def has_server_llm(self) -> bool:
         return bool(self.config["llm_url"] and self.config["llm_model"])
+
+    @property
+    def server_writer(self) -> str:
+        """The model on the server that can do more than tidy up, or ""."""
+        c = self.config
+        return "" if not c["llm_url"] else c["llm_writer"] or (c["llm_model"] if not text.is_tuned(c["llm_model"]) else "")
 
     @property
     def polisher(self) -> str:
@@ -122,6 +151,8 @@ class Client:
         if r.status_code in (401, 403):
             self.config.forget_secrets()
             return "It rejected the API key"
+        if r.status_code == 503 and (why := _said(r)):
+            return why  # a voice server that isn't ready yet
         return ""  # some servers have no /models; that alone is no reason to call them broken
 
     def _guard_ok(self) -> bool:
@@ -370,7 +401,7 @@ class Client:
                     continue
                 raise ServerError("The speech server rejected the API key")
             if not r.is_success:
-                raise ServerError(f"The speech server answered {r.status_code}")
+                raise ServerError(_said(r) or f"The speech server answered {r.status_code}")
             try:
                 return str(r.json().get("text", ""))
             except ValueError:
@@ -488,14 +519,14 @@ class Client:
         """Carry out a spoken instruction on the selected text, or write something new."""
         # The clean-up model only knows how to tidy dictation. Instructions need a general one.
         own = locallm.for_notes(self.config["notes_model"])
-        if not self.has_server_llm and not own:
+        if not self.server_writer and not own:
             raise ServerError("Editing by voice needs a larger model. Add one on the Models page")
-        server = self.has_server_llm and (self.llm_ready or self.config["llm_source"] != "server" and self._editor_up())
+        server = self.server_writer and (self.llm_ready or self.config["llm_source"] != "server" and self._editor_up())
         if not server and not own:
             raise ServerError("The model for editing isn't available right now")
         if len(selection) > text.EDIT_LIMIT:
             raise ServerError("That's too much text to edit at once")
-        url, model = self.config["llm_url"], self.config["llm_model"]
+        url, model = self.config["llm_url"], self.server_writer
         limit = len(selection) // 2 + 900
         msgs = text.edit_messages(personal.fix(instruction)[0], selection, category, personal.relevant(instruction, 20))
         if not server:
@@ -514,7 +545,7 @@ class Client:
     def writer(self) -> str:
         """Who writes notes: "server", "builtin" or "". With clean-up on this computer, recordings stay on it too, whatever else is set up."""
         c = self.config
-        if c["llm_source"] == "server" and self.has_server_llm and not text.is_tuned(c["llm_model"]):
+        if c["llm_source"] == "server" and self.server_writer:
             return "server"
         return "builtin" if locallm.for_notes(self.config["notes_model"]) else ""
 
@@ -534,7 +565,7 @@ class Client:
             if locallm.for_notes(self.config["notes_model"]):
                 return self._ask_big(messages, limit, cut)
             raise ServerError("The model for notes isn't available right now")
-        url, model = self.config["llm_url"], self.config["llm_model"]
+        url, model = self.config["llm_url"], self.server_writer
         plain = (url, model) in self._plain or urlsplit(url).hostname == "api.anthropic.com"
         status, out = self._stream(self._body(messages, limit, plain, url, model), limit, first=120, pace=4, cut=cut)
         if status == 400 and not plain:
@@ -547,7 +578,7 @@ class Client:
     def look(self, jpeg: bytes, prompt: str) -> str | None:
         """What a picture shows, or None if no model here can see."""
         msgs = [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()}}, {"type": "text", "text": prompt}]}]
-        url, model = self.config["llm_url"], self.config["llm_model"]
+        url, model = self.config["llm_url"], self.server_writer
         if self.writer == "server" and (url, model) not in self._blind and self._editor_up():
             for plain in dict.fromkeys(((url, model) in self._plain or urlsplit(url).hostname == "api.anthropic.com", True)):
                 status, out = self._stream(self._body(msgs, 1200, plain, url, model), 1200, first=60, pace=8, cut=True, seen=True)

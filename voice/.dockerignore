@@ -1,0 +1,7 @@
+*
+!*.go
+!go.mod
+!cmd
+!sample.wav
+!welcome.html
+*_test.go

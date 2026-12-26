@@ -6,7 +6,7 @@ LibreWispr has no account, no analytics and no server of its own. What leaves yo
 | --- | --- |
 | Built-in speech and clean-up models | Nothing |
 | Ollama or LM Studio | Nothing |
-| Your own server | Audio or text, to that address only |
+| Your own server | Audio or text, to that address only. The connection to a [voice server](voice-server.md#is-it-private) is encrypted, and it keeps nothing |
 | An API key (OpenAI, Groq, Anthropic, OpenRouter) | Speech: your audio. Clean-up: the transcript, the kind of app you're typing in (such as "an email"), and up to 40 words from your dictionary |
 
 The built-in models, and the engine for clean-up, are downloaded once, from Hugging Face and GitHub.
