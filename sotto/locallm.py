@@ -133,6 +133,13 @@ def recommended_for_notes() -> str:
     return "qwen3.5-9b" if memory_gb() > 23 else NOTES
 
 
+GENERAL = NOTES_MODELS
+
+
+def recommended_for_rewriting() -> str:
+    return NOTES
+
+
 def remove(name: str) -> None:
     for f in filter(None, (_file(name), _eyes(name))):
         f.unlink(missing_ok=True)
@@ -259,7 +266,7 @@ class LocalServer:
         if name in _SPEECH:
             cmd += ["--ctx-size", "4096", "--mmproj", str(_eyes(name))]
         elif big:
-            cmd += ["--ctx-size", "16384", "--mmproj", str(_eyes(name))]
+            cmd += ["--ctx-size", "16384", *(["--mmproj", str(_eyes(name))] if _eyes(name) else [])]
         else:
             cmd += ["--ctx-size", "8192", "--spec-type", "ngram-cache", "--spec-draft-n-max", "32"]  # clean-up mostly copies, so guess ahead from the input
         self.on_processor = on_processor or self._without_graphics(name)

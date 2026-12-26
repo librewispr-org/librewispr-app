@@ -226,7 +226,7 @@ def test_choosing_a_language_changes_the_download(window, monkeypatch, tmp_path)
     link = next(c for c in w.items() if "Choose something else" in str(c.property("text")))
     link.linkActivated.emit("models")
     w.wait()
-    assert w.win.property("page") == 5 and w.complaints == []
+    assert w.on_page() == "models" and w.complaints == []
 
 
 def test_the_models_page_in_plain_words(window, monkeypatch):
@@ -238,7 +238,7 @@ def test_the_models_page_in_plain_words(window, monkeypatch):
     w = window(stt_source="builtin", stt_local="cohere-2b", language="en")
     asked = []
     w.hub.downloadModel = asked.append
-    w.page(5)
+    w.page("models")
 
     def says(text):
         return next((c for c in w.items() if text in str(c.property("text"))), None)

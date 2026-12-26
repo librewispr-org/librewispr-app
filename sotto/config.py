@@ -76,8 +76,8 @@ DEFAULTS: dict = {
     "hide_key": "h",       # with the dictation key: the pill drops out of sight, or comes back
     "hide_told": False,    # it was said once how to get it back
     "fix_key": "j",        # with the dictation key: put the last text right. Why J is in docs/editing.md
-    "rewrite": "",         # with the dictation key and the next one: what to do with the text that is marked, in the user's words. Empty = that key does nothing
-    "rewrite_key": "r",
+    "rewrite_key": "r",    # with the dictation key: do something with the text that is marked, or empty for no key. Only taken from the other apps if there's a model that can
+    "rewrites": [{"id": k} for k in ("tidy", "shorter", "friendlier", "formal", "prompt")],  # what can be done with it: the ready ones of redo.py by their key, and {"id", "name", "order"} of one's own. The key does the first
     # What to take in when a window is captured, for each kind, as chosen last. The window itself is never remembered.
     "capture": {"lecture": {"screen": True, "sound": True, "voice": False}, "meeting": {"screen": True, "sound": True, "voice": True}},
     "capture_folder": "auto",  # where its file goes: a folder, "auto" for Documents/LibreWispr, or empty for only in LibreWispr
@@ -113,9 +113,25 @@ def migrate(stored: dict) -> dict:
         stored.setdefault("sound", "off")
     if stored.get("llm_url"):  # up to 0.3 there was no built-in clean-up
         stored.setdefault("llm_source", "server")
+    _older_rewrite(stored)
     if stored.pop("appearance", "") == "dark":  # up to 0.3, "light" was only ever the default
         stored.setdefault("theme", "dark")
     return stored
+
+
+def _older_rewrite(stored: dict) -> None:
+    """Until shortly before 0.10 one instruction could be saved. It stays the one that the key does. Where there was none, the letter may have been given to something else."""
+    order, key = str(stored.pop("rewrite", "") or "").strip(), stored.get("rewrite_key", "r")
+    if "rewrites" in stored:
+        return
+    ready = [r["id"] for r in DEFAULTS["rewrites"]]
+    was = {"Make it shorter. Keep what matters, and the tone.": "shorter", "Make it friendlier. Keep the meaning and about the length.": "friendlier", "Make it more formal. Keep the meaning and about the length.": "formal"}.get(order)
+    if order:
+        name = "Correct the mistakes" if order.startswith("Correct the spelling, the grammar and the punctuation.") else order if len(order) < 40 else order[:38].rsplit(" ", 1)[0] + "\u2026"
+        stored["rewrites"] = [{"id": was or "own-first", **({} if was else {"name": name, "order": order})}, *({"id": k} for k in ready if k != was)]
+    taken = {stored.get(k) for k in ("fix_key", "notes_key", "hide_key", "ask_key")}
+    if key in taken:
+        stored["rewrite_key"] = next((k for k in "ruyig" if k not in taken), "")
 
 
 KEPT = "config.kept.json"  # the same once more, for when an older version has written config.json, or when that can't be read

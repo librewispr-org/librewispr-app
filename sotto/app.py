@@ -48,6 +48,7 @@ from .notes import FULL, NO_MB, Notes
 from .outline import real
 from .report import Report
 from .retouch import Retouch
+from .rewrites import Rewrites
 from .rows import Rows
 from .store import NO_SHOWING, Store, label
 from .system import LINUX, MAC, desktop_entry, first_name, microphones, prefers_dark, prefers_still, refresh_login, rival, start_at_login, starts_at_login, tidy
@@ -138,7 +139,7 @@ class Hub(QObject):
         self.config, self.store, self.client, self.engine, self.notes = config, store, client, engine, notes
         self._query, self._shown, self._rows, self._sessions = "", PAGE, Rows(), Rows()
         self._open = self._by_session = False  # is the window open, and does it show the history by project?
-        self._gone: dict[str, set[int]] = {"history": set(), "word": set(), "snippet": set()}  # deleted for the user, and in a moment for good
+        self._gone: dict[str, set[int]] = {"history": set(), "word": set(), "snippet": set(), "rewrite": set()}  # deleted for the user, and in a moment for good
         self._bin = QTimer(self, interval=UNDO_MS, singleShot=True)
         self._bin.timeout.connect(self.emptyBin)
         self._around = 0  # the dictation an answer came from: only its day is shown
@@ -309,6 +310,8 @@ class Hub(QObject):
         for kind, delete in (("history", self.store.delete_history), ("word", self.store.delete_word), ("snippet", self.store.delete_snippet)):
             for id_ in gone[kind]:
                 delete(id_)
+        for id_ in gone["rewrite"]:
+            self.engine.rewrites.drop(id_)
         if gone["word"]:
             memory.wipe(self.store.db)
         self.undoable.emit("")
@@ -657,6 +660,10 @@ class Hub(QObject):
     def deleteSnippet(self, id_: int) -> None:
         self._delete("snippet", id_)
 
+    @Slot(str)
+    def deleteRewrite(self, id_: str) -> None:
+        self._delete("rewrite", id_)
+
     @Slot(str, result=str)
     def lookOver(self, value: str) -> str:
         """What a pasted list would add, before anything is added."""
@@ -938,9 +945,6 @@ class Hub(QObject):
     def configure(self, values: dict) -> None:
         if "mic" in values and "mics" not in values:
             return self.placeMic(0, values["mic"])
-        if values.get("rewrite") and not self.config["rewrite"]:  # its letter may have been given to something else since
-            taken = {self.config[k] for k in ("fix_key", "notes_key", "hide_key", "ask_key")}
-            values = {"rewrite_key": next(k for k in (self.config["rewrite_key"], *"ruyig") if k and k not in taken), **values}
         before = self.config.unsaved
         self.config.update(values)
         if self.config.unsaved and self.config.unsaved != before:
@@ -975,8 +979,6 @@ class Hub(QObject):
     def setStyle(self, category: str, style: str) -> None:
         self.configure({"styles": {**self.config["styles"], category: style}})
 
-    rewrites = Property(list, lambda s: [{"value": "", "label": "Off"}, *({"value": order, "label": name} for name, order in text.REWRITES.items()), {"value": " ", "label": "Something else"}], constant=True)
-    canEdit = Property(bool, lambda s: s.client.can_edit, notify=modelsChanged)
 
     permission = Property(str, lambda s: s._permission, notify=statusChanged)
     _permission = permission_needed()
@@ -1326,6 +1328,7 @@ class App:
         self.capture.ours = self._ours
         self.choices = self.bar = self.right = None  # the capture card, what to choose from in pick mode, and the card that puts the last text right. Loaded when they're first needed
         self.fix = Fix(self.hub)
+        self.rewrites = Rewrites(self.hub)
         self.retouch = Retouch(self.engine, self.store, self.qt)
         self.engine.wordsLearned.connect(self.hub.dataChanged)
         self.retouch.teaching.connect(self.hub.emptyBin)  # a word that was just deleted may be the one that is taught again
@@ -1356,6 +1359,7 @@ class App:
         ctx.setContextProperty("cards", self.cards)
         ctx.setContextProperty("asking", self.asking)
         ctx.setContextProperty("fix", self.fix)
+        ctx.setContextProperty("rewrites", self.rewrites)
         ctx.setContextProperty("deck", self.deck)
         self.qml.warnings.connect(self._page_trouble)
         for name in ("Cards.qml", "AnswerCard.qml", "Pill.qml", "Hub.qml"):
@@ -1590,7 +1594,10 @@ class App:
             return self._bound_key(*cmd.split(" "))
         if cmd.startswith("transcribe\t"):
             return self._transcribe(c, cmd.split("\t", 1)[1])
-        fn = {"toggle": self.engine.toggle, "cancel": self.engine.cancel, "record": self.notes.toggle, "paste": self.engine.pasteLast, "type": self.engine.typeLast, "fix": self.fix.open, "rewrite": self.engine.rewrite, "words": self._words_changed, "quit": self.qt.quit}.get(cmd)
+        if cmd.split(" ")[0] == "rewrite":
+            c.disconnectFromServer()
+            return self.rewrites.command(cmd.removeprefix("rewrite").strip())
+        fn = {"toggle": self.engine.toggle, "cancel": self.engine.cancel, "record": self.notes.toggle, "paste": self.engine.pasteLast, "type": self.engine.typeLast, "fix": self.fix.open, "words": self._words_changed, "quit": self.qt.quit}.get(cmd)
         c.disconnectFromServer()
         if fn:
             fn()

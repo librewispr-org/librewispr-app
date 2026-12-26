@@ -44,8 +44,10 @@ class Server(BaseHTTPRequestHandler):
         asked = self.rfile.read(int(self.headers["content-length"]))
         if self.path.endswith("transcriptions"):
             return self._send(json.dumps({"text": SAID}).encode())
-        said = json.loads(asked)["messages"][-1]["content"]
+        told, said = (json.loads(asked)["messages"][n]["content"] for n in (0, -1))
         reply = CLEAN
+        if said.startswith("<text>"):  # a saved rewrite
+            reply = "SHORT" if "make it shorter" in told.lower() else "EDITED " + said.removeprefix("<text>\n").removesuffix("\n</text>").upper()
         if "<instruction>" in said:  # editing by voice: answer with proof of what arrived
             reply = "EDITED " + said.split("<selected_text>\n")[1].split("\n</selected_text>")[0].upper() if "<selected_text>" in said else "WRITTEN"
         self._send(b"data: " + json.dumps({"choices": [{"delta": {"content": reply}}]}).encode() + b"\n\ndata: [DONE]\n\n", "text/event-stream")
@@ -441,8 +443,8 @@ edit(False, *order)
 expect(pump(10, lambda: "WRITTEN" in box.toPlainText()) and box.toPlainText() == "keep this. change thisWRITTEN", f"with nothing selected it writes at the cursor: {box.toPlainText()!r}")
 
 
-def rewrite(select):
-    """Mark the end of the text, hold the dictation key for a moment and press R."""
+def rewrite(select, *then):
+    """Mark the end of the text, hold the dictation key for a moment and press R, and perhaps something else."""
     box.setPlainText("keep this. change this")
     c = box.textCursor()
     c.movePosition(QTextCursor.MoveOperation.End)
@@ -453,20 +455,42 @@ def rewrite(select):
     pump(0.5)
     key("hot", True)
     pump(0.3)
-    key("r", True)
-    pump(0.1)
-    key("r", False)
-    pump(0.6)  # nobody lets go at once
+    for k in ("r", *then):
+        key(k, True)
+        pump(0.1)
+        key(k, False)
+        pump(0.3)  # nobody lets go at once
     key("hot", False)
 
 
-a.hub.set("rewrite", "Make it shorter.")
 rewrite(True)
 expect(pump(10, lambda: "EDITED" in box.toPlainText()) and box.toPlainText() == "keep this. EDITED CHANGE THIS", f"with one, what is marked is rewritten without a word: {box.toPlainText()!r}")
 expect(pump(9, lambda: QGuiApplication.clipboard().text() == "ORIGINAL"), "the clipboard is put back")
+a.engine._moved(False)  # as if somebody had typed since. Otherwise it would be about the last text of ours
 rewrite(False)
 expect(pump(6, lambda: a.engine.notice.startswith("Mark some text first")) and box.toPlainText() == "keep this. change this", f"with nothing marked it says so and writes nothing: {box.toPlainText()!r}")
-a.hub.set("rewrite", "")
+rewrite(True, "two")
+expect(pump(10, lambda: "SHORT" in box.toPlainText()) and box.toPlainText() == "keep this. SHORT", f"another one from the list, by its number, which isn't typed: {box.toPlainText()!r}")
+expect(pump(3, lambda: a.rewrites.card and not a.engine.working) and box.isActiveWindow(), "a card says what was done, and the keyboard stays where it was")
+a.rewrites.undo()
+expect(pump(3, lambda: box.toPlainText() == "keep this. change this"), f"its Undo brings the old text back: {box.toPlainText()!r}")
+rewrite(True)
+pump(10, lambda: a.rewrites.card and not a.engine.working)
+a.rewrites.again()
+pump(10, lambda: not a.engine.pending and not a.engine.working)
+pump(1)
+now = box.toPlainText()
+expect(now == "keep this. EDITED CHANGE THIS" or now == "keep this. change this" and QGuiApplication.clipboard().text() == "EDITED CHANGE THIS", f"another version takes its place, or the old text is back and the new one is copied: {now!r}, {a.engine.notice!r}")
+pump(3)
+box.setPlainText("")
+key("hot", True)
+pump(5.4)
+tap("r")
+pump(0.4)
+expect(a.rewrites.title == "Rewrite what you've said" and a.rewrites.shown, "after some words, the list is about those")
+key("hot", False)
+expect(pump(12, lambda: box.toPlainText()) and box.toPlainText().strip() == "EDITED " + CLEAN.upper(), f"and only the rewritten ones are typed: {box.toPlainText()!r}")
+pump(9, lambda: not a.engine.holding)
 from PySide6.QtCore import QEvent, QObject, Qt  # noqa: E402
 
 from sotto import agent, consent  # noqa: E402

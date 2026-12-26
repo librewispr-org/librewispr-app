@@ -152,7 +152,7 @@ def pages() -> None:
     pump(1)
     for theme in ("light", "dark"):
         a.hub.set("theme", theme)
-        for name, page, width, height in (("home", 0, 1080, 740), ("dictionary", 2, 900, 640), ("style", 4, 900, 640)):
+        for name, page, width, height in (("home", 0, 1080, 740), ("dictionary", 2, 900, 640), ("style", 5, 900, 640)):
             a.window.setWidth(width)
             a.window.setHeight(height)
             a.window.setProperty("page", page)

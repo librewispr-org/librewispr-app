@@ -40,6 +40,11 @@ def can_reach(target: dict, words: str) -> bool:
         or "\n" in words or _OTHER_WAY.search(words) or len(words) > LONGEST or project.runs_a_terminal(target.get("pid", 0)))
 
 
+def has_undo(target: dict) -> bool:
+    """Is Ctrl+Z, or Command+Z, this program's undo? In a terminal it puts away what is running there, and in Emacs the window."""
+    return not (target.get("terminal") or target.get("parts") or target.get("xterm") or re.search(r"vim|emacs", target.get("class", ""), re.I))
+
+
 def unsure(said: str, raw: str, personal: Personal) -> set[str]:
     """The words most likely to be wrong: ones that sounded a little like something from the dictionary, and names and rare words it doesn't have
     yet. With the invented people this found half of what they corrected, by marking two words in each dictation."""

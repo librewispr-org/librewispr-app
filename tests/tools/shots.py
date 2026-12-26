@@ -127,14 +127,29 @@ def welcome(on):
     return go
 
 
+def rewriting(on):
+    """With a model that can do it, one of somebody's own, and the form open."""
+    def go():
+        type(a.client).can_edit = property(lambda c: on or CAN(c))
+        a.hub.modelsChanged.emit()
+        if on:
+            a.config.data["rewrites"] = [*a.config["rewrites"][:5], {"id": "own-1", "name": "In Spanish", "order": "Translate it to Spanish. Say tú, not usted."}]
+            a.hub.configChanged.emit()
+            a.window.setProperty("page", 4)
+            QTimer.singleShot(50, lambda: next(c for c in items() if c.property("byKey") is not None).change({"id": "own-1", "name": "In Spanish", "order": "Translate it to Spanish. Say tú, not usted.", "changed": False}))
+    return go
+
+
+CAN = type(a.client).can_edit.fget
 steps = []
 for theme in ("light", "dark"):
     steps.append(lambda th=theme: a.hub.set("theme", th))
     for width in widths:
         steps.append(lambda w=width: a.window.setWidth(w))
-        for i, name in enumerate(("home", "recordings", "dictionary", "snippets", "style", "models", "settings")):
+        for i, name in enumerate(("home", "recordings", "dictionary", "snippets", "rewrites", "style", "models", "settings")):
             steps += [lambda i=i: a.window.setProperty("page", i), lambda: None, lambda: None]  # a moment to appear, also on a busy computer
             steps.append(lambda n=f"{theme}-{name}" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png")))
+        steps += [rewriting(True), lambda: a.window.setProperty("page", 4), lambda: None, lambda: None, lambda n=f"{theme}-rewrites-ready" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png")), rewriting(False)]
         steps += [lambda: a.window.setProperty("reporting", True), lambda: None, lambda: None, lambda: None, lambda n=f"{theme}-report" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png")),
                   lambda: a.window.setProperty("reporting", False)]
         steps += [welcome(True), lambda: None, lambda n=f"{theme}-welcome" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png")), own_words, lambda: None, own_words_said, lambda: None,
@@ -165,6 +180,35 @@ for name, st in {"idle": pill("idle"), "starting": pill("recording", live=False)
                  "copied": pill("notice", notice="Copied. Click a text box, then press Ctrl+V", detail="So I looked at the table saw and the blade was completely dull. I ordered a new one, it should be here Friday."),
                  "menu": lambda: (a.engine._set("idle"), menu.open("")), "microphones": lambda: menu.open("mics")}.items():
     steps += [st, lambda: None, lambda n=name: a.pill.grabWindow().save(str(out / f"pill-{n}.png"))]
+
+
+def rewritten(looking=False, before="hi sam, just wanted to quickly say that im afraid i wont make it on thursday, there going to look at the boiler and nobody else is home",
+              after="Hi Sam, I just wanted to quickly say that I'm afraid I won't make it on Thursday. They're going to look at the boiler, and nobody else is home."):
+    def go():
+        from sotto.redo import Saved
+        from sotto.rewrites import Last
+        menu.close()
+        a.engine._set("idle")
+        r = a.rewrites
+        r._last, r._card, r._looking, r._can_undo = Last(Saved("tidy", "Tidy up", ""), "Tidy up", before, after, None, False, None), True, looking, lambda: True
+        r.changed.emit()
+    return go
+
+
+def choosing(on):
+    def go():
+        r = a.rewrites
+        r._open = r._shown = on
+        r._at, r._card, r._last = 1, False, None
+        a.engine._editing, a.engine._live = on, on
+        a.engine._set("recording" if on else "idle")
+        r.changed.emit()
+    return go
+
+
+for name, st in {"rewrites": choosing(True), "rewritten": rewritten(), "rewritten-open": rewritten(True)}.items():
+    steps += [choosing(False), st, lambda: None, lambda: None, lambda n=name: a.pill.grabWindow().save(str(out / f"pill-{n}.png"))]
+steps += [choosing(False)]
 
 
 def note_pill(paused=False):

@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 import httpx
 import numpy as np
 
-from . import audio, jargon, line, locallm, localstt, providers, text, voice
+from . import audio, jargon, line, locallm, localstt, providers, redo, text, voice
 from .config import Config
 from .debug import log
 from .habits import Earlier, made_up
@@ -429,11 +429,11 @@ class Client:
             os.unlink(path)
 
     # --- clean-up ----------------------------------------------------------------------------------------
-    def _body(self, messages: list[dict], limit: int, plain: bool, url: str, model: str) -> dict:
+    def _body(self, messages: list[dict], limit: int, plain: bool, url: str, model: str, heat: float = 0) -> dict:
         body = {"model": model, "messages": messages, "stream": True}
         if plain:
             return body
-        body |= {"temperature": 0, "max_tokens": limit}
+        body |= {"temperature": heat, "max_tokens": limit}
         if providers.is_local(url):  # turn "thinking" off, in the two dialects local servers understand
             body |= {"reasoning_effort": "none", "chat_template_kwargs": {"enable_thinking": False}}
         return body
@@ -522,28 +522,53 @@ class Client:
 
     def edit(self, instruction: str, selection: str, category: str, personal: Personal) -> str:
         """Carry out a spoken instruction on the selected text, or write something new."""
-        # The clean-up model only knows how to tidy dictation. Instructions need a general one.
+        if len(selection) > text.EDIT_LIMIT:
+            raise ServerError("That's too much text to edit at once")
+        msgs = text.edit_messages(personal.fix(instruction)[0], selection, category, personal.relevant(instruction, 20))
+        return text.tidy_edit(self._general(msgs, len(selection) // 2 + 900), selection)
+
+    def rewrite(self, kind: str, order: str, words: str, personal: Personal, others: list[str] = (), halt: threading.Event | None = None) -> str:
+        """Do with a text what somebody has saved for it. kind: a key of redo.READY, or "" for an instruction of their own. others: what they have seen already, and want another
+        version of. halt: they don't want it any more. redo.Unsure if the answer can't be trusted, after it was asked twice."""
+        self._here.halt = halt
+        if len(words) > text.EDIT_LIMIT:
+            raise ServerError("That's too much text to rewrite at once")
+        if kind and redo.is_code(words):
+            raise redo.Unsure("That's program code. A model could change what it does.")
+        known = [w for w in personal.relevant(words, 20) if w.lower() in words.lower()]
+        why = first = ""
+        for heat in (0.7 if others else 0, 0.4):
+            out = redo.tidied(self._general(redo.messages(order, words, known, why, others), len(words) // 2 + (300 if kind else 900), heat), words)
+            if not (why := redo.trouble(kind, words, out, order)):
+                return out
+            first = first or out
+            log("rewrite: the answer isn't good enough")
+        raise redo.Unsure(why, first)
+
+    def wake_editor(self) -> None:
+        """Have the model for rewriting in memory while somebody is still choosing. The first time, that takes most of the time."""
+        if self.can_edit and not self.server_writer:
+            self.local_big.ensure(locallm.for_notes(self.config["notes_model"]))
+
+    def _general(self, msgs: list[dict], limit: int, heat: float = 0) -> str:
+        """An answer from the model that can carry out instructions. The one for clean-up only knows how to tidy dictation."""
         own = locallm.for_notes(self.config["notes_model"])
         if not self.can_edit:
             raise ServerError("Editing by voice needs a larger model. Add one on the Models page")
         server = self.server_writer and (self.llm_ready or self.config["llm_source"] != "server" and self._editor_up())
         if not server and not own:
             raise ServerError("The model for editing isn't available right now")
-        if len(selection) > text.EDIT_LIMIT:
-            raise ServerError("That's too much text to edit at once")
-        url, model = self.config["llm_url"], self.server_writer
-        limit = len(selection) // 2 + 900
-        msgs = text.edit_messages(personal.fix(instruction)[0], selection, category, personal.relevant(instruction, 20))
         if not server:
-            return text.tidy_edit(self._ask_big(msgs, limit), selection)
+            return self._ask_big(msgs, limit, heat=heat)
+        url, model = self.config["llm_url"], self.server_writer
         plain = (url, model) in self._plain or urlsplit(url).hostname == "api.anthropic.com"
-        status, out = self._stream(self._body(msgs, limit, plain, url, model), limit, first=20)
+        status, out = self._stream(self._body(msgs, limit, plain, url, model, heat), limit, first=20)
         if status == 400 and not plain:
             self._plain.add((url, model))
             status, out = self._stream(self._body(msgs, limit, True, url, model), limit, first=20)
         if not out or not out.strip():
             raise ServerError("The model didn't come up with anything")
-        return text.tidy_edit(out, selection)
+        return out
 
     # --- notes -------------------------------------------------------------------------------------------
     @property
@@ -596,10 +621,10 @@ class Client:
         except ServerError:
             return None
 
-    def _ask_big(self, messages: list[dict], limit: int, cut: bool = False, seen: bool = False) -> str:
+    def _ask_big(self, messages: list[dict], limit: int, cut: bool = False, seen: bool = False, heat: float = 0) -> str:
         if not self.local_big.ensure(locallm.for_notes(self.config["notes_model"])):
             raise ServerError("The notes model couldn't start")
-        _, out = self._stream(self._body(messages, limit, False, "http://127.0.0.1", "local"), limit, first=400, pace=2, local=self.local_big, cut=cut, seen=seen)
+        _, out = self._stream(self._body(messages, limit, False, "http://127.0.0.1", "local", heat), limit, first=400, pace=2, local=self.local_big, cut=cut, seen=seen)
         if not out or not out.strip():
             raise ServerError("The model didn't answer")
         return out

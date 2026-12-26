@@ -29,7 +29,8 @@ Window {
     function beside(wide) { return Math.max(6, Math.min(width - 6 - wide, at - wide / 2)) }
     // The parts of the window that take clicks: the pill, and what is above it. Everything else is click-through.
     readonly property rect hot: hidden ? Qt.rect(0, 0, 0, 0) : Qt.rect(beside(pill.goalWidth), under ? gap : height - gap - pill.goalHeight, pill.goalWidth, pill.goalHeight)
-    readonly property rect hotAbove: menu.on ? Qt.rect(menu.x, menu.y, menu.width, menu.height) : card.on ? Qt.rect(card.x, card.y, card.width, card.height) : Qt.rect(0, 0, 0, 0)
+    readonly property rect hotAbove: menu.on ? Qt.rect(menu.x, menu.y, menu.width, menu.height) : choices.on ? Qt.rect(choices.x, choices.y, choices.width, choices.height)
+        : after.on ? Qt.rect(after.x, after.y, after.width, after.height) : card.on ? Qt.rect(card.x, card.y, card.width, card.height) : Qt.rect(0, 0, 0, 0)
     signal regionChanged()
     onHotChanged: regionChanged()
     onHotAboveChanged: regionChanged()
@@ -178,7 +179,7 @@ Window {
         x: win.beside(width); y: win.under ? shown.lift : win.height - shown.lift - height
         readonly property bool deaf: win.mode === "recording" && engine.quiet
         readonly property bool ending: win.mode === "recording" && engine.aside !== ""
-        on: (win.mode === "notice" || deaf || ending) && !menu.on
+        on: (win.mode === "notice" || deaf || ending) && !menu.on && !choices.on
         text: deaf ? engine.trouble[0] : ending ? engine.aside : engine.notice
         detail: deaf ? engine.trouble[1] : ending ? "" : engine.detail
         action: deaf ? engine.trouble[2] : ending ? "" : engine.action
@@ -188,6 +189,8 @@ Window {
         onClosed: engine.dismiss()
         onHoveredChanged: engine.linger(hovered)
     }
+    RewriteList { id: choices; x: win.beside(width); y: win.under ? lift : win.height - lift - height; lift: win.gap + win.tall + 10 }
+    RewriteCard { id: after; free: win.mode === "idle" && !menu.on; x: win.beside(width); y: win.under ? lift : win.height - lift - height; room: win.width - 12; lift: win.gap + (win.note ? win.tall : 8) + 10 }
     PillMenu {
         id: menu
         objectName: "menu"

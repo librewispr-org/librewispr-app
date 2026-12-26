@@ -226,7 +226,7 @@ def test_somebody_reports_a_problem(window, monkeypatch, tmp_path):
     monkeypatch.setattr(report.QDesktopServices, "openUrl", lambda url: opened.append(bytes(url.toEncoded().data()).decode()) or True)
     w = window()
     monkeypatch.setattr(w.hub, "copy", copied.append)
-    w.page(6)
+    w.page("settings")
     button = w.find("Report a problem")
     button.forceActiveFocus(Qt.FocusReason.TabFocusReason)
     w.press(Qt.Key.Key_Return)

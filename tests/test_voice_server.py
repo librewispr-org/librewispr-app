@@ -219,7 +219,7 @@ def test_damaged_settings_do_not_stop_anything(client):
 
 
 def test_the_window_takes_the_link(window, server):
-    w = window(stt_source="server", stt_url="http://localhost:8080/v1").page(5)
+    w = window(stt_source="server", stt_url="http://localhost:8080/v1").page("models")
     field = next(c for c in w.items() if c.property("label") == "Link of the voice server")
     field.setProperty("text", "sotto:models?server=nothing")
     w.hub.connectServer(field.property("text"))

@@ -112,10 +112,11 @@ class Window:
         self.hub.deleted.connect(self.asking.forget)
         self.hub.corrected.connect(self.asking.corrected)
         self.cards, self.fix = app.Cards(self.engine), app.Fix(self.hub)
+        self.rewrites = app.Rewrites(self.hub)
         self.deck = app.Deck(self.cards, self.asking, self.fix, self.capture)
         self.retouch = app.Retouch(self.engine, self.store)
         self.engine.wordsLearned.connect(self.hub.dataChanged)
-        for name in ("engine", "hub", "notes", "asking", "devices", "capture", "cards", "fix", "deck"):
+        for name in ("engine", "hub", "notes", "asking", "devices", "capture", "cards", "fix", "deck", "rewrites"):
             self.qml.rootContext().setContextProperty(name, getattr(self, name))
         self.complaints = []
         self.qml.warnings.connect(lambda found: self.complaints.extend(w.toString() for w in found))
@@ -134,10 +135,14 @@ class Window:
             time.sleep(0.002)
         return bool(until())
 
-    def page(self, n: int):
-        self.win.setProperty("page", n)
+    def page(self, name: str | int):
+        """By its name in small letters, because there may be more of them one day."""
+        self.hub.openPage.emit(name) if isinstance(name, str) else self.win.setProperty("page", name)
         self.wait()
         return self
+
+    def on_page(self) -> str:
+        return self.win.property("pages").toVariant()[self.win.property("page")][1].lower()
 
     def press(self, key, modifiers=None) -> None:
         from PySide6.QtCore import Qt

@@ -97,6 +97,7 @@ def _pressed_by_us(kind: int, code: int) -> bool:
 
 
 _EDITS = {XK.XK_BackSpace: "back", XK.XK_Delete: "delete", XK.XK_Left: "left", XK.XK_Right: "right", XK.XK_Home: "home", XK.XK_End: "end"}
+_CHOOSE = [*range(XK.XK_1, XK.XK_9 + 1), *range(XK.XK_KP_1, XK.XK_KP_9 + 1), XK.XK_Down, XK.XK_Up]
 _WHEEL = (4, 5, 6, 7)  # X11 calls each step of it a button. Reading back moves no cursor
 
 
@@ -106,6 +107,7 @@ class KeyWatcher(threading.Thread):
     key, pair = "", ()        # the setting, and the keys of Ctrl + Super if that's it
     _xkb = 0                  # the number of the keyboard extension
     _kept: list[int] = []     # the other keys that are ours for as long as the dictation key is down
+    _listed: list[int] = []   # with which modifiers the digits and arrows are ours too, for the list of rewrites
     _extra: list[int] = []    # and with which keys of Ctrl + Super they were asked for: the setting may change before they are given back
     _capitals = False         # what Shift + Caps Lock has chosen, while Caps Lock is the dictation key
     _caps_held = _real = False  # Caps Lock is down, and it went down with Shift
@@ -199,7 +201,7 @@ class KeyWatcher(threading.Thread):
         self._ask = "question" if sign == "?" else sign
 
     def set_letters(self, letters: dict[str, str]) -> None:
-        """{letter: what it does together with the dictation key}, "notes" or "fix"."""
+        """{letter: what it does together with the dictation key}, such as "notes" or "fix"."""
         self.letters = letters
 
     def follow(self, on: bool) -> None:
@@ -260,16 +262,16 @@ class KeyWatcher(threading.Thread):
         self._grab([XK.XK_Escape], self._want_escape)
         self._has_escape = self._want_escape
 
-    def _grab(self, keysyms: list[int], on: bool) -> None:
-        """Keep keys from reaching other apps, or let them through again."""
+    def _grab(self, keysyms: list[int], on: bool, states: list[int] | None = None) -> None:
+        """Keep keys from reaching other apps, or let them through again. states: only with these modifiers, which takes a tenth of the time."""
         codes = [self.d.keysym_to_keycode(k) for k in keysyms]
         # One grab per modifier state: window managers own Alt+Escape, and AnyModifier fails if any
         # combination is taken. The held hotkey itself is usually a modifier, and that one comes first:
         # someone may press both keys at almost the same moment.
-        states = [0, X.ControlMask, X.ShiftMask, X.Mod1Mask, X.Mod4Mask, X.Mod5Mask, *(m | X.ShiftMask for m in (X.ControlMask, X.Mod1Mask, X.Mod4Mask, X.Mod5Mask))]
-        if on:
+        known, states = states, [0, X.ControlMask, X.ShiftMask, X.Mod1Mask, X.Mod4Mask, X.Mod5Mask, *(m | X.ShiftMask for m in (X.ControlMask, X.Mod1Mask, X.Mod4Mask, X.Mod5Mask))]
+        if on and not known:
             self._extra = [self._mask, self._mask | X.ShiftMask] if self.pair else []
-        states += self._extra
+        states = known or states + self._extra
         for held in sorted(states, key=lambda s: s != self._mask):
             for code in codes:
                 for lock in (0, X.LockMask, X.Mod2Mask, X.LockMask | X.Mod2Mask):
@@ -334,7 +336,9 @@ class KeyWatcher(threading.Thread):
         """The dictation key is up. First the other keys go back to the apps, and only then does it count as up: Space or a letter must never stay ours."""
         self._hold(False)
         self._grab(self._kept, False)
-        self._kept, self._down, self._button = [], False, False
+        if self._listed:
+            self._grab(_CHOOSE, False, self._listed)
+        self._kept, self._listed, self._down, self._button = [], [], False, False
         self._sync_mouse()
         self.on_key("up", now)
 
@@ -356,6 +360,7 @@ class KeyWatcher(threading.Thread):
         controls, supers = pair(self.d)
         z, z_down = self.d.keysym_to_keycode(XK.XK_z), False
         v, insert = self.d.keysym_to_keycode(XK.XK_v), self.d.keysym_to_keycode(XK.XK_Insert)
+        choose = {**digits, self.d.keysym_to_keycode(XK.XK_Down): "next", self.d.keysym_to_keycode(XK.XK_Up): "previous"}  # in the list of rewrites
         due = None  # when the key for asking becomes ours. Another key before that, and it stays the app's
         while self._running:
             if not self.d.pending_events():
@@ -447,6 +452,10 @@ class KeyWatcher(threading.Thread):
                 self.on_key("escape", now)
             elif kind == _RAW_PRESS and (by_hand or now >= self._muted_until):
                 what = with_it.get(code) if self._down and not self._holding else None
+                if what == "rewrite" and not self._listed:  # these are only ours once that list can be there. Ctrl + 1 is the first tab of a browser
+                    with_it, held = {**choose, **with_it}, 0 if self._button else self._mask
+                    self._listed = [held, held | X.ShiftMask]
+                    self._grab(_CHOOSE, True, self._listed)
                 due = due if code in shifts else None
                 self.on_key("choose" if what == "notes" and shifted else what if what
                             else "shift" if code in shifts else "other", now)
@@ -1021,6 +1030,9 @@ class Desktop:
 
     def press_enter(self) -> None:
         self._chord(["Return"])
+
+    def undo(self, target: dict) -> None:
+        self._chord(["Control_L", "z"])
 
     def to_front(self, window_id: int) -> None:
         """Give a window the keyboard. Asked for the way a taskbar does it, because window managers refuse it to a program nobody has used just now."""
