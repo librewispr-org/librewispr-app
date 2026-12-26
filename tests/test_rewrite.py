@@ -293,6 +293,22 @@ def test_a_click_that_changed_nothing_does_no_harm(marked, monkeypatch):
     assert marked.wait(lambda: marked.desk.pasted, 3) and marked.desk.pasted == ["Short."]
 
 
+@pytest.mark.skipif(not engine.LINUX, reason="Wayland")
+@pytest.mark.parametrize("later", [TEXT, "another sentence"])
+def test_on_wayland_what_is_highlighted_is_looked_at_twice(marked, monkeypatch, later):
+    """Nobody hears there of a click, or of another window. But the desktop tells what is highlighted, and nothing has to be copied for that."""
+    marked.desk.prepare = lambda *a: None
+    del marked.desk.undo
+    marked.desk.front = {"class": "", "title": "", "terminal": False}
+    marked.desk.copy = lambda target: pytest.fail("Ctrl+C would stop what runs in a terminal")
+    marked.desk.copied = lambda primary=False: {"text/plain;charset=utf-8": marked.marked.encode()} if primary else None
+    slowly(marked, monkeypatch, lambda: setattr(marked, "marked", later))
+    if later == TEXT:
+        assert marked.wait(lambda: marked.desk.pasted, 3) and marked.wait(lambda: marked.rewrites.card, 2) and marked.rewrites.view["undo"] == "Copy the old one"
+    else:
+        assert marked.wait(lambda: marked.engine.notice == "Your text isn't marked any more, so the new one is copied", 3) and not marked.desk.pasted, (marked.engine.notice, marked.engine.state)
+
+
 def test_an_answer_that_cant_be_trusted_changes_nothing(marked):
     marked.answers[:] = [redo.Unsure("It had lost https://example.com.", "See there.")]
     marked.rewrites.command("")

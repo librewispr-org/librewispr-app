@@ -1587,7 +1587,7 @@ class Engine(QObject):
             return show("notice", "Nothing to change here")
         if session.others and self.rewrites and not result.get("there"):
             return self.rewrites.replace(session, result)
-        if edit and target and session.marked_in is not None and session.selection.strip() and not result.get("there") and self._disturbed(session, target):
+        if edit and target and session.marked_at and session.selection.strip() and not result.get("there") and self._disturbed(session, target):
             return self._look_again(session, result)
         self._last_text, self._last_id, self._last_raw = out, 0, "" if edit else result["raw"]
         self._books.append((session, result, (target or {}).get("class", ""), round((time.monotonic() - session.released) * 1000)))

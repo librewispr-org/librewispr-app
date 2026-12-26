@@ -17,7 +17,6 @@ from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
 from . import engine as engines
 from . import locallm, redo, text
-from .debug import log
 from .redo import Saved
 
 SHOW_MS = 260     # held for longer than this, the list comes up. Whoever only wants the first one never sees it

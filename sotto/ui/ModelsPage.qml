@@ -171,7 +171,7 @@ Page {
                 onUse: hub.useModel(modelData.id)
             }
         }
-        Body { visible: hub.cleanupModels.length > 0; Layout.leftMargin: 4; Layout.bottomMargin: 8; text: "Trained by OpenWhispr just for tidying dictation, and quick even without a graphics card. To edit by voice as well, use a larger model from one of these apps, your server or an API key." }
+        Body { visible: hub.cleanupModels.length > 0; Layout.leftMargin: 4; Layout.bottomMargin: 8; text: "Trained by OpenWhispr just for tidying dictation, and quick even without a graphics card. To rewrite and edit texts as well, use a larger model from one of these apps, your server or an API key." }
         Card {
             RowLayout {
                 spacing: 14
@@ -225,7 +225,7 @@ Page {
     }
     Heading {
         visible: hub.notesModels.length + hub.speakerModels.length > 0; Layout.topMargin: 38; text: "3. Notes"
-        note: page.s.llm_source === "server" && notes.canWrite ? "Your clean-up model writes the notes for long recordings too. With this one, they can also be written while it's away." : "Writes up long recordings and edits by voice, on this computer. Optional."
+        note: page.s.llm_source === "server" && notes.canWrite ? "Your clean-up model writes the notes for long recordings too. With this one, they can also be written while it's away." : "Writes up long recordings, rewrites the text you've marked, and edits by voice, on this computer. Optional."
     }
     Repeater { model: hub.notesModels; Offer { chosen: modelData.used; best: modelData.best && !hub.notesModels.some(m => m.installed); onUse: hub.set("notes_model", modelData.id); Layout.topMargin: index ? 10 : 0; required property int index } }
     Repeater { model: hub.speakerModels; Offer { chosen: true; best: false; Layout.topMargin: 10 } }

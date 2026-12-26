@@ -44,7 +44,7 @@ _QWEN = "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a
 _QWEN9 = "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/"
 NOTES_MODELS = {
     NOTES: {
-        "label": "Qwen 3.5 4B", "detail": "Writes notes, edits by voice and reads slides. Needs 8 GB of memory, better 16.", "mb": 3413,
+        "label": "Qwen 3.5 4B", "detail": "Writes notes, rewrites and edits texts, and reads slides. Needs 8 GB of memory, better 16.", "mb": 3413,
         "url": _QWEN + "Qwen3.5-4B-Q4_K_M.gguf", "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
         "eyes": (_QWEN + "mmproj-F16.gguf", "Qwen3.5-4B-mmproj-F16.gguf", "cd88edcf8d031894960bb0c9c5b9b7e1fea6ebee02b9f7ce925a00d12891f864")},
     "qwen3.5-9b": {
