@@ -1,0 +1,39 @@
+name: Voice server
+on:
+  push:
+    branches: [main, next]
+    paths: ["voice/**", "sotto/voice.py", "sotto/client.py", "tests/test_voice_server.py", ".github/workflows/voice.yml"]
+  pull_request:
+    paths: ["voice/**", "sotto/voice.py", "sotto/client.py", "tests/test_voice_server.py", ".github/workflows/voice.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: voice-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults: { run: { working-directory: voice } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: voice/go.mod, cache: false }
+      - run: test -z "$(gofmt -l .)" && go vet ./...
+      - run: go test -race ./...
+      - name: One file without anything around it
+        run: |
+          version=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' ../sotto/__init__.py)
+          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$version" -o librewispr-voice-linux-x64 ./cmd/librewispr-voice
+          ./librewispr-voice-linux-x64 version && ! ldd librewispr-voice-linux-x64
+      - name: The image starts, and its health check answers
+        run: |
+          docker build -q -t voice .
+          docker run -d --name voice --network host voice --mirror http://127.0.0.1:1
+          for _ in $(seq 20); do docker exec voice librewispr-voice health && break; sleep 0.5; done
+          docker exec voice librewispr-voice link | grep "sotto:models"
+          docker top voice -o uid,pid | tail -1 | grep "^ *10001 "
+      - uses: actions/upload-artifact@v4
+        with: { name: librewispr-voice, path: voice/librewispr-voice-linux-x64 }

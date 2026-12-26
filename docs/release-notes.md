@@ -5,6 +5,7 @@ This version was tested by programs that dictate at random, with slow disks, bus
 ## New
 
 - **The best model for each computer.** LibreWispr looks at the processor, the memory and the graphics chip, and picks the speech and clean-up models that suit them. It then measures how long they take, and says so if another one would be clearly faster. While a larger model is being downloaded, you can already dictate with a small one.
+- **A server with a graphics card for all your computers.** The [voice server](voice-server.md) is one program, or one Docker container, for a computer without a window. It finds the card, picks and downloads the models, and prints a link. Paste that into LibreWispr on a laptop, and the server does the work: speech, clean-up and notes. The connection is encrypted. If the server is away, the laptop does it by itself. It has been tried with AMD graphics and with processors, but not yet with an NVIDIA card.
 - **Your name and your words.** After the first dictation, LibreWispr asks for your name and a few words that you use often. Say them once, and it knows how it mishears them. The same can be done later on the Dictionary page.
 - **The keys of other programs.** Caps Lock and Ctrl + Win (Ctrl + Super) can be chosen as the dictation key on Windows and GNU/Linux with X11. On a Mac, Fn no longer opens the emoji window.
 - **New versions.** If you want, LibreWispr looks once a day whether there is a new version, and says so. Nothing about you is sent.

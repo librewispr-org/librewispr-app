@@ -71,7 +71,7 @@ dictation, and loads again while you start talking.
 
 ### My own server
 
-Another computer with LibreWispr can be that server: [`librewispr serve`](serve.md) sets it up in a minute. Otherwise, any server with OpenAI's `/v1/audio/transcriptions` works. Enter its address up to and including `/v1`, for example
+A computer with a strong graphics card can do the work for this one, without a window and with one link to paste: [your own voice server](voice-server.md). Another computer with LibreWispr can do it too, with [`librewispr serve`](serve.md). Otherwise, any server with OpenAI's `/v1/audio/transcriptions` works. Enter its address up to and including `/v1`, for example
 `http://192.168.1.20:8080/v1`, then choose the model. If the server can't be reached and you've also downloaded a built-in model,
 LibreWispr uses that one, so it's worth having both on a laptop.
 
