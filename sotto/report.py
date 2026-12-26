@@ -21,7 +21,7 @@ from PySide6.QtCore import Property, QObject, QStandardPaths, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import QFileDialog
 
-from . import __version__, computer, debug, locallm, localstt, microphones, providers, replace, sounds, writer
+from . import __version__, computer, debug, faults, locallm, localstt, microphones, providers, replace, sounds, writer
 from .config import DATA_DIR, DEFAULTS
 from .desktop import BUTTONS, HOTKEYS
 from .system import FROZEN, LINUX, MAC, WINDOWS, memory_gb
@@ -151,6 +151,9 @@ def put_together(hub, screens: list[str]) -> str:
              f"State: {debug.own(hub._server['message']) if not hub._server['ok'] else 'ready'}"]
     if hub._permission:
         rows.append(f"Not allowed yet: {debug.own(hub._permission)}")
+    with suppress(Exception):
+        if wrong := faults.states(engine, hub._server):
+            rows.append(f"In the way right now: {'; '.join(wrong)}")
     rows += [f"Changed settings: {_changed(config) or 'none'}", f"What happened last, in seconds since the start (now {debug.now().strip()}):", *(_safe(line) for line in debug.lately())]
     return "\n".join(rows)
 

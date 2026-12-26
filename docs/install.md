@@ -142,7 +142,48 @@ To put it back, right-click it and choose **Back to its usual place**, or drag i
 
 ## Something doesn't work
 
-Open **Settings > Report a problem**. LibreWispr puts together what is needed to find the cause: its version, your system and desktop, the models and the graphics chip, the settings you've changed, and what it did last, with times. Do this soon after it went wrong, and before you quit
+Most of the time it's a permission, the microphone or another program. Where LibreWispr can tell, it says so above the pill, once, with a button that solves it.
+
+**Nothing happens when I press the key**
+
+- You have to hold it for as long as you talk. Or press it twice, then you can let go.
+- On a Mac, LibreWispr needs a permission for it, and an update can take that away. Open LibreWispr's window: it says what to do. [More about it](#macos)
+- On a Mac, with F5 or another F-key as the dictation key: it doesn't work in password fields, or as long as **Secure Keyboard Entry** is on in the menu of Terminal or iTerm2. Right Option always does.
+- On Windows, a program that runs as administrator is in front, such as the Task Manager. The key does nothing there. Click the pill instead, then paste with Ctrl+V.
+- Your keyboard has no right Ctrl, or its F-keys change the volume: choose [another key](#the-dictation-key).
+
+**Another program reacts to the key as well**
+
+- Choose another key in one of the two. VirtualBox, for one, has Right Ctrl as its own key, and other dictation programs that start with the computer may go on listening too.
+
+**The microphone is silent, or nobody is heard**
+
+- It's muted, often with a key of the laptop or a switch on the headset. If the system knows about it, the message has a button **Unmute**.
+- The system keeps it from LibreWispr. On Windows, the switch is under **Settings > Privacy & security > Microphone** and is called **Let desktop apps access your microphone**. On a Mac, it's in **System Settings > Privacy & Security > Microphone**.
+- The laptop is closed. MacBooks switch their own microphone off then.
+- It's the wrong one. Right-click the pill and choose **Microphone**.
+- On Windows, another program has it to itself. Close that program.
+
+**The words don't arrive**
+
+- LibreWispr says **Copied** if the cursor wasn't in a text box. Click into one and paste.
+- The last dictation can be pasted again: press Alt + Shift + Z, on a Mac Control + Command + V, or right-click the pill. If it was cancelled or failed, that brings it back too.
+- Remote desktops and virtual machines often take no paste. Right-click the pill and choose **Type it out, key by key**.
+
+**The words come out wrong**
+
+- With every "um" in them: the clean-up model isn't running or can't be reached. The **Models** page says why.
+- Half in another language: under **Settings > Language**, choose **Work it out**.
+
+**It can't be installed, or the download stops**
+
+- "Smart App Control blocked an app that may be unsafe": this part of Windows 11 only lets signed programs run, and has no **Run anyway**. LibreWispr [isn't signed yet](code-signing.md). Don't switch it off just for LibreWispr. It protects you from other programs as well.
+- The models come from huggingface.co and github.com. Some company networks block them.
+- A virus scanner may take away `llama-server`, the program that runs the models. LibreWispr then offers to download it again. Allow it in the scanner first.
+
+### Report a problem
+
+If that isn't it, open **Settings > Report a problem**. LibreWispr puts together what is needed to find the cause: its version, your system and desktop, the models and the graphics chip, the settings you've changed, and what it did last, with times. It also says what is in the way at that moment, such as a muted microphone. Do this soon after it went wrong, and before you quit
 LibreWispr, because it remembers the last few minutes only while it runs.
 
 You see the whole text and can change it. It never contains what you said, typed or copied, and no names, files or addresses. LibreWispr itself sends nothing. You choose:

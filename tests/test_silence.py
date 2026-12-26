@@ -6,7 +6,9 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from sotto import audio, engine, microphones
+from sotto import audio, engine, faults, microphones
+
+LOOKS = faults._microphone  # conftest puts something else in its place
 
 CHUNKS = {"nothing": b"\0" * audio.CHUNK, "room": (np.random.default_rng(1).integers(-20, 20, audio.CHUNK // 2)).astype("<i2").tobytes(),
           "voice": (np.sin(np.arange(audio.CHUNK // 2) / 5) * 9000).astype("<i2").tobytes()}
@@ -41,7 +43,6 @@ class Mic:
 @pytest.fixture
 def talk(window, monkeypatch):
     w = window()
-    monkeypatch.setattr(microphones, "forbidden", lambda: False)
     monkeypatch.setattr(microphones, "shared", lambda: False)  # every plan is another microphone
 
     def begin(*plan):
@@ -133,11 +134,13 @@ def test_closing_the_warning_keeps_it_closed(talk):
 
 
 def test_windows_doesnt_allow_it(talk, monkeypatch):
-    opened = []
-    monkeypatch.setattr(microphones, "forbidden", lambda: True)
+    opened, kept = [], "Windows keeps the microphone from LibreWispr"
+    monkeypatch.setattr(faults, "_microphone", LOOKS)
+    monkeypatch.setattr(faults, "MAC", False)
+    monkeypatch.setattr(microphones, "access", lambda: "no")
     monkeypatch.setattr(microphones, "open_settings", lambda: opened.append(1))
     e = talk.begin(("nothing", 9))
-    assert talk.wait(lambda: e.quiet, 1.5) and e.trouble[0] == engine.NOT_ALLOWED and e.trouble[2] == "Open settings"
+    assert talk.wait(lambda: e.quiet, 1.5) and e.trouble[0] == kept and e.trouble[2] == "Open settings"
     e.act()
     assert opened == [1] and not e.recorder
 
@@ -145,7 +148,7 @@ def test_windows_doesnt_allow_it(talk, monkeypatch):
         raise RuntimeError
     monkeypatch.setattr(engine.audio, "open_source", refused)
     e._on_key("down", time.monotonic())
-    assert talk.wait(lambda: e.notice == engine.NOT_ALLOWED, 2), "and when it can't even be opened"
+    assert talk.wait(lambda: e.notice == kept, 2), "and when it can't even be opened"
     e.act()
     assert opened == [1, 1]
 

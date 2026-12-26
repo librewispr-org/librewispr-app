@@ -16,7 +16,7 @@ from typing import NamedTuple
 from PySide6.QtCore import Property, QMimeData, QObject, QTimer, Signal, Slot
 from PySide6.QtGui import QClipboard, QGuiApplication, QImage
 
-from . import audio, learn, localstt, microphones, project, providers, route, sounds, text
+from . import audio, faults, learn, localstt, microphones, project, providers, route, sounds, text
 from .client import Client, ServerError
 from .config import DATA_DIR, Config
 from .debug import error, log, own
@@ -72,9 +72,6 @@ EARLY = 200           # so many characters are worth typing while the last sente
 BLOCK_LETTERS = 240   # the same for languages that don't put spaces between words
 BLOCK_WORDS = 30      # long dictations are cleaned up in blocks while the speaker is still talking
 
-
-NOT_ALLOWED = "Windows keeps the microphone from LibreWispr"
-HOW_TO_ALLOW = ["Turn on “Let desktop apps access your microphone” there, and what is above it.", "Open settings"]
 
 class Caret(NamedTuple):
     """What we typed last, for as long as nobody has typed or clicked anything since: it ends where the cursor is."""
@@ -157,6 +154,7 @@ class Session(threading.Thread):
         self.spool: Path | None = None  # the sound so far, on disk while recording
         self.remark = ""  # shown after the text arrives
         self.kept = 0  # history entry holding this dictation's sound after a failure
+        self.fault: faults.Fault | None = None  # why the microphone gave nothing
         self.talked: bool | None = None  # if nothing was understood: was there a voice at all?
         self.pcm: list[bytes] = []
         self.seconds = 0.0
@@ -622,6 +620,8 @@ class Engine(QObject):
     changed = Signal()
     bandsChanged = Signal()
     delivered = Signal()
+    wrote = Signal(object, dict)  # the same with the session and what came of it. For what may have gone wrong around it: faults.py
+    tapped = Signal()  # the key was only pressed for a moment, and nothing came of it
     raisePill = Signal()
     pressed = Signal(str)  # a key or mouse button went down somewhere while the pill's menu was open
     chooseMicrophone = Signal()  # open that menu at the list of microphones
@@ -660,7 +660,7 @@ class Engine(QObject):
         self._live = self._sure = False  # sound is coming in; it's more than a tap
         self._free = self._editing = self._quiet = self._ending = False
         self._deaf = ""  # why nobody can be heard: "silent" for nothing at all, "quiet" for no voice
-        self._trouble = ["I can't hear you. Is the microphone on?", "", "Choose a microphone"]  # what the warning says, more about it, and its button
+        self._trouble = ["I can't hear you. Is the microphone on?", "", "Choose a microphone", None]  # what the warning says, more about it, its button, and why it's so, if that's known
         self._mic = ""  # what the last microphone is called
         self._elsewhere = ""  # that another microphone is listening now
         self._late: set[str] = set()  # those that woke up late before
@@ -756,7 +756,7 @@ class Engine(QObject):
     quiet = Property(bool, lambda s: s._quiet, notify=changed)
     ending = Property(bool, lambda s: s._ending, notify=changed)  # the last minute has begun
     aside = Property(str, lambda s: "One minute left" if s._ending else s._elsewhere, notify=changed)  # what the card says for a moment while somebody talks
-    trouble = Property(list, lambda s: s._trouble, notify=changed)
+    trouble = Property(list, lambda s: s._trouble[:3], notify=changed)
     editing = Property(bool, lambda s: s._editing, notify=changed)
     asking = Property(bool, lambda s: bool(s.session and s.session.asking), notify=changed)
     free = Property(bool, lambda s: s._free, notify=changed)
@@ -833,8 +833,7 @@ class Engine(QObject):
     def _tapped(self) -> None:
         """The key was tapped once, and nothing came after it."""
         self.cancel(silent=True)
-        if not self.idlePill:
-            self.togglePill()
+        self.tapped.emit() if self.idlePill else self.togglePill()
 
     @Slot()
     def unhide(self) -> None:
@@ -1050,16 +1049,21 @@ class Engine(QObject):
             return source.name
         return microphones.called(next(iter(microphones.order(self.config)), "") if source.mic is None else source.mic)
 
-    def _explain(self, rec: audio.Recorder, deaf: str) -> list[str]:
-        if deaf == "silent" and microphones.forbidden():
-            return [NOT_ALLOWED, *HOW_TO_ALLOW]
+    def _why(self, rec: audio.Recorder, silent: bool = True) -> faults.Fault | None:
+        """Not in this thread: the sound system is asked."""
+        mic = getattr(rec.source, "mic", None)
+        return None if self.config["mic_command"] else faults.microphone(microphones.likely(microphones.order(self.config)) if mic is None else mic, rec.source.name, silent)
+
+    def _explain(self, rec: audio.Recorder, deaf: str) -> list:
+        if deaf != "gone" and (fault := self._why(rec, deaf == "silent")):
+            return [*fault[:3], fault]
         name = rec.source.name if deaf == "gone" else self._name(rec.source)  # a sound system that hangs wouldn't answer that either, and nobody should wait for it
         detail = f"Listening to {name}" if name else ""
         if deaf == "gone" and rec.total:  # without the button, which would throw away what was said until then
-            return ["No more sound comes from the microphone", detail, ""]
-        return [{"silent": "The microphone is silent", "gone": "The microphone isn't ready yet"}.get(deaf, "I can't hear you. Is the microphone on?"), detail, "Choose a microphone"]
+            return ["No more sound comes from the microphone", detail, "", None]
+        return [{"silent": "The microphone is silent", "gone": "The microphone isn't ready yet"}.get(deaf, "I can't hear you. Is the microphone on?"), detail, "Choose a microphone", None]
 
-    def _warn(self, session: Session, trouble: list[str]) -> None:
+    def _warn(self, session: Session, trouble: list) -> None:
         if session is self.session and self._deaf:
             self._trouble, self._quiet = trouble, True
             self.changed.emit()
@@ -1128,7 +1132,7 @@ class Engine(QObject):
         if self.config["history"] and not self._editing:
             session.spool = self._untranscribed() / f"live-{time.time_ns()}.pcm"
         rec = audio.Recorder(self._microphone(self._started), lambda pcm: session.feed(pcm, rec.said_all, rec.pause),
-                             lambda bands: self._level.emit(session, bands), lambda why: self._micError.emit(session, why), spool=session.spool, on_look=session.look if self.client.peeks else None, soon=self.client.short_pieces)
+                             lambda bands: self._level.emit(session, bands), lambda why: self._mic_gone(rec, session, why), spool=session.spool, on_look=session.look if self.client.peeks else None, soon=self.client.short_pieces)
         self.recorder, self.session, self.last = rec, session, None
         rec.start()
         session.start()
@@ -1228,7 +1232,8 @@ class Engine(QObject):
             if rec.muted or not rec.total:
                 self._mic = self._name(rec.source)
                 session.abandon()
-                self._done.emit(session, {"error": "Your microphone is muted" if rec.total else "The microphone wasn't ready yet", "final": True, "mic": rec.total > 0})
+                session.fault = self._why(rec) if rec.total else None
+                self._done.emit(session, {"error": session.fault.said if session.fault else "Your microphone is muted" if rec.total else "The microphone wasn't ready yet", "final": True, "mic": rec.total > 0})
             else:
                 session.finish(tail, released, rec.said_all, rec.pause)
         over, up = rec.over, len(rec.loud)
@@ -1265,8 +1270,10 @@ class Engine(QObject):
     def act(self) -> None:
         """The notice's button: Undo a cancel, or Try again after a failure. Both reprocess the audio. Or the one of the warning while recording."""
         if self._quiet:
-            self.cancel(silent=True)
-            return microphones.open_settings() if self._trouble[0] == NOT_ALLOWED else self.chooseMicrophone.emit()
+            fault = self._trouble[3]
+            if not fault or not fault.goes_on:
+                self.cancel(silent=True)
+            return (fault and fault.do or self.chooseMicrophone.emit)()
         if self._offer:
             offer, self._offer = self._offer, None
             self._dismiss()
@@ -1308,6 +1315,11 @@ class Engine(QObject):
             self._read_selection(session)
         read()
 
+    def _mic_gone(self, rec: audio.Recorder, session: Session, message: str) -> None:
+        """In the recorder's thread, so finding out why keeps nobody waiting."""
+        session.fault = self._why(rec) if rec.seconds < 1 else None
+        self._micError.emit(session, message)
+
     def _on_mic_error(self, session: Session, message: str) -> None:
         if session is not self.session:
             return
@@ -1318,7 +1330,7 @@ class Engine(QObject):
                 session.reply({"error": message})
             self._flush()  # what was said before this may have been waiting for it to end
             self._mic = rec.source.name
-            self._ask_for_mic(message)
+            self._ask_for_mic(message, session.fault)
         else:
             session.remark = f"{message}. This is what it heard"  # keep what was said up to then
             self.pending.append(session)
@@ -1332,9 +1344,9 @@ class Engine(QObject):
             self._drop_spool(session) if short else session.finish(tail, time.monotonic())
         threading.Thread(target=finish, daemon=True).start()
 
-    def _ask_for_mic(self, message: str) -> None:
-        if microphones.forbidden():
-            return self.offer(NOT_ALLOWED, HOW_TO_ALLOW[1], microphones.open_settings, HOW_TO_ALLOW[0])
+    def _ask_for_mic(self, message: str, fault: faults.Fault | None = None) -> None:
+        if fault:
+            return self.offer(fault.said, fault.button, fault.do or self.chooseMicrophone.emit, fault.detail)
         return self.offer(message, "Choose a microphone", self.chooseMicrophone.emit, self._mic)
 
     # --- results ------------------------------------------------------------------------------------------
@@ -1491,7 +1503,7 @@ class Engine(QObject):
         if "error" in result:
             if result.get("final"):
                 self._books.append(only_sound)
-                return self._ask_for_mic(result["error"]) if result.get("mic") else show("notice", result["error"])
+                return self._ask_for_mic(result["error"], session.fault) if result.get("mic") else show("notice", result["error"])
             self.last = session
             self._keep_failed(session, result["error"])
             return show("notice", result["error"], "Try again", "What you said is in your history." if session.kept else "")
@@ -1507,7 +1519,8 @@ class Engine(QObject):
                 self.desktop.press_enter()
                 return show("idle")
             if session.talked is False and session.seconds < SLIP_S:
-                return show("idle")  # nobody said anything, so there's nothing to say about it
+                show("idle")  # nobody said anything, so there's nothing to say about it
+                return self.tapped.emit()
             return show("notice", "Didn't catch that")
         if self.card and self.card.say(out):  # it's part of a correction, not a text of its own
             self._books.append(only_sound)
@@ -1567,6 +1580,7 @@ class Engine(QObject):
         if result:
             self.last_input = time.monotonic()
             self.delivered.emit()
+            self.wrote.emit(session, result)
         return True
 
     def _keep_failed(self, session: Session, why: str) -> None:
@@ -2089,14 +2103,14 @@ class Engine(QObject):
             # and one that keeps looking must not hold things up.
             if nobody and not begun and not told and now - max(heard, since) > NOBODY_S and self._state == "idle":
                 told = True
-                self.tell(LEFT, words)
+                self.tell(self._left(target), words)
             elif (told or stuck) and came and self._detail == words:
                 self._dismiss()  # it only took its time
             if nobody and not begun and over and now - since > 7:  # what had been copied before would be of less use now
                 self._ours = self._saved = None
                 self._copy(lambda: plain(words))
                 if not told:
-                    self._unsaid = LEFT, words
+                    self._unsaid = self._left(target), words
                     self._overdue()
             elif over and (came and now - came > 0.8 or now - since > (2.5 if blind else 7)):
                 if mine.taken and (still := self._taken(mine)) is None:
@@ -2114,6 +2128,11 @@ class Engine(QObject):
                 QTimer.singleShot(60, step)
             return None
         QTimer.singleShot(60, step)
+
+    def _left(self, target: dict) -> str:
+        """Why nobody has come for the words."""
+        why = getattr(self.desktop, "refuses", lambda _: "")(target)
+        return f"{why}. Copied, so press {PASTE}" if why else LEFT
 
     def _leave(self, words: str, why: str = LEFT) -> None:
         """The words can't be typed now: leave them on the clipboard, and show that they aren't lost."""

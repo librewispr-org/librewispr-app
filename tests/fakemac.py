@@ -1,4 +1,5 @@
 """Just enough of macOS to load desktop/macos.py elsewhere: its clipboard, its list of allowed apps, and events with their flags."""
+import contextlib
 import importlib.util
 import sys
 import types
@@ -94,10 +95,51 @@ class Constants(types.ModuleType):
         return value
 
 
+class Taps:
+    """What macOS does with programs that want every key: as long as one is switched on, all keys wait for its answer. Taken out of the list, it's switched off, and told so."""
+
+    def __init__(self, mac, quartz):
+        self.mac, self.quartz, self.all, self.turns, self.stale = mac, quartz, [], [], False  # turns: what happens, one after the other. stale: macOS says "allowed" when it's asked, and it isn't so
+        quartz.CGEventTapCreate = lambda _a, _b, _c, _mask, callback, _d: self.make(callback)
+        quartz.CGEventTapEnable = lambda tap, on: tap.update(on=on)
+        quartz.CGEventTapIsEnabled = lambda tap: tap["on"]
+        quartz.CGEventMaskBit = lambda kind: 0
+        quartz.CFMachPortCreateRunLoopSource = lambda _a, tap, _b: tap
+        quartz.CFMachPortInvalidate = lambda tap: tap.update(there=False)
+        for name in ("CFRunLoopGetCurrent", "CFRunLoopAddSource", "CFRunLoopRemoveSource", "CFRunLoopStop"):
+            setattr(quartz, name, lambda *a: None)
+        quartz.CFRunLoopRunInMode = lambda *a: self.turns.pop(0)() if self.turns else None
+
+    def make(self, callback):
+        if not self.mac.listed:
+            return None
+        self.all.append({"on": True, "there": True, "callback": callback})
+        return self.all[-1]
+
+    def says(self, kind, event=None):
+        """To the one that is there."""
+        return self.all[-1]["callback"](None, kind, event or {"flags": 0}, None)
+
+    def switched_off(self):
+        self.all[-1]["on"] = False
+        self.says(self.quartz.kCGEventTapDisabledByTimeout)
+
+    @property
+    def waiting(self):
+        """Do the keys of the whole Mac wait for LibreWispr?"""
+        return any(t["on"] and t["there"] for t in self.all)
+
+
 def load(monkeypatch, tmp_path, listed=True, version="26.4"):
     mac = types.SimpleNamespace(listed=listed, posts=listed, board=Board(), version=version, prefs={}, calls=[])
     ax, objc, appkit, quartz = types.ModuleType("ApplicationServices"), types.ModuleType("objc"), types.ModuleType("AppKit"), Constants("Quartz")
-    ax.AXIsProcessTrusted = lambda: mac.listed
+    mac.taps = Taps(mac, quartz)
+    ax.AXIsProcessTrusted = lambda: mac.listed or mac.taps.stale
+    ax.AXUIElementCreateSystemWide, ax.AXUIElementSetMessagingTimeout = object, lambda *a: 0
+    ax.AXUIElementCopyAttributeValue = lambda *a: (0 if mac.listed else -25211, None)
+    mac.access = 3  # the microphone: allowed
+    objc.autorelease_pool, objc.loadBundle = contextlib.nullcontext, lambda *a, **k: None
+    objc.lookUpClass = lambda name: types.SimpleNamespace(authorizationStatusForMediaType_=lambda kind: mac.access if kind == "soun" else None)
     quartz.CGPreflightPostEventAccess = lambda: mac.posts
     quartz.kCGEventFlagMaskShift, quartz.kCGEventFlagMaskControl, quartz.kCGEventFlagMaskAlternate, quartz.kCGEventFlagMaskCommand, quartz.kCGEventFlagMaskSecondaryFn = 0x20000, 0x40000, 0x80000, 0x100000, 0x800000
     quartz.CGEventGetFlags, quartz.CGEventGetIntegerValueField = (lambda e: e["flags"]), lambda e, field: e.get(field, 0)

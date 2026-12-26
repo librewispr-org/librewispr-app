@@ -795,6 +795,50 @@ if sys.platform == "win32":  # Windows can take the hook away without a word. No
         key("hot", False)
     else:
         print("     NOT PROVEN: the hook can't be taken away from here", flush=True)
+    front = a.engine.desktop.focused()
+    print(f"     this test runs as administrator: {W._as_administrator(os.getpid())}, so the program in front refuses its keys: {a.engine.desktop.refuses(front)!r}. Watched: {a.engine.keys.deaf()!r}", flush=True)
+    expect(a.engine.desktop.refuses(front) == "", "no program in front of us is above us here")
+if sys.platform == "darwin":  # what others can do to the dictation key, and whether it comes back
+    from sotto import faults
+    from sotto.desktop import macos as M
+    a.window.hide()
+    pump(1)
+    print(f"     in the list: {bool(M.AX.AXIsProcessTrusted())}, and really: {M._trusted()}. The microphone: {M.microphone_access()!r}. Lid closed: {M.lid_closed()}. Paste refused: {a.engine.desktop.refuses({})!r}", flush=True)
+
+    def starts(seconds=1.5):
+        key("hot", True)
+        ok = pump(seconds, lambda: a.engine.state == "recording")
+        a.engine.cancel(silent=True)
+        key("hot", False)
+        pump(0.6)
+        return ok
+    tap_, M._LOOK_S = a.engine.keys._tap, 1.0
+    Q.CGEventTapEnable(tap_, False)
+    expect(pump(6, lambda: a.engine.keys._tap is not None and Q.CGEventTapIsEnabled(a.engine.keys._tap)) and starts(), "the key works again after macOS has switched the event tap off")
+    a.engine.keys._let_go()  # as when the permission is taken away
+    expect(a.engine.keys.deaf() == "taken" and not Q.CFMachPortIsValid(tap_), "taken away, LibreWispr holds up no keys")
+    expect(pump(8, lambda: a.engine.keys.deaf() == "") and starts(), "and when it's allowed again, it goes on without a restart")
+    holds = subprocess.Popen([sys.executable, "-c", "import ctypes, time; c = ctypes.CDLL('/System/Library/Frameworks/Carbon.framework/Carbon'); print(c.EnableSecureEventInput(), flush=True); time.sleep(60)"], stdout=subprocess.PIPE, text=True)
+    print("     another program keeps the keyboard to itself:", holds.stdout.readline().strip(), flush=True)
+    pump(1)
+    if M.secure():
+        expect(starts(), "the usual dictation key works also while another program keeps the keyboard to itself")
+        usual, flags = CODES["hot"], FLAGS.pop("hot", 0)
+        a.hub.set("hotkey", "F5")
+        CODES["hot"] = 96
+        print(f"     F5 comes through: {starts()}", flush=True)
+        expect(a.engine.keys.deaf() == "secure" and pump(faults.SECURE_S + 6, lambda: a.engine.notice == "The key F5 doesn't reach LibreWispr"), f"and when an F-key is chosen, it's said: {a.engine.notice!r}, {a.engine.detail!r}")
+        a.window.hide()
+        QGuiApplication.primaryScreen().grabWindow(0).save(str(shots / f"{sys.platform}-secure.png"))
+        a.engine.act()
+        expect(a.config["hotkey"] == "Alt_R", "with a key that works all the same")
+        CODES["hot"] = usual
+        if flags:
+            FLAGS["hot"] = flags
+    else:
+        print("     NOT PROVEN: it can't be done from here", flush=True)
+    holds.kill()
+    expect(pump(3, lambda: not M.secure()), "and that ends with the program")
 a.window.show()
 pump(0.6)
 a.window.grabWindow().save(str(shots / f"{sys.platform}-window.png"))

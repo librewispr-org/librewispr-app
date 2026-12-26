@@ -36,6 +36,7 @@ from .desktop import BUTTONS, HOTKEYS, ask_permission
 from .desktop import permission as permission_needed
 from .devices import Devices
 from .engine import Engine, plain
+from .faults import Faults
 from .fix import Fix
 from .habits import Habits
 from .learn import study
@@ -1326,6 +1327,8 @@ class App:
         self.capture.ours = self._ours
         self.choices = self.bar = self.right = None  # the capture card, what to choose from in pick mode, and the card that puts the last text right. Loaded when they're first needed
         self.fix = Fix(self.hub)
+        self.faults = Faults(self.engine, self.hub, lambda: self.window.isVisible(), self._home, self.qt.quit)
+        self.notes.silent.connect(self.faults.now)
         self.retouch = Retouch(self.engine, self.store, self.qt)
         self.engine.wordsLearned.connect(self.hub.dataChanged)
         self.retouch.teaching.connect(self.hub.emptyBin)  # a word that was just deleted may be the one that is taught again

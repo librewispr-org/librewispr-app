@@ -75,6 +75,7 @@ IDLE_S = 12 * 3600 if ROOMY else 1800  # how long they stay without being used. 
 LOAD_S = 300   # a large model may take this long to load while the computer is busy
 SILENT_S = 60  # as long as the engine says at least this often that it's still at it
 AGAIN_S = 300  # after the graphics chip had no room, or its driver wasn't back yet: when to try it again
+BLOCKED = (225, 226, 1260, 4551)  # what Windows says when a virus scanner, a rule of the company or Smart App Control keeps a program from running
 TRIES = 3      # a driver that crashes each time isn't tried more often than this
 
 
@@ -107,6 +108,11 @@ def _eyes(name: str) -> Path | None:
 
 def installed(name: str) -> bool:
     return name in _ALL and _file(name).exists() and (not _eyes(name) or _eyes(name).exists()) and _engine(_ALL[name].get("since", 0)) is not None
+
+
+def robbed() -> str:
+    """A model that is here although the engine that runs it is gone, "" if there is none. Virus scanners do that."""
+    return "" if _engine() else next((m for m in _ALL if _file(m).exists()), "")
 
 
 def recommended(times: dict[str, int] | None = None) -> str:
@@ -239,6 +245,7 @@ class LocalServer:
         self.on_processor = False  # the one that is running
         self.fresh = False         # it has just been started, and hasn't been given anything yet
         self._closed = False
+        self.stuck = ""  # it doesn't start at all, also not on the processor: "blocked" by the system, or "broken"
         self._ready = threading.Event()
         self.first: Callable[[], None] | None = None  # what a model does once it's loaded, before anybody needs it
         self.name = ""
@@ -350,17 +357,21 @@ class LocalServer:
                 if self._closed or not installed(name):
                     return False
                 if self._launch(name):
-                    self._failures = self._failures if self.on_processor else 0
+                    self._failures, self.stuck = self._failures if self.on_processor else 0, ""
                     return True
                 if self.on_processor or self._closed:
+                    self.stuck = "" if self._closed else "broken"
                     return False
                 self._failed, self._failures = time.monotonic(), self._failures + 1  # some graphics drivers crash it
                 if self._failures < TRIES:
                     later = threading.Timer(AGAIN_S + 1, self._try_again)
                     later.daemon = True
                     later.start()
-                return self._launch(name, on_processor=True)
-            except OSError:
+                self.stuck = "" if self._launch(name, on_processor=True) else "broken"
+                return not self.stuck
+            except OSError as e:
+                self.stuck = "blocked" if getattr(e, "winerror", 0) in BLOCKED or isinstance(e, PermissionError) else "broken"
+                log("didn't start:", name, self.stuck, getattr(e, "winerror", 0) or e.errno)
                 return False
             finally:
                 self._rest()
