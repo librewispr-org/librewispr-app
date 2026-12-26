@@ -10,9 +10,10 @@ Get the file for your computer from the [latest release](https://github.com/libr
 | Ubuntu, Debian, Linux Mint, Pop!_OS | `librewispr_…_amd64.deb` |
 | Any other Linux | `LibreWispr-…-x86_64.AppImage` |
 
-LibreWispr [isn't signed yet](code-signing.md), so both systems ask you to confirm the first
-time. You can check a download against `SHA256SUMS.txt` in the release, and every file is built in public by
-[GitHub Actions](https://github.com/librewispr-org/librewispr-app/actions) from the source in this repository.
+> [!NOTE]
+> LibreWispr [isn't signed yet](code-signing.md), so both systems ask you to confirm the first
+> time. You can check a download against `SHA256SUMS.txt` in the release, and every file is built in public by
+> [GitHub Actions](https://github.com/librewispr-org/librewispr-app/actions) from the source in this repository.
 
 ## Linux and macOS, from the terminal
 
@@ -20,7 +21,7 @@ time. You can check a download against `SHA256SUMS.txt` in the release, and ever
 curl -fsSL https://raw.githubusercontent.com/librewispr-org/librewispr-app/main/packaging/install.sh | sh
 ```
 
-downloads the right file, checks it against `SHA256SUMS.txt`, and installs it in your home folder without root. It offers the `.deb` where there is apt, and to [connect your coding agents](connect.md). Run it again to update, or with
+This downloads the right file, checks it against `SHA256SUMS.txt`, and installs it in your home folder without root. It offers the `.deb` where there is apt, and to [connect your coding agents](connect.md). Run it again to update, or with
 `| sh -s -- --uninstall` to take LibreWispr away. [The script](../packaging/install.sh) is short, if you'd like to read it first.
 
 ## New versions
