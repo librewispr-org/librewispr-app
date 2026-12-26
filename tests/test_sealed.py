@@ -108,8 +108,8 @@ def test_the_register():
     pages = [sealed.read_page(p) for p in V["register"]["pages"]]
     assert [b64(p.hash) for p in pages] == V["register"]["hashes"] and [p.wire() for p in pages] == V["register"]["pages"]
     sealed.first(pages[0])
-    for before, page in zip(pages, pages[1:]):
-        sealed.follows(page, before)
+    for n in range(1, len(pages)):
+        sealed.follows(pages[n], pages[n - 1], pages[:n - 1])
     for o in V["register"]["opens"]:
         assert sealed.content_keys(pages[o["page"] - 1], WHO[o["who"]]) == {e: KEYS[e] for e in range(1, o["epochs"] + 1)}
     for o in V["register"]["stays_closed"]:
@@ -117,7 +117,7 @@ def test_the_register():
             sealed.content_keys(pages[o["page"] - 1], WHO[o["who"]])
     for r in V["register"]["refused"]:
         with pytest.raises(Broken):
-            sealed.follows(sealed.read_page(r["page"]), pages[r["after"] - 1])
+            sealed.follows(sealed.read_page(r["page"]), pages[r["after"] - 1], pages[:r["after"] - 1])
     phrase, second = (unb64(p["sign"]) for p in V["phrase"])
     assert [sealed.proven(p, phrase) for p in pages] == [True, False, False, False] and sealed.proven(pages[3], second)
 

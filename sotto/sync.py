@@ -210,9 +210,22 @@ class Sync:
         self.keys = {int(e): unb64(k, 32) for e, k in data["keys"].items()}
         self.account, self.server, self.data = unb64(data["account"], 16), Server(data["server"]), data
         self.seen: dict[str, int] = {}  # when each device last signed a receipt
+        self._remember()
         self.items.start(self.id, data["name"], ["words", *(g for g in ("history", "recordings") if data["on"].get(g))])
 
+    def _remember(self) -> None:
+        """Who was removed, and which content keys they know. That goes on counting when the server comes back with an older list of devices, or with another one."""
+        now = sealed.members(self.page)
+        gone = {unb64(s, 32) for s in self.data.get("gone", [])} | set().union(*map(sealed.members, self.pages)) - now
+        spent = {unb64(s, 32) for s in self.data.get("spent", [])}
+        for p in self.pages:
+            if gone & sealed.members(p) or p.by not in sealed.members(p):  # the last: a device that left by itself has made the key for the others
+                spent |= {H(self.keys[e]) for e in range(1, p.epoch + 1) if e in self.keys}
+        self.gone, self.spent = gone, spent
+        self.data.update(gone=sorted(map(b64, gone)), spent=sorted(map(b64, spent)))
+
     def _save(self) -> None:
+        self._remember()
         self.data.update(pages=[p.wire() for p in self.pages], keys={str(e): b64(k) for e, k in self.keys.items()})
         tmp = self.file.with_suffix(".tmp")
         with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
@@ -232,10 +245,10 @@ class Sync:
     def page(self) -> sealed.Page:
         return self.pages[-1]
 
-    def devices(self) -> list[dict]:
+    def devices(self, page: sealed.Page | None = None) -> list[dict]:
         """Everything that has the key: the devices, and any way in besides the recovery phrase."""
         names = {r["id"]: r["name"] for r in self.items.db.execute("SELECT * FROM devices")}
-        here = [{"id": d, "name": names.get(d) or (self.data["name"] if d == self.id else "New device"), "here": d == self.id, "seen": self.seen.get(d, 0), "way": False} for d in map(b64, self.page.devices)]
+        here = [{"id": d, "name": names.get(d) or (self.data["name"] if d == self.id else "New device"), "here": d == self.id, "seen": self.seen.get(d, 0), "way": False} for d in map(b64, (page or self.page).devices)]
         return here + [{"id": b64(w), "name": "Unknown way in", "here": False, "seen": 0, "way": True} for w in self._strange_ways()]
 
     def _strange_ways(self) -> list[bytes]:
@@ -305,8 +318,8 @@ class Sync:
             start = next((i for i in reversed(range(len(pages))) if sealed.proven(pages[i], phrase.sign)), None)
             if start is None or pages[start].account != account:
                 raise Trouble("The server showed an account that wasn't made with this phrase. Nothing was changed")
-            for before, page in zip(pages[start:], pages[start + 1:]):
-                self._check(page, before)
+            for n in range(start + 1, len(pages)):
+                self._check(pages[n], pages[n - 1], pages[start:n - 1])
             last = pages[-1]
             keys = sealed.content_keys(last, phrase)
             marks, seq = self._survey(server, last, keys)
@@ -374,17 +387,17 @@ class Sync:
             i.db.execute("INSERT OR REPLACE INTO devices(id, name) VALUES(?,?)", (device, name.strip()[:60] or "Device"))
 
     @staticmethod
-    def _check(page: sealed.Page, before: sealed.Page) -> None:
+    def _check(page: sealed.Page, before: sealed.Page, earlier: list[sealed.Page] = []) -> None:
         try:
-            sealed.follows(page, before)
+            sealed.follows(page, before, earlier)
         except Broken as e:
             raise Trouble(f"The server showed a list of devices that isn't yours ({e}). Sync has stopped, and nothing was sent", "forged") from None
 
     def _look_back(self) -> None:
         """The pages from before this device was let in, or that an earlier LibreWispr has read, which checked less."""
         if self.data.get("checked") != CHECKS:
-            for before, page in zip(self.pages, self.pages[1:]):
-                self._check(page, before)
+            for n in range(1, len(self.pages)):
+                self._check(self.pages[n], self.pages[n - 1], self.pages[:n - 1])
             self.data["checked"] = CHECKS
             self._save()
 
@@ -415,7 +428,7 @@ class Sync:
         got = self._in(lambda: self.server.call("GET", "/v1/pages", after=self.page.n)).get("pages")
         for wire in got if isinstance(got, list) else []:
             page = sealed.read_page(wire)
-            self._check(page, self.page)
+            self._check(page, self.page, self.pages[:-1])
             if self.me.sign not in page.devices:
                 raise Trouble(SAYS["removed"], "removed")
             before = self.page
@@ -444,25 +457,27 @@ class Sync:
         if not shared:
             self._check(theirs[0], self.pages[0])  # somebody else's
         old, now, trusted = self.page, theirs[-1], {**self.page.devices, **self.page.ways}.keys()
-        for before, page in zip(theirs[shared - 1:], theirs[shared:]):
-            self._check(page, before)
+        for n in range(shared, len(theirs)):
+            before, page = theirs[n - 1], theirs[n]
+            self._check(page, before, theirs[:n - 1])
             if page.by not in trusted:  # a device that was removed here, or a phrase that was replaced: that may be a thief
                 raise Trouble("The server was restored from a backup, and then a device or a phrase that you had taken away changed your list of devices. Sync has stopped. "
                               "Stop it on all your devices and set it up again", "forged")
             trusted |= {**page.devices, **page.ways}.keys() - {**before.devices, **before.ways}.keys()
         if self.me.sign not in now.devices:
             raise Trouble(SAYS["removed"], "removed")
-        root, here = self.pages[shared - 1], self.pages[shared:]
-        gone = {**root.devices, **root.ways}.keys() - {**old.devices, **old.ways}.keys()
+        self._remember()
+        root, here, gone = self.pages[shared - 1], self.pages[shared:], self.gone
         devices = {d: v["box"] for d, v in now.devices.items() if d not in gone}
         ways = {w: (v["kind"], v["box"]) for w, v in now.ways.items() if w not in gone}
         for before, page in zip([root, *here], here):
             if page.by in {**devices, **ways}:
                 devices |= {d: old.devices[d]["box"] for d in page.devices.keys() - before.devices.keys() if d in old.devices and not any(d in p.devices for p in theirs)}
         keys = sealed.content_keys(now, self.me)
-        if devices.keys() != now.devices.keys() or ways.keys() != now.ways.keys():
+        spent = H(keys[max(keys)]) in self.spent
+        if spent or devices.keys() != now.devices.keys() or ways.keys() != now.ways.keys():
             marks, seq = self._survey(self.server, now, keys)
-            if gone & {**now.devices, **now.ways}.keys():
+            if spent or gone & sealed.members(now):
                 keys = {**keys, max(keys) + 1: secrets.token_bytes(32)}
             page = sealed.write_page(self.me, now, self.account, keys, devices, ways, seq, sealed.inventory(marks))
             if not self._post_page(self.server, page, marks, seq):
@@ -479,6 +494,8 @@ class Sync:
     def _tell_changes(self, before: sealed.Page) -> None:
         if self.page.devices.keys() - before.devices.keys():
             self.notice("Another device was let in. If that wasn't you, remove it here, and make a new recovery phrase")
+        if left := [d["name"] for d in self.devices(before) if unb64(d["id"]) not in sealed.members(self.page) and not d["way"]]:
+            self.notice(f"No longer among your devices: {', '.join(left)}. Either it was removed on another one, or somebody stopped sync on it")
         strange = self._strange_ways()
         if {*strange} - before.ways.keys():
             self.notice("Another way into your account was added, and this LibreWispr doesn't know what it is. If that wasn't you, remove it here, and make a new recovery phrase")
@@ -512,14 +529,25 @@ class Sync:
                 raise
             return False
 
+    @property
+    def _spent(self) -> bool:
+        """Does somebody who was removed know the key that is in use, or are they even on the newest page? Another device of yours may not have known of the removal when it wrote that."""
+        return H(self.keys[self.page.epoch]) in self.spent or bool(self.gone & sealed.members(self.page))
+
     def _write_page(self, change, rotate: bool, new_ways: tuple[Keys, ...] = ()) -> None:
-        """change(devices, ways) edits who belongs. Needs to have seen everything first, because the page says what there is."""
+        """change(devices, ways) edits who belongs. None: only a new key, if it's still needed. Needs to have seen everything first, because the page says what there is."""
         for _ in range(5):
             self._pull()
-            self._push()
+            if not change and not self._spent:
+                return  # another device was quicker
+            if not (rotate or self._spent) or self.over:  # what was changed here can wait for the new key. But what the server has lost is on the page, so it has to be there
+                self._push()
             devices, ways = {d: v["box"] for d, v in self.page.devices.items()}, {w: (v["kind"], v["box"]) for w, v in self.page.ways.items()}
-            change(devices, ways)
-            keys = {**self.keys, max(self.keys) + 1: secrets.token_bytes(32)} if rotate else self.keys
+            for gone in self.gone:
+                devices.pop(gone, None), ways.pop(gone, None)
+            if change:
+                change(devices, ways)
+            keys = {**self.keys, max(self.keys) + 1: secrets.token_bytes(32)} if rotate or self._spent else self.keys
             marks, seq = self.items.marks(), int(self.items.get("cursor", 0))
             page = sealed.write_page(self.me, self.page, self.account, keys, devices, ways, seq, sealed.inventory(marks), new_ways)
             if self._in(lambda: self._post_page(self.server, page, marks, seq), with_keys=True):
@@ -537,6 +565,8 @@ class Sync:
         gone = unb64(device, 32)
         name = next((d["name"] for d in self.devices() if d["id"] == device), "It")
         self._write_page(lambda devices, ways: (devices.pop(gone, None), ways.pop(gone, None)), rotate=True)
+        if gone == self.me.sign:
+            return
         brought = self._brought(gone)
         if came := [d["name"] for d in self.devices() if unb64(d["id"]) in brought]:
             self.notice(f"{name} is out. It had let in: {', '.join(came)}. If you don't know one of them, remove it too")
@@ -577,6 +607,8 @@ class Sync:
         """Fetch what others changed, send what changed here, and leave a receipt."""
         self._look_back()
         self._pull()
+        if self._spent:  # before anything is sealed with it
+            self._write_page(None, rotate=False)
         self._push()
         self._settle_phrase()
         if self.items.get("unlisted"):  # see _put_pages_back
@@ -916,8 +948,8 @@ class ComeIn(Meeting):
             pages = Sync._all_pages(self.server)
             if type(n) is not int or not 0 < n <= len(pages) or pages[n - 1].hash != hash_ or any(b.before != a.hash for a, b in zip(pages[:n], pages[1:n])):
                 raise Broken("another list of devices")
-            for before, page in zip(pages[n - 1:], pages[n:]):
-                Sync._check(page, before)
+            for x in range(n, len(pages)):
+                Sync._check(pages[x], pages[x - 1], pages[:x - 1])
             self.sync._begin(self.server.address, self.name, self.me, account, pages, sealed.content_keys(pages[-1], self.me))
             self.stage = "done"
 

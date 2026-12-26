@@ -270,8 +270,13 @@ def first(page: Page) -> None:
         raise Broken("not a first page")
 
 
-def follows(page: Page, before: Page) -> None:
-    """Raises unless `page` may come right after `before`."""
+def members(page: Page) -> set[bytes]:
+    """Everybody who gets the content key."""
+    return {*page.devices, *page.ways}
+
+
+def follows(page: Page, before: Page, earlier: tuple[Page, ...] | list[Page] = ()) -> None:
+    """Raises unless `page` may come right after `before`. earlier: the pages before that one."""
     if page.account != before.account or page.n != before.n + 1 or page.before != before.hash:
         raise Broken("doesn't belong after the page before it")
     if not _signed(page, before):
@@ -285,6 +290,8 @@ def follows(page: Page, before: Page) -> None:
         raise Broken("the key of the recovery phrase was swapped")
     if not all(proven(page, w) for w in page.ways.keys() - before.ways.keys()):
         raise Broken("a way in was added without its proof")
+    if members(page) - members(before) & set().union(*map(members, earlier)):  # whoever joins again has new keys
+        raise Broken("a device that was removed is on it again")
 
 
 def write_page(by: Keys, before: Page | None, account: bytes, contents: dict[int, bytes], devices: dict[bytes, bytes], ways: dict[bytes, tuple[str, bytes]],

@@ -1,4 +1,6 @@
 """Whom sync trusts, and with what. Each of these was possible once: a hostile server, or a device that was stolen and is still on the list, does something that nobody has thought of."""
+import contextlib
+import json
 import shlex
 
 import pytest
@@ -195,3 +197,123 @@ def test_a_phrase_that_is_taken_away_is_missed(three):
     write(stolen, ways_={}, keys={**stolen.sync.keys, 2: bytes(32)})
     laptop.round()
     assert any("no recovery phrase any more" in n for n in laptop.notices)
+
+
+# --- the server and a removed device together ----------------------------------------------------------------------------
+def back_to(line, page: dict, listed: str, epoch: int = 1, items=()) -> None:
+    """The server shows an older state that ends with this page, as it does after a backup was restored, and forgets who was logged in. items: rows that somebody put there."""
+    n = sealed.read_page(page).n
+    line.app.server.stop()
+    with line.app.store.open(write=True) as db:
+        (account,), = db.execute("SELECT id FROM accounts").fetchall()
+        db.execute("DELETE FROM pages WHERE n>=?", (n,))
+        db.execute("INSERT INTO pages VALUES(?,?,?)", (account, n, json.dumps(page)))
+        db.execute("DELETE FROM inventories")
+        db.execute("INSERT INTO inventories VALUES(?,?,?)", (account, n, sealed.unb64(listed)))
+        db.execute("UPDATE devices SET active=1")
+        db.execute("DELETE FROM items WHERE epoch>?", (epoch,))
+        db.execute("DELETE FROM receipts")
+        for id_, version, envelope in items:
+            db.execute("UPDATE accounts SET seq=seq+1")
+            db.execute("INSERT OR REPLACE INTO items SELECT ?,?,?,?,seq,? FROM accounts", (account, id_, version, epoch, envelope))
+        db.execute("UPDATE accounts SET n=?, epoch=?", (n, epoch))
+    line.app.server.start()
+
+
+def held(line, epoch: int, key: bytes, account: bytes) -> list[dict]:
+    """What somebody with this key reads from a copy of the server's file."""
+    with line.app.store.open() as db:
+        rows = db.execute("SELECT id, version, epoch, envelope FROM items WHERE epoch=?", (epoch,)).fetchall()
+    out = []
+    for r in rows:
+        with contextlib.suppress(sealed.Broken):
+            out.append(sealed.unseal(key, account, r["id"], r["version"], r["epoch"], r["envelope"]))
+    return [i["data"]["text"] for i in out if i["kind"] == "snippet" and "data" in i]
+
+
+@pytest.fixture
+def twice(tmp_path, line):
+    """When the third device was let in, the server said "changed" once. So it has two signed pages that let it in."""
+    laptop, tablet, stolen, kept = first(tmp_path, line), Device(tmp_path, "Tablet"), Device(tmp_path, "Stolen"), []
+    let_in(laptop, tablet)
+    laptop.store.add_snippet("iban", "DE00 mine")
+    settle(laptop, tablet)
+
+    def refuse_once(server, method, path, body, query):
+        if (method, path) == ("POST", "/v1/pages") and not kept:
+            kept.append((body["page"], body["list"]))
+            return {"error": "changed"}
+    line.before = refuse_once
+    let_in(laptop, stolen)
+    line.calm()
+    settle(laptop, tablet, stolen)
+    laptop.sync.remove(stolen.sync.id)
+    laptop.store.add_snippet("pin", "after the removal")
+    settle(laptop, tablet)
+    for d in (laptop, tablet):
+        d.notices.clear()
+    assert sealed.read_page(kept[0][0]).hash not in {p.hash for p in laptop.sync.pages}
+    return laptop, tablet, stolen, *kept[0]
+
+
+def test_a_removed_device_does_not_come_back_with_another_list(twice, line):
+    laptop, tablet, stolen, page, listed = twice
+    key, account = stolen.sync.keys[1], stolen.sync.account
+    back_to(line, page, listed)
+    settle(laptop, tablet)
+    laptop.store.add_snippet("later", "and what comes later")
+    settle(laptop, tablet)
+    for d in (laptop, tablet):
+        assert stolen.sync.me.sign not in d.sync.page.devices and d.sync.page.epoch == 2
+        assert d.snippets() == {"iban": "DE00 mine", "pin": "after the removal", "later": "and what comes later"}
+    assert set(held(line, 1, key, account)) <= {"DE00 mine"}, "nothing new is sealed with the key that it knows"
+    with pytest.raises(Trouble, match="removed"):
+        stolen.round()
+
+
+def test_a_removed_key_never_comes_back_on_a_later_page(three):
+    laptop, tablet, stolen = three
+    away = {stolen.sync.me.sign: stolen.sync.me.box}
+    laptop.sync.remove(stolen.sync.id)
+    settle(laptop, tablet)
+    write(tablet, devices=boxes(tablet.sync.page) | away)
+    with pytest.raises(Trouble, match="was removed") as e:
+        laptop.round()
+    assert e.value.why == "forged"
+
+
+def test_the_old_key_is_not_used_again_although_nobody_strange_is_there(tmp_path, line):
+    """Let in and removed after the backup was made: then no page that the server still has names it. But it knows the key."""
+    laptop, tablet, phone = first(tmp_path, line), Device(tmp_path, "Tablet"), Device(tmp_path, "Phone")
+    let_in(laptop, tablet)
+    settle(laptop, tablet)
+    line.app.store.backup(tmp_path / "backup.db")
+    let_in(laptop, phone)
+    phone.round()
+    key, account = phone.sync.keys[1], phone.sync.account
+    laptop.sync.remove(phone.sync.id)
+    line.app.store.restore(line.app.store.path.parent, tmp_path / "backup.db")
+    desktop = Device(tmp_path, "Desktop")
+    let_in(tablet, desktop)  # it has been asleep, and knows nothing of all that
+    laptop.store.add_snippet("pin", "after the removal")
+    settle(laptop, tablet, desktop)
+    settle(laptop, tablet, desktop)
+    assert laptop.snippets() == tablet.snippets() == desktop.snippets() == {"pin": "after the removal"}
+    assert held(line, 1, key, account) == [] and laptop.sync.page.epoch == 2 and phone.sync.me.sign not in laptop.sync.page.devices
+
+
+def test_who_leaves_by_itself_does_not_know_the_next_key(three, line):
+    """Whoever writes a page makes its key. So a thief could "stop sync" on the stolen device, and go on reading copies of the server's file."""
+    laptop, tablet, stolen = three
+    kept, forget = {}, stolen.sync.forget
+    stolen.sync.forget = lambda: (kept.update(stolen.sync.keys), forget())
+    account = stolen.sync.account
+    stolen.sync.stop()
+    laptop.store.add_snippet("pin", "after it had left")
+    settle(laptop, tablet)
+    assert tablet.snippets()["pin"] == "after it had left" and laptop.sync.page.epoch == 3 and laptop.sync.page.hash == tablet.sync.page.hash
+    assert not held(line, 2, kept[2], account) and not held(line, 3, kept[2], account)
+    assert any("Stolen" in n and "No longer" in n for n in laptop.notices)
+    n = laptop.sync.page.n
+    settle(tablet, laptop)
+    assert laptop.sync.page.n == n, "once is enough"

@@ -384,12 +384,12 @@ func TestTheRegister(t *testing.T) {
 		pages = append(pages, b)
 	}
 	for i := range len(v.Register.Pages) - 1 {
-		if !follows(v.Register.Pages[i], v.Register.Pages[i+1]) {
+		if !follows(v.Register.Pages[:i+1], v.Register.Pages[i+1]) {
 			t.Error("a good page was refused:", i+2)
 		}
 	}
 	for _, r := range v.Register.Refused {
-		if follows(v.Register.Pages[r.After-1], r.Page) {
+		if follows(v.Register.Pages[:r.After], r.Page) {
 			t.Error("this page must be refused:", r.Why)
 		}
 	}
@@ -435,7 +435,15 @@ func TestTheRegister(t *testing.T) {
 }
 
 // follows is what the document says about the next page of the register. The server doesn't check it: the devices do.
-func follows(before, page wirePage) bool {
+func follows(earlier []wirePage, page wirePage) bool {
+	before, ever := earlier[len(earlier)-1], map[string]bool{}
+	for _, p := range earlier {
+		var b body
+		json.Unmarshal(p.Body, &b)
+		for _, e := range append(b.Devices, b.Ways...) {
+			ever[string(e.Sign)] = true
+		}
+	}
 	var old, now body
 	if json.Unmarshal(before.Body, &old) != nil || json.Unmarshal(page.Body, &now) != nil {
 		return false
@@ -447,7 +455,7 @@ func follows(before, page wirePage) bool {
 	}
 	for _, e := range append(now.Devices, now.Ways...) {
 		is[string(e.Sign)] = e
-		if o, stays := was[string(e.Sign)]; stays && (!bytes.Equal(o.Box, e.Box) || o.Kind != e.Kind) {
+		if o, stays := was[string(e.Sign)]; stays && (!bytes.Equal(o.Box, e.Box) || o.Kind != e.Kind) || !stays && ever[string(e.Sign)] {
 			return false
 		}
 	}
