@@ -264,11 +264,39 @@ def microphone_names() -> list[str]:
     return _about(microphones()[0], _FRIENDLY_NAME)
 
 
+def _microphone(name: str) -> str:
+    """What Windows knows the microphone with this name by, or the default one. "" if it isn't there."""
+    there, default = microphones()
+    return next((t for t, full in zip(there, microphone_names()) if full.startswith(name)), "") if name else default
+
+
 def microphone_goes_by(name: str) -> str:
     """How a microphone is connected: "HDAUDIO", "USB", or something with "BTH" for a wireless one. Without a name, the default one."""
-    there, default = microphones()
-    tag = next((t for t, full in zip(there, microphone_names()) if full.startswith(name)), "") if name else default
-    return _about([tag], _CONNECTED)[0] if tag else ""
+    return _about([tag], _CONNECTED)[0] if (tag := _microphone(name)) else ""
+
+
+def microphone_off(name: str) -> bool:
+    """Is it muted, by a key of the laptop for example, or turned down to nothing?"""
+    muted, level = w.BOOL(), ctypes.c_float(1)
+
+    def look(volume, _) -> None:
+        _call(volume, 15, byref(muted), types=(POINTER(w.BOOL),))  # GetMute
+        _call(volume, 9, byref(level), types=(POINTER(ctypes.c_float),))  # GetMasterVolumeLevelScalar
+    with suppress(OSError):
+        if tag := _microphone(name):  # without one, _volume() would take the speakers
+            _volume(tag, look)
+    return bool(muted.value) or level.value == 0
+
+
+def microphone_on(name: str) -> None:
+    def do(volume, _) -> None:
+        level = ctypes.c_float(1)
+        _call(volume, 14, False, None, types=(w.BOOL, c_void_p))  # SetMute
+        _call(volume, 9, byref(level), types=(POINTER(ctypes.c_float),))
+        if level.value == 0:
+            _call(volume, 7, 0.8, None, types=(ctypes.c_float, c_void_p))  # SetMasterVolumeLevelScalar
+    if tag := _microphone(name):
+        _volume(tag, do)
 
 
 def _about(tags: list[str], what: _Property) -> list[str]:

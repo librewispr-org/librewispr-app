@@ -177,6 +177,8 @@ class Window:
 
 @pytest.fixture
 def window(tmp_path, monkeypatch):
+    from sotto import faults
+    monkeypatch.setattr(faults, "_microphone", lambda *a: None)  # why a microphone is silent: not that of the computer that runs the tests
     opened = []
 
     def open_(**settings) -> Window:

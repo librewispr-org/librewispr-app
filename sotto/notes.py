@@ -27,7 +27,7 @@ from urllib.parse import quote as urlquote
 import numpy as np
 from PySide6.QtCore import Property, QObject, Qt, QTimer, Signal, Slot
 
-from . import audio, handoff, localstt, microphones, playing, project, sheet, shared, slides, sounds, text, writer
+from . import audio, faults, handoff, localstt, microphones, playing, project, sheet, shared, slides, sounds, text, writer
 from .learn import Personal
 from .client import Client, ServerError
 from .config import DATA_DIR, Config
@@ -42,6 +42,8 @@ RETRY_S = 20
 HURRIED = 4.0      # words a second. People speak 2 to 3.5
 LOW_MB, NO_MB = 200, 5  # this little room on the disk is worth a word, and this little is none
 FULL = "The disk is full, so nothing can be recorded"
+SILENT_S, LONG_SILENT_S = 10, 60  # so long nothing at all comes from the microphone until it's looked up why, and until it's said in any case
+ELSEWHERE = "Use another one, then start the recording again."
 TURNS = 1000  # a piece can be cut into this many, where one speaker follows another: its number and those after it are kept free
 
 
@@ -103,6 +105,7 @@ class Notes(QObject):
     _part = Signal(int, int, float, str, str, str)
     _micError = Signal(str)
     _gone_on = Signal(object)  # the microphone went away, and this source goes on with another
+    silent = Signal(object)  # nothing comes from the microphone, and why: faults.py
     _full = Signal(object)  # a piece of this take didn't fit on the disk
     _fileEnd = Signal(object)
     _arrived = Signal(list)
@@ -207,7 +210,8 @@ class Notes(QObject):
             if self.config["computer_sound"] and playing.available() and not captured:
                 source = playing.WithMicrophone(source)
         except (OSError, RuntimeError):
-            self.failed.emit("Can't open the microphone")
+            why = None if self.config["mic_command"] else faults.microphone(microphones.likely(microphones.order(self.config)))
+            self.silent.emit(why) if why else self.failed.emit("Can't open the microphone")
             return
         self.current = self.store.new_note(kind if kind in writer.KINDS else self.config["notes_kind"])
         if to or self.config["notes_folder"] and not captured:
@@ -229,6 +233,7 @@ class Notes(QObject):
             mine.recorder = audio.Recorder(voice, lambda pcm: self._segment(mine, pcm), lambda bands: setattr(self, "_mine", bands), lambda why: None, lambda: self._paused)
             mine.recorder.start()
         self._awake = StayAwake()
+        self._deaf = 0  # 1: why the microphone gives nothing is being looked up, 2: it has been said
         self._tick.start()
         sounds.play("start", self.config["sound"])
         self.changed.emit()
@@ -343,7 +348,28 @@ class Notes(QObject):
         if self._recorder:
             if int(self._recorder.seconds) % 15 == 0:
                 self._set_seconds(self.current, self._recorder.seconds)
+            if self._deaf < 2 and not self._paused:
+                self._check_sound((self._voice or self._take).recorder)
             self.changed.emit()
+
+    def _check_sound(self, rec: audio.Recorder) -> None:
+        """An hour of a lecture is gone for good, so whoever records it has to know at once when the microphone gives nothing, also when that begins in the middle. Some give nothing as long
+        as nobody talks, because they filter out the noise. So if the system knows no reason, it takes longer until it's said. Once for each recording."""
+        def silent(seconds: int) -> bool:
+            return len(rec.loud) >= seconds * 50 and max(rec.loud[-seconds * 50:]) <= audio.NOTHING_DB
+
+        def ask() -> None:
+            if fault := not self.config["mic_command"] and faults.microphone(microphones.likely(microphones.order(self.config))):
+                self._deaf = 2
+                self.silent.emit(fault if fault.do or not fault.button else fault._replace(detail=ELSEWHERE, button=""))
+        if not silent(SILENT_S):
+            self._deaf = 0
+        elif not self._deaf:
+            self._deaf = 1
+            threading.Thread(target=ask, name="sotto-silence", daemon=True).start()
+        elif silent(LONG_SILENT_S):
+            self._deaf = 2
+            self.silent.emit(faults.Fault("Nothing comes from the microphone", ELSEWHERE))
 
     # --- pieces of audio ----------------------------------------------------------------------------------
     def _segment(self, take: Take, pcm: bytes) -> None:

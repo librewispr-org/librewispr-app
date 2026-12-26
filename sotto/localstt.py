@@ -249,6 +249,8 @@ def _fetch(url: str, to: Path, sha256: str, step: Callable[[int], None], stopped
                             raise _Stopped
                         f.write(chunk)
                         step(len(chunk))
+    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ProxyError):
+        raise DownloadError(f"Can't reach {httpx.URL(url).host}. Is this computer online? Some company networks block it") from None
     except httpx.HTTPError:
         raise DownloadError("The download was interrupted. Try again to carry on") from None
     with open(part, "rb") as f:
