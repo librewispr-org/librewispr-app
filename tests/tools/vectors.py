@@ -70,6 +70,9 @@ def _make() -> dict:
         ("a device removed without a new content key", 2, sealed.write_page(phone, two, account, {1: keys[1]}, names(phone), ways, 2, b"").wire()),
         ("a new phrase that didn't sign", 3, bent(four.wire(), proofs={})),
         ("signed by the device that was removed", 3, sealed.write_page(laptop, three, account, {1: keys[1], 2: keys[2]}, names(laptop, phone), ways, 2, b"").wire()),
+        ("another key in the place of the phrase's", 1, sealed.write_page(laptop, one, account, {1: keys[1]}, names(laptop, phone), {phrase.sign: ("phrase", thief.box)}, 0, b"").wire()),
+        ("the phrase is called something else", 1, sealed.write_page(laptop, one, account, {1: keys[1]}, names(laptop, phone), {phrase.sign: ("later", phrase.box)}, 0, b"").wire()),
+        ("another key in the place of a device's", 2, sealed.write_page(phone, two, account, {1: keys[1]}, {**names(phone), laptop.sign: thief.box}, ways, 0, b"").wire()),
         ("for another account", 1, sealed.write_page(laptop, one, fixed("another account", 16), {1: keys[1]}, names(laptop, phone), ways, 0, b"").wire()),
     ]
     a, b, link = fixed("joining: the device that is in"), fixed("joining: the new device"), fixed("link key")

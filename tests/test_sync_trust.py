@@ -3,10 +3,10 @@ import shlex
 
 import pytest
 
-from sotto import sync, sync_cli
+from sotto import sealed, sync, sync_cli
 from sotto.sealed import b64
 from sotto.sync import ComeIn, LetIn, Trouble, read_link
-from syncing import Device, directly
+from syncing import Device, directly, let_in, settle
 
 
 @pytest.fixture
@@ -84,3 +84,58 @@ def test_names_from_elsewhere_cannot_write_on_the_terminal(monkeypatch, capsys):
     assert sync_cli.command([]) == 0
     out = "".join(capsys.readouterr())
     assert "Laptop" in out and not any(c in out for c in "\x1b\x07\r\u202e") and "\nfake" not in out
+
+
+# --- a device that was stolen, and still belongs ------------------------------------------------------------------------
+def boxes(page) -> dict:
+    return {d: v["box"] for d, v in page.devices.items()}
+
+
+def ways(page) -> dict:
+    return {w: (v["kind"], v["box"]) for w, v in page.ways.items()}
+
+
+def write(thief: Device, devices=None, ways_=None, keys=None, new_ways=()) -> sealed.Page:
+    """Any page that this device can sign, on the server."""
+    s = thief.sync
+    page = sealed.write_page(s.me, s.page, s.account, keys or s.keys, devices or boxes(s.page), ways(s.page) if ways_ is None else ways_, int(s.items.get("cursor")), sealed.inventory(s.items.marks()), new_ways)
+    assert s._in(lambda: s._post_page(s.server, page, s.items.marks(), int(s.items.get("cursor", 0))))
+    return page
+
+
+@pytest.fixture
+def three(tmp_path, line):
+    laptop, tablet, stolen = first(tmp_path, line), Device(tmp_path, "Tablet"), Device(tmp_path, "Stolen")
+    let_in(laptop, tablet)
+    let_in(laptop, stolen)
+    laptop.store.add_snippet("iban", "DE00 mine")
+    settle(laptop, tablet, stolen)
+    for d in (laptop, tablet, stolen):
+        d.notices.clear()
+    return laptop, tablet, stolen
+
+
+@pytest.mark.parametrize("change", ["box", "kind"])
+def test_the_phrase_keeps_its_key(three, tmp_path, change):
+    """Otherwise every new content key would be locked for the thief, and the 12 words would open nothing any more."""
+    laptop, tablet, stolen = three
+    spy = sealed.new_keys()
+    write(stolen, ways_={w: (kind, spy.box) if change == "box" else ("later", box) for w, (kind, box) in ways(stolen.sync.page).items()})
+    for d in (laptop, tablet):
+        with pytest.raises(Trouble, match="swapped") as e:
+            d.round()
+        assert e.value.why == "forged"
+
+
+def test_what_an_earlier_version_let_through_is_noticed(three, monkeypatch):
+    laptop, _, stolen = three
+    spy, follows = sealed.new_keys(), sealed.follows
+    write(stolen, ways_={w: (kind, spy.box) for w, (kind, _) in ways(stolen.sync.page).items()})
+    monkeypatch.setattr(sealed, "follows", lambda *a: None)
+    laptop.round()
+    monkeypatch.setattr(sealed, "follows", follows)
+    del laptop.sync.data["checked"]
+    laptop.sync._save()
+    laptop.again()
+    with pytest.raises(Trouble, match="swapped"):
+        laptop.round()

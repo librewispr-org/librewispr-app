@@ -43,7 +43,10 @@ type sealedItem struct {
 	Mark           Bytes
 }
 
-type entry struct{ Sign, Box, Key Bytes }
+type entry struct {
+	Kind           string
+	Sign, Box, Key Bytes
+}
 
 type body struct {
 	V, N, Epoch, Seq                 uint64
@@ -95,6 +98,11 @@ type vectors struct {
 			Who  string
 			Page int
 		} `json:"stays_closed"`
+		Refused []struct {
+			Why   string
+			After int
+			Page  wirePage
+		}
 	}
 	Receipt struct {
 		Body, Sig, Device Bytes
@@ -375,6 +383,16 @@ func TestTheRegister(t *testing.T) {
 		same(t, "hash", before, v.Register.Hashes[i])
 		pages = append(pages, b)
 	}
+	for i := range len(v.Register.Pages) - 1 {
+		if !follows(v.Register.Pages[i], v.Register.Pages[i+1]) {
+			t.Error("a good page was refused:", i+2)
+		}
+	}
+	for _, r := range v.Register.Refused {
+		if follows(v.Register.Pages[r.After-1], r.Page) {
+			t.Error("this page must be refused:", r.Why)
+		}
+	}
 	open := func(name string, b body) ([]byte, bool) {
 		me := who[name]
 		for _, e := range append(b.Devices, b.Ways...) {
@@ -414,6 +432,36 @@ func TestTheRegister(t *testing.T) {
 	}
 	same(t, "inventory", list, v.Inventory.List)
 	same(t, "its hash", hash(list), v.Inventory.Hash)
+}
+
+// follows is what the document says about the next page of the register. The server doesn't check it: the devices do.
+func follows(before, page wirePage) bool {
+	var old, now body
+	if json.Unmarshal(before.Body, &old) != nil || json.Unmarshal(page.Body, &now) != nil {
+		return false
+	}
+	was, is, signer, gone := map[string]entry{}, map[string]entry{}, false, false
+	for _, e := range append(old.Devices, old.Ways...) {
+		was[string(e.Sign)] = e
+		signer = signer || bytes.Equal(e.Sign, page.By)
+	}
+	for _, e := range append(now.Devices, now.Ways...) {
+		is[string(e.Sign)] = e
+		if o, stays := was[string(e.Sign)]; stays && (!bytes.Equal(o.Box, e.Box) || o.Kind != e.Kind) {
+			return false
+		}
+	}
+	for k := range was {
+		_, stays := is[k]
+		gone = gone || !stays
+	}
+	for _, e := range now.Ways {
+		if _, stays := was[string(e.Sign)]; !stays && !signed(e.Sign, "sotto way 1", page.Body, page.Proofs[b64(e.Sign)]) {
+			return false
+		}
+	}
+	return signer && signed(page.By, "sotto page 1", page.Body, page.Sig) && bytes.Equal(now.Account, old.Account) && now.N == old.N+1 && bytes.Equal(now.Before, hash(before.Body)) &&
+		(now.Epoch == old.Epoch+1 || now.Epoch == old.Epoch && !gone)
 }
 
 func TestReceiptsAndLoggingIn(t *testing.T) {

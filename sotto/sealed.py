@@ -281,6 +281,8 @@ def follows(page: Page, before: Page) -> None:
         raise Broken("a device was removed without a new key")
     if any(page.devices[d]["box"] != before.devices[d]["box"] for d in page.devices.keys() & before.devices.keys()):
         raise Broken("a device's key was swapped")
+    if any((page.ways[w]["box"], page.ways[w]["kind"]) != (before.ways[w]["box"], before.ways[w]["kind"]) for w in page.ways.keys() & before.ways.keys()):
+        raise Broken("the key of the recovery phrase was swapped")
     if not all(proven(page, w) for w in page.ways.keys() - before.ways.keys()):
         raise Broken("a way in was added without its proof")
 

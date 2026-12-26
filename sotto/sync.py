@@ -31,6 +31,7 @@ TOO_SLOW_S = 60          # for one request, however slowly the answer trickles i
 ANSWER = 12_000_000      # bytes in one answer
 LIST, LIST_S = 40_000_000, 300  # the same two for the list of everything that a page of the register is about. The server takes as much
 RECEIPT_S = 3600         # say "still here" this often, for "last synced" on the other devices
+CHECKS = 1               # goes up when sealed.follows learns to refuse something more
 AGAIN_S = 3600           # look at everything again at most this often when something doesn't add up
 
 
@@ -363,6 +364,14 @@ class Sync:
         except Broken as e:
             raise Trouble(f"The server showed a list of devices that isn't yours ({e}). Sync has stopped, and nothing was sent", "forged") from None
 
+    def _look_back(self) -> None:
+        """The pages from before this device was let in, or that an earlier LibreWispr has read, which checked less."""
+        if self.data.get("checked") != CHECKS:
+            for before, page in zip(self.pages, self.pages[1:]):
+                self._check(page, before)
+            self.data["checked"] = CHECKS
+            self._save()
+
     @staticmethod
     def _all_pages(server: Server) -> list[sealed.Page]:
         pages: list[sealed.Page] = []
@@ -541,6 +550,7 @@ class Sync:
     @_sensible
     def round(self) -> None:
         """Fetch what others changed, send what changed here, and leave a receipt."""
+        self._look_back()
         self._pull()
         self._push()
         self._settle_phrase()
