@@ -22,7 +22,7 @@ Window {
     property bool practising: false  // the first tries once more
     function practise() { turn(0); practising = true }
     property bool settingUp: false  // or all the other pages of the first run
-    function setUp() { turn(0); settingUp = practising = true }
+    function setUp() { turn(0); settingUp = true; practising = true }  // in this order: the second one opens the page, which looks at the first
     property bool counting: false  // and the one behind the number on Home
     onCountingChanged: stack.currentItemFade()
     function number(name) { return pages.findIndex(p => p[1].toLowerCase() === name) }

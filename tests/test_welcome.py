@@ -186,12 +186,31 @@ def test_it_goes_on_where_it_was(first):
 def test_it_goes_on_after_a_restart(window, models):
     """macOS wants LibreWispr to be opened again once it may hear a call. That's in the middle of the first run."""
     w = window(setup_done=False, setup_at={"step": "FirstCalls", "uses": ["notes"], "words_first": False})
+    assert w.find("When a call begins") and w.complaints == [], "at once: it can hear already"
+
+
+def test_it_goes_on_after_a_restart_during_the_download(window, models):
+    w = window(setup_done=False, stt_source="builtin", stt_local="ribbon", cleanup=True, setup_at={"step": "check", "uses": ["notes"], "words_first": False})
     w.hub._set_status(dict(NOTHING))
     w.wait()
-    assert w.find("Welcome to LibreWispr"), "it isn't known yet whether the models are there"
-    w.hub._set_status(dict(READY))
+    assert w.find("Welcome to LibreWispr") and w.find("Download"), "nothing is being downloaded yet"
+    w.hub._set_progress("ribbon", 0.5, "Downloading")  # by itself, some seconds after the start, or by a click
     w.wait()
-    assert w.find("When a call begins") and w.complaints == []
+    assert w.find("The key and the microphone") and w.complaints == []
+    w.first("uses")
+    assert [t.property("checked") for t in ticks(w) if t.property("text").startswith("Notes")] == [True], "and it knows what was ticked"
+
+
+def test_a_server_that_is_away_for_a_moment_keeps_nobody(first):
+    """Only the key and the tries need somebody to hear. The other pages were a dead end until it was back, without any button."""
+    w = first
+    w.first("style")
+    w.hub._set_status(dict(NOTHING))
+    w.wait()
+    on(w, "What is kept")
+    on(w, "That's all there is to it")
+    w.first("hold")
+    assert not w.find("Next").property("enabled") and w.find("Back") and w.complaints == []
 
 
 def test_a_page_that_is_gone_leads_to_the_start(window, models):

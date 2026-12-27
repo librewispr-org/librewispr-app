@@ -255,7 +255,7 @@ Item {
     Row {
         id: line
         readonly property int now: root.parts.indexOf(root.part(root.step))
-        visible: root.whole && root.begun; x: (parent.width - Math.min(parent.width - 80, 780)) / 2; y: -34; spacing: 20
+        visible: root.whole && !root.hello; x: (parent.width - Math.min(parent.width - 80, 780)) / 2; y: -34; spacing: 20
         Accessible.role: Accessible.StaticText; Accessible.name: root.where
         Repeater {
             model: root.parts
@@ -278,7 +278,7 @@ Item {
     Item {
         id: foot
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: visible ? 66 : 0
-        visible: root.begun
+        visible: !root.hello
         Rectangle { height: 1; color: Theme.line; anchors { left: parent.left; right: parent.right; top: parent.top } }
         RowLayout {
             width: Math.min(parent.width - 80, 780); anchors.centerIn: parent; spacing: 10
@@ -304,7 +304,7 @@ Item {
                 id: next
                 readonly property var own: root.step === "words" ? lesson.item : null
                 readonly property bool waits: root.trying && ["recording", "processing"].includes(engine.state)  // or the words would land on the next page
-                enabled: (root.ready || root.again || root.step === "uses" && root.begun) && !waits && !root.settling && !(keeping.item && keeping.item.asks)  // that question is for a yes or a no
+                enabled: (root.ready || root.again || root.step !== "check" && !root.trying) && !waits && !root.settling && !(keeping.item && keeping.item.asks)  // that question is for a yes or a no
                 primary: own ? own.said : extra.item ? extra.item.settled : root.step === "check" ? check.done : root.trying ? attempt.item !== null && attempt.item.done : true
                 text: root.step === "end" ? (root.again ? "Done" : "Start using LibreWispr") : own && !own.said && own.typed ? "Add them without saying them" : "Next"
                 onClicked: {
