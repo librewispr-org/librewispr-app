@@ -148,7 +148,7 @@ class Asking(QObject):
         if asked.stage != "done":
             return {**view, "text": a.text, "note": "" if a.text else "This looks close:" if a.sources else ""}
         if a.found:
-            view |= {"text": a.text, "by": f"Written by {by} from {a.read} passages" if away else f"Written on {by}" if by == "this computer" else f"Written by {by}"}
+            view |= {"text": a.text, "by": f"Written by {by} from {a.read} passages" if away else f"Written on {by}" if by == "this computer" else f"Written by {by}" if by else ""}
         elif a.trouble:
             view["note"] = f"{a.trouble}. This fits best:" if a.sources else a.trouble
         elif a.by or not a.sources:

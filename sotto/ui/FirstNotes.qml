@@ -6,7 +6,7 @@ import Sotto
 ColumnLayout {
     id: root
     readonly property string title: "Written notes"
-    readonly property string subtitle: "LibreWispr writes down what is said, and needs nothing more for that. With one of these models it also writes notes from it: what it was about, what was decided and who does what. The model runs on this computer."
+    readonly property string subtitle: "What is said is written down in any case. With one of these models, you also get notes: what it was about, what was decided and who does what. The model runs on this computer."
     readonly property bool settled: hub.notesModels.some(m => m.installed || coming(m.id)) || hub.notesModels.length === 0
     property var ids: []  // the best one for this computer first, and then they stay where they are
     function coming(id) { return hub.jobs[id] !== undefined && !hub.jobs[id].error }  // on its way
@@ -57,5 +57,5 @@ ColumnLayout {
             Progress { visible: card.busy; value: card.job ? card.job.progress : 0; Layout.fillWidth: true; Layout.topMargin: 4 }
         }
     }
-    Detail { visible: root.ids.length > 1; Layout.topMargin: 6; font.pixelSize: 13; text: "Which one is best goes by the memory that is free on this computer, so that hearing and tidying up have their place next to it." }
+    Detail { visible: root.ids.length > 1; Layout.topMargin: 6; font.pixelSize: 13; text: "The best one is chosen by how much memory is free on this computer." }
 }

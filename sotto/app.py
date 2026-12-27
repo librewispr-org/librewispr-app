@@ -1300,7 +1300,7 @@ class Hub(QObject):
             return
         self._waited = False
         if not QGuiApplication.focusWindow():
-            self.engine.tell("LibreWispr is ready", f"Hold {self.engine.hotkeyLabel} and talk.")
+            self.engine.mention("LibreWispr is ready", f"Hold {self.engine.hotkeyLabel} and talk.")
 
     loading = property(lambda s: any(not j["error"] for j in s._jobs.values()))
 
@@ -1587,7 +1587,7 @@ class App:
         self.notes.desktop = self.engine.desktop
         self.engine.wantsModels.connect(lambda: (self.hub.openPage.emit("models"), self.show()))
         self.engine.unready.connect(lambda: self.engine.offer("LibreWispr needs a download first", "Open LibreWispr", self.show))
-        self.notes.failed.connect(self.engine.tell)
+        self.notes.failed.connect(self.engine.mention)
         self.notes.stopped.connect(lambda: self.engine.busy(True))
         self._slow = QTimer(interval=30_000, singleShot=True)  # the speech server is away or there's a lot to do: don't keep the pill waiting
         self._slow.timeout.connect(lambda: self.engine.busy(False))
@@ -1632,7 +1632,7 @@ class App:
             gone.connect(lambda: (self.asking.forget(), self._askers.clear()))
         self.asking.apply_config()  # in the background: read what is new since the last time
         self.deck = Deck(self.cards, self.asking, self.fix, self.capture)
-        self.notes.written.connect(lambda note: self.engine.offer("Your notes are ready", "Open", lambda: self._open_recording(note)))
+        self.notes.written.connect(lambda note: self.engine.mention("Your notes are ready", "", "Open", lambda: self._open_recording(note)))
 
         self.qml = interface()
         ctx = self.qml.rootContext()
@@ -1690,7 +1690,7 @@ class App:
         updates = self.hub.updates
         self._typed = ours.Typed(self.window)
         updates.occupied, updates.seen, updates.leave = self._occupied, self.window.isVisible, self.qt.quit
-        updates.found.connect(lambda version: self.engine.offer("Update available", "Show me", self._home, f"LibreWispr {version}"))
+        updates.found.connect(lambda version: self.engine.mention("Update available", f"LibreWispr {version}", "Show me", self._home))
         if updates.step and hidden:  # it has just been updated, or that didn't work
             QTimer.singleShot(2500, lambda: self.engine.offer(updates.title, "Show me", self._home))
         self._listen()
@@ -1978,16 +1978,16 @@ class App:
         self._slow.stop()
         self.engine.busy(False)
         if why := self.notes.cut_short.pop(note, ""):  # once more, because it was most likely gone by now
-            return self.engine.offer(why, "Open", lambda: self._open_recording(note))
+            return self.engine.mention(why, "", "Open", lambda: self._open_recording(note))
         if not length:
-            return self.engine.tell("There was nothing to hear" if note == self.capture.last else "Didn't catch that")
+            return self.engine.mention("There was nothing to hear" if note == self.capture.last else "Didn't catch that")
         if note == self.capture.last:
-            return self.engine.tell(f"Saved, {length}", self.notes.without_pictures(note) or "Your notes are being written.") if self.config["notes_write"] and self.client.writer else \
-                self.engine.offer(f"Saved to Recordings, {length}", "Open", lambda: self._open_recording(note), self.notes.without_pictures(note))
+            return self.engine.mention(f"Saved, {length}", self.notes.without_pictures(note) or "Your notes are being written.") if self.config["notes_write"] and self.client.writer else \
+                self.engine.mention(f"Saved to Recordings, {length}", self.notes.without_pictures(note), "Open", lambda: self._open_recording(note))
         words = self.notes.as_text(note)
         if self.notes.belongs_in(note, self.engine.desktop.focused()):
             return self.engine.paste_text(words)
-        self.engine.offer(f"Saved to Recordings, {length}", "Paste it", lambda: self.engine.paste_text(words))
+        self.engine.mention(f"Saved to Recordings, {length}", "", "Paste it", lambda: self.engine.paste_text(words))
 
     def _write_waiting(self) -> None:
         """The model for notes arrived after the capture it was downloaded for had ended."""

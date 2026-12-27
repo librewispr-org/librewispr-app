@@ -8,6 +8,9 @@ Page {
     id: page
     readonly property int words: hub.wordsSaid
     property Item edited: null  // the row being corrected
+    // One card at a time, and the next one once that is dealt with: first what somebody has just begun, then what doesn't work, then what they should know, and at last what is only nice to have.
+    readonly property string card: !["", "done"].includes(update.step) ? "update" : hub.permission !== "" ? "permission" : devices.state.warnings.length > 0 ? "warning" : update.step || update.news.version !== undefined ? "update"
+        : hub.updates.question ? "question" : hub.lastNight.title !== undefined ? "learned" : !hub.settings.setup_seen && hub.server.ok ? "more" : ""
     unsaved: edited && edited.changed ? "your correction" : ""
     function look() { if (edited) { edited.goOn(); contentY = Math.max(0, Math.min(contentHeight - height, edited.mapToItem(contentItem, 0, 0).y - 160)) } }
     component Strong: Text { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.Wrap; font.family: Theme.sans; font.pixelSize: 15; font.weight: Font.DemiBold; color: Theme.ink }
@@ -37,7 +40,7 @@ Page {
         }
     }
     Rectangle {
-        visible: hub.permission !== ""; Layout.fillWidth: true; Layout.bottomMargin: 16; implicitHeight: ask.implicitHeight + 32; radius: 16; color: Theme.accent
+        visible: page.card === "permission"; Layout.fillWidth: true; Layout.bottomMargin: 16; implicitHeight: ask.implicitHeight + 32; radius: 16; color: Theme.accent
         RowLayout {
             id: ask
             anchors { left: parent.left; right: parent.right; margins: 20; verticalCenter: parent.verticalCenter } spacing: 16
@@ -72,7 +75,7 @@ Page {
         }
     }
     Card {
-        visible: hub.updates.question && hub.permission === ""; Layout.bottomMargin: 24
+        visible: page.card === "question"; Layout.bottomMargin: 24
         ColumnLayout {
             spacing: 5
             Strong { text: "Should LibreWispr look for a new version once a day?" }
@@ -85,7 +88,7 @@ Page {
         }
     }
     Card {  // for whoever had LibreWispr before it could be set up page by page
-        visible: !hub.settings.setup_seen && hub.server.ok && hub.permission === "" && !hub.updates.question && !update.visible; Layout.bottomMargin: 24
+        visible: page.card === "more"; Layout.bottomMargin: 24
         ColumnLayout {
             spacing: 5
             Strong { text: "There is more to set up, if you like" }
@@ -99,7 +102,7 @@ Page {
     }
     Card {
         id: warning
-        visible: devices.state.warnings.length > 0; Layout.bottomMargin: 24
+        visible: page.card === "warning"; Layout.bottomMargin: 24
         ColumnLayout {
             spacing: 8
             Strong { text: "Something changed in who can open your synced things" }
@@ -117,7 +120,7 @@ Page {
         property bool asks: false  // the click came while something wasn't saved yet
         readonly property bool halfway: hub.updates.unsaved !== "" && (asks || step === "waiting" || step === "installing")
         function go() { if (hub.updates.unsaved === "") hub.updates.install(); else asks = true }
-        visible: news.version !== undefined || step !== ""; Layout.bottomMargin: 24
+        visible: page.card === "update"; Layout.bottomMargin: 24
         ColumnLayout {
             spacing: 5
             Strong { text: hub.updates.title }
@@ -161,13 +164,16 @@ Page {
         }
     }
     Rectangle {
-        visible: hub.lastNight.title !== undefined; Layout.fillWidth: true; Layout.bottomMargin: 24; implicitHeight: learned.implicitHeight + 40; radius: 20; color: Theme.raised; border.color: Theme.line
+        visible: page.card === "learned"; Layout.fillWidth: true; Layout.bottomMargin: 24; implicitHeight: learned.implicitHeight + 40; radius: 20; color: Theme.raised; border.color: Theme.line
         ColumnLayout {
             id: learned
+            property bool all: false
+            readonly property var rows: hub.lastNight.rows || []
             anchors { left: parent.left; right: parent.right; margins: 24; verticalCenter: parent.verticalCenter } spacing: 4
             Text { textFormat: Text.PlainText; text: hub.lastNight.title || ""; font.family: Theme.serif; font.pixelSize: 27; color: Theme.ink }
             Detail { Layout.fillWidth: true; Layout.bottomMargin: 8; text: hub.lastNight.detail || "" }
-            HabitList { habits: hub.lastNight.rows || [] }
+            HabitList { habits: learned.all ? learned.rows : learned.rows.slice(0, 3) }
+            LinkText { visible: learned.rows.length > 3 && !learned.all; Layout.topMargin: 4; text: "<a href='all'>Show all " + learned.rows.length + "</a>"; label: "Show all " + learned.rows.length; onFollowed: learned.all = true }
             Text { textFormat: Text.PlainText; visible: text !== ""; Layout.fillWidth: true; Layout.topMargin: 4; wrapMode: Text.Wrap; lineHeight: 1.3; text: hub.lastNight.shown || ""; font.family: Theme.sans; font.pixelSize: 15; color: Theme.ink }
             RowLayout {
                 Layout.topMargin: 8; spacing: 10

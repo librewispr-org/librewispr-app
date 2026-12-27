@@ -40,6 +40,7 @@ Install the new file over the old version. Your settings, history, words and mod
 - **Your name and your words.** Type a few words that you use often and say them once. LibreWispr then knows how it mishears them. The Dictionary page has this too.
 - **More than one language.** Choose that in the list of languages, and each sentence is written in the language that you say it in. Until now, a few words in another language could come out half translated.
 - **What is in the way** is named above the pill, once: a microphone that is muted, not allowed, under a closed lid or used by another program; a dictation key that macOS or another program holds back; a clean-up that isn't running; a language that isn't the one you speak. If you record a lecture and the microphone gives nothing, you know after ten seconds. [What to do](https://github.com/librewispr-org/librewispr-app/blob/main/docs/install.md#something-doesnt-work)
+- **Home shows one card at a time,** the most important one first, so that your own words are in view.
 - **Report a problem** in Settings puts together what is needed to find the cause, without your words, names, files or addresses. You read it and send it yourself. LibreWispr sends nothing.
 - **New versions.** If you say yes, LibreWispr asks GitHub once a day which version is the newest. **Update now** installs it, and nothing is installed without that click. [What is sent](https://github.com/librewispr-org/librewispr-app/blob/main/docs/privacy.md#new-versions)
 - **Removing LibreWispr.** On Windows, the uninstaller asks whether your dictations, recordings and models should go too, and takes LibreWispr out of your coding agents. For the other systems, the guide says how. [Removing it](https://github.com/librewispr-org/librewispr-app/blob/main/docs/install.md#removing-librewispr)
@@ -115,6 +116,7 @@ Install the new file over the old version. Your settings, history, words and mod
 - **F5, Menu and other keys that do something by themselves** no longer do that while they are the dictation key, on Windows, macOS and GNU/Linux with X11. F5 doesn't load a page anew, for example. On a Mac, Fn no longer opens the emoji window.
 - **Several microphones, in your order.** Say in Settings what to use when the first one isn't connected. If the headset is unplugged or its battery runs out while you talk, the next one goes on, and the pill says which one that is. One that is connected later is found without a restart.
 - **Mute other sounds while you dictate.** A new switch in Settings, off at first. Calls are never muted.
+- **News waits for its turn.** Notes that are ready or an update no longer appear in the middle of a dictation, and no longer take the place of **Undo** or **Try again**.
 - **Move the pill.** Drag it to where it's in nobody's way. It stays there, on each screen in its own place. To put it back, right-click it and choose **Back to its usual place**.
 - **Your voice in the pill** has finer lines, which follow it twice as quickly. A whisper can be seen, and an empty room stays flat.
 

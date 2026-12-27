@@ -42,7 +42,7 @@ ColumnLayout {
             Strong { text: "Or start it yourself" }
             Detail {
                 text: (root.byKey && capture.canSee ? "Hold " + engine.hotkeyLabel + " and press " + hub.settings.notes_key.toUpperCase() + " to take notes of the window in front." : "Right-click the pill and choose \"Take notes of a window\".")
-                    + " That works for lectures and videos too. The notes are on the Recordings page, also while they are being written."
+                    + " That works for lectures and videos too. You find the notes under Recordings."
             }
         }
     }

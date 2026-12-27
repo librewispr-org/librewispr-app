@@ -720,7 +720,7 @@ class Engine(QObject):
         self._live = self._sure = False  # sound is coming in; it's more than a tap
         self._free = self._editing = self._quiet = self._ending = False
         self._deaf = ""  # why nobody can be heard: "silent" for nothing at all, "quiet" for no voice
-        self._trouble = ["I can't hear you. Is the microphone on?", "", "Choose a microphone", None]  # what the warning says, more about it, its button, and why it's so, if that's known
+        self._trouble = ["Nothing can be heard. Is the microphone on?", "", "Choose a microphone", None]  # what the warning says, more about it, its button, and why it's so, if that's known
         self._mic = ""  # what the last microphone is called
         self._elsewhere = ""  # that another microphone is listening now
         self._late: set[str] = set()  # those that woke up late before
@@ -788,6 +788,9 @@ class Engine(QObject):
         self._certain = self._timer(SURE_MS, self._settle)
         self._tap = self._timer(DOUBLE_TAP_MS, self._tapped)
         self._clear = self._timer(3500, self._dismiss)
+        self._mentions: list[tuple] = []  # what is to be said once the pill is free
+        self._mentioned = ""              # and what was said in that way last
+        self._turn = self._timer(500, self._next_mention, single=False)
         self._hidden = self._timer(3600_000, self.changed.emit)  # "Hide for an hour" is on while this runs
         self._watch = self._timer(500, self._watchdog, single=False)
         self.giving = self._timer(50, lambda: self.desktop.back_to(self._behind))
@@ -1142,7 +1145,7 @@ class Engine(QObject):
         detail = f"Listening to {name}" if name else ""
         if deaf == "gone" and rec.total:  # without the button, which would throw away what was said until then
             return ["No more sound comes from the microphone", detail, "", None]
-        return [{"silent": "The microphone is silent", "gone": "The microphone isn't ready yet"}.get(deaf, "I can't hear you. Is the microphone on?"), detail, "Choose a microphone", None]
+        return [{"silent": "The microphone is silent", "gone": "The microphone isn't ready yet"}.get(deaf, "Nothing can be heard. Is the microphone on?"), detail, "Choose a microphone", None]
 
     def _warn(self, session: Session, trouble: list) -> None:
         if session is self.session and self._deaf:
@@ -2481,6 +2484,19 @@ class Engine(QObject):
             if seconds:
                 self._clear.start(round(seconds * 1000))
             self._offer = do
+
+    def mention(self, message: str, detail: str = "", button: str = "", do=None) -> None:
+        """Something that nobody is waiting for at this moment, such as notes that are ready. It takes its turn: not in the middle of a dictation, where it would be lost, and not in the
+        place of a message with a button, because somebody may be about to press Undo or Try again."""
+        later = self._mentions or self.recorder or self.working or self._state == "processing" or self._state == "notice" and (self._action or self._notice == self._mentioned)
+        self._mentions.append((message, detail, button, do))
+        self._turn.start() if later else self._next_mention(True)
+
+    def _next_mention(self, now: bool = False) -> None:
+        if self._mentions and (now or self._state == "idle" and not self.recorder and not self.working):
+            self._mentioned, detail, button, do = self._mentions.pop(0)
+            self.offer(self._mentioned, button, do, detail) if button else self.tell(self._mentioned, detail)
+        self._turn.start() if self._mentions else self._turn.stop()
 
     def paste_text(self, words: str) -> None:
         if self._pasting or self._typing or self.recorder and not self._free:  # not into the middle of the next dictation

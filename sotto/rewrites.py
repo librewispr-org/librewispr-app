@@ -330,7 +330,7 @@ class Rewrites(QObject):
         self.engine.keys.set_letters(self.engine._letters())
         if self._fetching and self.client.can_edit:
             self._fetching = ""
-            self.engine.tell("Rewriting is ready", f"Mark some text, hold {self.engine.hotkeyLabel} and press {self.config['rewrite_key'].upper()}." if "rewrite" in self.engine._letters().values() and self.engine.keys.LAST
+            self.engine.mention("Rewriting is ready", f"Mark some text, hold {self.engine.hotkeyLabel} and press {self.config['rewrite_key'].upper()}." if "rewrite" in self.engine._letters().values() and self.engine.keys.LAST
                              else "Mark some text, then right-click the pill.")
         self.modelChanged.emit()
 

@@ -287,7 +287,7 @@ def test_the_key_on_home_lights_up_while_it_is_held(window):
 def test_empty_pages_say_something_kind(window):
     w = window()
     assert w.find("Nothing here yet")
-    assert w.page(1).find("Quiet so far. Press Record before the next lecture.")
+    assert w.page(1).find("Quiet so far. Press Record before the next lecture.") and w.find("Options") and not w.find("Show the time of day"), "and not with eight settings for somebody who has no recording yet"
     assert w.page(2).find("Add your first word above") and w.page(3).find("What do you type every week?")
     w.store.add("x", "The hinge is here.", "", 3, 500, True, True)
     w.hub.dataChanged.emit()
@@ -1053,6 +1053,34 @@ def test_nothing_hides_a_signal(window):
         for name in dir(type(thing)):
             if type(getattr(type(thing), name, None)).__name__ == "Signal":
                 assert isinstance(getattr(thing, name), SignalInstance), f"{type(thing).__name__}.{name}"
+
+
+def test_home_asks_one_thing_at_a_time(window):
+    """Somebody could open it to four cards at once, and to none of their own words."""
+    from sotto.habits import Habit
+    w = window(updates="yes", updates_seen={"at": time.time(), "version": "v99.0", "news": [], "files": []}, overnight=True, setup_seen=False)
+    w.store.add_night([Habit(f"pull request {n}", f"PR{n}", ("work",), 7) for n in "abcde"], [], [], 21, 34, 12, 0)
+    w.devices._state = {**w.devices._state, "on": True, "warnings": ["Another device was let in"]}
+    w.hub._set_status({"ok": True, "llm": True, "message": "", "clean": "", "permission": "Let LibreWispr type into your other apps."})
+    w.devices.changed.emit()
+    w.hub.dataChanged.emit()
+    w.page(0)
+    titles = ["Let LibreWispr type into your other apps.", "Something changed in who can open your synced things", "Update available", "LibreWispr learned 5 things last night", "There is more to set up, if you like"]
+
+    def next_card(done):
+        done()
+        w.wait()
+        return [titles.index(t) for t in titles if w.find(t)]
+    assert next_card(lambda: None) == [0], "what doesn't work comes first"
+    assert next_card(lambda: w.hub._set_permission("")) == [1]
+    assert next_card(lambda: (setattr(w.devices, "_state", {**w.devices._state, "warnings": []}), w.devices.changed.emit())) == [2]
+    assert next_card(lambda: w.find("Not now").click()) == [3]
+    assert len([c for c in w.items() if str(c.property("text")).startswith("PR")]) == 3 and w.find("<a href='all'>Show all 5</a>")
+    w.find("<a href='all'>Show all 5</a>").followed.emit()
+    w.wait()
+    assert len([c for c in w.items() if str(c.property("text")).startswith("PR")]) == 5
+    assert next_card(lambda: w.find("Good").click()) == [4]
+    assert next_card(lambda: w.find("No").click()) == [] and w.complaints == []
 
 
 def test_home_shows_who_was_let_in_until_it_is_confirmed(window):

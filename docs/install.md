@@ -38,7 +38,7 @@ This downloads the right file, checks it against `SHA256SUMS.txt`, and installs 
 7. **What is kept,** and for how long: the text of your dictations, and the sound of dictations and long recordings. It begins with what holds if you change nothing.
 8. At the end you see how fast you talked, in words a minute. One click brings a program to the front that is open, so that you can go on there.
 
-The line at the top says how far you are: Start, Check, Try, Yours, More. Every page can be passed by, **Back** goes back, and **Skip the rest** goes to the end. If LibreWispr is closed in the middle, it goes on where you were. Apart from the download, this takes a few minutes.
+The line at the top says how far you are: Start, Check, Try, Your words, More. Every page can be passed by, **Back** goes back, and **Skip the rest** goes to the end. If LibreWispr is closed in the middle, it goes on where you were. Apart from the download, this takes a few minutes.
 
 **Settings > Set up more** opens these pages again at any time. It shows what is set up already, and changes nothing by itself. **Settings > Practise** has the three tries.
 

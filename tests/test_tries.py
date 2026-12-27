@@ -220,7 +220,7 @@ def test_elsewhere_the_pill_says_it(first, pill, monkeypatch):
 def test_another_microphone_is_chosen_on_the_page(first, monkeypatch):
     w = first
     ready(w, monkeypatch)
-    w.engine.offer("I can't hear you. Is the microphone on?", "Choose a microphone", w.engine.chooseMicrophone.emit, "Listening to USB headset")
+    w.engine.offer("Nothing can be heard. Is the microphone on?", "Choose a microphone", w.engine.chooseMicrophone.emit, "Listening to USB headset")
     w.wait()
     w.find("Choose a microphone").click()
     w.wait()
