@@ -83,6 +83,7 @@ def make() -> dict:
         "words_refused": ["abandon " * 12, "abandon " * 11 + "abuot", "abandon " * 11],
         "padding": [[n, sealed.padded_size(n)] for n in (0, 1, 511, 512, 513, 1000, 1025, 5000, 65537, 1234567, 2_000_000)],
         "envelopes": [env, *(envelope(i, x) for i, x in ((other, Item("word", None, {ALSO: 1})), (other, Item("snippet", {"trigger": "long", "text": "word " * 150}, {ALSO: 2})), *((id_, of_size(n)) for n in (510, 511, 512, 543, 544))))],
+        "outer_ids": [{"id": b64(i), "outer": b64(sealed.outside(k, i)), "key": b64(k)} for i, k in ((id_, key), (other, key), (id_, fixed("the content key of a new account")), (bytes(16), key))],
         "refused": [{"why": why, "id": b64(i), "envelope": b64(e)} for why, i, e in (
             ("one bit changed", id_, flipped(raw, 40)), ("under another id", other, raw), ("cut short", id_, raw[:-1]), ("another format", id_, flipped(raw, 0)), ("nothing in it", id_, raw[:41]),
             ("padded with less", id_, padded(text.ljust(400, b"\0"))), ("padded with more", id_, padded(text.ljust(1024, b"\0"))), ("padded with something else", id_, padded(text.ljust(512, b"\1"))), ("without an end", id_, padded(text[:-1].ljust(512, b"\0"))))],

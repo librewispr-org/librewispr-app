@@ -187,7 +187,7 @@ def test_they_agree_after_trouble(tmp_path, monkeypatch, seed):
                 gone |= {h["text"], *(x["text"] for r in d.sync.items.db.execute("SELECT data FROM sync_differ WHERE kind='history'") if (x := json.loads(r["data"]))["raw"] == h["raw"])}  # and what was to be chosen of it
                 s.delete_history(h["id"])
             elif do < 0.85:
-                next(d.sync.items.outgoing(), None)  # counted, about to be sent, and then killed
+                next(d.sync.items.outgoing(bytes), None)  # counted, about to be sent, and then killed
                 d.again()
             elif do < 0.88:
                 d.sync.new_words(sealed.phrase_of(rng.randbytes(16)))

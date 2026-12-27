@@ -159,6 +159,19 @@ class Item:
     seen: dict[str, int]
 
 
+def outside(key: bytes, id_: bytes, rounds: tuple = (1, 2, 3, 4)) -> bytes:
+    """The id under which the server knows a thing. In each account it's another one, so whoever knows it from an account that was left behind doesn't recognise it.
+    This is a Feistel cipher: 16 bytes become 16 others, and `inside` gets the first ones back."""
+    a, b, key = id_[:8], id_[8:], kdf(key, 2, b"sottosyn")
+    for n in rounds:
+        a, b = b, bytes(x ^ y for x, y in zip(a, H(bytes([n]) + b, key)))
+    return b + a
+
+
+def inside(key: bytes, id_: bytes) -> bytes:
+    return outside(key, id_, (4, 3, 2, 1))
+
+
 _ODD = re.compile("[\0\ud800-\udfff]")  # what isn't text, or what the database would cut it off at
 
 

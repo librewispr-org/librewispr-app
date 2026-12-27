@@ -1,6 +1,7 @@
 """The formats of sync against docs/sync-vectors.json, and what must never be accepted. server/vectors_test.go reads the same file."""
 import importlib.util
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -51,6 +52,15 @@ def test_envelopes():
     for key, account in ((bytes(32), ACCOUNT), (KEY, bytes(16))):
         with pytest.raises(Broken):
             sealed.unseal(key, account, unb64(V["envelopes"][0]["id"]), unb64(V["envelopes"][0]["envelope"]))
+
+
+def test_the_server_sees_other_ids_in_each_account():
+    for x in V["outer_ids"]:
+        assert b64(sealed.outside(unb64(x["key"]), unb64(x["id"]))) == x["outer"] and b64(sealed.inside(unb64(x["key"]), unb64(x["outer"]))) == x["id"]
+    assert len({x["outer"] for x in V["outer_ids"]}) == len(V["outer_ids"])
+    keys, ids = [os.urandom(32) for _ in range(2)], [n.to_bytes(16, "big") for n in range(500)]
+    seen = [[sealed.outside(k, i) for i in ids] for k in keys]
+    assert len({*seen[0], *seen[1], *ids}) == 1500 and all(sealed.inside(k, o) == i for k, all_ in zip(keys, seen) for i, o in zip(ids, all_))
 
 
 def test_short_things_all_have_the_same_size_and_never_the_same_bytes():

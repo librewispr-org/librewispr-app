@@ -40,12 +40,18 @@ The words are shown once and stored nowhere. The server keeps the box. New words
 ## Items
 
 ```
-envelope = 0x03 ‖ lock(kdf(content key, 1, "sottosyn"), padded, "sotto item 3" ‖ account ‖ id)
+envelope = 0x03 ‖ lock(kdf(content key, 1, "sottosyn"), padded, "sotto item 3" ‖ account ‖ outer id)
 padded   = JSON ‖ 0x80 ‖ zero bytes, up to 512 bytes or the next size of Padmé (at most 12% more)
 JSON     = {"kind": …, "data": {…}, "seen": {…}}, or for something deleted {"kind": …, "gone": true, "seen": {…}}
 ```
 
-The id is 16 random bytes and stays with a thing for as long as it exists, also in a new account. JSON ‖ 0x80 has at most 2,000,000 bytes.
+The **id** is 16 random bytes and stays with a thing for as long as it exists, also in a new account. The server only sees the **outer id**, which is another one in each account:
+
+```
+outer id = b₄ ‖ a₄    with a₀ ‖ b₀ = id, aₙ = bₙ₋₁ and bₙ = aₙ₋₁ xor the first 8 bytes of H(key = kdf(content key, 2, "sottosyn"); n ‖ bₙ₋₁)
+```
+
+That is a Feistel cipher with four rounds, n being one byte. The same steps with n from 4 to 1 lead back. So a server and somebody who has the keys of the old account can't tell by the id what has changed in the new one. They can still compare sizes, and long things stand out. A device sends its items in the order of the outer ids, or the order would tell. JSON ‖ 0x80 has at most 2,000,000 bytes.
 
 A device takes an item only if it has **exactly this form**: these fields and no others, and none twice. *Text* is valid Unicode without the character 0, *line* is text without a line break and not empty, *count* a whole number from 0 to 2⁵², *time* seconds since 1970 up to 32·10⁹, *seconds* a number between -10⁹ and 10⁹, *id* 1 to 64 of `A–Z a–z 0–9 _ -`, *yes* 0 or 1. A list of texts and what is in {} has at most 1,000 entries.
 
@@ -94,7 +100,7 @@ It doesn't matter what the server says about the order. If something doesn't ope
 | Everything else | The first's |
 | Deleted here, changed there | What a person changed stays. Counts don't bring a word back, and nothing brings back a habit |
 
-If the same thing has two ids, the lower one stays, and the other is deleted. If two kinds of things have the same id, which only a member can bring about, the one that is here gets a new one.
+If the same thing has two ids, the lower one stays (not the outer one), and the other is deleted. If two kinds of things have the same id, which only a member can bring about, the one that is here gets a new one.
 
 **A mass deletion is held.** If more than 20 things of a kind, and more than a tenth of those that are here, would vanish at once, nothing happens until somebody says yes. This is for accidents, and for a thief in a hurry: somebody who deletes slowly, or changes things, isn't noticed. Two things don't count:
 

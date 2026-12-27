@@ -77,7 +77,8 @@ def everything(d: Device) -> list:
 def change(d: Device, id_: bytes, kind: str, data: dict | None, seen: dict | None = None) -> None:
     row = d.sync.items.known(id_)
     seen = seen or {**(json.loads(row["seen"]) if row else {}), d.sync.data["id"][:8]: 999}
-    put(d, (id_, sealed.seal(d.sync.key, d.sync.account, id_, Item(kind, data, seen))))
+    there = sealed.outside(d.sync.key, id_)
+    put(d, (there, sealed.seal(d.sync.key, d.sync.account, there, Item(kind, data, seen))))
 
 
 def id_of(d: Device, kind: str, **what) -> bytes:
@@ -103,8 +104,10 @@ def test_a_stolen_device_is_left_behind(three, line):
     assert has(tablet) == has(laptop) == before and tablet.stands() == laptop.stands() and laptop.names() == ["Laptop", "Tablet"]
     assert not tablet.notices + laptop.notices + tablet.sync.items.differ()
     assert {h["text"]: h["from"] for h in tablet.store.history()} == {"Said on the laptop": "Laptop", "Said on the tablet": "", "Said on the phone": "Stolen"}, "who said what stays"
-    ids = {i for i, *_ in everything(laptop)}
-    assert old - ids and len(old - ids) == 3 and len(ids - old) == 5, "everything keeps its id, also what was deleted. Only the devices have new ones"
+    new = {i for i, *_ in everything(laptop)}
+    ids = [{sealed.inside(k, i) for i in x} for k, x in ((key, old), (laptop.sync.key, new))]
+    assert len(ids[0] - ids[1]) == 3 and len(ids[1] - ids[0]) == 5, "everything keeps its id, also what was deleted. Only the devices have new ones"
+    assert not old & new, "but the server sees others"
     # What was written afterwards is out of its reach, also with the whole disk of the server.
     laptop.store.add_snippet("pin", "written after")
     settle(laptop, tablet)
@@ -211,6 +214,26 @@ def test_what_is_deleted_is_not_kept_as_a_difference(three):
     assert not tablet.sync.items.differ() and not [f for f in tablet.folder.glob("sotto.db*") if b"Zanzibar" in f.read_bytes()]
 
 
+def test_a_new_account_says_nothing_about_the_things_of_the_old_one(three, line):
+    """To the server, together with somebody who has the keys of the old one: not by the ids, nor by the order in which they come."""
+    laptop, _, stolen = three
+    for n in range(40):
+        laptop.store.add_snippet(f"s{n}", "x")
+    settle(laptop, stolen)
+    known = {sealed.outside(stolen.sync.key, i): i for i in stolen.stands()}
+    assert known.keys() >= {i for i, *_ in everything(stolen)}, "that is what the thief knows"
+    sent = []
+    line.before = lambda s, m, path, body, q: sent.append(body) if (m, path) == ("POST", "/v3/items") else None
+    laptop.start_over()
+    laptop.round()
+    ids, at = [], 0
+    while at < len(sent[0]):
+        ids.append(sent[0][at:at + 16])
+        at += 28 + int.from_bytes(sent[0][at + 24:at + 28], "big")
+    assert len(ids) > 45 and not {*ids} & ({*known} | {*known.values()})
+    assert ids == sorted(ids) and (ours := [sealed.inside(laptop.sync.key, i) for i in ids]) != sorted(ours) and len({*ours} & {*known.values()}) > 45
+
+
 def test_what_differs_is_kept_when_two_things_become_one(three, tmp_path):
     """The same snippet comes under a second id, and the one that the question belonged to goes."""
     laptop, tablet, stolen = three
@@ -222,7 +245,7 @@ def test_what_differs_is_kept_when_two_things_become_one(three, tmp_path):
     id_ = id_of(tablet, "snippet", trigger="iban")
     for other in (bytes(16), b"\xff" * 16):
         assert ["of the tablet" in x["mine"] for x in tablet.sync.items.differ()] == [True]
-        put(laptop, (other, sealed.seal(laptop.sync.key, laptop.sync.account, other, Item("snippet", {"trigger": "iban", "text": "DE00 mine"}, {"abcdefgh": 1}))))
+        change(laptop, other, "snippet", {"trigger": "iban", "text": "DE00 mine"}, {"abcdefgh": 1})
         settle(tablet, laptop, tablet)
         assert id_of(tablet, "snippet", trigger="iban") == bytes(16) != id_
     assert [("of the tablet" in x["mine"], "DE00 mine" in x["theirs"]) for x in tablet.sync.items.differ()] == [(True, True)] and tablet.snippets() == {"iban": "DE00 mine"}

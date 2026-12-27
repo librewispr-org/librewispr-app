@@ -413,9 +413,10 @@ class Sync:
             ended, more, rows = sealed.read_items(self.server.call("GET", "/v3/items", after=after), after)
             for at in range(0, len(rows), 100):  # in small steps, so that the app never waits long for the database
                 opened, styles = [], []
-                for id_, number, envelope in rows[at:at + 100]:
+                for there, number, envelope in rows[at:at + 100]:
+                    id_ = sealed.inside(self.key, there)
                     try:
-                        c = sealed.unseal(self.key, self.account, id_, envelope)
+                        c = sealed.unseal(self.key, self.account, there, envelope)
                     except Broken:
                         c = None
                     # Styles are in the settings, which belong to the interface's thread. Never hold on to the database while waiting for it.
@@ -439,22 +440,22 @@ class Sync:
             self._no_room, had = set(), 0
         for _ in range(3):  # if others are quicker each time, the next round goes on
             behind = False
-            for batch in i.outgoing():
+            for batch in i.outgoing(lambda id_: sealed.outside(self.key, id_)):
                 rows = []
-                for id_, over, c in batch:
+                for id_, there, over, c in batch:
                     if (id_, json.dumps(c.seen)) not in self._no_room:
                         try:
-                            rows.append((id_, over, c, sealed.seal(self.key, self.account, id_, c)))
+                            rows.append((id_, c, (there, over, sealed.seal(self.key, self.account, there, c))))
                         except Broken:
                             self.notice(f"Something can't be synced. It's longer than {BIGGEST // 1_000_000} MB of text, or has something in it that isn't text")
                             with i:
                                 i.sent(id_, None, c)
                 if not rows:
                     continue
-                numbers = sealed.read_taken(self.server.call("POST", "/v3/items", sealed.write_items([(id_, over, e) for id_, over, _, e in rows])), len(rows))
+                numbers = sealed.read_taken(self.server.call("POST", "/v3/items", sealed.write_items([row for *_, row in rows])), len(rows))
                 done = [n for n in numbers if 0 < n < NO_ROOM]
                 with i:
-                    for (id_, _, c, _), number in zip(rows, numbers):
+                    for (id_, c, _), number in zip(rows, numbers):
                         if number == NO_ROOM:
                             self._no_room.add((id_, json.dumps(c.seen)))
                         elif number:

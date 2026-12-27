@@ -478,22 +478,21 @@ class Items:
             self._put(r["id"], dirty=0)
         return Item(r["kind"], data, seen) if seen != bseen and (data or r["state"] == "gone") else None
 
-    def outgoing(self, most: int = 200, size: int = 2_500_000):
-        """Batches of [(id, the number of what it replaces, the item)]. Call `sent` for what has arrived."""
+    def outgoing(self, outside, most: int = 200, size: int = 2_500_000):
+        """Batches of [(id, the server's id for it, the number of what it replaces, the item)]. Call `sent` for what has arrived. outside: makes the server's id. They go in the order of those, because the order of ours
+        would say which is which."""
         self.scan({"style"})
-        after, done, quiet = b"", False, time.time() - float(self.get("counts_at", 0)) > QUIET_S
-        while not done:
+        quiet = time.time() - float(self.get("counts_at", 0)) > QUIET_S
+        ids = sorted(((outside(r["id"]), r["id"]) for r in self.db.execute("SELECT id FROM sync_items WHERE dirty OR seen<>bseen")), reverse=True)
+        while ids:
             batch, weight = [], 0
             with self:
-                rows = self.db.execute("SELECT * FROM sync_items WHERE (dirty OR seen<>bseen) AND id>? ORDER BY id LIMIT 1000", (after,)).fetchall()
-                done = len(rows) < 1000
-                for r in rows:
-                    if len(batch) == most or weight > size:
-                        done = False
+                for _ in range(1000):
+                    if not ids or len(batch) == most or weight > size:
                         break
-                    after = r["id"]
-                    if c := self._count(r, quiet):
-                        batch.append((r["id"], max(0, r["there"]), c))
+                    there, id_ = ids.pop()
+                    if (r := self.known(id_)) and (c := self._count(r, quiet)):
+                        batch.append((id_, there, max(0, r["there"]), c))
                         weight += len(dumps(c.data))
             if batch:
                 yield batch

@@ -147,6 +147,28 @@
    "envelope": "AxypWfJwKF-zns9k8GfO8q_byaLejqU9rAB-E-fWXkGfspgL8-MsNXuuDyRzgNTOWEUzoCs1JY-Ux7NSDOGj8yBlhxWS9kwyGEPohFfdN9JM0lzwe76qwj4_pDA8_0hwoxsCXiMd-WHR0iCV_Elj2wIrKXwdtbewVHN1NcYUGD4RL3Go5jncVXMhEn_zuTniF-OYAtXxD08ExszHYYfIHHXHWx573DX6WDtR7sJl4ARhEBrSWCmk-JwXiI0Q3-4BdcDaGbvX4ULTBItHxvUdqf0eshpHoqC4Zpz6BYPl9oUXLIwDNP5HPntqyKLelFPeiUue51SOVmRMeSoNFFkzUQAAbRNrogy-CMnwqc3kGtUN62Ta_m2kICKB-IGQymaGNZuEQaFecbcBVnQAu2ZoABcVwB1Ks6PWtKb7W-xeJHchZCB-4NJ32rNoslaKeRCOde_iXhxJ4ietwe42if2kNLIieg1gLH_BtrIpDN9B8eDAlpD2rq0pJ5hCWjsAuo_KCcTrEWB3s1kZoXr-IVCabF0JKnbGw33PNJ7_C1zgIrM47UiGyy-toxTP63P6LyMbbXIRMyoS1rHRSpoQAdOq4Platt6vyVEj1wI2sqizC65PfFiWnlAf50zXjs0hUqF4A1XdI0400KlZB5L-XnyjoVd6t3o2G_KWduJGtkOyMtALLA5qft9OUrF7kj7PlTli8vE2xMGtjeOdfzC5I9MQaDULGt9vFhp91YvExOvR8jOO__MaN-c3_RS0F5QE3R5_9tFMGAuSa6XA_EUk4IaXNMM1yo8ck7SuR2OlPF9lNb_PTFsGf5KUM80"
   }
  ],
+ "outer_ids": [
+  {
+   "id": "XV3KdXygORLfjZiZNZmuWA",
+   "outer": "VrZ64zNTAlvJVt09JnA4-A",
+   "key": "HCFXhzCisZ4eD1bEcmrcyDtWL5SEOtZEkG8qw0BfFBo"
+  },
+  {
+   "id": "X7CIwwNvyTmwK1QJWl81kw",
+   "outer": "tzn56O722erF9LxKD2uo2Q",
+   "key": "HCFXhzCisZ4eD1bEcmrcyDtWL5SEOtZEkG8qw0BfFBo"
+  },
+  {
+   "id": "XV3KdXygORLfjZiZNZmuWA",
+   "outer": "Gq_x5eJik8Fnl3qyJdgfGg",
+   "key": "Eolg5Dzz3nTNzDEW1UVtLfStQt_ValBSSfbXkz3-sbg"
+  },
+  {
+   "id": "AAAAAAAAAAAAAAAAAAAAAA",
+   "outer": "fMntQjiGgSATK2_CfiLztw",
+   "key": "HCFXhzCisZ4eD1bEcmrcyDtWL5SEOtZEkG8qw0BfFBo"
+  }
+ ],
  "refused": [
   {
    "why": "one bit changed",

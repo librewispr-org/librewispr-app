@@ -176,7 +176,7 @@ def test_closed_just_before_it_is_sent(two, what):
         laptop.store.delete_note(laptop.store.notes()[0]["id"])
     else:
         laptop.say("New")
-    assert next(laptop.sync.items.outgoing())
+    assert next(laptop.sync.items.outgoing(bytes))
     laptop.again()
     settle(laptop, desktop)
     assert {"a change": lambda: see(desktop) == ("New Street 2", "Salaries", 1), "a deletion": lambda: not desktop.store.notes(), "something new": lambda: desktop.said() == ["New"]}[what]() and laptop.stands() == desktop.stands()
@@ -322,7 +322,7 @@ def test_looking_for_what_waits_does_not_read_everything(two):
     laptop.round()
     laptop.sync.items.waiting()
     laptop.sync.items.db.set_trace_callback(None)
-    looks = [q for q in asked if q.startswith("SELECT * FROM sync_items WHERE")]
+    looks = [q for q in asked if q.startswith("SELECT") and "FROM sync_items WHERE dirty" in q]
     assert len(looks) >= 2
     for q in looks:
         assert "sync_items_out" in " ".join(r["detail"] for r in laptop.sync.items.db.execute(f"EXPLAIN QUERY PLAN {q}")), q
