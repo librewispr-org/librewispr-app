@@ -473,21 +473,23 @@ class Sync:
                 raise Trouble(SAYS["slow down"], "slow down")
             after = int(i.get("cursor", 0))
             ended, more, rows = sealed.read_items(self.server.call("GET", "/v3/items", after=after), after)
-            for at in range(0, len(rows), 100):  # in small steps, so that the app never waits long for the database
-                opened, styles = [], []
-                for there, number, envelope in rows[at:at + 100]:
-                    id_ = sealed.inside(self.key, there)
-                    try:
-                        c = sealed.unseal(self.key, self.account, there, envelope)
-                    except Broken:
-                        c = None
-                    # Styles are in the settings, which belong to the interface's thread. Never hold on to the database while waiting for it.
-                    (styles if c and c.kind == "style" else opened).append((id_, number, c))
+            opened, styles = [], []
+            for there, number, envelope in rows:
+                try:
+                    c = sealed.unseal(self.key, self.account, there, envelope)
+                except Broken:
+                    c = None
+                # Styles are in the settings, which belong to the interface's thread. Never hold on to the database while waiting for it.
+                (styles if c and c.kind == "style" else opened).append((sealed.inside(self.key, there), number, c))
+            for all_ in (opened, styles):  # deletions first: somebody may have deleted something and made it again
+                all_.sort(key=lambda x: bool(x[2] and x[2].data))
+            for at in range(0, len(opened), 100):  # in small steps, so that the app never waits long for the database
                 with i:
-                    said += [i.take(*x) for x in opened]
-                said += [i.take(*x) for x in styles]
+                    said += [i.take(*x) for x in opened[at:at + 100]]
+            said += [i.take(*x) for x in styles]
+            if rows:
                 with i:
-                    i.set("cursor", rows[at:at + 100][-1][1])
+                    i.set("cursor", rows[-1][1])
         older, damaged = said.count("older") + i.seen_all(delete), said.count("damaged")
         if older and not joining:
             self.notice(f"The server went back to an older state, as it does when a backup is restored. This device is putting back {older} thing{'s' * (older != 1)}. If you didn't restore a backup, find out why")

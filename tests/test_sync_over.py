@@ -541,6 +541,21 @@ def test_a_mass_deletion_waits_for_a_yes(three):
     assert laptop.snippets() == tablet.snippets() == {} and laptop.sync.items.held() == 0 and laptop.stands() == tablet.stands()
 
 
+def test_made_again_while_a_deletion_waits(three):
+    """Nobody has said yet whether the old one may go, so both stay."""
+    laptop, tablet, stolen = three
+    for n in range(40):
+        laptop.store.add_snippet(f"s{n}", "x")
+    settle(laptop, tablet, stolen)
+    for s in stolen.store.snippets():
+        stolen.store.delete_snippet(s["id"])
+    settle(stolen, tablet)
+    assert tablet.sync.items.held() == 41
+    stolen.store.add_snippet("iban", "of the thief")
+    settle(stolen, tablet)
+    assert {k: v for k, v in tablet.snippets().items() if "iban" in k} == {"iban": "of the thief", "iban (Tablet)": "DE00 mine"} and tablet.sync.items.held() == 40
+
+
 def test_what_somebody_changes_while_a_deletion_waits_stays(three, line):
     """Whether it waits for a yes, or only for the rest of what the server has."""
     laptop, tablet, _ = three

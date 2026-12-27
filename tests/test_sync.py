@@ -227,6 +227,35 @@ def test_the_words_bring_everything_back(three, tmp_path, server):
     assert later.words() == late.words() and not any(w in f.read_text() for w in (phrase, second) for f in tmp_path.glob("*/sync.json"))
 
 
+@pytest.mark.parametrize("asleep", [False, True])
+def test_deleted_and_made_again(three, asleep):
+    """By one person on one device. It comes under another id, and the order in which the two arrive is chance, so several times."""
+    laptop, desktop, phone, _ = three
+    for n in range(8):
+        laptop.store.add_snippet(f"sig{n}", "Old text")
+        laptop.store.add_word(f"Kaspian{n}", "caspian, wrong one")
+        laptop.store.add_word(f"Stays{n}", "stase")
+    laptop.config.update({"style_notes": {"chat": "Always write in English"}})
+    settle(laptop, desktop, phone)
+    desktop.store.change_word(next(w["id"] for w in desktop.store.words() if w["word"] == "Stays3"), "Stays3", "stace")  # not sent yet
+    for s in laptop.store.snippets():
+        laptop.store.delete_snippet(s["id"])
+    for w in laptop.store.words():
+        laptop.store.delete_word(w["id"])
+    laptop.config.update({"style_notes": {"chat": ""}})
+    if asleep:
+        laptop.round()
+    for n in range(8):
+        laptop.store.add_snippet(f"sig{n}", "New text")
+        laptop.store.add_word(f"Kaspian{n}", "caspian")
+        laptop.store.add_word(f"Stays{n}", "stays")
+    laptop.config.update({"style_notes": {"chat": "Always write in German"}})
+    settle(laptop, desktop, phone)
+    assert same(laptop, desktop, phone) and phone.snippets() == {f"sig{n}": "New text" for n in range(8)} and phone.config["style_notes"]["chat"] == "Always write in German"
+    assert phone.words() == {f"Kaspian{n}": "caspian" for n in range(8)} | {f"Stays{n}": "stays" for n in range(8)} | {"Stays3": "stays, stace"}
+    assert not desktop.sync.items.clashes and not desktop.sync.items.held()
+
+
 def test_leaving_and_coming_back_makes_no_doubles(three, server):
     laptop, desktop, phone, _ = three
     for d in three[:3]:

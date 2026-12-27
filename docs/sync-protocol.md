@@ -100,7 +100,7 @@ It doesn't matter what the server says about the order. If something doesn't ope
 | Everything else | The first's |
 | Deleted here, changed there | What a person changed stays. Counts don't bring a word back, and nothing brings back a habit |
 
-If the same thing has two ids, the lower one stays (not the outer one), and the other is deleted. If two kinds of things have the same id, which only a member can bring about, the one that is here gets a new one.
+If something was deleted and made again, it has a new id. So of all that comes in at once, deletions are taken first, and the new one takes the place of the old one, unless that was changed here. If the same thing has two ids otherwise, the lower one stays (not the outer one), and the other is deleted. If two kinds of things have the same id, which only a member can bring about, the one that is here gets a new one.
 
 **A mass deletion is held.** If more than 20 things of a kind, and more than a tenth of those that are here, would vanish at once, nothing happens until somebody says yes. This is for accidents, and for a thief in a hurry: somebody who deletes slowly, or changes things, isn't noticed. Two things don't count:
 

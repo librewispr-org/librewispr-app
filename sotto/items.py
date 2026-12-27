@@ -117,6 +117,7 @@ class Items:
         self.db.execute("PRAGMA synchronous=NORMAL")
         self.kept = Kept(self.db, styles)
         self.clashes: list[str] = []
+        self._now_gone: set[bytes] = set()  # what others have deleted, as it came in just now
 
     def __enter__(self):
         self.db.execute("BEGIN IMMEDIATE")
@@ -311,10 +312,12 @@ class Items:
                 self._keep(id_, c.seen)
             else:
                 self._put(id_, held=c.seen)  # see `seen_all`
+                self._now_gone.add(id_)
             return ""
         if local is None and (local := self.kept.find(c.kind, c.data)) is not None:
             other, mine, unsent, base = self._one("SELECT * FROM sync_items WHERE kind=? AND local=?", c.kind, local), self.kept.read(c.kind, local), True, {}
-            if other and other["held"]:  # the same thing under that id is deleted, and lives on under this one
+            if other and other["held"]:  # the same thing under that id is deleted, and lives on under this one. If nobody has changed it here, somebody made it again as it should be now
+                unsent = other["id"] not in self._now_gone or bool(self.get("joining")) or self._touched(other, mine)
                 self._put(other["id"], **self._gone(json.loads(other["held"])))
             elif other and other["seen"] != "{}":
                 # The same thing was added on two devices, and both are out there already. The lower id stays, and the other one is deleted.
@@ -369,6 +372,7 @@ class Items:
         if delete and rows and not any(self._too_many(kind, {r["local"] for r in rows if r["kind"] == kind}) for kind in {r["kind"] for r in rows} - BY_ITSELF):
             self.delete_held()
         self.kept.look_at_clearing()
+        self._now_gone.clear()
         return lost
 
     def _too_many(self, kind: str, gone: set[str]) -> bool:
