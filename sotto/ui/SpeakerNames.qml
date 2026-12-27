@@ -12,9 +12,10 @@ ColumnLayout {
     readonly property string all: speakers.length < 2 ? "" : speakers.slice(0, -1).map(s => s.name).join(", ") + " and " + speakers[speakers.length - 1].name
     function change(voice, item) {
         const s = speakers.find(s => s.voice === voice), at = item.mapToItem(root, 0, item.height + 6)
-        box.voice = voice; box.was = s.name; name.text = s.named ? s.name : s.maybe
+        box.voice = voice; box.was = s.name; box.before = name.text = s.named ? s.name : s.maybe
         box.x = at.x; box.y = at.y; box.open(); name.forceActiveFocus(); name.selectAll()
     }
+    readonly property bool unsaved: box.visible && name.text !== box.before
     spacing: 8
     Repeater {
         model: root.asks
@@ -33,6 +34,7 @@ ColumnLayout {
         id: box
         property string voice
         property string was
+        property string before
         width: 330; padding: 16; margins: 12; focus: true
         background: Rectangle { radius: 16; color: Theme.raised; border.color: Theme.line }
         contentItem: ColumnLayout {

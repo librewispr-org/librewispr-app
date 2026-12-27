@@ -8,6 +8,8 @@ Page {
     id: page
     readonly property int words: hub.wordsSaid
     property Item edited: null  // the row being corrected
+    unsaved: edited && edited.changed ? "your correction" : ""
+    function look() { if (edited) { edited.goOn(); contentY = Math.max(0, Math.min(contentHeight - height, edited.mapToItem(contentItem, 0, 0).y - 160)) } }
     component Strong: Text { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.Wrap; font.family: Theme.sans; font.pixelSize: 15; font.weight: Font.DemiBold; color: Theme.ink }
     function back() {
         if (edited) edited.leave(); else if (search.text) { search.clear(); hub.search(""); asking.ask("") } else if (hub.shownDay) hub.showAll(); else return false
@@ -99,11 +101,14 @@ Page {
         id: update
         readonly property var news: hub.updates.news
         readonly property string step: hub.updates.step
+        property bool asks: false  // the click came while something wasn't saved yet
+        readonly property bool halfway: hub.updates.unsaved !== "" && (asks || step === "waiting" || step === "installing")
+        function go() { if (hub.updates.unsaved === "") hub.updates.install(); else asks = true }
         visible: news.version !== undefined || step !== ""; Layout.bottomMargin: 24
         ColumnLayout {
             spacing: 5
             Strong { text: hub.updates.title }
-            Detail { text: hub.updates.detail }
+            Detail { text: update.halfway && update.asks ? "You haven't saved " + hub.updates.unsaved + " yet. LibreWispr has to close for a moment, and it would be gone." : hub.updates.detail }
         }
         ColumnLayout {
             visible: update.step === "" && repeats.count > 0; spacing: 7
@@ -125,11 +130,18 @@ Page {
             TextEdit { id: line; anchors { left: parent.left; right: parent.right; margins: 14; verticalCenter: parent.verticalCenter } text: hub.updates.why; textFormat: TextEdit.PlainText; readOnly: true; selectByMouse: true; wrapMode: TextEdit.WrapAnywhere; font.family: "monospace"; font.pixelSize: 13; color: Theme.ink; selectionColor: Theme.accent; selectedTextColor: Theme.accentInk; Accessible.name: "The line for the terminal" }
         }
         RowLayout {
-            visible: update.step !== "installing"; Layout.topMargin: 4; spacing: 10
-            Btn { visible: update.step === "" && hub.updates.can; text: "Update now"; primary: true; onClicked: hub.updates.install() }
+            visible: update.halfway; Layout.topMargin: 4; spacing: 10
+            Btn { text: "Show me"; primary: true; onClicked: { update.asks = false; page.Window.window.showUnsaved() } }
+            Btn { text: "Update without it"; onClicked: { page.Window.window.dropUnsaved(); if (update.asks) update.go(); update.asks = false } }
+            Btn { visible: update.asks; text: "Not now"; onClicked: update.asks = false }
+            Btn { visible: !update.asks && update.step === "waiting"; text: "Stop"; onClicked: hub.updates.stop() }
+        }
+        RowLayout {
+            visible: update.step !== "installing" && !update.halfway; Layout.topMargin: 4; spacing: 10
+            Btn { visible: update.step === "" && hub.updates.can; text: "Update now"; primary: true; onClicked: update.go() }
             Btn { visible: update.step === "hand"; text: "Copy"; primary: true; onClicked: hub.copy(hub.updates.why) }
             Btn { visible: update.step === "failed" || update.step === "" && !hub.updates.can; text: "Open the download page"; primary: true; onClicked: hub.updates.open() }
-            Btn { visible: update.step === "failed" && hub.updates.can; text: "Try again"; onClicked: hub.updates.install() }
+            Btn { visible: update.step === "failed" && hub.updates.can; text: "Try again"; onClicked: update.go() }
             Btn { visible: update.step === "loading" || update.step === "waiting"; text: "Stop"; onClicked: hub.updates.stop() }
             Btn { visible: ["", "failed", "hand"].includes(update.step); text: "Not now"; onClicked: hub.updates.putAway() }
             Btn { visible: update.step === "done"; text: "Close"; onClicked: hub.updates.putAway() }
@@ -276,7 +288,9 @@ Page {
             required property var modelData
             property bool showRaw: false
             property bool editing: false
+            readonly property bool changed: editing && words.text !== modelData.text
             function edit() { editing = true; page.edited = entry; words.text = words.text; words.forceActiveFocus(); words.cursorPosition = words.length }  // from here on it's the user's text, whatever changes in the list
+            function goOn() { words.forceActiveFocus() }
             function leave() { editing = false; page.edited = null; words.text = Qt.binding(() => modelData.text) }
             function save() { const mine = words.text; leave(); if (mine.trim() && mine !== modelData.text) hub.editEntry(modelData.id, mine) }
             Component.onDestruction: if (page.edited === entry) page.edited = null

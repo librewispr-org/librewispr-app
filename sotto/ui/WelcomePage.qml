@@ -15,6 +15,7 @@ Item {
     readonly property string step: steps[at]
     readonly property bool trying: ["hold", "free", "talk"].includes(step)
     readonly property bool ready: hub.server.ok
+    readonly property string unsaved: !again && (lesson.item ? lesson.item.unsaved : early.typed && !asked) ? "your words" : ""  // see Page.qml
     readonly property bool front: Window.active
     readonly property var download: hub.setup
     readonly property bool busy: download.busy
@@ -63,7 +64,7 @@ Item {
     }
     Component.onDestruction: hub.tries.page = ""
     // On the first page the key only tries itself and the microphone, also if the model came meanwhile.
-    Binding { target: hub.tries; property: "page"; value: !root.front ? "" : root.step === "check" ? "check" : root.trying ? "try" : ""; restoreMode: Binding.RestoreNone }
+    Binding { target: hub.tries; property: "page"; value: !root.front || !root.visible ? "" : root.step === "check" ? "check" : root.trying ? "try" : ""; restoreMode: Binding.RestoreNone }
     Timer { running: root.visible && !root.again; interval: 3000; repeat: true; triggeredOnStart: true; onTriggered: hub.lookForRival() }
     Timer { running: root.visible && hub.permission !== ""; interval: 1500; repeat: true; onTriggered: hub.lookAtPermission() }
 

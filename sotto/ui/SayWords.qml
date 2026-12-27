@@ -12,6 +12,7 @@ ColumnLayout {
     readonly property var teach: hub.teach
     readonly property bool said: teach.rows.length > 0
     readonly property bool typed: fields.typed
+    readonly property bool unsaved: typed && !said  // once they were said, they are in the dictionary
     readonly property bool held: teach.stage === "hearing"
     Layout.fillWidth: true; spacing: 14
 

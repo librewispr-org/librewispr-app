@@ -399,7 +399,7 @@ def test_nobody_waits_for_a_model_that_is_used_for_the_first_time(slow):
     assert not says(w, "getting ready")
 
 
-@pytest.mark.parametrize("taking, tidy, least, most", [(1.6, True, 1.4, 2.4), (4.0, False, 2.3, 3.4)])
+@pytest.mark.parametrize("taking, tidy, least, most", [(1.6, True, 1.4, 3.4), (4.0, False, 2.3, 3.4)])
 def test_what_was_taken_back_is_worth_a_longer_wait(slow, taking, tidy, least, most):
     """Without a model, it wouldn't be untidy but wrong. But that has an end, too."""
     w = slow

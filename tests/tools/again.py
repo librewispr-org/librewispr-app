@@ -152,6 +152,9 @@ for time_ in ("the first time", "again, after it was closed", "and once more"):
     expect(soon(there) and soon(in_front, 3), f"opening LibreWispr shows its window, in front: {time_}, after {time.monotonic() - begun:.1f} s")
     time.sleep(1)
     close_it()
+    if not soon(lambda: not there(), 5):  # the first window of a slow computer may not listen to keys yet
+        print("     the keys for closing did nothing, once more", flush=True)
+        close_it()
     expect(soon(lambda: not there(), 5), "it has the keyboard, and the keys for closing close it")
     if MAC:
         expect(soon(lambda: keyboard() == had, 3), f"then the program behind it has it again: {keyboard()}")

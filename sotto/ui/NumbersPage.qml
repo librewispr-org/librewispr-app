@@ -9,6 +9,7 @@ Page {
     id: page
     objectName: "numbersPage"
     readonly property var v: hub.tally.view
+    unsaved: own.text !== String(hub.settings.typing_speed || "") ? "your typing speed" : ""
     readonly property bool there: v.words !== undefined
     readonly property bool wide: width > 700
     function back() { Window.window.counting = false; return true }

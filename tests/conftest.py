@@ -1,11 +1,14 @@
 import os
 import secrets
 import shutil
+import sys
 import tempfile
 import threading
 from pathlib import Path
 
-# Never touch the real settings or history, whatever a test does.
+# Never touch the real settings or history, whatever a test does. LibreWispr looks for its folders as it's loaded, so whoever has loaded it before this (a plugin, for example) has the real ones.
+if any(m == "sotto" or m.startswith("sotto.") for m in sys.modules):
+    raise SystemExit("sotto was loaded before tests/conftest.py, so the tests would run on somebody's real settings and history. Load it later")
 # Test workers are started from here and would nest their folders, until the paths of sockets are too long for macOS. So they lie side by side, and the name says which run they belong to.
 _in, _run = os.environ.setdefault("SOTTO_TESTS_IN", tempfile.gettempdir()), os.environ.setdefault("SOTTO_TESTS_RUN", secrets.token_hex(2))
 _tmp = tempfile.mkdtemp(prefix=f"sotto-{_run}-", dir=_in)

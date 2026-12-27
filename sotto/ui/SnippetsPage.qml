@@ -6,9 +6,12 @@ import Sotto
 Page {
     id: page
     property int changing: 0  // the snippet that is in the form at the top
+    property var was: ({ trigger: "", text: "", shown: true })
+    unsaved: trigger.text.trim() !== was.trigger.trim() || body.text.trim() !== was.text.trim() || changing && shown.checked !== was.shown ? "your snippet" : ""
     function change(snippet) {
         changing = snippet ? snippet.id : 0; trigger.text = snippet ? snippet.trigger : ""; body.text = snippet ? snippet.text : ""
         shown.checked = !snippet || snippet.formatted === 1 || !hub.isShaped(snippet.text)  // one from before there was any formatting stays as it is, unless somebody wants it now
+        was = { trigger: trigger.text, text: body.text, shown: shown.checked }
         if (snippet) { contentY = 0; body.area.forceActiveFocus() }
     }
     function back() { if (!changing) return false; change(null); return true }

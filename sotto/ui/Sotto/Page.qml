@@ -8,6 +8,7 @@ Flickable {
     id: root
     property string title
     property string subtitle
+    property string unsaved  // what somebody has typed here and not saved, as in "You haven't saved your snippet". Such a page stays when they look at another one, and no update closes LibreWispr
     default property alias body: column.data
     contentHeight: column.implicitHeight + 72
     clip: true
