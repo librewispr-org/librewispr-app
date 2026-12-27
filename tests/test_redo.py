@@ -47,6 +47,10 @@ MAIL = "hey, can u send Priya the numbers for q3 by fri? its 14 pages i think, s
     ("formal", "Morning Bob, is the invoice paid?", "Good morning, Bob,\n\nHas the invoice been paid?"), ("formal", "Moin, kannst du mir kurz die Zahlen schicken? Danke dir!", "Guten Tag, könnten Sie mir bitte die Zahlen schicken? Vielen Dank!"),
     ("formal", "coucou, tu peux m'envoyer le dossier ?", "Bonjour, pourriez-vous m'envoyer le dossier ?"), ("formal", "How about lunch tomorrow?", "I would like to suggest having lunch tomorrow."),
     ("formal", "Meeting at 14:00, bring the docs.", "The meeting is at 2:00 PM. Please bring the documents."), ("tidy", "My flight lands at 1730, can you pick me up?", "My flight lands at 5:30 PM. Can you pick me up?"),
+    # Asking politely, with or without a "not"
+    ("formal", "Couldn't you send it tomorrow?", "Could you send it tomorrow?"), ("friendlier", "Can't you call me tomorrow?", "Hey! Could you call me tomorrow?"), ("tidy", "Didn't you get my mail?", "Did you get my mail?"),
+    ("shorter", "Don't you think we should wait for the others?", "Should we wait for the others?"), ("shorter", "I don't think that we need it. Isn't it better to wait?", "We don't need it. Is it better to wait?"),
+    ("friendlier", "Kannst du nicht morgen vorbeikommen?", "Hey, kannst du morgen vorbeikommen?"), ("prompt", "Fix the login, it doesn't work.", "Fix the login so that it works."),
     ("tidy", "i dont think its done, isnt it due on friday", "I don't think it's done. Isn't it due on Friday?"),
     ("shorter", "We can't meet on Monday because I'm away. Tuesday or Wednesday would work for me.", "Let's meet on Tuesday or Wednesday."),
     ("formal", "we cant come before 5, dont wait for us", "We can only come after 5. Please start without us."),
@@ -94,6 +98,7 @@ def test_good_answers_pass(kind, before, after):
     ("formal", "I don't agree with the contract.", "I agree with the contract.", "One sentence said the opposite of yours."),
     ("tidy", "bitte nicht vor Freitag schicken, die zahlen stimmen noch nicht", "Bitte vor Freitag schicken, die Zahlen stimmen noch nicht.", "One sentence said the opposite of yours."),
     ("prompt", "fix the header, and the api must not change", "Fix the header.\n\n- The API must change.", "One sentence said the opposite of yours."),
+    ("formal", "Can you not park there?", "Could you park there?", "One sentence said the opposite of yours."), ("tidy", "Why can't we ship on Friday?", "Why can we ship on Friday?", "One sentence said the opposite of yours."),
     ("shorter", "Please don't merge it before Friday, because Anna is still looking at it.", "Please merge it before Friday, Anna is looking.", "One sentence said the opposite of yours."),
     ("formal", "Meeting at 14:00, bring the docs.", "The meeting is at 3:00 PM. Please bring the documents.", "It had the number 3 in it"),
     ("formal", "Send me the file, Lmbroso needs it.", "Please send me the file, as it is needed.", "It had lost Lmbroso."),
