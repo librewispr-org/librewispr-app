@@ -433,5 +433,6 @@ jobs:
       - run: cd release && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt  # signed by hand, and never here: see CONTRIBUTING.md
       - run: uv run python packaging/sign.py ready "$GITHUB_REF_NAME" release  # signing it won't be refused
         env: { MACOS_SIGNED: "${{ secrets.MACOS_CERT != '' && secrets.MACOS_CERT_PASSWORD != '' }}" }
-      - run: gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" || gh release create "$GITHUB_REF_NAME" release/* --draft --title "LibreWispr ${GITHUB_REF_NAME#v}" --notes-file docs/release-notes.md
+      - run: python3 packaging/notes.py "$GITHUB_REF_NAME" release > notes.md && cat notes.md  # the page of the release
+      - run: gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" || gh release create "$GITHUB_REF_NAME" release/* --draft --title "LibreWispr ${GITHUB_REF_NAME#v}" --notes-file notes.md
         env: { GH_TOKEN: "${{ github.token }}" }
