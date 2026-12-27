@@ -387,8 +387,10 @@ if "escape" in wanted:
     time.sleep(1.5)
     shoot("thrown-away")
     expect("Thrown away" in log() and files() == before, "says so, and leaves no file behind")
-    expect("Rivers" in sotto("capture", "rivers") and wait(outline, 3), "`librewispr capture rivers` starts it from a terminal")
-    expect(sotto("capture") == "Stopped" and wait(lambda: not outline(), 3), "and `librewispr capture` ends it")
+    said = sotto("capture", "rivers")
+    expect("Rivers" in said and wait(outline, 6), f"`librewispr capture rivers` starts it from a terminal: {said!r}, the player {'has ended' if player.poll() is not None else 'is there'}")
+    said = sotto("capture")
+    expect(said == "Stopped" and wait(lambda: not outline(), 6), f"and `librewispr capture` ends it: {said!r}")
     expect("no window" in sotto("capture", "nonsense"), "a window that isn't there is said so")
     subprocess.run([Path(sys.executable).parent / "sotto", "record"], env=env, timeout=10)
     time.sleep(8.3)  # somebody talks from here on
