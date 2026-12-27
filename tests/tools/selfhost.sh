@@ -89,6 +89,8 @@ docker)
   guide self-hosting-upkeep "**Docker:** remove" | run
   change='s#lwhost-image$#lwhost-image --listen 127.0.0.1:28010#'; guide self-hosting "At home:" | run
   up http://127.0.0.1:28010/health
+  devices stolen
+  docker exec $box librewispr-server remove "$(docker exec $box librewispr-server accounts | grep ended | cut -d' ' -f1)"  # what the server does by itself after 30 days
   devices same
   say "More people"
   change=''

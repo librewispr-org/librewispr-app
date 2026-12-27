@@ -28,7 +28,7 @@ uv run sotto             # SOTTO_DEBUG=1 prints state changes and timings, never
 | `sotto/rewrites.py`, `redo.py` | Rewriting marked text: the list at the pill and the card afterwards, and what the model is asked and has to get right |
 | `sotto/memory.py`, `recall.py`, `asking.py`, `ask.py` | Asking what was said: finding, answering, in the window, in the terminal |
 | `sotto/hooks.py`, `cards.py`, `consent.py`, `route.py` | Coding agents: what they ask, the cards, what a spoken yes may allow, and which terminal they're in |
-| `sotto/sealed.py`, `items.py`, `kept.py`, `sync.py`, `devices.py` | Sync: the cryptography, what syncs and how changes merge, where it's kept, the network, and the Devices section. See [the protocol](docs/sync-protocol.md) |
+| `sotto/sealed.py`, `items.py`, `kept.py`, `sync.py`, `devices.py` | Sync: the cryptography and the form of everything that is sent, what syncs and how changes merge, where it's kept, the network, and the Devices section. See [the protocol](docs/sync-protocol.md) |
 | `sotto/updates.py` | Asking GitHub for a newer version, once a day and only after a yes, and the card with the button |
 | `sotto/release.py`, `replace.py` | Whether a file is from the project, and putting it in the place of the running version, for each way of having installed it |
 | `sotto/faults.py` | What keeps somebody from dictating although nothing is broken, such as a muted microphone or a permission, and the message with the way out |
@@ -46,7 +46,8 @@ uv run sotto             # SOTTO_DEBUG=1 prints state changes and timings, never
   `tests/tools/quiet.sh tests/tools/nested.sh .venv/bin/python tests/tools/rewrites.py` marks and rewrites text in real programs on a hidden display.
 - **Changed `learn.py`?** Add the sentence that went wrong to `tests/test_learn.py`, and one that must stay untouched.
 - **Changed `memory.py` or `recall.py`?** `uv run python evals/memory.py find` asks a made-up half year without a model, in a second. Run `builtin` for the answers, and include both results. `tests/tools/memory.py` asks out loud, on a hidden display.
-- **Changed anything about sync?** `sealed.py`, `docs/sync-protocol.md` and `docs/sync-vectors.json` have to say the same, and apps in other languages depend on them. `SOTTO_SEEDS=200 uv run pytest tests/test_sync_random.py` tries many more orders of events than the usual run.
+- **Changed anything about sync?** `sealed.py`, `server/wire.go`, `docs/sync-protocol.md` and `docs/sync-vectors.json` have to say the same, and apps in other languages depend on them. `SOTTO_SEEDS=200 uv run pytest tests/test_sync_random.py tests/test_sync_thief.py` tries many more orders of events than the usual run,
+  `SOTTO_KILL=all` with `tests/test_sync_killed.py` every point at which LibreWispr can be killed, and `SOTTO_MINUTES=10` with `tests/test_sync_thief.py` a device that sends rubbish for that long.
   The tests of sync build the real server, so they need [Go](https://go.dev/dl). Without it they are left out, except in CI, where they fail.
 - **Something new that syncs?** `tests/test_nothing_readable.py` puts an unmistakable word into every kind of item and looks for it in the traffic and on the server. It fails until it knows the new one.
 - **Changed `server/` or the guide for self-hosting?** `go test .` in that folder, and `tests/tools/selfhost.sh FOLDER`, which runs every command of the guide in containers: the certificate, the proxies, the service, and the file on four distributions.

@@ -40,7 +40,7 @@ docker start librewispr
 
 With the service, it is `sudo systemctl stop librewispr-server`, then `sudo librewispr-server restore librewispr.db`, then `sudo systemctl start librewispr-server`.
 
-Then open LibreWispr on the device that you used last. Your devices put back what the backup doesn't have, and say so. A device that you removed after the backup was made can log in again until one of yours has synced. It can't read anything new.
+Your devices then put back what the backup doesn't have, and say so. A device that joined after the backup was made has to join again. If somebody has started over since then, do that once more on one device, with [an invitation](#more-people), and join the others to it.
 
 ## Updates
 
@@ -60,6 +60,8 @@ docker compose up -d
 
 **The single file:** download it again, then run `sudo ./librewispr-server install`. It keeps its settings and its data.
 
+**From version 0.9 to 0.10:** the server can't use what version 0.9 has stored, and neither can the devices. It keeps a copy as `sync-0.9.db` next to its data, and [everybody begins once more](sync.md#if-you-used-sync-with-version-09). No invitations are needed for that during the first year. Delete the copy when all have done it.
+
 ## More people
 
 Everybody has an account of their own. You can't read theirs, and they can't see yours. Each person needs an invitation, which works once:
@@ -68,7 +70,7 @@ Everybody has an account of their own. You can't read theirs, and they can't see
 docker exec librewispr librewispr-server invite
 ```
 
-This lists the accounts by number. The server knows no names.
+This lists the accounts by number. The server knows no names. Those that somebody has left behind say "ended", and are deleted after 30 days.
 
 ```sh
 docker exec librewispr librewispr-server accounts
@@ -82,7 +84,9 @@ docker exec librewispr librewispr-server remove NUMBER
 
 ## A lost phone or laptop
 
-There is nothing to do on the server. Remove the device in LibreWispr, on another one of yours. [What to do](sync.md#a-device-is-lost-or-stolen)
+Start over in LibreWispr, on another one of your devices. [What to do](sync.md#a-device-is-lost-or-stolen)
+
+If LibreWispr asks for an invitation, [make one](#more-people). For 30 days, whoever has the old keys can still begin accounts of their own on your server, together with yours at most five. They hold nothing of yours. If `accounts` shows one that you don't know, take it away with `remove`.
 
 ## Move to another computer
 
@@ -100,7 +104,7 @@ There is nothing to do on the server. Remove the device in LibreWispr, on anothe
 | `--url` | `LIBREWISPR_URL` | The address that devices use, if something else takes care of HTTPS |
 | `--listen` | `LIBREWISPR_LISTEN` | Another port, such as `:8123`. Normally `:8000` |
 | `--data` | `LIBREWISPR_DATA` | Another folder for the data |
-| `--account-mb` | `LIBREWISPR_ACCOUNT_MB` | The most that one account may store. Normally 500, which is years of dictating. The list of devices and the list of contents come on top. They can't take more than about 50 MB, and usually take less than one. An account that is full can still remove a lost device |
+| `--account-mb` | `LIBREWISPR_ACCOUNT_MB` | The most that one account may store. Normally 500, which is years of dictating. For up to 30 days after somebody has started over, their old account comes on top |
 
 The data is in the volume `librewispr` or the folder `data` with Docker, in `/var/lib/librewispr-server` as a service, and in `~/.local/share/librewispr-server` if you run the file yourself.
 

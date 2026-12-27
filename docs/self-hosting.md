@@ -89,7 +89,7 @@ Now set up [backups](self-hosting-upkeep.md#backups).
 
 ## What the server knows
 
-It stores sealed envelopes, public keys and counters. It can see how many devices you have, when they sync, and how much. It can't see your words, your dictations, or the names of your devices. [The full list](sync-protocol.md#what-each-party-can-and-cant-get)
+It stores sealed envelopes, public keys and counters. It can see how many devices you have, when they sync, and how much. It can't see your words, your dictations, or the names of your devices. [The full list](sync-protocol.md#what-each-party-can-and-cant-do)
 
 The design is new, and nobody outside the project has audited it yet.
 

@@ -84,9 +84,8 @@ def run(args: list[str]) -> int:
         import segno
 
         from . import sealed
-        me, key = sealed.new_keys(), sealed.random(32)
-        page = sealed.write_page(me, None, bytes(16), {1: key}, {me.sign: me.box}, {}, 0, b"")
-        assert sealed.content_keys(page, me) == {1: key} and len(sealed.phrase_of(bytes(16)).split()) == 12
+        key, item, words = sealed.random(32), sealed.Item("ignored", {"word": "x"}, {"selftest": 1}), sealed.Words(sealed.phrase_of(bytes(16)))
+        assert sealed.unseal(key, bytes(16), bytes(16), sealed.seal(key, bytes(16), bytes(16), item)) == item and words.open(words.box(bytes(16), key)) == [bytes(16), key]
         return f"ok, QR code {segno.make('sotto:join').designator}"
 
     def reporting():

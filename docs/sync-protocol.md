@@ -98,9 +98,9 @@ It doesn't matter what the server says about the order. If something doesn't ope
 | Everything else | The first's |
 | Deleted here, changed there | What a person changed stays. Counts don't bring a word back, and nothing brings back a habit |
 
-If two devices added the same thing under two ids, the lower id stays, and the other is deleted.
+If two devices added the same thing under two ids, the lower id stays, and the other is deleted. If two different kinds of things have the same id, which only a member can bring about, the one that is here gets a new id.
 
-**A mass deletion is held.** If more than 20 things and more than a tenth of what is here would vanish at once, nothing happens until somebody says yes. Dictations and recordings of another device don't count in this, because that device may tidy them up.
+**A mass deletion is held.** If more than 20 things and more than a tenth of what is here would vanish at once, nothing happens until somebody says yes. Dictations and recordings of another device don't count in this, because that device may tidy them up. This is for accidents and for a thief in a hurry: somebody who deletes slowly, or changes things, isn't noticed.
 
 ## Starting over
 
@@ -119,6 +119,8 @@ The others hear from the server that their account has ended. **That is only a h
 - What the account doesn't have is added, also what was deleted. What is the same on both is one thing.
 - If a text differs (`text`, `written`, `title`, `trigger`, `word`, `note`, `style`, `names`, `parts`, `slides`), the account's counts. The device's own stays on it, and is shown once next to the other, with "Use this one". The rest is merged as above.
 - What was deleted in the account is deleted here, unless it was changed here since the last sync.
+
+A device sends everything that it has before it lets another one in.
 
 Setting up, starting over, joining, and getting in with the 12 words are the same step on the device: it has an account and a key, and looks at everything in it.
 

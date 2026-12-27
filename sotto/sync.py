@@ -47,8 +47,10 @@ SAYS = {  # what the server's refusals mean. Its own words are never shown: they
     "unknown": "The server doesn't know this device any more. Join your other devices again, or start over here. What's on this one stays",
     "signature": "The server doesn't go by this address. Use the one in the link that it printed. If there's a proxy in front of it, it has to pass on the host name",
     "room": "That code isn't valid any more. Start again on the other device",
-    "busy": "The server is busy. LibreWispr will try again", "slow down": "The server asks to go slower. LibreWispr will try again",
+    "busy": "The server is busy", "slow down": "The server asks to go slower",
     "too big": "The server refused something as too big", "server trouble": "The server has a problem of its own. Its log may say more",
+    "no words": "These 12 words are from version 0.9, and that account can't be opened any more. What was in it is on your other devices: start over on one of them",
+    "too many": "There are 100 devices in this account, and no more fit in. Start over on one of them",
     "no such thing": "The server is older than this LibreWispr. Update the server first",
 }
 NOT_OURS = "There's something at that address, but it isn't a LibreWispr sync server"
@@ -205,7 +207,7 @@ class Sync:
         try:
             data = json.loads(self.file.read_text(encoding="utf-8"))
         except FileNotFoundError:
-            return self.items.stop()
+            return self.items.stop([])
         if data["v"] not in (1, 3):
             raise Trouble("Sync was set up by a newer LibreWispr. Update this one")
         self._open(data)
@@ -237,12 +239,15 @@ class Sync:
 
     def _enter(self, server: str, name: str, account: bytes, key: bytes, seed: bytes, **more) -> None:
         """This device belongs to this account from now on, whether it's new, joined, or found again with the 12 words. If LibreWispr is closed after the file was written, `Items.start` does the rest the next time."""
-        was = [*self.data.get("was", []), self.data.get("id") or b64(public(self.seed))] if self.data else []
         data = {"v": 3, "server": server, "name": name.strip()[:60] or self.data.get("name") or device_name(), "account": b64(account), "key": b64(key), "sign": b64(seed), "id": b64(secrets.token_bytes(16)),
-                "on": self.data.get("on", {"history": False, "recordings": False}), "was": was, **more}
+                "on": self.data.get("on", {"history": False, "recordings": False}), "was": self._was(), **{k: v for k, v in more.items() if v}}
         self._save(data)
         self._open(data)
         self._draft = None
+
+    def _was(self) -> list[str]:
+        """What this device was called in its accounts so far. In version 0.9 that was its public key."""
+        return [*self.data.get("was", []), self.data.get("id") or b64(public(self.seed))] if self.data else []
 
     def _set(self, **what) -> None:
         self.data = {k: v for k, v in (self.data | what).items() if v is not None}
@@ -275,8 +280,8 @@ class Sync:
         if self.data:
             try:
                 self._fetch(60)
-            except Exception:  # whatever it is
-                if self.on:
+            except Exception as e:  # whatever it is
+                if getattr(e, "why", "") != "ended":  # then all was fetched that there is
                     self.notice("The newest changes of your other devices couldn't be fetched before starting over. If something is missing here, they bring it along when they join again")
             try:
                 server.log_in(self.seed, self.account)
@@ -304,10 +309,13 @@ class Sync:
     def delete_before(self) -> None:
         """All devices have joined, so nobody needs the account any more that was left behind."""
         b = self.data["before"]
-        with suppress_why("unknown"):
+        try:
             server = Server(b["server"])
             server.log_in(unb64(b["sign"], 32), unb64(b["account"], 16))
             server.call("DELETE", "/v3/account")
+        except Trouble as e:
+            if e.why != "unknown":
+                raise
         self._set(before=None)
 
     @_sensible
@@ -358,7 +366,7 @@ class Sync:
 
     def forget(self) -> None:
         self.file.unlink(missing_ok=True)
-        self.items.stop()
+        self.items.stop(self._was())
         self.data, self.server = {}, None
 
     # --- one round ------------------------------------------------------------------------------------------------
@@ -461,17 +469,6 @@ class Sync:
             self.notice(f"There's no room left on the server for {n} thing{'s' * (n != 1)}. Everything else goes on syncing. Delete something, or ask whoever runs the server for more room")
 
 
-class suppress_why(suppress):
-    """Only this kind of trouble."""
-
-    def __init__(self, why: str):
-        super().__init__(Trouble)
-        self.why = why
-
-    def __exit__(self, kind, e, *more) -> bool:
-        return isinstance(e, Trouble) and e.why == self.why
-
-
 # --- letting a device in ----------------------------------------------------------------------------------------
 
 COMMIT, THERE, NEW, DEVICE, WELCOME, NO = range(1, 7)  # the notes that they leave each other, as numbered in the document
@@ -517,6 +514,7 @@ class LetIn(Meeting):
     """The side of the device that already syncs."""
 
     def __init__(self, sync: Sync, by_link: bool = True):
+        sync.round()  # the account has to have all that is here before somebody else comes, or what they know of it that is older would count
         self.sync, room = sync, "".join(secrets.choice(LETTERS) for _ in range(8))
         sync._in(lambda: sync.server.call("POST", "/v3/rooms", room.encode()))
         super().__init__(sync.server, room, secrets.token_bytes(32) if by_link else b"")

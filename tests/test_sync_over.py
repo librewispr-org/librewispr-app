@@ -299,7 +299,8 @@ def test_leaving_works_in_every_state(three, tmp_path, line, state):
         settle(laptop, tablet)
         assert tablet.snippets()["goes"] == "on", "everything else goes on syncing"
         if state in ("rubbish", "wrong kinds"):
-            assert has(laptop) == has(tablet) == {**before, "snippets": {**before["snippets"], "goes": "on"}}
+            theirs = {"x": "y"} if state == "wrong kinds" else {}  # what the thief has put there is one more thing, and the words that it was put in the place of are still here
+            assert has(laptop) == has(tablet) == {**before, "snippets": {**before["snippets"], "goes": "on", **theirs}}
     elif state == "deleted":
         stolen.sync.stop(delete=True)
     elif state == "ended":

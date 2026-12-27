@@ -1,10 +1,13 @@
 """The Devices section in Settings, and `librewispr sync`: runs sync.py on a thread of its own, so that nothing here ever waits for the network."""
 from __future__ import annotations
 
+import json
 import queue
 import secrets
+import sqlite3
 import threading
 import time
+from contextlib import suppress
 from datetime import date, datetime
 
 import segno
@@ -13,6 +16,7 @@ from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 from . import sealed
 from .config import DATA_DIR, Config
 from .kept import Styles
+from .sealed import Broken
 from .store import Store, day_name
 from .sync import ComeIn, LetIn, Sync, Trouble, device_name, read_link
 
@@ -21,7 +25,14 @@ AT_MOST_S = 900          # and this often when the server can't be reached
 SOON_MS = 3000           # after a change here, wait for more of them before sending
 LOOK_S = 1.5             # while another device is being let in
 NOTHING = {"on": False, "stage": "", "busy": False, "error": "", "notices": [], "warnings": [], "server": "", "name": "", "devices": [], "history": False, "recordings": False,
-           "last": "", "link": "", "qr": "", "code": "", "number": "", "words": "", "replaces": False, "unwritten": False, "guest": False, "agreed": False}
+           "last": "", "link": "", "qr": "", "code": "", "number": "", "words": "", "replaces": False, "unwritten": False, "guest": False, "agreed": False, "lost": "", "invite": False, "before": False, "held": 0, "differ": []}
+LEFT_FOR_S = 30 * 86400  # so long does the server keep an account that was left behind
+HOME = {  # what somebody has to know who doesn't look into the settings, see HomePage.qml
+    "ended": "One of your devices has started over. Join it again, and this computer syncs as before.",
+    "unknown": "The server doesn't know this computer any more, so nothing syncs.",
+    "old": "Sync works in a new way since version 0.10, and your account from before has to begin once more. Until then, nothing syncs. What is on this computer stays.",
+    "held": "Another of your devices has deleted a lot at once. Nothing is deleted here until you say so.",
+    "differ": "When this computer joined your other devices, some things were different here. Both versions are kept until you choose."}
 
 
 def when(at: float) -> str:
@@ -34,8 +45,9 @@ def when(at: float) -> str:
 
 
 class Devices(QObject):
-    """`state` is all that the interface and the command line see. stage: empty, "phrase" (show the words), "waiting" (for the other device),
-    "check" (compare the number) or "finishing". replaces: the words that are shown don't count until the user has them. unwritten: nobody has said that the words from the set-up are on paper. busy: something was asked for and isn't done."""
+    """`state` is all that the interface and the command line see. stage: empty, "phrase" (show the words), "waiting" (for the other device), "check" (compare the number) or "finishing". replaces: the words that are shown
+    don't count until the user has them. unwritten: nobody has said that the words are on paper. busy: something was asked for and isn't done. lost: the account can't be used any more, because it has "ended", is "unknown" to the
+    server, or from an "old" version. invite: starting over needs an invitation. before: the account that was left behind is still there. held: so many things were deleted elsewhere at once. differ: what was different when this device joined."""
     changed = Signal()
     _told = Signal(dict)
     _put = Signal(object, object)
@@ -130,9 +142,18 @@ class Devices(QObject):
             if to["do"] != "setup":
                 raise Trouble("That link is for joining devices that already sync. Choose \"Join my other devices\"")
             self._not_yet()
-            self._words = self.sync.set_up(to["server"], to["invite"], name or device_name())
-            self._stage = "phrase"
-            self._round()
+            self._begin_anew(name, to["server"], to["invite"])
+        self._ask(job)
+
+    @Slot(str)
+    def startOver(self, invitation: str) -> None:
+        """Leaves this account behind, and whoever else is in it."""
+        def job():
+            to = read_link(invitation) if invitation.strip().startswith("sotto:") else {"do": "setup", "server": "", "invite": invitation}
+            if to["do"] != "setup":
+                raise Trouble("That link is for joining a device. An invitation comes from the server")
+            self._break_off()
+            self._begin_anew("", to["server"], to["invite"])
         self._ask(job)
 
     @Slot(str, str, str)
@@ -141,23 +162,23 @@ class Devices(QObject):
             to = read_link(address) if address.strip().startswith("sotto:") else {"do": "join", "server": address, "room": code}
             if to["do"] != "join":
                 raise Trouble("That link is an invitation for a new account. Choose \"Set up\"")
-            self._not_yet()
-            self._meeting = ComeIn(self.sync, to["server"], to["room"], name or device_name(), to.get("key", ""))
+            self._break_off()
+            self._meeting = ComeIn(self.sync, to["server"], to["room"], name, to.get("key", ""))
         self._ask(job)
 
     @Slot(str, str, str)
     def recover(self, address: str, words: str, name: str) -> None:
         def job():
             self._not_yet()
-            self.sync.recover(address, words, name or device_name())
-            self._round()
+            self.sync.recover(address, words, name)
+            self._lost = ""
+            self._go_on()
         self._ask(job)
 
     @Slot(bool)
     def connectDevice(self, byLink: bool) -> None:
         def job():
-            if self._meeting:
-                self._meeting.no()
+            self._break_off()
             self._meeting = m = LetIn(self.sync, byLink)
             self._qr = segno.make(m.link, error="m").png_data_uri(scale=6, border=3, dark="#1a1a1a", light="#ffffff") if m.link else ""
         self._ask(job)
@@ -177,7 +198,7 @@ class Devices(QObject):
     def wordsWritten(self) -> None:
         def job():
             if self._replaces:
-                self.sync.new_phrase(self._words)
+                self.sync.new_words(self._words)
             elif self._words:
                 self.sync.written()
             self._no_words()
@@ -188,11 +209,27 @@ class Devices(QObject):
         """Not written down. After the set-up a reminder stays, and otherwise the old recovery phrase goes on working."""
         self._ask(self._no_words)
 
-    @Slot(str)
-    def remove(self, device: str) -> None:
+    @Slot()
+    def allJoined(self) -> None:
+        """Nobody needs the account any more that was left behind."""
+        self._ask(lambda: self.sync.delete_before())
+
+    @Slot(int, bool)
+    def choose(self, n: int, mine: bool) -> None:
+        """n: which of the things that differ. 0: all that are left."""
         def job():
-            self.sync.remove(device)
-            self._round()
+            for x in [n] if n else [d["n"] for d in self.sync.items.differ()]:
+                self.sync.items.choose(x, mine)
+            self._show_news()
+            self._go_on()
+        self._ask(job)
+
+    @Slot(bool)
+    def deleteHeld(self, yes: bool) -> None:
+        def job():
+            self.sync.items.delete_held() if yes else self.sync.items.keep_held()
+            self._show_news()
+            self._go_on()
         self._ask(job)
 
     @Slot()
@@ -218,8 +255,6 @@ class Devices(QObject):
 
         def job():
             self._notices = [n for n in self._notices if n not in seen]
-            if self.sync.on:
-                self.sync.confirmed(seen)
         self._ask(job)
 
     @Slot(str)
@@ -232,25 +267,25 @@ class Devices(QObject):
     @Slot(bool)
     def stop(self, delete: bool) -> None:
         def job():
-            self._meeting, self._last, self._notices, self._failed = None, 0, [], ""
-            self._no_words()
             self.sync.stop(delete)
+            self._meeting, self._last, self._notices, self._failed, self._lost = None, 0, [], "", ""
+            self._no_words()
         self._ask(job)
 
     def request(self, q: dict) -> dict:
         """`librewispr sync`: does what is asked and returns the state. Whether it worked shows in a later one, once it isn't busy any more."""
         act, on = str(q.get("act", "")), self._state["on"]
-        text = {k: str(q.get(k, "")) for k in ("address", "code", "name", "words", "device")}
+        text = {k: str(q.get(k, "")) for k in ("address", "code", "name", "words")}
         if act and self._state["busy"]:
             return {**self._state, "refused": "LibreWispr is still busy with the last thing you asked for"}
-        if act and act not in ("setup", "join", "recover", "yes", "no", "written") and not on:
+        if act and act not in ("setup", "join", "recover", "yes", "no", "written") and not on and not (self._state["lost"] and act in ("startover", "stop")):
             return {**self._state, "refused": "Sync isn't set up on this device"}
         {"setup": lambda: self.setUp(text["address"], text["code"], text["name"]), "join": lambda: self.join(text["address"], text["code"], text["name"]),
          "recover": lambda: self.recover(text["address"], text["words"], text["name"]), "connect": lambda: self.connectDevice(not q.get("typed")), "yes": lambda: self.answer(True),
-         "no": lambda: self.answer(False), "written": self.wordsWritten, "keep": self.dropWords, "remove": lambda: self.remove(text["device"]), "phrase": self.newPhrase, "now": self.syncNow, "noticed": self.noticed,
+         "no": lambda: self.answer(False), "written": self.wordsWritten, "keep": self.dropWords, "startover": lambda: self.startOver(text["code"]), "joined": self.allJoined, "deleted": lambda: self.deleteHeld(bool(q.get("on"))), "choose": lambda: self.choose(int(q.get("n", 0)), bool(q.get("mine"))), "phrase": self.newPhrase, "now": self.syncNow, "noticed": self.noticed,
          "history": lambda: self.switch("history", bool(q.get("on"))), "recordings": lambda: self.switch("recordings", bool(q.get("on"))),
          "address": lambda: self.move(text["address"]), "stop": lambda: self.stop(bool(q.get("delete")))}.get(act, lambda: None)()
-        return self._state
+        return {**self._state, "differ": [{**d, **({"mine": "A private recording. Look at it under Settings > Devices", "theirs": ""} if d["private"] else {})} for d in self._state["differ"]]}  # an agent may be asking
 
     def shutdown(self) -> None:
         if self._thread:
@@ -261,30 +296,45 @@ class Devices(QObject):
     def _no_words(self) -> None:
         self._words, self._stage, self._replaces = "", "", False
 
-    def _not_yet(self) -> None:
-        if self.sync.on:
-            raise Trouble("This device already syncs. Stop that first")
+    def _break_off(self) -> None:
         if self._meeting:
             self._meeting.no()
             self._meeting = None
 
+    def _not_yet(self) -> None:
+        if self.sync.on and not self._lost:
+            raise Trouble("This device already syncs. Stop that first")
+        self._break_off()
+
+    def _begin_anew(self, name: str, address: str, invitation: str) -> None:
+        try:
+            self._words = self.sync.begin(name, address, invitation)
+        except Trouble as e:
+            self._invite = self._invite or e.why == "invitation" and bool(self.sync.data)
+            raise
+        self._stage, self._replaces, self._lost, self._invite = "phrase", False, "", False
+        self._go_on()
+
     def _work(self) -> None:
         self._meeting: LetIn | ComeIn | None = None
-        self._error = self._failed = ""  # what went wrong with the last thing that was asked for, and with syncing itself
+        self._error = self._failed = self._lost = ""  # what went wrong with the last thing that was asked for, and with syncing itself
         self._no_words()
         self._notices: list[str] = []
         self._last = self._looked = self._wait = 0.0  # when it last worked, when it was last tried, how much longer to wait after trouble
-        self._halted = False
+        self._invite = False
         try:
             self.sync = Sync(DATA_DIR, Styles(self.config, self._config_from_here), self._notice)
-        except Exception as e:  # a damaged sync.json: everything else in LibreWispr still works
-            self._told.emit({"done": 1 << 30, "error": f"The keys for sync can't be read: {type(e).__name__}. Remove {DATA_DIR / 'sync.json'} and set this device up again"})
+        except Exception as e:  # everything else in LibreWispr still works
+            damaged = isinstance(e, (Broken, KeyError, TypeError, json.JSONDecodeError, UnicodeDecodeError))
+            self._told.emit({"done": 1 << 30, "error": str(e) if isinstance(e, Trouble) else f"The keys for sync are damaged. Remove {DATA_DIR / 'sync.json'}, and join your other devices again. Nothing else is lost" if damaged else
+                             f"Sync couldn't start ({type(e).__name__}). It tries again the next time that LibreWispr is opened"})
             return
         self.sync.items.kept.busy = self.notes.unfinished
         while True:
-            self._report()
+            with suppress(sqlite3.Error):  # somebody else holds on to the database. The next one will do
+                self._report()
             due = self._looked + max(EVERY_S, self._wait) if self._looked else 0
-            pause = LOOK_S if self._meeting else max(0.0, due - time.monotonic()) if self.sync.on and not self._halted else None
+            pause = LOOK_S if self._meeting else max(0.0, due - time.monotonic()) if self.sync.on else None
             try:
                 job = self._jobs.get(timeout=pause)
             except queue.Empty:
@@ -298,46 +348,61 @@ class Devices(QObject):
                 if asked or self.sync.on or self._meeting:
                     job()
             except Exception as e:  # never leave the interface waiting
-                known = isinstance(e, Trouble)
-                self._error, self._halted = self._says(e) if asked else "", known and e.why == "forged"
-                if not self._halted:
-                    self._wait = min(AT_MOST_S, max(EVERY_S, self._wait * 2)) if known else AT_MOST_S
+                self._error = "" if not asked and job != self._look_there or getattr(e, "why", "") == self._lost != "" else self._says(e)
+                self._wait = min(AT_MOST_S, max(EVERY_S, self._wait * 2)) if isinstance(e, Trouble) else AT_MOST_S
                 if job == self._look_there:
                     self._meeting = None
 
     @staticmethod
     def _says(e: Exception) -> str:
+        if isinstance(e, Trouble) and e.why in ("slow down", "busy"):  # a round is tried again by itself, but not what somebody has asked for
+            return "The server is busy. Try again in a minute"
         return str(e) if isinstance(e, Trouble) else f"Something went wrong: {type(e).__name__}"
 
+    def _go_on(self) -> None:
+        """What was asked for is done. If a round doesn't work now, that isn't a failure of it, and it's tried again."""
+        with suppress(Trouble):
+            self._round()
+
     def _round(self) -> None:
-        self._halted, self._looked = False, time.monotonic()
+        self._looked = time.monotonic()
+        if not self.sync.on:
+            return
         try:
             self.sync.round()
-            self._last, self._wait, self._error, self._failed = time.time(), 0.0, "", ""
+            self._last, self._wait, self._error, self._failed, self._lost = time.time(), 0.0, "", "", ""
         except Exception as e:  # this stays until it works again, whatever else is done in the meantime
+            self._lost = e.why if isinstance(e, Trouble) and e.why in ("ended", "unknown") else self._lost
             self._failed = "" if isinstance(e, Trouble) and e.why in ("slow down", "busy") else self._says(e)  # then it just tries again later, and there's nothing that anybody could do
             raise
         finally:
-            kept, clashes = self.sync.items.kept, self.sync.items.clashes
-            for c in clashes:
-                self._notice(c)
-            if kept.touched:
-                self._came.emit(sorted(kept.touched), list(kept.notes_gone))
-            kept.touched, kept.notes_gone, self.sync.items.clashes = set(), [], []
+            self._show_news()
+
+    def _show_news(self) -> None:
+        kept, clashes = self.sync.items.kept, self.sync.items.clashes
+        for c in clashes:
+            self._notice(c)
+        if kept.touched:
+            self._came.emit(sorted(kept.touched), list(kept.notes_gone))
+        kept.touched, kept.notes_gone, self.sync.items.clashes = set(), [], []
 
     def _look_here(self) -> None:
         """Something changed on this device. This comes a moment later, and sync may have been stopped by then."""
-        if self.sync.on and self.sync.items.waiting() and not self._halted and not self._wait:
+        if self.sync.on and not self._wait and self.sync.items.waiting():
             self._round()
 
     def _look_there(self) -> None:
-        self._meeting.look()
+        try:
+            self._meeting.look()
+        except Trouble as e:
+            if e.why not in ("slow down", "busy"):
+                raise
         if self._meeting.stage == "done":
-            self._meeting = None
+            self._meeting, self._lost = None, ""
             self._round()
 
     def _notice(self, text: str) -> None:
-        if text not in self._notices and text not in self.sync.data.get("warnings", []):
+        if text not in self._notices:
             self._notices = [*self._notices, text][-5:]
 
     def _config_from_here(self, values: dict) -> None:
@@ -351,11 +416,14 @@ class Devices(QObject):
 
     def _report(self) -> None:
         s, m = self.sync, self._meeting
-        warnings = list(s.data.get("warnings", []))
-        now = {**NOTHING, "done": self._done, "error": self._error or (self._failed if s.on else ""), "notices": [*warnings, *self._notices], "warnings": warnings, "stage": m.stage if m else self._stage, "words": self._words, "replaces": self._replaces, "name": device_name()}
+        now = {**NOTHING, "done": self._done, "error": self._error or (self._failed if s.on and not self._lost else ""), "notices": self._notices, "stage": m.stage if m else self._stage, "words": self._words, "replaces": self._replaces,
+               "name": device_name(), "lost": "old" if s.old else self._lost, "invite": self._invite}
+        if s.data:
+            now |= {"server": s.data["server"], "name": s.data["name"], "history": bool(s.data["on"].get("history")), "recordings": bool(s.data["on"].get("recordings"))}
         if s.on:
-            now |= {"on": True, "unwritten": s.unwritten, "server": s.data["server"], "name": s.data["name"], "history": s.data["on"]["history"], "recordings": s.data["on"]["recordings"], "last": when(self._last),
-                    "devices": [{**d, "seen": when(d["seen"])} for d in s.devices()]}
+            now |= {"on": True, "unwritten": bool(s.data.get("unwritten")), "last": when(self._last), "devices": [{**d, "seen": when(d["seen"])} for d in s.devices()],
+                    "before": time.time() - s.data.get("before", {"at": 0})["at"] < LEFT_FOR_S, "held": s.items.held() if self._last else 0, "differ": s.items.differ()}
+        now["warnings"] = [HOME[k] for k in (now["lost"], "held" if now["held"] else "", "differ" if now["differ"] else "") if k]
         if m:
             now |= {"guest": isinstance(m, ComeIn), "number": f"{m.number[:3]} {m.number[3:]}" if m.stage == "check" else "", "stage": "waiting" if m.stage == "meeting" else m.stage,
                     "agreed": m.agreed}

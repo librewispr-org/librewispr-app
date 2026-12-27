@@ -19,12 +19,12 @@ begun = time.monotonic()
 
 
 def equal() -> bool:
-    return (laptop.words(), laptop.snippets(), laptop.said()) == (phone.words(), phone.snippets(), phone.said()) and laptop.sync.items.marks() == phone.sync.items.marks()
+    return (laptop.words(), laptop.snippets(), laptop.said()) == (phone.words(), phone.snippets(), phone.said()) and laptop.stands() == phone.stands()
 
 
 if what == "setup":
     link = read_link(rest[0])
-    phrase = laptop.sync.set_up(link["server"], link["invite"], "Laptop")
+    phrase = laptop.sync.begin("Laptop", link["server"], link["invite"])
     assert len(phrase.split()) == 12
     let_in(laptop, phone)
     laptop.store.add_word("Qwen", "quen")
@@ -53,6 +53,19 @@ elif what == "healed":
     settle(phone, laptop, phone)
     assert equal() and "AfterTheBackup" in laptop.words() and laptop.snippets() == {} and any("older state" in n for n in laptop.notices + phone.notices)
     print("the devices put back what the backup didn't have")
+elif what == "stolen":  # the laptop starts over, without an invitation, and the phone joins it again
+    laptop.start_over()
+    laptop.store.add_word("AfterTheTheft")
+    laptop.round()
+    try:
+        phone.round()
+        raise SystemExit("the old account goes on")
+    except Exception as e:
+        assert "started over" in str(e), e
+    let_in(laptop, phone)
+    settle(phone, laptop)
+    assert equal() and "AfterTheTheft" in phone.words() and not laptop.notices + phone.notices
+    laptop.sync.delete_before()
 elif what == "same":
     settle(laptop, phone)
     assert equal() and not laptop.notices + phone.notices

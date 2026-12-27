@@ -71,23 +71,22 @@ This version was tested by programs that dictate at random, with slow disks, bus
 - **Taking LibreWispr's permission away on a Mac no longer gets in the way of the keyboard.** If that happened while it ran, every key and click of the computer could wait for an answer from LibreWispr that macOS no longer took. Now it lets go of the keyboard, and goes on by itself when you allow it again.
 - **Microphones.** One that is connected later is found without a restart. If a microphone is silent, wakes up late or stops in the middle, LibreWispr says so and names it. A capture goes on when the sound system hiccups.
 
-## Sync is safer
+## Sync begins once more, and a stolen device is out for good
 
-**If you sync with version 0.9, update LibreWispr on all your devices.** A review of the encryption found 12 mistakes, and all of them are corrected. Nobody could read your things by copying the server's disk or by listening on the network. But somebody who had taken over your server, or who had one of your devices, could do more than [the documentation](https://github.com/librewispr-org/librewispr-app/blob/main/docs/sync-protocol.md) promised:
+**If you sync with version 0.9, start over on one device and join the others to it:** under **Settings > Devices**, choose **Start over here**, and write down the new 12 words. Nothing is lost, because everything is on your devices. If you run the server, [update it](https://github.com/librewispr-org/librewispr-app/blob/main/docs/self-hosting-upkeep.md#updates) first. LibreWispr says so on Home. [Step by step](https://github.com/librewispr-org/librewispr-app/blob/main/docs/sync.md#if-you-used-sync-with-version-09)
 
-- **A server could slip a command of its own** into the line that LibreWispr shows for connecting another computer, and could get at what a new device sent.
-- **A stolen device could leave a way back** into the account that survived its removal and a new recovery phrase. Every way into the account is now shown under **Settings > Devices** and can be removed.
-- **A server could hide a change** from one of your devices, or bring back a device that you had removed. Your devices notice both now, and warnings stay until you have confirmed them.
-
-After the update, open **Settings > Devices**. If there is something that you don't know, remove it, and make a new recovery phrase. The review was made for the project with the help of AI. Nobody outside the project has examined the encryption yet.
+- **A lost or stolen device is left behind.** One button begins a new account with new keys from the device in your hands, and the others join it again, in half a minute each. From that moment, the stolen one gets nothing new, whatever it or the server does. In version 0.9, a device was taken out of an account that went on, and a thief or a server that helped them could bend that in several ways. [What to do when a device is stolen](https://github.com/librewispr-org/librewispr-app/blob/main/docs/sync.md#a-device-is-lost-or-stolen)
+- **If a lot is deleted at once on another device, yours asks first.**
+- **If something differs when a device joins,** both versions are kept until you choose.
+- **One large recording no longer holds up the rest** when the server is full.
+- The design is much smaller, and [written down](https://github.com/librewispr-org/librewispr-app/blob/main/docs/sync-protocol.md) so that one person can check all of it. Nobody outside the project has examined it yet.
 
 ## Your own server
 
 - **One command, or one file.** The server that keeps your devices the same starts with a single `docker run`, or as one file that runs on every GNU/Linux system and needs nothing else. It prints a link to paste into LibreWispr. [How to start it](https://github.com/librewispr-org/librewispr-app/blob/main/docs/self-hosting.md)
 - **HTTPS without anything in front.** With a domain name, it gets its certificate itself and renews it.
 - **It can start with the computer:** `sudo ./librewispr-server install`.
-- **People on the same server are kept apart more strictly.** Somebody who had once been let into your account could have locked your devices out by listing their public keys in an account of their own. They couldn't have read anything.
-- **If you run the server of version 0.9,** make a backup of it, stop it, start the new one, and [restore the backup](https://github.com/librewispr-org/librewispr-app/blob/main/docs/self-hosting-upkeep.md#backups). With the same name in front, your devices notice nothing. In the old folder:
+- **If you run the server of version 0.9,** make a backup of it, stop it, start the new one, and [restore the backup](https://github.com/librewispr-org/librewispr-app/blob/main/docs/self-hosting-upkeep.md#backups). It keeps what was there as a file of its own, and lets your devices begin new accounts without an invitation. In the old folder:
 
   ```sh
   docker compose exec -T sync sotto-server backup - > ~/librewispr.db

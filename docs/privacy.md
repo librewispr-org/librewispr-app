@@ -114,8 +114,10 @@ Sync is off until you set it up, with a server that you or someone you know runs
 - **Your devices lock everything before it's sent**, each word, snippet and dictation by itself. Only your devices have the key. It's made on your first device and never goes to the server.
 - **What is sent:** your dictionary and what LibreWispr learned, snippets, styles and your wishes for them, and the names of your devices. History, and the text and notes of recordings, only if you switch them on. Sound, pictures of slides, API keys and other settings are
   never sent.
-- **What the server can see:** that an account exists, how many devices it has, when each one syncs and from which network address, how many things are stored, when they change, and their size, rounded up. The server program doesn't write down addresses or times, but whoever runs it could.
-- **On each device** the keys are in `sync.json`, next to the database, readable only by your user account and not encrypted, like the database itself. The recovery phrase is shown once and not stored.
+- **What the server can see:** that an account exists, how many devices it has, when each one syncs and from which network address, how many things are stored, when they change, and their size, rounded up. The server program doesn't write down addresses or times, but whoever runs it could. Only when somebody leaves an account behind, it notes when, to delete it after 30 days.
+- **Every device that belongs to the account can read, change and delete everything,** also one that was stolen, if somebody can unlock it, until you [start over](sync.md#a-device-is-lost-or-stolen).
+- **On each device** the keys are in `sync.json`, next to the database, readable only by your user account and not encrypted, like the database itself. The 12 words are shown once and not stored.
+- **When your devices disagree** as one of them joins, its own version is kept on that device until you choose, and nowhere else.
 - **Deleting** something deletes it on all your devices and on the server. A backup of the server keeps the sealed copy until the backup is thrown away.
 
 This is new and hasn't been independently audited. [How it works, and what it doesn't protect](sync-protocol.md)

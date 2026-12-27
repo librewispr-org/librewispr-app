@@ -350,10 +350,10 @@ def test_what_others_said_or_wrote_cannot_make_the_window_ask_the_network(window
     s.add_night([Habit(f"Habit {img}", f"Done {img}", ("other",), 3)], [], [], 5, 9, 1, 0)
     w.hub.configure({"overnight": True})
     w.rewrites.save("", f"Name {img}", f"Order {img}")
-    s.db.execute("INSERT INTO devices VALUES('d', ?)", (f"Laptop {img}",))
+    s.db.execute("INSERT INTO devices(id, name) VALUES('d', ?)", (f"Laptop {img}",))
     s.db.execute("UPDATE notes SET device='d'")
     w.devices._state = {**w.devices._state, "on": True, "error": f"Trouble {img}", "notices": [f"Notice {img}"], "warnings": [f"Warning {img}"], "server": img, "code": img,
-                        "devices": [{"id": "d", "name": f"Laptop {img}", "here": False, "seen": ""}]}
+                        "devices": [{"id": "d", "name": f"Laptop {img}", "here": False, "seen": ""}], "differ": [{"n": 1, "mine": f"Mine {img}", "theirs": f"Theirs {img}", "private": False}], "held": 3}
     w.devices.changed.emit()
     w.hub._lists = {**w.hub._lists, "stt_error": f"Models {img}"}
     w.hub.modelsChanged.emit()
@@ -1015,17 +1015,17 @@ def test_nothing_hides_a_signal(window):
                 assert isinstance(getattr(thing, name), SignalInstance), f"{type(thing).__name__}.{name}"
 
 
-def test_home_shows_who_was_let_in_until_it_is_confirmed(window):
-    """A warning about who can open the user's things. In the settings alone, nobody would see it for months."""
+def test_home_says_when_sync_needs_somebody(window):
+    """An account that has ended, for example. In the settings alone, nobody would see it for months."""
     w = window()
-    w.devices._state = {**w.devices._state, "on": True, "warnings": ["Another device was let in"], "notices": ["Another device was let in", "Something small"]}
+    w.devices._state = {**w.devices._state, "on": True, "warnings": ["One of your devices has started over"], "notices": ["Something small"]}
     w.devices.changed.emit()
     w.page(0)
-    assert w.find("Another device was let in") and not w.find("Something small") and not w.complaints
+    assert w.find("One of your devices has started over") and not w.find("Something small") and not w.complaints
     w.devices._state = {**w.devices._state, "warnings": []}
     w.devices.changed.emit()
     w.wait()
-    assert not w.find("Another device was let in")
+    assert not w.find("One of your devices has started over")
 
 
 def test_a_button_of_the_mouse_is_chosen_in_settings(window, monkeypatch):

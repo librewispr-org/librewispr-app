@@ -87,12 +87,12 @@ Page {
         visible: devices.state.warnings.length > 0; Layout.bottomMargin: 24
         ColumnLayout {
             spacing: 8
-            Strong { text: "Something changed in who can open your synced things" }
+            Strong { text: "Sync needs you" }
             Repeater { model: devices.state.warnings; Detail { required property string modelData; textFormat: Text.PlainText; text: modelData } }
         }
         RowLayout {
             Layout.topMargin: 4; spacing: 10
-            Btn { text: "OK"; primary: true; onClicked: devices.noticed() }
+            Btn { text: "Open Settings"; primary: true; onClicked: hub.openPage("settings") }
         }
     }
     Card {

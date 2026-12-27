@@ -14,11 +14,15 @@ USAGE = """usage: librewispr sync [command]
   setup LINK                         start, with the invitation from your server. Or: setup ADDRESS INVITATION
   connect [--type]                   let another device in. Shows a QR code and a link, or with --type a short code
   join                               join your other devices. It asks for the link that "connect" shows there. Or: join ADDRESS CODE
-  recover ADDRESS                    get back in with the recovery phrase. It asks for the words
+  recover ADDRESS                    get back in with the 12 words. It asks for them
   history on|off, recordings on|off  sync these too. Each device has its own switch
   now                                sync right away
-  remove NAME                        take a device away. It can't read anything that comes later
-  phrase                             make a new recovery phrase. The old one stops working
+  startover [INVITATION]             a device was lost or stolen: leave everybody behind, with new keys, and join your other devices again.
+                                     It needs an invitation only if the server asks for one
+  joined                             all of them have joined again, so delete the old account on the server
+  differences [use N | leave]        what was different on this device when it joined: show it, use number N, or leave the rest as it is
+  deleted yes|no                     another device has deleted a lot at once: delete it here too, or keep it and send it back
+  words                              make new 12 words. The old ones stop working
   address ADDRESS                    the server has moved
   stop [--delete]                    stop on this device. With --delete, everything on the server goes too
 
@@ -62,11 +66,11 @@ def _yes(question: str) -> bool:
 def _show_words(state: dict) -> bool:
     """Returns whether they are on paper now."""
     words = state["words"].split()
-    print("\nYour recovery phrase. Write these 12 words down, on paper:\n")
+    print("\nWrite these 12 words down, on paper:\n")
     for row in range(0, 12, 4):
         print("   " + "".join(f"{n + 1:3}. {words[n]:<10}" for n in range(row, row + 4)))
-    print("\nIt's the only way back if you lose all your devices, and it gives access to everything, so keep it somewhere safe.\nIt won't be shown again. Nobody can reset it for you.\n" + "Until you say that you have it, the old one works.\n" * (state["replaces"] and not state["unwritten"]))
-    while not (sure := _yes("Have you written it down?")) and sys.stdin.isatty():
+    print("\nThey're the only way back if you lose all your devices, and they give access to everything, so keep them somewhere safe.\nThey won't be shown again. Nobody can reset them for you.\n" + "Until you say that you have them, the old ones work.\n" * (state["replaces"] and not state["unwritten"]))
+    while not (sure := _yes("Have you written them down?")) and sys.stdin.isatty():
         pass
     _do("written" if sure else "keep")
     return sure
@@ -98,16 +102,31 @@ def _meet(state: dict) -> None:
         raise
 
 
+LOST = {"ended": "One of your devices has started over, so this account has ended. Join that device again: `librewispr sync join`. If none of yours did that, start over here: `librewispr sync startover`",
+        "unknown": "The server doesn't know this computer any more. Join another of your devices, or start over here: `librewispr sync startover`",
+        "old": "Since version 0.10, sync works in a new way, and this account from before can't be used any more. Start over on one of your computers with `librewispr sync startover`, and join the others to it with `librewispr sync join`"}
+
+
 def _status(s: dict) -> None:
+    if s["lost"]:
+        print(f"{LOST[s['lost']]}. What's on this computer stays")
+        return
     if not s["on"]:
         print("Sync is off on this device. `librewispr sync help` shows how to start")
         return
     print(f"Syncing with {s['server']}" + (f", last time {s['last']}" if s["last"] else ""))
     print(f"History: {'on' if s['history'] else 'off'}. Recordings: {'on' if s['recordings'] else 'off'}. Words, snippets and styles always sync\n")
     for d in s["devices"]:
-        print(f"  {d['name']}" + (". It can open your account, and LibreWispr didn't make it. If you don't know what it is, remove it" if d.get("way") else " (this one)" if d["here"] else f", last synced {d['seen']}" if d["seen"] else ", hasn't synced yet") + (". Update LibreWispr on it: versions before 0.10 check less, and that weakens the protection of all your devices" if d.get("old") else ""))
+        print(f"  {d['name']}" + (" (this one)" if d["here"] else f", last synced {d['seen']}"))
+    print("\nIf somebody else may have one of these, leave it behind: `librewispr sync startover`")
     if s["unwritten"]:
-        print("\nYou haven't written down your 12 words yet. Without them, nobody can get your things back if you lose your devices. `librewispr sync phrase` shows you new ones")
+        print("\nYou haven't written down your 12 words yet. Without them, nobody can get your things back if you lose your devices. `librewispr sync words` shows you new ones")
+    if s["before"]:
+        print("\nYour other devices have to join again: `librewispr sync connect`. When all are in, `librewispr sync joined` deletes the old account. The server does it by itself after 30 days")
+    if s["held"]:
+        print(f"\nAnother of your devices has deleted {s['held']} things at once. They're still here. `librewispr sync deleted yes` deletes them here too, and `librewispr sync deleted no` keeps them")
+    if s["differ"]:
+        print(f"\n{len(s['differ'])} thing{'s' * (len(s['differ']) != 1)} differed when this device joined: `librewispr sync differences`")
     for n in s["notices"]:
         print(f"\nNote: {n}")
     if s["notices"] and sys.stdout.isatty():
@@ -146,30 +165,43 @@ def command(args: list[str]) -> int:
             print("This device is in. Everything arrives in a moment. History and recordings have their own switch: `librewispr sync history on`")
         elif cmd == "recover" and len(rest) == 1:
             _do("recover", address=rest[0], words=input("The 12 words: "), name=name)
-            print("You're back in. If a device was lost or stolen, remove it now: `librewispr sync remove NAME`")
+            print("You're back in. If somebody else may have one of your devices, start over now: `librewispr sync startover`")
         elif cmd in ("history", "recordings") and rest in (["on"], ["off"]):
             _do(cmd, on=rest == ["on"])
             print(f"{cmd.capitalize()} {'now sync' if cmd == 'recordings' else 'now syncs'} on this device. Deleting something here deletes it everywhere" if rest == ["on"] else
                   "Off. What's already on the server and your other devices stays there")
         elif cmd == "now" and not rest:
             _status(_do("now"))
-        elif cmd == "remove" and rest:
-            wanted = " ".join(rest)
-            found = [d for d in _do()["devices"] if d["name"].lower() == wanted.lower() or d["id"] == wanted]
-            if len(found) != 1:
-                raise Failed(f"There's no device called {wanted}" if not found else f"There are {len(found)} devices with that name. Use one of these instead: " + ", ".join(d["id"] for d in found))
-            if found[0]["here"]:
-                raise Failed("That's this device. Use `librewispr sync stop`")
-            _do("remove", device=found[0]["id"])
-            print(f"{found[0]['name']} is out, and there's a new key. What was already on it stays on it")
-        elif cmd == "phrase" and not rest:
+        elif cmd == "remove" or cmd == "startover" and len(rest) < 2:
+            if cmd == "remove":  # as it was called until version 0.9
+                rest = []
+                print("A device is removed by leaving it behind.")
+            print("This computer begins a new account with new keys, and everything that is on it goes there.\nAll your other devices are out. You join yours again, one after the other, and nothing on them is lost.\n"
+                  "A device that you don't join again gets nothing new, whoever has it. What is on it already stays on it.\n")
+            if not _yes("Start over?"):
+                raise Failed("Nothing was changed")
+            _show_words(_do("startover", code=rest[0] if rest else ""))
+            print("Done. The old words only open the old account. Now join your other devices again: `librewispr sync connect` here, and `librewispr sync join` there")
+        elif cmd == "joined" and not rest:
+            _do("joined")
+            print("The old account is gone from the server")
+        elif cmd == "differences" and (not rest or rest == ["leave"] or len(rest) == 2 and rest[0] == "use" and rest[1].isdecimal()):
+            if rest:
+                _do("choose", n=int(rest[1]) if len(rest) == 2 else 0, mine=len(rest) == 2)
+            for d in (left := _do()["differ"]):
+                print(f"{d['n']}. {d['mine']}\n   Your other devices: {d['theirs']}\n" if d["theirs"] else f"{d['n']}. {d['mine']}\n")
+            print("Theirs counts. `librewispr sync differences use N` takes the one from here, and `librewispr sync differences leave` gives up what is only here" if left else "Nothing differs any more")
+        elif cmd == "deleted" and rest in (["yes"], ["no"]):
+            _do("deleted", on=rest == ["yes"])
+            print("They're gone here too" if rest == ["yes"] else "They stay, and go back to your other devices")
+        elif cmd in ("words", "phrase") and not rest:
             try:
                 if not _show_words(_do("phrase")):
                     raise Failed("Nothing was changed")
             except KeyboardInterrupt:
                 _do("keep")
                 raise
-            print("The old phrase doesn't work any more")
+            print("The old words don't work any more")
         elif cmd == "address" and len(rest) == 1:
             print(f"Syncing with {_do('address', address=rest[0])['server']}")
         elif cmd == "stop" and rest in ([], ["--delete"]):

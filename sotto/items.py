@@ -32,6 +32,7 @@ SCHEMA = (
       used INTEGER NOT NULL DEFAULT 0, dirty INTEGER NOT NULL DEFAULT 1, there INTEGER NOT NULL DEFAULT 0, bseen TEXT NOT NULL DEFAULT '{}', base TEXT NOT NULL DEFAULT '{}', held TEXT)""",
     "CREATE UNIQUE INDEX IF NOT EXISTS sync_items_local ON sync_items(kind, local) WHERE local IS NOT NULL",
     "CREATE INDEX IF NOT EXISTS sync_items_out ON sync_items(id) WHERE dirty OR seen<>bseen",
+    "CREATE INDEX IF NOT EXISTS sync_items_held ON sync_items(kind) WHERE held IS NOT NULL",
     # What this device had when it joined, where the account says something else. The user chooses.
     "CREATE TABLE IF NOT EXISTS sync_differ(n INTEGER PRIMARY KEY, id BLOB NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS sync_meta(key TEXT PRIMARY KEY, value)")
@@ -176,8 +177,7 @@ class Items:
         """This device has another account now. Everything keeps its id, and nothing that is known of the old account counts any more, except for one thing: what this device had in common with it. That tells
         later what has been changed here since."""
         self.db.execute("DELETE FROM devices WHERE name<>'' AND id NOT IN (SELECT device FROM history UNION SELECT device FROM notes UNION SELECT device FROM speakers)")
-        self.db.executemany("INSERT OR REPLACE INTO devices(id, name) VALUES(?, '')", [(d,) for d in was])  # without a name: that was this device
-        self.db.execute("UPDATE devices SET at=0")
+        self._own(was)
         self.db.execute("DELETE FROM sync_items WHERE kind='device'")
         self.db.execute("UPDATE sync_items SET seen='{}', now='{}', used=0, there=0, bseen='{}', held=NULL, dirty=state<>'hidden'")
         self.db.execute("DELETE FROM sync_meta")
@@ -214,18 +214,22 @@ class Items:
         for t in ("sync_items", "sync_meta", "sync_differ"):
             self.db.execute(f"DROP TABLE IF EXISTS {t}")
 
-    def stop(self) -> None:
+    def stop(self, was: list[str]) -> None:
         """Back to how it was before sync. Everything that came from other devices stays."""
         with self:
             self._clear()
-            self.db.execute("UPDATE devices SET at=0")
-            if self.kept.me:  # if this computer syncs again later, as a new device, this is still its own
-                self.db.execute("INSERT OR REPLACE INTO devices(id, name) VALUES(?, '')", (self.kept.me,))
+            self._own(was)
+
+    def _own(self, was: list[str]) -> None:
+        """These were names of this device. What was said under them is its own, also if it syncs again later."""
+        self.db.execute("UPDATE devices SET at=0")
+        self.db.executemany("INSERT OR REPLACE INTO devices(id, name) VALUES(?, '')", [(d,) for d in was])
 
     def _look_again(self) -> None:
         """At everything that the server has. Until something was seen there again, its number has a minus. That way it doesn't matter if LibreWispr is closed in the middle of it."""
         self.db.execute("UPDATE sync_items SET there=-there WHERE there>0")
         self.set("cursor", 0)
+        self.set("looking", 1)
 
     def server_runs(self, run: str) -> None:
         """It has started again since the last time, perhaps with a backup from before."""
@@ -240,23 +244,26 @@ class Items:
         row, nested = self.known(id_), self.db.in_transaction  # not for a style, see Sync._pull
         if row:
             self._put(id_, there=number)
-        if c and not row and (c.kind not in self.kinds or c.kind == "style" and c.data and c.data["category"] not in self.kept.styles.names()):
-            return ""  # something that this version doesn't know, or that is off here
-        try:
-            if nested:
-                self.db.execute("SAVEPOINT one")
-            if not c or row and row["kind"] != c.kind:
-                raise ValueError
-            return self._take(id_, number, row, c)
-        except (ValueError, TypeError, KeyError, OverflowError, sqlite3.IntegrityError, sqlite3.ProgrammingError):  # another thing here has that name already, for example
-            if nested:
-                self.db.execute("ROLLBACK TO one")
+        if not c:
             if row:
                 self._put(id_, bseen={}, **({} if row["seen"] == "{}" else {"base": {}}))
             return "damaged"
-        finally:
-            if nested:
+        for row in (row, None) if row and row["kind"] == c.kind else (None,):
+            if not row and self.known(id_):  # it can't be the same thing as ours, so that gets an id of its own. If each side insisted on what it has, they'd send them to and fro for ever
+                self.db.execute("UPDATE sync_items SET id=randomblob(16), seen='{}', now='{}', used=0, dirty=1, there=0, bseen='{}', base='{}', held=NULL WHERE id=? AND state='here'", (id_,))
+                self.db.execute("DELETE FROM sync_items WHERE id=?", (id_,))
+            if c.kind not in self.kinds or c.kind == "style" and c.data and c.data["category"] not in self.kept.styles.names():
+                return ""  # something that this version doesn't know, or that is off here
+            if not nested:
+                return self._take(id_, number, row, c)
+            self.db.execute("SAVEPOINT one")
+            try:
+                return self._take(id_, number, row, c)
+            except (ValueError, TypeError, KeyError, OverflowError, sqlite3.IntegrityError, sqlite3.ProgrammingError):  # it would take the name of another thing here, for example
+                self.db.execute("ROLLBACK TO one")
+            finally:
                 self.db.execute("RELEASE one")
+        return "damaged"
 
     def _take(self, id_: bytes, number: int, row: sqlite3.Row | None, c: Item) -> str:
         ours, bseen, base, now = (json.loads(row[f]) for f in ("seen", "bseen", "base", "now")) if row else ({}, {}, {}, {})
@@ -267,7 +274,7 @@ class Items:
             return ""
         if row and row["held"] and not c.data and c.seen == json.loads(row["held"]):
             return ""  # it still waits
-        clash = c.seen == ours and ((c.data is None) != (state == "gone") or theirs not in (now, base))  # the same numbers and something else. A copy of this device's folder is in use, for example
+        clash = c.seen == ours and theirs not in (now, base)  # the same numbers and something else. A copy of this device's folder is in use, for example
         if ours and not lacks(ours, c.seen) and not clash:
             self._put(id_, **known, held=None)
             return "older" if c.seen != ours else ""
@@ -284,15 +291,17 @@ class Items:
         unsent = mine is not None and (misses or bool(changed(now, mine)))
         if c.data is None:
             if mine is None:
-                self._put(id_, **known, state="gone", local=None, seen=c.seen, now={}, held=None, dirty=0)
+                self._put(id_, **known | self._gone(c.seen))
             elif unsent and by_hand(c.kind, base, mine):  # somebody changed it here meanwhile, so it stays, and goes back to the others
                 self._keep(id_, c.seen)
             else:
-                self._put(id_, held=c.seen)  # see `settle`
+                self._put(id_, held=c.seen)  # see `seen_all`
             return ""
         if local is None and (local := self.kept.find(c.kind, c.data)) is not None:
             other, mine, unsent, base = self._one("SELECT * FROM sync_items WHERE kind=? AND local=?", c.kind, local), self.kept.read(c.kind, local), True, {}
-            if other and other["seen"] != "{}":
+            if other and other["held"]:  # the same thing under that id is deleted, and lives on under this one
+                self._put(other["id"], **self._gone(json.loads(other["held"])))
+            elif other and other["seen"] != "{}":
                 # The same thing was added on two devices, and both are out there already. The lower id stays, and the other one is deleted.
                 if other["id"] < id_:
                     self._settle(other["id"], None, c, local, mine, {}, {}, unsent)
@@ -301,6 +310,11 @@ class Items:
                 self._put(other["id"], state="gone", local=None, dirty=1)
         self._settle(id_, known, c, local, mine, base, both, unsent)
         return ""
+
+    @staticmethod
+    def _gone(seen: dict) -> dict:
+        """Deleted here as it is on the server."""
+        return {"state": "gone", "local": None, "seen": seen, "bseen": seen, "now": {}, "base": {}, "held": None, "dirty": 0}
 
     def _settle(self, id_: bytes, known: dict | None, c: Item, local: str | None, mine: dict | None, base: dict, both: dict, unsent: bool) -> None:
         """What is here and what came in become one. unsent: there is something here that whoever made that didn't know. known: what to remember of what the server has, None if that belongs to another id."""
@@ -328,10 +342,12 @@ class Items:
 
     def seen_all(self) -> int:
         """That was everything that the server has. Returns how much of ours it has lost."""
-        with self:
-            self.db.execute("DELETE FROM sync_meta WHERE key='joining'")
-            lost = self._one("SELECT COUNT(*) AS n FROM sync_items WHERE there<0 AND state<>'hidden'")["n"]
-            self.db.execute("UPDATE sync_items SET there=0, bseen='{}', base='{}' WHERE there<0")
+        lost = 0
+        if self.get("looking"):
+            with self:
+                lost = self._one("SELECT COUNT(*) AS n FROM sync_items WHERE there<0 AND state<>'hidden'")["n"]
+                self.db.execute("UPDATE sync_items SET there=0, bseen='{}', base='{}' WHERE there<0")
+                self.db.execute("DELETE FROM sync_meta WHERE key IN ('joining', 'looking')")
         rows = self.db.execute("SELECT id, kind, local FROM sync_items WHERE held IS NOT NULL AND state='here'").fetchall()
         if rows:
             theirs = {(k, x) for k in self.kinds for x in self.kept.of_others(k)}
@@ -355,7 +371,7 @@ class Items:
                     if here and (self._touched(r, here) or r["kind"] == "speakers" and self.kept.recording(r["local"])):
                         self._keep(r["id"], json.loads(r["held"]))  # somebody has changed it since, or its recording is still here
                         continue
-                    self._put(r["id"], state="gone", local=None, seen=json.loads(r["held"]), bseen=json.loads(r["held"]), now={}, base={}, held=None, dirty=0)
+                    self._put(r["id"], **self._gone(json.loads(r["held"])))
                     if r["kind"] == "style":
                         styles.append(r["local"])
                     elif r["local"] is not None:
@@ -385,7 +401,9 @@ class Items:
         for r in self.db.execute("SELECT * FROM sync_differ ORDER BY kind, n").fetchall():
             row = self.known(r["id"])
             now = self.kept.read(r["kind"], row["local"]) if row and row["local"] is not None else None
-            out.append({"n": r["n"], "mine": in_words(r["kind"], json.loads(r["data"])), "theirs": in_words(r["kind"], now) if now else "Deleted"})
+            mine = json.loads(r["data"])
+            private = r["kind"] == "speakers" or bool(mine.get("private") or now and now.get("private"))  # names may be from a private recording
+            out.append({"n": r["n"], "mine": in_words(r["kind"], mine), "theirs": in_words(r["kind"], now) if now else "Deleted", "private": private})
         return out
 
     def choose(self, n: int, mine: bool) -> None:

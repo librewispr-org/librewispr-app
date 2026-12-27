@@ -18,7 +18,7 @@ import pytest
 from sotto import items
 from sotto.habits import Habit
 from sotto.items import GROUPS
-from sotto.sealed import entropy_of, phrase_keys
+from sotto.sealed import Words, entropy_of, kdf, phrase_of, public
 from syncing import Device, RealServer, let_in, settle
 from test_sync_server import Client
 
@@ -85,7 +85,7 @@ def forms(what: str | bytes) -> dict[str, bytes]:
 
 
 def opened(raw: bytes, times: int = 3) -> bytes:
-    """Also with every piece of base64 in it taken apart, and what is in those, because the protocol puts JSON into base64 into JSON."""
+    """Also with every piece of base64 in it taken apart, and what is in those."""
     out = [raw]
     for _ in range(times):
         raw = b"\n".join(base64.urlsafe_b64decode(m + b"=" * (-len(m) % 4)) for m in re.findall(rb"[A-Za-z0-9_-]{16,}", raw.replace(b"+", b"-").replace(b"/", b"_")) if len(m) % 4 != 1)
@@ -153,7 +153,7 @@ def test_nothing_readable_leaves_the_devices(tmp_path, monkeypatch, scheme):
         url = f"http://127.0.0.1:{wire.port}"
     names = {n: word(n) for n in ("Laptop", "Phone", "Tablet")}
     laptop, phone, tablet = (Device(tmp_path, n) for n in names.values())
-    phrases = [laptop.sync.set_up(url, server.invite(), names["Laptop"])]
+    phrases = [laptop.sync.begin(names["Laptop"], url, server.invite())]
     for d in (phone, tablet):
         let_in(laptop, d, by_link=d is phone)
     for d in (laptop, phone, tablet):
@@ -163,41 +163,43 @@ def test_nothing_readable_leaves_the_devices(tmp_path, monkeypatch, scheme):
     settle(laptop, phone, tablet)
 
     # It has all arrived, and nothing was forgotten here: when a new kind of item is made, this test has to know it.
-    kinds = {r[0] for r in phone.sync.items.db.execute("SELECT DISTINCT kind FROM sync_items WHERE version>0")}
+    kinds = {r[0] for r in phone.sync.items.db.execute("SELECT DISTINCT kind FROM sync_items WHERE there>0")}
     assert kinds == {k for g in GROUPS.values() for k in g}
     here = {"phone": b"".join(f.read_bytes() for f in phone.folder.rglob("*") if f.is_file())}
     arrived = {what for what, _, _ in found(here, mine)}
     assert arrived == mine.keys(), f"not on the phone: {mine.keys() - arrived}"
 
-    # A device is removed, there are new keys and a new phrase, and something is changed after that.
-    laptop.sync.remove(tablet.sync.id)
-    phrases.append(laptop.new_phrase())
+    # A device is stolen. The laptop starts over, the phone joins it again and has something else in one place, there are new words, and something is changed after that.
+    keys = [d.sync.key for d in (laptop,)] + [d.sync.seed for d in (laptop, phone, tablet)]
+    phrases.append(laptop.start_over())
+    phone.store.add_snippet(mine["Trigger"], mine.setdefault("Differs", word("Differs")))
+    let_in(laptop, phone)
+    phone.round()
+    phone.sync.items.choose(phone.sync.items.differ()[0]["n"], True)
+    phrases.append(phrase_of(os.urandom(16)))
+    laptop.sync.new_words(phrases[-1])
     mine["Later"] = word("Later")
     phone.store.add_snippet("later", mine["Later"])
-    phone.store.delete_snippet(next(s["id"] for s in phone.store.snippets() if s["trigger"] == mine["Trigger"]))
     settle(phone, laptop)
-    assert laptop.snippets() == {"later": mine["Later"]} and len(laptop.sync.keys) == 2 + (len(laptop.sync.keys) > 2)
+    assert laptop.snippets() == {"later": mine["Later"], mine["Trigger"]: mine["Differs"]}
 
-    secret: dict[str, str | bytes] = {**mine, **names}
-    for d in (laptop, phone, tablet):
-        secret |= {f"private key {n} of {d.name}": k for n, k in enumerate((d.sync.me.sign_seed, d.sync.me.box_secret))} | {f"content key {e} on {d.name}": k for e, k in d.sync.keys.items()}
+    secret: dict[str, str | bytes] = {**mine, **names} | {f"key {n}": k for n, k in enumerate([*keys, laptop.sync.key, laptop.sync.seed, phone.sync.seed])} | {"key for items": kdf(laptop.sync.key, 1, b"sottosyn")}
     for n, p in enumerate(phrases):
-        keys = phrase_keys(entropy_of(p))
-        secret |= {f"phrase {n}": p, f"phrase {n} in bytes": entropy_of(p), f"its key {n}": keys.sign_seed, f"its other key {n}": keys.box_secret}
-        secret |= {f"words {i} of phrase {n}": " ".join(p.split()[i:i + 3]) for i in range(10)}
+        secret |= {f"words {n}": p, f"words {n} in bytes": entropy_of(p), f"their key {n}": Words(p).seed, f"their other key {n}": Words(p)._key}
+        secret |= {f"words {i} of {n}": " ".join(p.split()[i:i + 3]) for i in range(10)}
     where = places(server, wire, tmp_path)
-    assert len(where["traffic"]) > 100_000 and b"/v1/items" in where["traffic"] and b"POST" in where["log"], "it was all looked at"
+    assert len(where["traffic"]) > 50_000 and b"/v3/items" in where["traffic"] and public(laptop.sync.seed) in where["traffic"] and b"POST" in where["log"], "it was all looked at"
     assert not (there := found(where, secret)), there
     readable = where["traffic"] + where["log"]
     assert not any(w in readable for w in (*(f'"kind":"{k}"'.encode() for k in kinds), b'"data"', b"snippet", b"dictation", b"speaker", b"meeting", b"casual")), "nor what kind of thing it is"
     if scheme == "https":  # on the line itself, not even what is asked for
         line = outside.all()
-        assert len(line) > 100_000 and not found({"line": opened(line)}, secret) and not any(w in line for w in (b"/v1/", b"Bearer", b"HTTP/1.1", b"envelope", b'"device"'))
+        assert len(line) > 50_000 and not found({"line": opened(line)}, secret) and not any(w in line for w in (b"/v3/", b"Bearer", b"HTTP/1.1", public(laptop.sync.seed), laptop.sync.account))
 
     # Would it have been found? Another account, with the same server and the same line, that doesn't seal.
     careless = Client(type("Through", (), {"url": f"http://127.0.0.1:{(plain := Wire(server.port)).port}", "invite": server.invite})()).join()
     planted = {n: s for n, s in secret.items() if not n.startswith("words")}
-    careless.put(*((secrets.token_bytes(16), 1, 0, 1, s if isinstance(s, bytes) else s.encode()) for s in planted.values()))
+    careless.put(*((secrets.token_bytes(16), 0, b"\3" + (s if isinstance(s, bytes) else s.encode()).ljust(552, b"\0")) for s in planted.values()))
     then = places(server, plain, tmp_path)
     for place in ("sync.db-wal", "backup", "traffic"):
         assert {what for what, _, _ in found({place: then[place]}, planted)} == planted.keys(), f"the search is blind in {place}"

@@ -88,6 +88,12 @@ shot("off")
 section().setProperty("form", "join")
 shot("join")
 section().setProperty("form", "")
+for lost in ("ended", "unknown", "old"):  # as it looks to somebody who finds this
+    a.devices._state = {**a.devices._state, "lost": lost, "on": lost != "old", "server": server.url}
+    a.devices.changed.emit()
+    shot(f"lost {lost}")
+a.devices._state = {**a.devices._state, "lost": "", "on": False, "server": ""}
+a.devices.changed.emit()
 assert "Sync is off" in said(cli())
 assert "isn't set up" in said(cli("now"), 1)
 
@@ -105,8 +111,8 @@ until(lambda: s.state["on"] and s.state["stage"] == "" and s.state["last"])
 assert s.state["words"] == "" and s.state["unwritten"]
 shot("unwritten")
 assert "haven't written down" in said(cli())
-assert "Nothing was changed" in said(cli("phrase"), 1) and s.state["unwritten"]
-assert "12." in said(cli("phrase", say="y\n")) and not s.state["unwritten"] and "haven't written down" not in said(cli())
+assert "Nothing was changed" in said(cli("words"), 1) and s.state["unwritten"]
+assert "12." in said(cli("words", say="y\n")) and not s.state["unwritten"] and "haven't written down" not in said(cli())
 
 s.connectDevice(True)
 until(lambda: s.state["qr"])
@@ -181,7 +187,7 @@ got = said(p)
 assert "on another device, Phone, that has closed" in got and "Now the same for the reader" in got
 said(cli())
 assert "In" not in said(cli("recordings", "on"))[:3]
-assert "no device called" in said(cli("remove", "Tablet"), 1)
+assert "leaving it behind" in said(cli("remove", "Phone", say="n\n"), 1) and len(s.state["devices"]) == 2
 
 # a third one joins from the command line of this app: it lets it in, and says no first
 stages = []  # the answer is there already, so "check" can be over before anybody looks
@@ -211,33 +217,50 @@ server.start()
 s.syncNow()
 until(lambda: not s.state["busy"] and not s.state["error"])
 
-assert "is out" in said(cli("remove", "phone"))
+# the phone was stolen
+section().setProperty("form", "over")
+shot("start over")
+section().setProperty("form", "")
+s.startOver("")
+until(lambda: s.state["stage"] == "phrase" and not s.state["busy"])
+shot("start over, the words")
+s.wordsWritten()
+until(lambda: s.state["stage"] == "" and not s.state["busy"])
+shot("start over, done")
+assert len(s.state["devices"]) == 1 and s.state["before"] and "have to join again" in said(cli())
 try:
     phone.round()
     raise SystemExit("the phone is still in")
 except Exception as e:
-    assert "removed" in str(e), e
-before = s.sync.page.ways.keys()
+    assert "started over" in str(e), e
+assert "old account is gone" in said(cli("joined")) and not s.state["before"]
+
+# something differed when this one joined, and another one has deleted a lot
+s._state = {**s._state, "held": 240, "differ": [{"n": 1, "mine": "Snippet “iban”: DE00 1234 5678 of the laptop", "theirs": "Snippet “iban”: DE00 1234 5678 of the tablet", "private": False},
+                                               {"n": 2, "mine": "Dictation: " + "And then we went to the station, because the train was late. " * 3, "theirs": "Dictation: And then we went home", "private": False}, {"n": 3, "mine": "Style for email: formal, No emoji", "theirs": "Deleted", "private": False}]}
+s.changed.emit()
+shot("differs")
+s._state = {**s._state, "held": 0, "differ": []}
+s.changed.emit()
+
 s.newPhrase()
 until(lambda: s.state["stage"] == "phrase" and not s.state["busy"])
-shot("new phrase")
+shot("new words")
 s.dropWords()
 until(lambda: s.state["stage"] == "" and not s.state["busy"])
-assert s.sync.page.ways.keys() == before, "the old one works until the new one is on paper"
+old = s.sync.server.call("GET", "/v3/words")
 s.newPhrase()
 until(lambda: s.state["stage"] == "phrase" and not s.state["busy"])
 s.wordsWritten()
 until(lambda: s.state["stage"] == "" and not s.state["busy"])
-assert not s.state["error"] and len(s.sync.page.ways) == 1 and s.sync.page.ways.keys() != before
-before = s.sync.page.ways.keys()
-assert "12." in said(cli("phrase", say="y\n")) and s.sync.page.ways.keys() != before
+assert not s.state["error"] and s.sync.server.call("GET", "/v3/words") != old
 assert "Stopped" in said(cli("stop"))
 assert not s.state["on"] and not (app.DATA_DIR / "sync.json").exists() and {"Qwen", "Priyanka", "Offline"} <= {w["word"] for w in laptop.words()}
 shot("stopped")
 
 # joining from this app's side
 tablet = Device(tmp, "Tablet2")
-tablet.sync.set_up(server.url, server.invite(), "Tablet")
+tablet.sync.begin("Tablet", server.url, server.invite())
 tablet.store.add_word("FromTablet")
 tablet.round()
 host = LetIn(tablet.sync)
@@ -251,7 +274,7 @@ until(lambda: (host.look() if host.stage != "done" else None, s.state["on"])[1])
 until(lambda: "FromTablet" in {w["word"] for w in laptop.words()})
 s.stop(True)
 until(lambda: not s.state["busy"])
-assert server.run("accounts").stdout.strip().endswith(b"1 account"), "the first account is still there, the second is gone"
+assert server.run("accounts").stdout.count(b"ended") == 2, "the one that was left behind, and this one"
 a.qt.quit()
 a.devices.shutdown()
 server.stop()
