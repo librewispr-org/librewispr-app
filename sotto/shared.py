@@ -24,7 +24,7 @@ _MOVED = 0.4      # this much of a pane in motion: a face or a film
 _OFTEN = 0.45     # in motion: at least three of the last looks. A new slide, or a player's buttons that come and go, change everything once or twice
 _FLAT = 0.35      # of a drawn picture: so much of it has one of three colours. Of a camera's, about a tenth
 _WRITING = 0.006  # of a drawn picture: so many of its points are at the edge of a letter or a line. A camera's edges are soft, and a page that asks to wait has hardly any
-_ALIVE = 0.1      # of a camera's picture: so much of it changes from one look to the next, also when somebody sits still
+_ALIVE = 0.06     # of a camera's picture: so much of it changes from one look to the next, also when somebody sits still
 _STILL = 0.03     # what changes less than this isn't seen by a camera. It may be a slide with a photo behind the words, or a speaker in its corner
 Box = tuple[int, int, int, int]  # left, top, right, bottom
 
