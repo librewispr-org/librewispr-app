@@ -101,9 +101,14 @@ def _alphabet(language: str):
 @functools.lru_cache(maxsize=4)
 def _with_option(_name: str, language: str) -> dict[int, str]:
     """{key: sign} of what somebody has to type with Option on this layout, which is the one in use, because no other key has it: the letters of their language, such as the Polish n with its
-    accent, and [ or @ in many countries. Not what hardly anybody types, such as the triangle on J. Only for the main thread."""
-    there, letters = {sign for sign, _ in _signs(0, 2)}, _alphabet(language)
-    return {code: sign for sign, code in reversed(_signs(8, 10, accents=False)) if sign not in there and (" " < sign < "\x7f" or letters and letters.longCharacterIsMember_(ord(sign)))}
+    accent, [ or @ in many countries, and the German ~, for which N waits for a space. Not what hardly anybody types, such as the triangle on J. Only for the main thread."""
+    def on(*states: int, **how) -> list[tuple[str, int]]:
+        return [({"˜": "~", "ˆ": "^"}.get(sign, sign), code) for sign, code in _signs(*states, **how)]  # macOS has these for an accent without its letter, and types the plain ones
+
+    there, letters, at_once = {sign for sign, _ in on(0, 2)}, _alphabet(language), on(8, 10, accents=False)
+    found = [(sign, code) for sign, code in at_once if sign not in there and (" " < sign < "\x7f" or sign == "€" and not language.startswith("en") or letters and letters.longCharacterIsMember_(ord(sign)))]
+    found += [(sign, code) for sign, code in on(8, 10) if " " < sign < "\x7f" and sign not in there | {s for s, _ in at_once}]
+    return {code: sign for sign, code in reversed(found)}
 
 
 def key_for(letter: str) -> int:

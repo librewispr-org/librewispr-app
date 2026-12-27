@@ -221,11 +221,14 @@ class Layout:
 
 
 LAYOUTS = {  # what stands on none of the other keys is left out of the first list
-    "US": Layout("en", "!`~!@#$%^&*()_+-=[]{}\\|;:'\",.<>?", "h=˙ j=∆ r=® l=¬ 5=∞ a=å", "n=˜ e=´"),
+    "US": Layout("en", "!`~!@#$%^&*()_+-=[]{}\\|;:'\",.<>?", "h=˙ j=∆ r=® l=¬ 5=∞ a=å", "n=˜ e=´ i=ˆ u=¨"),
     "Polish": Layout("pl", "!`~!@#$%^&*()_+-=[]{}\\|;:'\",.<>?", "n=ń a=ą c=ć e=ę h=˙ j=∆ r=®"),
-    "German": Layout("de", "/!!$%&/()=?_:;,.-+*#'<>ßäöü\"", "l=@ 5=[ 6=] 7=| 8={ 9=} e=€ h=ª j=º r=®", "n=~"),
+    "German": Layout("de", "/!!$%&/()=?_:;,.-+*#'<>^`´ßäöü\"", "l=@ 5=[ 6=] 7=| 8={ 9=} e=€ h=ª j=º r=®", "n=˜"),
+    "French": Layout("fr", "!!$%&/()=?_:;,.-+*#'<>^`@\"éèàçù", "5={ 7=\\ r=®", "n=~"),
+    "Spanish": Layout("es", "!!$%&/()=?_:;,.-+*'<>^`´ñ\"", "2=@ 3=# e=€ r=® j=~", "n=~"),  # J is where the ñ is there
 }
-ALPHABETS = {"en": "", "de": "äöüß", "pl": "ąćęłńóśźż"}
+ALPHABETS = {"en": "", "de": "äöüß", "pl": "ąćęłńóśźż", "fr": "éèàçù", "es": "ñáéíóú"}
+LOST = {("Polish", "n"): "ń", ("German", "n"): "˜", ("French", "n"): "~", ("Spanish", "j"): "~"}  # what a letter writes, and so does nothing else
 
 
 @pytest.fixture
@@ -234,13 +237,13 @@ def option(mac, monkeypatch):
     m, q, clock = mac.start(), mac.quartz, [1000.0]
     monkeypatch.setattr(m.time, "monotonic", lambda: clock[0])
 
-    def type_(layout, keys, wait, between=0.12, hotkey="Alt_R"):
+    def type_(layout, keys, wait, between=0.12, hotkey="Alt_R", does=None):
         board, said, reached = LAYOUTS[layout], [], ""
         monkeypatch.setattr(m, "_signs", board.signs)
         monkeypatch.setattr(m, "_layout", lambda: (layout, board.language), raising=False)
         monkeypatch.setattr(m, "_alphabet", lambda language: type("Set", (), {"longCharacterIsMember_": lambda self, n: chr(n) in ALPHABETS[language]})(), raising=False)
         k = m.KeyWatcher(hotkey, lambda what, at: said.append(what))
-        k.set_letters({"h": "hide", "j": "fix", "n": "notes", "r": "rewrite"})
+        k.set_letters(does or {"h": "hide", "j": "fix", "n": "notes", "r": "rewrite"})
         k.set_ask("?")
         code, held = {"Alt_R": (61, 0x40 | q.kCGEventFlagMaskAlternate), "Super_R": (54, 0x10 | q.kCGEventFlagMaskCommand)}[hotkey]
         k._handle(q.kCGEventFlagsChanged, {"flags": held, q.kCGKeyboardEventKeycode: code})
@@ -257,7 +260,7 @@ def option(mac, monkeypatch):
 
 @pytest.mark.parametrize("wait", [0.03, 0.2, 0.5, 3])
 @pytest.mark.parametrize("layout, keys, wanted", [("Polish", "n", "ń"), ("Polish", "n ", "ń "), ("Polish", "a", "ą"), ("German", "5", "["), ("German", "5 ", "[ "), ("German", "l", "@"), ("German", "8 ", "{ "),
-                                                  ("German", "e", "€"), ("German", "e ", "€ ")])
+                                                  ("German", "e", "€"), ("German", "e ", "€ "), ("German", "n", "˜"), ("French", "n", "~"), ("Spanish", "j", "~"), ("Spanish", "2 ", "@ ")])
 def test_a_character_that_needs_option_is_typed_and_records_nothing(option, layout, keys, wanted, wait):
     """The Polish n with its accent never arrived, and notes of the window began. After a "[", the space was gone, and a long recording ran."""
     assert option(layout, keys, wait)[:2] == (wanted, [])
@@ -268,14 +271,19 @@ def test_what_the_letters_do_together_with_option_takes_a_moment(option, layout)
     for keys, does in (("n", "notes"), ("j", "fix"), ("h", "hide"), ("r", "rewrite")):
         assert option(layout, keys, 0.1)[1] == [], "typed at once, as a shortcut or a sign"
         got = option(layout, keys, 0.4)
-        assert got[:2] == (("ń", []) if (layout, keys) == ("Polish", "n") else ("", [does]))
+        assert got[:2] == ((LOST[layout, keys], []) if (layout, keys) in LOST else ("", [does]))
     assert option(layout, " ", 0.05)[:2] == ("", ["space"]), "for a long recording, nobody has to wait"
+    for keys in "eiua" if layout == "US" else "":  # there, these write an accent or an å, but every sign that people need has a key of its own
+        assert option(layout, keys, 0.4, does={keys: "notes"})[:2] == ("", ["notes"])
     assert option(layout, "n", 0.1, hotkey="Super_R")[1] == [] and option(layout, "n", 0.4, hotkey="Super_R")[:2] == ("", ["notes"]), "Command with a letter is a shortcut, but writes nothing"
 
 
 def test_a_letter_that_cant_be_had_is_known(option):
+    assert option("German", "e", 2, does={"e": "notes"})[:2] == ("€", []) and option("German", "", 0, does={"e": "notes"})[2].typed()[0] == {"e": "€"}
     assert option("Polish", "", 0)[2].typed() == ({"n": "ń"}, ["ą", "ć", "ę", "ń"])
-    assert option("German", "", 0)[2].typed()[0] == {} and option("German", "", 0)[2].typed()[1][:3] == ["@", "[", "{"]
+    assert option("German", "", 0)[2].typed()[0] == {"n": "~"} and option("German", "", 0)[2].typed()[1][:4] == ["@", "[", "{", "~"]
+    assert option("French", "", 0)[2].typed()[0] == {"n": "~"}
+    assert option("Spanish", "", 0)[2].typed()[0] == {"j": "~"}, "N is free there, because another key has the sign at once"
     assert option("US", "", 0)[2].typed() == ({}, [])
     assert option("Polish", "", 0, hotkey="Super_R")[2].typed() == ({}, []), "with another dictation key, nothing is in the way"
 
