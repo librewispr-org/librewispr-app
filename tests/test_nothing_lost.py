@@ -261,3 +261,42 @@ def test_editing_has_more_time(stuck):
     e._set("processing")
     assert not stuck.wait(lambda: e.state != "processing", 3)
     e.pending.clear()
+
+
+# --- what nobody is waiting for takes its turn ------------------------------------------------------------------
+
+def test_news_takes_nobodys_undo_away(desk):  # noqa: F811
+    """Notes that were ready while "Cancelled" was up took its place, and with it the button that brings the words back."""
+    e, did = desk.engine, []
+    e.offer("Cancelled", "Undo", lambda: did.append("undo"))
+    e.mention("Your notes are ready", "", "Open", lambda: did.append("open"))
+    desk.wait(seconds=0.7)
+    assert e.notice == "Cancelled" and e.action == "Undo"
+    e.act()
+    assert did == ["undo"] and desk.wait(lambda: e.state == "notice" and e.notice == "Your notes are ready", 2)
+    e.act()
+    assert did == ["undo", "open"] and not e._turn.isActive()
+
+
+def test_news_during_a_dictation_comes_after_it(desk):  # noqa: F811
+    """It was dropped without a word."""
+    e = desk.engine
+    e.recorder = object()
+    e._set("recording")
+    e.mention("Your notes are ready", "", "Open", lambda: None)
+    e.mention("No notes this time. The disk is full")
+    e.recorder = None
+    e._set("processing")
+    desk.wait(seconds=0.7)
+    assert e.state == "processing", "nor does it hide that the words are on their way"
+    e._set("idle")
+    assert desk.wait(lambda: e.notice == "Your notes are ready" and e.state == "notice", 2)
+    e.dismiss()
+    assert desk.wait(lambda: e.notice == "No notes this time. The disk is full", 2), "one after the other"
+
+
+def test_a_fault_is_said_at_once_where_there_is_nothing_to_press(desk):  # noqa: F811
+    e = desk.engine
+    e.tell("Taking notes of Zoom", "Esc in the next 5 seconds throws it away.")
+    e.mention("Can't open the microphone")
+    assert e.notice == "Can't open the microphone"
