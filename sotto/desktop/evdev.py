@@ -47,6 +47,7 @@ def readable() -> bool:
 
 class Reader(threading.Thread):
     """Calls on_key(what, time) like the other KeyWatchers. Nothing can be swallowed here, so apps see every key as well."""
+    code, _down = 0, False
 
     def __init__(self, hotkey: str, on_key: Callable[[str, float], None], paths: Callable[[], list[str]] = _keyboards):
         super().__init__(name="sotto-keys", daemon=True)
@@ -58,8 +59,9 @@ class Reader(threading.Thread):
         self.set_hotkey(hotkey)
 
     def set_hotkey(self, name: str) -> None:
-        self.code = KEYS.get(name, KEYS["Control_R"])
-        self._down = False
+        code = KEYS.get(name, KEYS["Control_R"])
+        if code != self.code:  # else another setting was saved, and the key may be held just now
+            self.code, self._down = code, False
 
     def _scan(self) -> None:
         """Keyboards come and go."""

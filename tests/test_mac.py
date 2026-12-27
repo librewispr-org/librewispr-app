@@ -675,6 +675,39 @@ def test_macos_says_what_is_on_the_keys():
     assert {("v", 9), ("m", 46), ("?", 44)} <= set(there) and macos.key_for("v") == 9, there  # CI has a US keyboard
 
 
+def test_an_f_key_is_kept_from_the_program_in_front(mac):
+    """Terminal got F5 thirty times a second while somebody talked."""
+    m, q, said = mac.start(), mac.quartz, []
+    k = m.KeyWatcher("F5", lambda what, at: said.append(what))
+    k.set_letters({"n": "notes"})
+
+    def press(code, down, tag=0):
+        return k._handle(q.kCGEventKeyDown if down else q.kCGEventKeyUp, {"flags": q.kCGEventFlagMaskSecondaryFn, q.kCGKeyboardEventKeycode: code, q.kCGEventSourceUserData: tag})
+    assert all(press(96, True) for _ in range(30)) and press(45, True) and press(45, False) and press(96, False) and said == ["down", "notes", "up"]
+    assert not press(97, True) and not press(97, False), "the others go on"
+    assert not press(96, True, m._OURS)
+    k.set_mouse("back")
+    k._handle(q.kCGEventOtherMouseDown, {"flags": 0, q.kCGMouseEventButtonNumber: 3})
+    assert press(96, True) and press(96, False) and k.mouse_held(), "also while the button of the mouse is holding"
+    k.set_hotkey("Alt_R")
+    assert not press(96, True)
+
+
+@pytest.mark.parametrize("key, code", [("Alt_R", 61), ("F5", 96)])
+def test_a_setting_that_is_saved_while_the_key_is_held_ends_nothing(mac, key, code):
+    m, q, said = mac.start(), mac.quartz, []
+    k = m.KeyWatcher(key, lambda what, at: said.append(what))
+
+    def press(down):
+        kind = q.kCGEventFlagsChanged if key == "Alt_R" else q.kCGEventKeyDown if down else q.kCGEventKeyUp
+        k._handle(kind, {"flags": 0x40 | q.kCGEventFlagMaskAlternate if key == "Alt_R" and down else 0, q.kCGKeyboardEventKeycode: code})
+    press(True)
+    k.set_hotkey(key)
+    press(True)
+    press(False)
+    assert said == ["down", "up"]
+
+
 def test_a_button_of_the_mouse_dictates_too(mac):
     m, q, said = mac.start(), mac.quartz, []
     k = m.KeyWatcher("Alt_R", lambda what, at: said.append(what))

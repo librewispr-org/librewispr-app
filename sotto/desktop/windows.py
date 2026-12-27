@@ -152,10 +152,12 @@ class KeyWatcher(threading.Thread):
         _now["keys"] = self
 
     def set_hotkey(self, name: str) -> None:
+        if name == self.key:  # another setting was saved, such as by a download that has ended. The key may be held just now, and that goes on
+            return
         self.pair = name == "Control_Super"
         self.code = 0 if self.pair else _VK.get(name, _VK["Control_R"])
         self._down, self._button, self._repeated = False, False, 0.0
-        if self.code == _CAPS and self.key != name and user32.GetKeyState(_CAPS) & 1:
+        if self.code == _CAPS and user32.GetKeyState(_CAPS) & 1:
             send_keys([(_CAPS, True), (_CAPS, False)])  # from now on it's for talking, so capitals mustn't be on for no visible reason
         self._capitals = False
         self.key = name

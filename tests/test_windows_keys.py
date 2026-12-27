@@ -282,6 +282,24 @@ def test_a_key_that_does_something_by_itself_is_kept_from_the_program_in_front(w
     assert (0x2D, True) in board.reached
 
 
+@pytest.mark.parametrize("name", ["Control_R", "F5"])
+def test_a_setting_that_is_saved_while_the_key_is_held_ends_nothing(windows, monkeypatch, name):
+    """A download that has ended does that as well. Windows goes on repeating the key, which counted as a second press, and the dictation was over in the middle of a sentence."""
+    module, board, said, watch = windows
+    k, vk = watch(name), module._VK[name]
+    for _ in range(3):
+        board.key(vk, True)
+    k.set_hotkey(name)
+    for _ in range(3):
+        board.key(vk, True)
+    assert said == ["down"]
+    board.key(vk, False)
+    assert said == ["down", "up"]
+    k.set_hotkey("F9")
+    board.key(module._VK["F9"], True)
+    assert said == ["down", "up", "down"], "another key counts at once"
+
+
 def test_right_alt_opens_no_menu(windows):
     module, board, said, watch = windows
     watch("Alt_R")

@@ -408,7 +408,10 @@ class KeyWatcher(threading.Thread):
         self.set_hotkey(hotkey)
 
     def set_hotkey(self, name: str) -> None:
-        self.name = name if name in _CODES else "Alt_R"
+        name = name if name in _CODES else "Alt_R"
+        if name == self.name:  # another setting was saved, and the key may be held just now
+            return
+        self.name = name
         self.code = _CODES[self.name]
         self._down = self._button = False
 
@@ -528,7 +531,7 @@ class KeyWatcher(threading.Thread):
             return True
         code = Q.CGEventGetIntegerValueField(event, Q.kCGKeyboardEventKeycode)
         if self._button and code == self.code:  # the button is holding already, and the key changes nothing
-            return False
+            return self.name not in _BITS
         if kind == Q.kCGEventFlagsChanged:
             if code == self.code and self.name in _BITS:
                 self._set_down(bool(Q.CGEventGetFlags(event) & _BITS[self.name]), Q.CGEventGetFlags(event))
@@ -543,7 +546,7 @@ class KeyWatcher(threading.Thread):
         down = kind == Q.kCGEventKeyDown
         if code == self.code:
             self._set_down(down, Q.CGEventGetFlags(event))
-            return False
+            return True  # an F-key does something by itself, and says so again and again while it's held
         if not down:
             swallow = code in self._swallowed
             self._swallowed.discard(code)
