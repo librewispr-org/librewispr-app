@@ -5,7 +5,7 @@ import Sotto
 Rectangle {
     id: root
     property bool on: false
-    property string page: ""      // "" or "mics"
+    property string page: ""      // "", "mics" or "rewrites"
     property real lift: 30
     property bool blocked: false  // a dictation is under way
     property bool pointed: false  // the mouse is on the pill
@@ -32,7 +32,7 @@ Rectangle {
         property string text
         property string after         // an icon at the end
         signal picked()
-        width: rows.width; height: 34
+        width: rows.width; height: 32
         Accessible.role: Accessible.MenuItem; Accessible.name: text; Accessible.onPressAction: picked()
         Rectangle { anchors.fill: parent; radius: 10; color: "#2C2C27"; visible: over.containsMouse }
         Icon { visible: row.glyph !== ""; name: row.glyph; size: 15; color: "#B9B7A8"; x: 11; anchors.verticalCenter: parent.verticalCenter }
@@ -47,6 +47,7 @@ Rectangle {
             visible: root.page === ""; width: parent.width
             Choice { glyph: "notes"; text: capture.running ? "Stop taking notes" : "Take notes of a window"; onPicked: { root.close(); capture.choose() } }
             Choice { glyph: "pen"; text: "Fix the last one"; onPicked: { root.close(); fix.open() } }
+            Choice { visible: rewrites.all.length > 0; glyph: "wand"; text: "Rewrite what's marked"; after: "right"; onPicked: root.page = "rewrites" }
             Choice { glyph: "copy"; text: "Paste the last one again"; onPicked: { root.close(); engine.pasteLast() } }
             Choice { glyph: "type"; text: "Type it out, key by key"; onPicked: { root.close(); engine.typeLast() } }
             Choice { glyph: "mic"; text: "Microphone"; after: "right"; onPicked: root.page = "mics" }
@@ -56,11 +57,24 @@ Rectangle {
             Choice { glyph: "home"; text: "Open LibreWispr"; onPicked: { root.close(); hub.openWindow() } }
         }
         Column {
+            visible: root.page === "rewrites"; width: parent.width
+            Choice { glyph: "left"; text: "Rewrite what's marked"; onPicked: root.page = "" }
+            Rectangle { width: parent.width - 16; x: 8; height: 1; color: "#33332E" }
+            ListView {
+                width: parent.width; height: Math.min(contentHeight, 8 * 32); clip: true; model: rewrites.all; boundsBehavior: Flickable.StopAtBounds
+                delegate: Choice {
+                    required property var modelData
+                    required property int index
+                    text: modelData.name; onPicked: { root.close(); rewrites.choose(index) }
+                }
+            }
+        }
+        Column {
             visible: root.page === "mics"; width: parent.width
             Choice { glyph: "left"; text: "Microphone"; onPicked: root.page = "" }
             Rectangle { width: parent.width - 16; x: 8; height: 1; color: "#33332E" }
             ListView {
-                width: parent.width; height: Math.min(contentHeight, 6 * 34); clip: true; model: hub.mics.filter(m => !m.away); boundsBehavior: Flickable.StopAtBounds
+                width: parent.width; height: Math.min(contentHeight, 6 * 32); clip: true; model: hub.mics.filter(m => !m.away); boundsBehavior: Flickable.StopAtBounds
                 delegate: Choice {
                     required property var modelData
                     text: modelData.label; after: hub.mic === modelData.value ? "check" : ""

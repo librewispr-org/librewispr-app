@@ -87,7 +87,7 @@ def test_a_link_opens_a_recording_at_that_moment(life):
     w.page(0)
     w.hub.openPage.emit("models")
     w.wait()
-    assert w.win.property("page") == 5 and w.complaints == []
+    assert w.on_page() == "models" and w.complaints == []
 
 
 def test_what_is_deleted_is_not_on_the_screen_any_more(life):
@@ -115,7 +115,7 @@ def test_switches(life):
 def test_reading_aloud_is_only_offered_with_a_voice(life):
     w = life
     assert not w.asking.canSpeak
-    w.page(6)
+    w.page("settings")
     assert w.wait(lambda: w.asking.canSpeak, 3) and w.find("Read answers aloud").isVisible() and w.complaints == []
 
 

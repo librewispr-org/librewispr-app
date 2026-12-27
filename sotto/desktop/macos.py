@@ -35,7 +35,9 @@ _MASKS = {"Alt_R": Q.kCGEventFlagMaskAlternate, "Super_R": Q.kCGEventFlagMaskCom
           "Control_R": Q.kCGEventFlagMaskControl, "Shift_R": Q.kCGEventFlagMaskShift}
 _ESC, _SPACE, _V = 53, 49, 9
 _WITH = {"?": 44} | dict(zip("asdfhgzxcvbqweryt", (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17))) | dict(zip("ouipljknm", (31, 32, 34, 35, 37, 38, 40, 45, 46)))  # where they are on a US keyboard
-_WITH_REPLY = {36: "enter", 76: "enter", **{code: str(n) for row in ((18, 19, 20, 21, 23, 22, 26, 28, 25), (83, 84, 85, 86, 87, 88, 89, 91, 92)) for n, code in enumerate(row, 1)}}
+_DIGITS = {code: str(n) for row in ((18, 19, 20, 21, 23, 22, 26, 28, 25), (83, 84, 85, 86, 87, 88, 89, 91, 92)) for n, code in enumerate(row, 1)}
+_WITH_REPLY = {36: "enter", 76: "enter", **_DIGITS}
+_CHOOSE = {**_DIGITS, 125: "next", 126: "previous"}  # the arrows, in the list of rewrites
 _COMMANDS = {55: 0x8, 54: 0x10}  # the left and the right one, and their bits
 _TERMINALS = ("terminal", "iterm", "ghostty", "kitty", "alacritty", "wezterm", "warp", "tabby", "hyper")
 _OURS = 0x50770
@@ -336,6 +338,7 @@ class KeyWatcher(threading.Thread):
         self._sign, self._does = "", {}  # what set_ask() and set_letters() were told
         self._since = math.inf  # when the dictation key went down, if no other key was pressed after it
         self._letters: dict[int, str] = {}
+        self._choosing = False  # the list of rewrites can be there: until the dictation key goes up, digits and arrows are ours
         self._follow = False
         self._mouse, self._button = -1, False  # the button that counts as the dictation key too, and whether it's down
         self._v = key_for("v")
@@ -379,7 +382,7 @@ class KeyWatcher(threading.Thread):
         self._look()
 
     def set_letters(self, letters: dict[str, str]) -> None:
-        """{letter: what it does together with the dictation key}, "notes" or "fix"."""
+        """{letter: what it does together with the dictation key}, such as "notes" or "fix"."""
         self._does = letters
         self._look()
 
@@ -425,7 +428,7 @@ class KeyWatcher(threading.Thread):
 
     def _set_down(self, down: bool, flags: int) -> None:
         if down != self._down:
-            self._down, self._since = down, time.monotonic()
+            self._down, self._since, self._choosing = down, time.monotonic(), False
             self._reply = down and any(flags & bit for code, bit in _COMMANDS.items() if code != self.code)
             self.on_key("reply" if self._reply else "down" if down else "up", time.monotonic())
 
@@ -474,10 +477,11 @@ class KeyWatcher(threading.Thread):
             return swallow
         if code in self._swallowed:
             return True
-        ours = {**({self._ask: "ask"} if time.monotonic() - self._since >= ASK_S else {}), **self._letters, _SPACE: "space"}
+        ours = {**({self._ask: "ask"} if time.monotonic() - self._since >= ASK_S else {}), **(_CHOOSE if self._choosing else {}), **self._letters, _SPACE: "space"}
         if code == _ESC and self._escape or code in ours and self._down and not self._reply or code in _WITH_REPLY and self._reply:
             self._swallowed.add(code)
             what = "escape" if code == _ESC else (_WITH_REPLY if self._reply else ours)[code]
+            self._choosing = self._choosing or what == "rewrite"
             self.on_key("choose" if what == "notes" and Q.CGEventGetFlags(event) & Q.kCGEventFlagMaskShift else what, time.monotonic())
             return True
         if code == _V and self._last and Q.CGEventGetFlags(event) & _MODS == Q.kCGEventFlagMaskCommand | Q.kCGEventFlagMaskControl:
@@ -544,6 +548,7 @@ class KeyWatcher(threading.Thread):
                 time.sleep(1.5)  # if macOS takes the next one away as well, the keys go to the others at least in between
 
 
+HTML = "public.html"
 TRANSIENT = "org.nspasteboard.TransientType"  # nspasteboard.org: it's only there for a moment. Maccy, Alfred, Raycast and others don't keep what is marked like this
 
 
@@ -557,7 +562,7 @@ class _Words(AppKit.NSObject, protocols=_protocol("NSPasteboardItemDataProvider"
     """Hands our words over when an app comes for them, so that we know when that was. macOS takes no object for this that doesn't say in its class that it can."""
 
     def pasteboard_item_provideDataForType_(self, _board, item, kind):
-        item.setString_forType_(self.words.fetched(), kind)
+        item.setString_forType_(self.words.html() if kind == HTML else self.words.fetched(), kind)
 
 
 class Desktop:
@@ -699,7 +704,7 @@ class Desktop:
         with suppress(Exception):
             board, item, self._words = AppKit.NSPasteboard.generalPasteboard(), AppKit.NSPasteboardItem.alloc().init(), _Words.alloc().init()
             self._words.words = words
-            if not item.setDataProvider_forTypes_(self._words, [AppKit.NSPasteboardTypeString]):
+            if not item.setDataProvider_forTypes_(self._words, [*([HTML] if words.hasHtml() else []), AppKit.NSPasteboardTypeString]):
                 return False
             item.setData_forType_(AppKit.NSData.data(), TRANSIENT)
             board.clearContents()
@@ -780,6 +785,9 @@ class Desktop:
 
     def press_enter(self) -> None:
         self._press(36, command=False)
+
+    def undo(self, target: dict) -> None:
+        self._press(key_for("z"))
 
     def shift_down(self) -> bool:
         return bool(Q.CGEventSourceFlagsState(Q.kCGEventSourceStateCombinedSessionState) & Q.kCGEventFlagMaskShift)

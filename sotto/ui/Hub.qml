@@ -14,7 +14,7 @@ Window {
     property int page: 0
     onActiveChanged: if (active) hub.lookAtTheme()
     property int recording: 0
-    readonly property var pages: [["home", "Home", "HomePage"], ["wave", "Recordings", "RecordingsPage"], ["book", "Dictionary", "DictionaryPage"], ["zap", "Snippets", "SnippetsPage"], ["type", "Style", "StylePage"], ["cpu", "Models", "ModelsPage"], ["sliders", "Settings", "SettingsPage"]]
+    readonly property var pages: [["home", "Home", "HomePage"], ["wave", "Recordings", "RecordingsPage"], ["book", "Dictionary", "DictionaryPage"], ["zap", "Snippets", "SnippetsPage"], ["wand", "Rewrites", "RewritesPage"], ["type", "Style", "StylePage"], ["cpu", "Models", "ModelsPage"], ["sliders", "Settings", "SettingsPage"]]
     readonly property int pageCount: pages.length
     property var moment: null  // the place in a recording, or the dictation, that an answer came from: {source, n}
     property bool reporting: false  // the page for reporting a problem, in front of the one that somebody came from
@@ -121,7 +121,7 @@ Window {
                               + ({ "": ", with clean-up", "off": ", basic clean-up", "none": ", basic clean-up", "standby": ". Your server is away, so this computer cleans up", "unloaded": ". The clean-up model isn't loaded, so clean-up is basic" }[hub.server.clean] ?? ". Clean-up is basic: can't use the model")
                     }
                 }
-                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: win.turn(status.starting ? 0 : 5) }
+                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: win.go(status.starting ? "home" : "models") }
             }
         }
 

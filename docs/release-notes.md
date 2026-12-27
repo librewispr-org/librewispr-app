@@ -14,7 +14,9 @@ This version was tested by programs that dictate at random, with slow disks, bus
 - **Move the pill.** Drag it with the mouse to where it's in nobody's way. It stays there, on each screen in its own place, also after a restart. Its messages and cards go where there's room. To put it back, right-click it and choose **Back to its usual place**, or drag it close to there.
 - **Several microphones, in your order.** Choose one in Settings, and a new row asks what to use when it isn't connected: a webcam after the headset, for example. LibreWispr always takes the first one that is there. If the headset is unplugged or its battery is empty while you talk, the next one goes on, and the pill says which one that is. In the pill's menu, you can choose another one for the time being. With only one microphone, nothing changes.
 - **More than one language.** The first page now has **More than one** in its list of languages. Then each sentence is written in the language that you say it in, and there is nothing to switch. Until now, whoever chose a language there was tied to it, and a few words in another one could come out half translated.
-- **A key for what you often ask for.** Save "Make it shorter", "Make it friendlier" or your own words in Settings. Then mark some text in any app, hold the dictation key and press R, and it is rewritten that way. It needs a larger model, as [editing by voice](https://github.com/librewispr-org/librewispr-app/blob/main/docs/editing.md) does.
+- **Rewrites.** Mark some text in any app, hold the dictation key and press R, and it's tidied up without changing how it sounds. Keep the key down, and a small list lets you choose another way by number, arrow or name: shorter, friendlier, more formal, a clear prompt for a coding agent, or one of your own.
+  Afterwards you can see what changed, take it back, or ask for another version. Links, lists, code and numbers stay, and if something in the new text can't be right, yours is left alone. The new page **Rewrites** has the list. It needs a larger model than the one for clean-up, which one click there downloads. [How it works](https://github.com/librewispr-org/librewispr-app/blob/main/docs/editing.md#rewrites)
+- **Think out loud, and send a clear prompt.** Hold the dictation key, talk, and press R before you let go. What you've just said is rewritten, and only that is typed. This works in terminals too.
 - **The keys of other programs.** Caps Lock and Ctrl + Win (Ctrl + Super) can be chosen as the dictation key on Windows and GNU/Linux with X11. On a Mac, Fn no longer opens the emoji window.
 - **New versions.** If you want, LibreWispr looks once a day whether there is a new version, and says so. Nothing about you is sent.
 - **Mute other sounds while you dictate.** A new switch in Settings. Music and videos are silent until you've finished, which also helps the speech model if you use speakers. Calls are never muted. It is off at first.
@@ -23,6 +25,7 @@ This version was tested by programs that dictate at random, with slow disks, bus
 - **The search on Home also looks in recordings,** and opens them at the place where the words were said.
 - **A lecture that goes on past midnight** is found as a whole when you ask about that day, also if you imported it late in the evening. Until now, the rest of it counted as the next day.
 - **Undo after deleting** a dictation, a word or a snippet. The dictionary has a search field, and entries can be changed.
+- **Editing by voice asks twice.** If the model refuses, repeats itself or leaves a gap such as "[Recipient]", LibreWispr asks once more before it types anything. Letters end with your name instead of "[Your Name]".
 
 ## The text is there sooner
 

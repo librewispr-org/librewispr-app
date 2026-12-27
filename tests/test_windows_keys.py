@@ -226,6 +226,29 @@ def test_ctrl_and_win_with_other_keys(windows):
     assert said[-1] == "up" and not board.held
 
 
+def test_digits_and_arrows_are_only_ours_after_the_key_for_rewriting(windows):
+    module, board, said, watch = windows
+    k = watch("Control_R")
+    k.set_letters({"r": "rewrite"})
+
+    def press(*keys):
+        for vk in keys:
+            board.key(vk, True)
+            board.key(vk, False)
+    board.key(HOT, True)
+    press(0x32, 0x28)
+    assert said == ["down", "other", "other"] and (0x32, True) in board.reached, "the second tab of a browser"
+    said.clear()
+    board.reached.clear()
+    press(0x52, 0x32, 0x63, 0x28, 0x26)
+    assert said == ["rewrite", "2", "3", "next", "previous"] and not board.reached
+    board.key(HOT, False)
+    board.key(HOT, True)
+    press(0x32)
+    board.key(HOT, False)
+    assert said[-3:] == ["down", "other", "up"] and (0x32, True) in board.reached
+
+
 def test_the_other_keys_work_as_before(windows):
     module, board, said, watch = windows
     k = watch("Control_R")

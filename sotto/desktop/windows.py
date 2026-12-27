@@ -28,7 +28,9 @@ _VK = {"Control_R": 0xA3, "Alt_R": 0xA5, "Shift_R": 0xA1, "Caps_Lock": _CAPS, "M
        **{f"F{n}": 0x6F + n for n in range(1, 25)}}
 _KEPT = {vk for name, vk in _VK.items() if name not in ("Control_R", "Alt_R", "Shift_R")}  # these do something by themselves, so as the dictation key they don't reach the program in front
 _ESC, _SPACE, _ALTS = 0x1B, 0x20, (0xA4, 0xA5)
-_WITH_REPLY = {0x0D: "enter", **{first + n: str(n) for first in (0x30, 0x60) for n in range(1, 10)}}  # both rows of digits
+_DIGITS = {first + n: str(n) for first in (0x30, 0x60) for n in range(1, 10)}  # both rows of them
+_WITH_REPLY = {0x0D: "enter", **_DIGITS}
+_CHOOSE = {**_DIGITS, 0x28: "next", 0x26: "previous"}  # in the list of rewrites
 _OURS = 0x50770  # marks our own synthetic keys, so they aren't taken for the user typing
 _LRESULT = ctypes.c_ssize_t
 _LOOK_S, _RENEW_S = 2, 15  # how often to look whether the hook has to be set again, and how long no key may have come through for that
@@ -142,6 +144,7 @@ class KeyWatcher(threading.Thread):
         self._ask = 0
         self._since = math.inf  # when the dictation key went down, if no other key was pressed after it
         self._letters: dict[int, str] = {}
+        self._choosing = False   # the list of rewrites can be there: until the dictation key goes up, digits and arrows are ours
         self._follow = False
         self.watch_paste = False  # say when somebody pastes by hand: only while a new picture is on the clipboard
         self.on_edit: Callable[[str], None] = lambda key: None
@@ -187,7 +190,7 @@ class KeyWatcher(threading.Thread):
                 self._button = self._down = False
                 self.on_key("up", now)
         elif self._button or not self._down:  # else the key is held anyway. If the button was down already, its release got lost
-            self._button = self._down = True
+            self._button, self._down, self._choosing = True, True, False
             self._since, self._reply = now, _is_down(*_ALTS)
             if self._reply:
                 send_keys([(0xE8, True), (0xE8, False)])  # Alt and nothing else would open the menu of the program in front, which never hears of the button
@@ -213,7 +216,7 @@ class KeyWatcher(threading.Thread):
         if down == self._down:  # holding a key repeats it
             self._repeated = now if down else 0.0
             return kept
-        self._down, self._since, self._repeated = down, now, 0.0
+        self._down, self._since, self._repeated, self._choosing = down, now, 0.0, False
         self._reply = down and _is_down(*(alt for alt in _ALTS if alt != self.code))
         if down and self.pair or self.code == _VK["Alt_R"]:
             send_keys([(0xE8, True), (0xE8, False)])  # a key without a meaning. After Win alone, the Start menu would open, and after Alt alone the menu of the program in front, which would then get our Ctrl+V. For Alt both times: Microsoft doesn't say whether it comes before or after the key that is being told
@@ -224,7 +227,7 @@ class KeyWatcher(threading.Thread):
         self._ask = user32.VkKeyScanW(ord(sign)) & 0xFF if sign else 0  # wherever it is on this keyboard
 
     def set_letters(self, letters: dict[str, str]) -> None:
-        """{letter: what it does together with the dictation key}, "notes" or "fix"."""
+        """{letter: what it does together with the dictation key}, such as "notes" or "fix"."""
         self._letters = {ord(k.upper()): what for k, what in letters.items() if k}
 
     def follow(self, on: bool) -> None:
@@ -283,10 +286,12 @@ class KeyWatcher(threading.Thread):
             return swallow
         if k.vk in self._swallowed:
             return True
-        ours = {**({self._ask: "ask"} if self._ask and now - self._since >= ASK_S else {}), **self._letters, _SPACE: "space"}
+        self._choosing = self._choosing and self._down
+        ours = {**({self._ask: "ask"} if self._ask and now - self._since >= ASK_S else {}), **(_CHOOSE if self._choosing else {}), **self._letters, _SPACE: "space"}
         if k.vk == _ESC and self._escape or k.vk in ours and self._down and not self._reply or k.vk in _WITH_REPLY and self._reply:
             self._swallowed.add(k.vk)
             what = "escape" if k.vk == _ESC else (_WITH_REPLY if self._reply else ours)[k.vk]
+            self._choosing = self._choosing or what == "rewrite"
             self.on_key("choose" if what == "notes" and user32.GetAsyncKeyState(0x10) & 0x8000 else what, now)
             return True
         if k.vk == 0x5A and self._last and not self._down and [bool(user32.GetAsyncKeyState(vk) & 0x8000) for vk in (0x12, 0x10, 0x11, 0x5B, 0x5C)] == [True, True, False, False, False]:
@@ -635,6 +640,9 @@ class Desktop:
 
     def press_enter(self) -> None:
         self._chord([0x0D])
+
+    def undo(self, target: dict) -> None:
+        self._chord([0x11, 0x5A])
 
     def shift_down(self) -> bool:
         return bool(user32.GetAsyncKeyState(0x10) & 0x8000)
