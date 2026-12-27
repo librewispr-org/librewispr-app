@@ -28,7 +28,7 @@ a.config.data.update(name="Sam", setup_done=True, stt_source="builtin")
 a.hub.poll.stop()
 if len(sys.argv) > 2:
     a.window.setWidth(int(sys.argv[2]))
-a.hub.openPage.emit("settings")
+a.hub.openPage.emit("settings/devices")
 s, laptop = a.devices, a.store
 slowest = 0.0
 
@@ -58,9 +58,10 @@ def section() -> QObject:
 def shot(name: str, scroll: bool = True) -> None:
     go(0.4)
     if scroll:
-        column = section().parentItem()
-        page = column.parentItem().parentItem()
-        page.setProperty("contentY", min(section().y() + column.y() - 6, max(0, page.property("contentHeight") - page.height())))
+        page = section()
+        while page.property("contentY") is None:
+            page = page.parentItem()
+        page.setProperty("contentY", min(page.property("contentY") + section().mapToItem(page, 0, 0).y() - 6, max(0, page.property("contentHeight") - page.height())))
     go(0.3)
     a.window.grabWindow().save(str(out / f"{name}.png"))
 
@@ -167,7 +168,7 @@ a.hub.set("theme", "light")
 a.window.setProperty("page", 0)
 go(0.5)
 shot("home", scroll=False)
-a.hub.openPage.emit("settings")
+a.hub.openPage.emit("settings/devices")
 
 laptop.add_word("Anoushka")  # a change here goes out by itself within a few seconds
 a.hub.dataChanged.emit()

@@ -13,7 +13,7 @@ ColumnLayout {
     readonly property string guide: "https://github.com/librewispr-org/librewispr-app/blob/main/docs/"
     readonly property var forms: ({
         setup: { text: "Your server gives out an invitation. Paste its link here, or type its address and the code.", first: "Link or address", second: "Invitation", go: "Set up" },
-        join: { text: "On a device that already syncs, open Settings and choose \"Connect another device\". Paste the link it shows here, or type the address and the code.", first: "Link or address", second: "Code", go: "Join" },
+        join: { text: "On a device that already syncs, open Settings > Devices and choose \"Connect another device\". Paste the link it shows here, or type the address and the code.", first: "Link or address", second: "Code", go: "Join" },
         recover: { text: "For when all your devices are gone. You need the address of your server and the 12 words that you wrote down.", first: "Address", second: "The 12 words", go: "Get back in" }
     })
     onSChanged: if ((s.on || s.stage !== "") && form !== "") { form = ""; first.clear(); second.clear() }
@@ -31,8 +31,6 @@ ColumnLayout {
         Layout.fillWidth: true; Layout.topMargin: 14; implicitHeight: column.implicitHeight + 40; radius: 16; color: Theme.raised; border.color: Theme.line
         ColumnLayout { id: column; anchors { left: parent.left; right: parent.right; margins: 20; verticalCenter: parent.verticalCenter } spacing: 12 }
     }
-
-    Text { text: "Devices"; font.family: Theme.serif; font.pixelSize: 27; color: Theme.ink; Layout.topMargin: 30; Layout.bottomMargin: 6 }
 
     Repeater {
         model: root.s.notices

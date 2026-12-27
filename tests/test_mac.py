@@ -796,7 +796,7 @@ def test_who_types_with_option_hears_of_a_better_key(window, monkeypatch, typed,
     assert w.find("It turns gold." + hint)
     w.config.data["setup_done"] = True
     w.hub.configChanged.emit()
-    w.page("settings")
+    w.page("settings/keys")
     said = f" With {w.engine.hotkeyLabel}, this key writes ń on your keyboard, so choose another one here or another dictation key."
     assert any(str(c.property("text")).endswith(said) for c in w.items()) == settings and w.complaints == []
 

@@ -46,8 +46,7 @@ def test_every_movement_obeys_it():
 def test_the_window_opens_without_complaints(window):
     w = window()
     theme = w.qml.singletonInstance("Sotto", "Theme")
-    for n in range(w.win.property("pageCount")):
-        w.page(n)
+    assert len(list(w.places())) == 14
     assert w.complaints == []
     assert theme.property("quick") == 140
     w.still = True
@@ -121,24 +120,67 @@ def test_everything_the_keyboard_reaches_has_a_name(window):
     w.store.add_part(w.store.new_note(), 0, 0, "x", "Notes for the shed.")
     w.hub.dataChanged.emit()
     seen = set()
-    for n in range(w.win.property("pageCount")):
-        w.page(n)
+    for n in w.places():
         for c in w.items():
             if c.activeFocusOnTab() and c.isEnabled():
                 name = QAccessible.queryAccessibleInterface(c).text(QAccessible.Text.Name) or c.property("label")  # Qt keeps the name of a password field to itself
-                assert name, f"page {n}: {c.metaObject().className()}, {c.property('label')!r}, {c.property('placeholderText')!r}"
+                assert name, f"{n}: {c.metaObject().className()}, {c.property('label')!r}, {c.property('placeholderText')!r}"
                 seen.add(name)
     assert {"Say \"press enter\" to send", "Sound: None", "Appearance: Light", "Notes for the shed, Today" } <= {re.sub(r", \d.*", "", s) for s in seen}
 
 
+def test_the_groups_of_the_settings(window):
+    w = window()
+
+    def group():
+        return next(c for c in w.items() if c.property("title") and c.property("detail") is not None).parentItem().property("name")
+    assert w.page("settings").find("Appearance") and not w.find("Dictation key")
+    for link, there in (("keys", "Dictation key"), ("Learn overnight", "Learn overnight"), ("Delete history", "Delete history"), ("no such thing", "Delete history"), ("devices", "Join my other devices")):
+        assert w.page("home").page(f"settings/{link}").find(there), "from another page"
+    assert w.page("settings/When that isn't connected").find("Language"), "also one that isn't there just now"
+    assert w.page("home").page("settings").find("Language"), "where they were last"
+    w.press(Qt.Key.Key_Tab)
+    while "PageTab" not in str(QAccessible.queryAccessibleInterface(w.win.activeFocusItem()).role()):
+        w.press(Qt.Key.Key_Tab)
+    assert w.win.activeFocusItem().property("text") is not None
+    for key, name in ((Qt.Key.Key_Right, "Writing"), (Qt.Key.Key_Left, "Microphone"), (Qt.Key.Key_Home, "General"), (Qt.Key.Key_Left, "General"), (Qt.Key.Key_End, "Devices"), (Qt.Key.Key_Right, "Devices"), (Qt.Key.Key_Home, "General")):
+        w.press(key)
+        assert w.win.property("settingsGroup") == name and QAccessible.queryAccessibleInterface(w.win.activeFocusItem()).text(QAccessible.Text.Name) == name
+    w.press(Qt.Key.Key_Tab)
+    assert w.win.activeFocusItem().property("text") == "Open" and group() == "General", "Tab goes past the others, into the page"
+    for place in w.places():
+        rows = [c for c in w.items() if c.metaObject().className().startswith(("SettingRow", "Mic_"))]
+        assert [r.property("last") for r in rows] == [False] * (len(rows) - 1) + [True] * bool(rows), f"{place}: a line between all of them, and none below"
+    assert w.complaints == []
+
+
+def test_the_guides_name_settings_that_are_there():
+    ui, repo = Path(__file__).parents[1] / "sotto/ui", Path(__file__).parents[1]
+    title = r'title: "((?:[^"\\]|\\.)+)"'
+    groups = {name: re.findall(title, rows) for name, rows in re.findall(r'\n    Group \{\n +id: \w+; name: "(\w+)"\n(.*?)\n    \}', (ui / "SettingsPage.qml").read_text(encoding="utf-8"), re.S)}
+    groups["Privacy"] += re.findall(title, (ui / "Keeping.qml").read_text(encoding="utf-8"))
+    assert len(groups) == 7 and all(groups[g] for g in groups if g != "Devices")
+    elsewhere = {"Report a problem", "Privacy & security", "Apps", "Data and Privacy"}  # above the groups, in Windows and in Wispr Flow
+    named = 0
+    for f in [*(repo / "docs").glob("*.md"), repo / "README.md"]:
+        for path in re.findall(r"\*\*Settings > (.+?)\*\*", f.read_text(encoding="utf-8")):
+            group, *row = path.rstrip(".").split(" > ")
+            if group in elsewhere:
+                continue
+            assert group in groups and (not row or group == "Devices" or row[0].replace('"', '\\"') in groups[group]), f"{f.name}: Settings > {path}"
+            named += 1
+    assert named > 30
+
+
 def test_the_keyboard_brings_what_it_reaches_into_view(window):
-    w = window().page("settings")
+    w = window().page("settings/writing")
+    w.win.setHeight(560)
     page = next(c for c in w.items() if c.property("contentY") is not None and c.property("subtitle") is not None)
     assert page.property("contentY") == 0
     for _ in range(60):
         w.press(Qt.Key.Key_Tab)
         at = w.win.activeFocusItem()
-        if at.property("text") == "Delete history":
+        if at.property("text") == "Forget":
             break
     top = at.mapToItem(page, QPointF(0, 0)).y()
     assert page.property("contentY") > 100 and 0 <= top <= page.height() - at.height()
@@ -248,12 +290,11 @@ def test_controls_are_40_high_and_titles_come_in_three_sizes(window):
     w.store.add_part(w.store.new_note(), 0, 0, "x", "Notes for the shed.")
     w.hub.dataChanged.emit()
     serif = set()
-    for n in range(w.win.property("pageCount")):
-        w.page(n)
+    for n in w.places():
         for c in w.items():
             kind = c.metaObject().className().split("_")[0]
             if kind in ("Btn", "Field", "Segments", "Dropdown", "ModelField"):
-                assert c.height() == 40, f"page {n}: {kind} {c.property('text')!r}"
+                assert c.height() == 40, f"{n}: {kind} {c.property('text')!r}"
             if (font := c.property("font")) and font.family() == "EB Garamond":
                 serif.add(font.pixelSize())
     assert serif == {40, 34, 29, 27}
@@ -363,8 +404,7 @@ def test_what_others_said_or_wrote_cannot_make_the_window_ask_the_network(window
     seen, rich = set(), []
     for recording in (0, n):
         w.win.setProperty("recording", recording)
-        for page in range(w.win.property("pageCount")):
-            w.page(page)
+        for _ in w.places():
             w.hub.toast.emit(f"Learned {img}")
             w.wait(lambda: asked, 0.1)
             for i in w.items():
@@ -544,12 +584,11 @@ def test_nothing_sticks_out_in_the_smallest_window(window):
     w.store.add_snippet("my calendar link", "https://cal.example.com")
     w.hub.dataChanged.emit()
     w.win.setWidth(820)
-    for n in range(w.win.property("pageCount")):
-        w.page(n)
+    for n in w.places():
         for c in w.items():
             if c.metaObject().className().split("_")[0] in ("Btn", "Field", "Dropdown", "Segments", "Toggle"):
                 right = c.mapToScene(QPointF(c.width(), 0)).x()
-                assert right <= 820 - 12 - 40 + 1, f"page {n}: {c.property('text') or c.property('label')!r} ends at {right:.0f}"
+                assert right <= 820 - 12 - 40 + 1, f"{n}: {c.property('text') or c.property('label')!r} ends at {right:.0f}"
 
 
 def click(w, item, times=1):
@@ -576,7 +615,7 @@ def labelled(w, name):
 def test_keeping_things_for_a_shorter_time_asks_first(window):
     w = window()
     old_and_new(w)
-    w.page("settings")
+    w.page("settings/privacy")
     keep = labelled(w, "Keep for")
     keep.forceActiveFocus()
     w.press(Qt.Key.Key_Down)  # to scroll on, perhaps: this opens the list and chooses nothing
@@ -606,7 +645,7 @@ def test_keeping_things_for_a_shorter_time_asks_first(window):
 
 
 def test_a_closed_list_chooses_nothing_by_itself(window):
-    w = window().page("settings")
+    w = window().page("settings/keys")
     key = labelled(w, "Dictation key")
     key.forceActiveFocus()
     before, w.config.data["keep_days"] = w.config["hotkey"], 30
@@ -620,7 +659,7 @@ def test_a_closed_list_chooses_nothing_by_itself(window):
 def test_a_double_click_is_no_yes(window):
     w = window()
     old_and_new(w)
-    w.page("settings")
+    w.page("settings/privacy")
     button = next(c for c in w.items() if c.property("what") == "Delete history")
     button.forceActiveFocus(Qt.FocusReason.TabFocusReason)  # which scrolls to it
     w.wait()
@@ -765,15 +804,18 @@ def test_what_is_being_typed_stays_when_something_new_arrives(window):
 
 
 def test_lists_show_what_is_chosen_after_their_choices_change(window):
-    w = window(mic="usb").page("settings")
+    w = window(mic="usb").page("settings/microphone")
     mics = labelled(w, "Microphone")
     w.hub._set_mics([{"value": "", "label": "System default"}, {"value": "usb", "label": "Headset"}])
     w.wait()
     assert mics.property("displayText") == "Headset"
     w.hub._set_mics([{"value": "", "label": "System default"}, {"value": "hdmi", "label": "Monitor"}, {"value": "usb", "label": "Headset"}])
+    w.wait()
+    assert mics.property("displayText") == "Headset"
+    away = labelled(w.page("settings/keys"), "Key for putting the pill away")
     w.hub.set("notes_key", "b")
     w.wait()
-    assert mics.property("displayText") == "Headset" and labelled(w, "Key for putting the pill away").property("displayText") == "H"
+    assert away.property("displayText") == "H"
 
 
 def test_the_history_comes_back_when_an_answers_source_is_deleted(window):
@@ -883,12 +925,9 @@ def test_the_switch_for_cards_is_there_for_those_who_have_agents(window, tmp_pat
     from sotto import app, connect
     monkeypatch.setattr(connect, "FOLDER", tmp_path / "connect")
     w = window()
-    pages = range(w.win.property("pageCount"))
 
     def shown():
-        for n in pages:
-            w.page(n)
-            w.wait()
+        for _ in w.places():
             if (row := w.find("Show what agents ask as a card")) and row.isVisible():
                 return True
         return False
@@ -1103,7 +1142,7 @@ def test_a_button_of_the_mouse_is_chosen_in_settings(window, monkeypatch):
     monkeypatch.setattr(app, "BUTTONS", {"back": 8, "forward": 9, "middle": 2})
     w, told = window(), []
     monkeypatch.setattr(w.engine.keys, "set_mouse", told.append, raising=False)
-    w.page("settings")
+    w.page("settings/keys")
     title = w.find("Mouse button")
     box = next(i for i in w.items() if i.property("label") == "Mouse button" and i.property("value") is not None)
     assert title and [m["label"] for m in box.property("model")] == ["None", "Back", "Forward", "Middle"]
@@ -1114,7 +1153,7 @@ def test_a_button_of_the_mouse_is_chosen_in_settings(window, monkeypatch):
 def test_no_button_is_offered_where_the_app_in_front_would_get_it_too(window, monkeypatch):
     from sotto import app
     monkeypatch.setattr(app, "BUTTONS", {})
-    w = window().page("settings")
+    w = window().page("settings/keys")
     assert w.find("Dictation key") and not w.find("Mouse button")
 
 

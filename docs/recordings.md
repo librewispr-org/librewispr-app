@@ -8,7 +8,7 @@ While it runs, the pill at the bottom of the screen shows the sound level and th
 
 When you stop, the text is typed into the window you started in, just like a normal dictation, and it's saved on the Recordings page too. If another window is in front by then,
 the recording ran for more than half an hour, or it's being written to a file, nothing is typed by itself: press **Paste it** on the pill if you want it where your cursor is.
-You can turn this off in Settings. On Wayland, LibreWispr can't tell which window is in front, so there it always asks.
+You can turn this off with **Settings > Writing > Type long recordings too**. On Wayland, LibreWispr can't tell which window is in front, so there it always asks.
 
 - **It keeps up as you go.** Speech is cut at natural pauses and turned into text a few seconds later, with the time next to each
   paragraph. There is no length limit.
@@ -59,7 +59,7 @@ another tab. Then it keeps no pictures until you press **Take pictures of this p
 - **Pressed it by mistake?** Escape in the first 5 seconds throws everything away. A file of your own that you had chosen with `--to` stays, with exactly what was in it before.
 - **The first time,** a small card asks what to take in and where to save. Your choices are remembered for lectures and for meetings, the window never is. **Change** on the outline or the pill opens the card again.
 - **Files** go to `Documents/LibreWispr`, one for each capture, with the pictures in a folder next to it. You can choose another folder, or keep everything only in LibreWispr.
-- **Another letter** instead of N: Settings, *Key for taking notes*.
+- **Another letter** instead of N: **Settings > Keys > Key for taking notes**.
 - **A call or a lecture?** It's a call if another program is using a microphone, whatever the window is called, or if the title mentions a service such as Zoom, Teams or Jitsi. Then your voice is taken in too, and the pill says so.
   A program that cleans up the microphone, such as NoiseTorch or Easy Effects, and the level meter in the sound settings don't count on GNU/Linux. If another program on your computer keeps the microphone open all the time, everything counts as a call: then choose **Lecture** yourself.
   If you start before you've joined, the pill asks once, as soon as another program opens a microphone: **This looks like a call. Take in your voice too?** If your system doesn't say who uses the microphone, the card asks at the start. You can always change it yourself: press **Change** and choose **Meeting** or **Lecture**.

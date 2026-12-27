@@ -32,7 +32,7 @@ It doesn't protect a device itself. Someone who can use your unlocked computer c
 
 You need a server and an invitation from it. On your own server, [this command](self-hosting-upkeep.md#more-people) makes one. If someone else runs the server, ask them.
 
-1. Open **Settings**, find **Devices** and choose **Set up**. Paste the invitation.
+1. Open **Settings > Devices** and choose **Set up**. Paste the invitation.
 2. LibreWispr shows 12 words. **Write them down on paper** and keep them somewhere safe. If you ever lose all your devices, they're the only way back. Nobody can reset them, and whoever has them can read everything.
 3. That's it. LibreWispr now syncs by itself, a few seconds after something changes, and looks for news every minute.
 

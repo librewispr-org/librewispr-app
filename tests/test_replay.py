@@ -336,7 +336,7 @@ def test_the_same_again_and_a_server_that_is_away(ears, monkeypatch):
 
 
 def test_the_setting_is_where_the_history_is(window):
-    w = window().page("settings")
+    w = window().page("settings/privacy")
     row = next(c for c in w.items() if c.property("title") == "Keep the sound of dictations")
     assert row.opacity() == 1 and "deleted with the dictation or after this time" in row.property("detail")
     w.hub.set("history", False)

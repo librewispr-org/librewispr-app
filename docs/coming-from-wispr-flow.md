@@ -6,7 +6,7 @@ You already know how this works: hold a key, talk, let go. This page is for the 
 
 1. **[Install LibreWispr](install.md)** and open it. There's no account.
 2. Choose the language you speak and press **Download**. This is the part Flow does in the cloud, and it's why LibreWispr works without internet afterwards. While it downloads, hold the key and say something: the window shows whether the key and the microphone work.
-3. **Set your key,** on the same page or later. On a Mac, Flow uses Fn and LibreWispr starts with Right Option. To keep Fn, choose it there or under **Settings > Dictation key**, and in the Mac's own settings set
+3. **Set your key,** on the same page or later. On a Mac, Flow uses Fn and LibreWispr starts with Right Option. To keep Fn, choose it there or under **Settings > Keys > Dictation key**, and in the Mac's own settings set
    **Keyboard > Press 🌐 key to** to **Do Nothing**. On Windows and Linux, LibreWispr uses Right Ctrl.
 4. **Three short tries,** which you can skip: you know them all, but not how LibreWispr does them. Then **your own words.** Type your name and a few words you use often, and say them once. LibreWispr compares what it heard with what you typed. If it heard "kira", it writes "Kyra" from then on.
    This doesn't train the speech model, for which a few sentences are far too little. It fills your dictionary.
@@ -27,8 +27,8 @@ You already know how this works: hold a key, talk, let go. This page is for the 
 | Paste last transcript | The same keys: Control + Command + V on a Mac, Alt + Shift + Z on Windows and Linux. If the last dictation failed or was cancelled, it is brought back first. On Wayland, put `librewispr paste` on a key of your choice |
 | Command Mode | [Editing by voice](editing.md): hold Shift and the key. It needs a general model, which LibreWispr can download |
 | Transforms | [Rewrites](editing.md#rewrites): mark some text, hold the key and press R. That does the first one, like Polish. For the others there is one list instead of a shortcut each: keep the key down and press the number. **Clear prompt** does what Prompt Engineer does, also with what you're just saying |
-| "Press enter" | Turn it on in Settings |
-| Muting music while you talk | Turn on **Mute other sounds while I dictate** in Settings |
+| "Press enter" | Turn on **Settings > Writing > Say "press enter" to send** |
+| Muting music while you talk | Turn on **Settings > Microphone > Mute other sounds while I dictate** |
 | Styles | **Style**, for chats, work, email, agents and everything else, with your own instructions |
 | Dictionary | **Dictionary**. **Say it once** there teaches it how a word sounds from you. Delete a wrong word right after dictating and type it as it should be, and LibreWispr [offers to add it](learning.md). [Put the last one right](editing.md#put-the-last-one-right) with the key and J does the same by voice |
 | Snippets | **Snippets**, [with bold words, links and lists](snippets.md) |

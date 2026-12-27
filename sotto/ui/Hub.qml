@@ -26,7 +26,12 @@ Window {
     property bool counting: false  // and the one behind the number on Home
     onCountingChanged: stack.currentItemFade()
     function number(name) { return pages.findIndex(p => p[1].toLowerCase() === name) }
-    function go(name) { turn(number(name)) }
+    property string settingsGroup: "General"  // the one that is open on the Settings page
+    function go(name) {  // "settings/keys" is a group there, and "settings/Dictation key" the one that this is in
+        const [to, place] = name.split("/")
+        turn(number(to))
+        if (place && stack.item.show) stack.item.show(place)
+    }
     Connections {
         target: hub
         function onOpenPage(name) { win.go(name) }

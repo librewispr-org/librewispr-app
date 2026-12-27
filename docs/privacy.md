@@ -24,7 +24,7 @@ what it was heard as when it was misheard. If you've said no to a word, that is 
 
 - **With the history off,** none of this is written down. LibreWispr only counts how often the words that are in your dictionary were used, and picks up no new ones. What you add or correct yourself still goes into the dictionary. Switching the history off also deletes what was noted until then.
 - **When you delete a dictation or a recording,** or it's deleted because of its age, the words noted from it go too. Deleting the whole history deletes all of them.
-- **What is in your dictionary stays** until you delete it there. A word that you've deleted there is remembered in a list of its own, so that it isn't learned again. **Settings > Forget what you've learned** empties that list too, and leaves only the words that you've added yourself.
+- **What is in your dictionary stays** until you delete it there. A word that you've deleted there is remembered in a list of its own, so that it isn't learned again. **Settings > Writing > Forget what you've learned** empties that list too, and leaves only the words that you've added yourself.
 
 If you drag the pill to another place, the settings also keep where that is on each screen. In place of the screen's name there is a short code, which is made from its model and serial number and tells neither.
 
@@ -36,7 +36,7 @@ If you drag the pill to another place, the settings also keep where that is on e
 
 If you've used it when it was still called Sotto, these folders are called `sotto` or `Sotto`. Sound that is kept and the models are in the folder of the database. They stay when you [remove LibreWispr](install.md#removing-librewispr), unless you delete them too.
 
-**Coding agents.** The first run and **Settings > Set up more** look at which of the agents that LibreWispr knows are installed, and once you've ticked coding agents there, at their versions and their settings files, to say what would change. Nothing is written before you press **Connect**. If you add LibreWispr to an agent, that agent can read your dictations and recordings and passes what it reads to its own model. Nothing is shared until you add one. An agent connected with `librewispr connect`
+**Coding agents.** The first run and **Settings > General > Set up more** look at which of the agents that LibreWispr knows are installed, and once you've ticked coding agents there, at their versions and their settings files, to say what would change. Nothing is written before you press **Connect**. If you add LibreWispr to an agent, that agent can read your dictations and recordings and passes what it reads to its own model. Nothing is shared until you add one. An agent connected with `librewispr connect`
 also tells LibreWispr which folder it works in, so that names from the project are spelled right. That stays in memory. Its questions come to LibreWispr on your computer, and only your answer goes back. LibreWispr never reads an agent's
 screen. To see when you've answered in the terminal, it looks for the result in the session's log. What LibreWispr is doing (ready, listening or tidying up), and nothing about what you say, is in one small file in its cache folder,
 for the mark in your terminal. See [terminals and agents](agents.md).
@@ -58,12 +58,12 @@ stored, logged or sent. The code is in [`sotto/desktop`](../sotto/desktop).
 If you choose a [mouse button](install.md#a-mouse-button) for dictating, LibreWispr gets told about the buttons of the mouse as well, and on Windows also about its movements. It checks whether it is that button, and keeps nothing of the rest.
 There is one case in which it follows what you type: when you delete and retype something right after a dictation, it does the same on a copy of the text it has just typed, in memory, to see which word you put right and offer it for your
 dictionary. It begins only with a key that moves in that text or deletes, and ends with the first key that means anything else, with Enter, with a click, or once you've typed five words in a row. On Linux with X11 it also sees which word of that text you highlight with the mouse. The code is in [`sotto/retouch.py`](../sotto/retouch.py), and
-**Settings > Notice words I put right** switches it off.
+**Settings > Writing > Notice words I put right** switches it off.
 
 **Sound.** While you talk, a copy of the sound is kept next to the database, and deleted the moment it has become text. If a dictation fails, or the computer
 stops halfway, that copy stays so you can try again from the history, until you do or delete it. With history off, dictations are never written to disk. Long recordings are saved piece by piece and each piece is deleted once it's text, unless you choose to keep them. While a file of yours is being transcribed, LibreWispr remembers where the file is and how far it has got, so that it can go on after a restart.
 
-**The sound of dictations, if you want it.** With **Settings > Keep the sound of dictations**, which is off unless you turn it on, you can [hear in the history](history.md#hear-it-again) what you said. Each dictation is then a small file in the folder `said` next to the database, which only your user account can read. It isn't
+**The sound of dictations, if you want it.** With **Settings > Privacy > Keep the sound of dictations**, which is off unless you turn it on, you can [hear in the history](history.md#hear-it-again) what you said. Each dictation is then a small file in the folder `said` next to the database, which only your user account can read. It isn't
 encrypted, like the database itself. It's deleted together with the dictation, and at the latest after the time that you chose: 1, 7 or 30 days. LibreWispr looks for that once an hour while it runs, and when it starts. If you choose a shorter time, or none, what is older is deleted at once. The sound never syncs, no agent gets it, and it isn't in a report.
 It leaves your computer only if you have a dictation recognized again, and only if speech is recognized on a server or through an API key, as with the dictation itself.
 Keep in mind that a microphone also hears others in the room. Nothing is kept with the history off. A browser window that says in its title that it's private ("Private Browsing", "Incognito", "InPrivate") is left out too. Not every browser says it there, and then LibreWispr can't know. The code is in [`sotto/replay.py`](../sotto/replay.py).
@@ -75,7 +75,7 @@ If nothing comes from the microphone, LibreWispr asks the system why: whether it
 **What can be in the way.** On a Mac, LibreWispr looks every two seconds whether macOS still gives it the dictation key, and, if that is an F-key, whether another program keeps the keyboard to itself. If so, it looks whether Terminal, iTerm2 or Ghostty is in front, to say where it can be switched off.
 On Windows, if nothing took the words after a paste, it asks whether the program in front runs as administrator. If a language is set, it checks by the little words of a dictation, such as "the" and "und", whether that was the one you spoke. All of this stays in memory, on this computer.
 
-**The programs that run.** During the first run, LibreWispr looks at the names of the running programs to see whether Wispr Flow is one of them, and asks you to quit it. On the last page of the first run, and of **Settings > Practise**, it looks once at which programs have a window, and offers up to four in which
+**The programs that run.** During the first run, LibreWispr looks at the names of the running programs to see whether Wispr Flow is one of them, and asks you to quit it. On the last page of the first run, and of **Settings > General > Practise**, it looks once at which programs have a window, and offers up to four in which
 people write, so that you can go on there. It only asks what the programs are called, not what is written on their windows. Neither list is kept.
 
 **The first tries.** While you check the key and the microphone in the first run, what you say is neither transcribed nor kept. The three tries after that are ordinary dictations and stand in your history. How fast you talked is worked out on this computer for the last page, and forgotten when you leave it.
@@ -84,7 +84,7 @@ people write, so that you can go on there. It only asks what the programs are ca
 as soon as it has become text, and doesn't go into your history. The name is suggested from the account on your computer, and isn't kept unless you go on with it.
 
 **The text at the cursor.** On macOS and Windows, LibreWispr looks at up to 200 characters before the cursor and 80 after it when you let go of the dictation key, so that the words fit into a sentence that is there already. This happens in memory, on this computer. The text isn't saved, and it isn't sent
-to anybody, not even to a clean-up server that you have set up. It looks once more when you mark a word soon after a dictation, to see whether it's one of the words it typed there. If you then type the right one, it can offer that for the dictionary. Password fields are left out, and so are terminals and browsers. To turn it off, use **Fit my words into the text** in Settings. The code is in `around()` in [`sotto/desktop`](../sotto/desktop).
+to anybody, not even to a clean-up server that you have set up. It looks once more when you mark a word soon after a dictation, to see whether it's one of the words it typed there. If you then type the right one, it can offer that for the dictionary. Password fields are left out, and so are terminals and browsers. To turn it off, use **Settings > Writing > Fit my words into the text**. The code is in `around()` in [`sotto/desktop`](../sotto/desktop).
 
 **The text it typed.** When you [put the last one right](editing.md#put-the-last-one-right), LibreWispr highlights its own words again, compares them with what it typed, and replaces them. It reads nothing else there: if the last character isn't its own, it stops.
 
@@ -112,7 +112,7 @@ folder, a server or a microphone, it only says that it is set. LibreWispr sends 
 In the first run, **Tell me about new versions** is a switch that is on, and nothing is asked before you've gone past it. If you had LibreWispr before there was this switch, it asks you once, and until you say yes, it doesn't look.
 Then it asks GitHub once a day which version is the newest, at
 [this address](https://api.github.com/repos/librewispr-org/librewispr-app/releases/latest). The question contains the name "LibreWispr", and neither your version nor anything about you or your computer. GitHub sees your internet address, as every website does.
-Without internet, nothing happens. You can change your answer under **Settings > Look for a new version once a day**.
+Without internet, nothing happens. You can change your answer under **Settings > General > Look for a new version once a day**.
 
 If there is a new version, the pill says so once, and Home shows what is new. Nothing is downloaded until you click **Update now**. Then LibreWispr fetches three files of that release from GitHub: the one for your system, the list of
 checksums, and its signature. From the names of these files GitHub can tell which system you use, as with a download in the browser. Nothing else is sent. The files are kept in LibreWispr's cache folder until the update is done, and then deleted.

@@ -22,7 +22,7 @@ At the top of the page is **Best for this computer**, and most people never need
 Cohere speaks 14 languages: Arabic, Chinese, Dutch, English, French, German, Greek, Italian, Japanese, Korean, Polish, Portuguese, Spanish and Vietnamese. If you speak one of the other 16 that LibreWispr knows, such as Swedish or
 Ukrainian, it picks Ribbon 1 on every computer. For Japanese, Korean, Chinese, Arabic and Vietnamese it is always a Cohere model, because nothing else here knows them.
 
-**If you speak more than one language,** choose **More than one** at the start, or **Work it out** under **Settings > Language**. There is nothing to switch: each sentence is written in the language that you say it in. We've cut recordings in all 14 languages into short pieces and compared that with
+**If you speak more than one language,** choose **More than one** at the start, or **Work it out** under **Settings > Microphone > Language**. There is nothing to switch: each sentence is written in the language that you say it in. We've cut recordings in all 14 languages into short pieces and compared that with
 telling Cohere Transcribe, full size, which language it is. In so many pieces, more than half of the words were different:
 
 | Length | It works out the language | Another language is chosen |
@@ -187,5 +187,5 @@ uv run python evals/editing.py -v --model FILE.gguf tidy prompt
 | "…rejected the API key" | Paste the key again. Some keys only cover certain models |
 | "No usable answer" when you run a test | Check the model name. If the model "thinks" first, turn that off or choose another |
 | Text arrives, but ums and corrections are still there | The clean-up model is slow or unloaded, so basic clean-up stepped in. Run a test to see how long it takes |
-| "Didn't catch that" | Check the microphone in Settings, and its volume in your system's sound settings |
+| "Didn't catch that" | Check the microphone in **Settings > Microphone**, and its volume in your system's sound settings |
 | Anything else | [Report it](install.md#something-doesnt-work) |

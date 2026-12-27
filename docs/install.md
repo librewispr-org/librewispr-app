@@ -40,7 +40,7 @@ This downloads the right file, checks it against `SHA256SUMS.txt`, and installs 
 
 The line at the top says how far you are: Start, Check, Try, Your words, More. Every page can be passed by, **Back** goes back, and **Skip the rest** goes to the end. If LibreWispr is closed in the middle, it goes on where you were. Apart from the download, this takes a few minutes.
 
-**Settings > Set up more** opens these pages again at any time. It shows what is set up already, and changes nothing by itself. **Settings > Practise** has the three tries.
+**Settings > General > Set up more** opens these pages again at any time. It shows what is set up already, and changes nothing by itself. **Settings > General > Practise** has the three tries.
 
 The number for typing on the last page, 52 words a minute, is the average of [168,000 people who copied sentences](https://userinterfaces.aalto.fi/136Mkeystrokes/) in a typing test on the internet. They took part by choice, so it may be different for others. A word is counted there as five characters. Your
 own number is all the words that were heard in the tries, divided by how long the microphone listened, with every pause. It isn't kept.
@@ -135,7 +135,7 @@ The AppImage needs `parecord` (from `pulseaudio-utils`) or `pw-record`, which ne
 
 ## The dictation key
 
-It's **Right Ctrl** on Windows and Linux, and **Right Option** on a Mac. **Settings > Dictation key** has others: the keys on the right side, F1 to F24, and these:
+It's **Right Ctrl** on Windows and Linux, and **Right Option** on a Mac. **Settings > Keys > Dictation key** has others: the keys on the right side, F1 to F24, and these:
 
 - **Caps Lock** (Windows, and Linux with X11). While it's the dictation key, it no longer switches to capitals. For capitals, press **Shift + Caps Lock**, and the same again to switch them off.
   To edit by voice, hold Caps Lock first and then Shift. If your keyboard uses Caps Lock to change the language, it can't be the dictation key.
@@ -153,7 +153,7 @@ On Wayland, the keys are chosen in the desktop's own window, as [described above
 
 ### A mouse button
 
-If your mouse has more than two buttons, one of them can do the same as the key: choose **Back**, **Forward** or **Middle** under **Settings > Mouse button**. Hold it and talk, or press it twice for hands-free. The key goes on working next to it.
+If your mouse has more than two buttons, one of them can do the same as the key: choose **Back**, **Forward** or **Middle** under **Settings > Keys > Mouse button**. Hold it and talk, or press it twice for hands-free. The key goes on working next to it.
 
 - As long as a button is chosen, no other program gets it, so your browser no longer goes back a page with it. The left and the right button can't be chosen.
 - If nothing happens, the program that came with your mouse may have given the button another meaning. Set it back to its usual one there, or have it press a key from F13 to F20 and choose that as the dictation key.
@@ -164,7 +164,7 @@ If your mouse has more than two buttons, one of them can do the same as the key:
 
 The small pill shows that LibreWispr is listening. It is in the middle of the screen's lower edge. If it's in the way there, drag it to another place with the mouse. It stays there, on each screen in its own place, also after a restart or when a screen was unplugged. Clicking it does the same as before.
 
-To put it back, right-click it and choose **Back to its usual place**, or drag it close to there. **Settings > Where the pill is** does it for all screens. To see the pill only while you dictate, turn off **Always show the pill**.
+To put it back, right-click it and choose **Back to its usual place**, or drag it close to there. **Settings > General > Where the pill is** does it for all screens. To see the pill only while you dictate, turn off **Always show the pill** there.
 
 ## Something doesn't work
 
@@ -203,7 +203,7 @@ Most of the time it's a permission, the microphone or another program. Where Lib
 **The words come out wrong**
 
 - With every "um" in them: the clean-up model isn't running or can't be reached. The **Models** page says why.
-- Half in another language: under **Settings > Language**, choose **Work it out**.
+- Half in another language: under **Settings > Microphone > Language**, choose **Work it out**.
 
 **It can't be installed, or the download stops**
 

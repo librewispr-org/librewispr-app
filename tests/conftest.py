@@ -155,6 +155,17 @@ class Window:
         self.wait()
         return self
 
+    def places(self):
+        """Goes to one page after another, and on the one with the settings to each group."""
+        for n in range(self.win.property("pageCount")):
+            self.page(n)
+            groups = next((g for c in self.items() if (g := c.property("groups")) is not None), None)
+            for place in [f"{self.on_page()}/{g.property('name')}" for g in groups.toVariant()] if groups else []:
+                self.page(place)
+                yield place
+            if not groups:
+                yield self.on_page()
+
     def first(self, step: str):
         """The first run, at one of its steps: uses, check, hold, free, talk, words, style, a page of what was ticked, kept or end."""
         root = next(c for c in self.items() if c.property("steps") is not None)

@@ -29,23 +29,7 @@ ColumnLayout {
     ]
     readonly property var kind: kinds[tab]
     Layout.fillWidth: true; spacing: 0
-    Flow {
-        Layout.fillWidth: true; spacing: 6
-        Repeater {
-            model: root.kinds
-            AbstractButton {
-                id: tabBtn
-                required property var modelData
-                required property int index
-                implicitHeight: 34; implicitWidth: t.implicitWidth + 28; onClicked: root.tab = index
-                Keys.onReturnPressed: click()
-                Accessible.name: modelData.name
-                background: Rectangle { radius: 17; color: root.tab === tabBtn.index ? Theme.ink : tabBtn.hovered ? Theme.hover : "transparent"; border.width: tabBtn.visualFocus ? 2 : 1; border.color: root.tab === tabBtn.index || tabBtn.visualFocus ? Theme.ink : Theme.line }
-                contentItem: Text { id: t; text: tabBtn.modelData.name; font.family: Theme.sans; font.pixelSize: 14; font.weight: Font.Medium; color: root.tab === tabBtn.index ? Theme.paper : Theme.soft; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-                HoverHandler { cursorShape: Qt.PointingHandCursor }
-            }
-        }
-    }
+    Tabs { Layout.fillWidth: true; options: root.kinds.map(k => ({ value: k.key, label: k.name })); value: root.kind.key; onPicked: v => root.tab = root.kinds.findIndex(k => k.key === v) }
     Text { text: "Used in " + root.kind.apps; font.family: Theme.sans; font.pixelSize: 14; color: Theme.faint; Layout.topMargin: 16; Layout.bottomMargin: root.spoken ? 6 : 14 }
     Text { visible: root.spoken; text: "You say: " + root.kind.said; textFormat: Text.PlainText; Layout.fillWidth: true; Layout.bottomMargin: 14; wrapMode: Text.Wrap; lineHeight: 1.3; font.family: Theme.sans; font.pixelSize: 14; color: Theme.soft }
     RowLayout {

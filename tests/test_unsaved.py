@@ -112,7 +112,7 @@ FORMS = {
     "key": (lambda w: (w.hub.configure({"stt_source": "server", "stt_url": "http://old:1/v1"}), w.page("models"), write(w, "API key")), "what you typed under Models", lambda w: w.press(Qt.Key.Key_Return)),
     "model": (lambda w: (w.hub.configure({"stt_source": "server", "stt_url": "http://old:1/v1"}), w.page("models"), write(w, "Model")), "what you typed under Models", lambda w: w.press(Qt.Key.Key_Return)),
     "voice server": (lambda w: (w.hub.configure({"stt_source": "server", "stt_url": "http://old:1/v1", "server_certs": {"old": "x"}}), w.page("models"), write(w, "Link of the")), "what you typed under Models", lambda w: field(w, "Link of the").clear()),
-    "devices": (lambda w: (w.page("settings"), click(w, "Join my other devices"), write(w, "Link or address")), "what you typed under Devices", lambda w: click(w, "Join my other devices")),
+    "devices": (lambda w: (w.page("settings/devices"), click(w, "Join my other devices"), write(w, "Link or address")), "what you typed under Devices", lambda w: click(w, "Join my other devices")),
     "correction": (lambda w: edit_row(w), "your correction", lambda w: w.press(Qt.Key.Key_Return)),
     "title": (title, "the title", lambda w: w.press(Qt.Key.Key_Return)),
     "speaker": (name_a_speaker, "the name you typed", back),
@@ -154,6 +154,16 @@ def half_a_snippet(w):
     w.page("snippets")
     write(w, "When I say", "sig")
     write(w, "Type this", "Best, Sam")
+
+
+def test_it_leads_back_to_the_group_that_it_is_in(window):
+    w = window()
+    FORMS["devices"][0](w)
+    w.page("settings/keys").page("home")
+    assert w.hub.updates.unsaved == "what you typed under Devices"
+    w.win.showUnsaved()
+    w.wait()
+    assert field(w, "Link or address").property("text") and w.complaints == []
 
 
 def test_looking_at_another_page_throws_nothing_away(window):

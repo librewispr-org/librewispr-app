@@ -21,7 +21,7 @@ sentence whether it fits.
 1. **Your corrections.** Hold the dictation key and press J to [put the last one right](editing.md#put-the-last-one-right). For older ones, point at a dictation on the Home page and choose the pen. Fix the word and press Enter.
    One correction is usually enough. For a name or word that others may mean, such as Sarah where Sara was heard, LibreWispr asks first, with [the same question](#when-it-asks). If you undo something LibreWispr changed, it learns that too.
    You can also correct the word where it was typed, in any app, and LibreWispr asks whether to add it to your dictionary. More on that [below](#when-it-asks).
-2. **How you talk.** An unusual word that turns up in three dictations is added by itself, as long as your history is on. With **Settings > Save what I dictate** off, no word of a dictation is written down, so none is picked up. Only in English: LibreWispr has a list of everyday English words, and in other languages it couldn't tell a name
+2. **How you talk.** An unusual word that turns up in three dictations is added by itself, as long as your history is on. With **Settings > Privacy > Save what I dictate** off, no word of a dictation is written down, so none is picked up. Only in English: LibreWispr has a list of everyday English words, and in other languages it couldn't tell a name
    from a word that everybody uses.
 3. **Your notes**, if you want. On the Dictionary page, choose a folder of your own writing, and LibreWispr picks out names and terms. It
    reads Markdown and text files, skips code blocks, links and hidden folders, and keeps only the words. From files that aren't in English, it takes only words written like no other, such as "SilverBullet".
@@ -54,7 +54,7 @@ of Slack, Teams, Outlook and others. Wayland shows no titles.
 ## How you like things written (early version)
 
 Words are half of it. The other half is habits: you say "blood pressure" and always make it "BP", or you want "2.8 mm", "the Claimant" and "back & sides".
-Turn on **Settings > Learn overnight** and LibreWispr goes over your corrections while the computer is plugged in and nobody has touched it for ten minutes. It takes a minute at most, and
+Turn on **Settings > Writing > Learn overnight** and LibreWispr goes over your corrections while the computer is plugged in and nobody has touched it for ten minutes. It takes a minute at most, and
 stops at once when you come back.
 
 - **What it learns** are small replacements, seen in at least two of your corrections. Numbers stand for any number, so "number 42" to "#42" teaches it "#7" as well.
@@ -78,6 +78,6 @@ It learns from your corrections, so the more you put right, the more it helps. H
 To learn words, it never reads your screen or what's in other apps, apart from the title of the window ([on macOS and Windows it looks at the text at the cursor](privacy.md) for another reason), and it looks at what you type in one case only: when you change something right after a dictation, it follows those keys on its own copy of the
 dictated text. It begins with a key such as Backspace or an arrow, and ends with the first key that means anything else, with Enter, with a click, or once you've typed five words in a row. What was typed is compared with what was dictated and
 then forgotten, and nothing is kept unless you say yes. On Linux with X11, where every app can see what is highlighted, it also looks at what you highlight with the mouse in that window for up to ten minutes after a dictation, and goes on only if
-it's a word of the dictated text. You can switch this off with **Settings > Notice words I put right**. (In a terminal it does look at the names of files and functions in the open folder, only for the dictation at hand. See [terminals](agents.md).) Everything it learns is in one file on your computer (see
+it's a word of the dictated text. You can switch this off with **Settings > Writing > Notice words I put right**. (In a terminal it does look at the names of files and functions in the open folder, only for the dictation at hand. See [terminals](agents.md).) Everything it learns is in one file on your computer (see
 [privacy](privacy.md)). If you use a cloud clean-up model, up to 40 of your words are sent along with each dictation so it can spell them.
-What was learned overnight stays on your computer or in your home network. You can delete any word, turn learning off, or make it forget everything in Settings.
+What was learned overnight stays on your computer or in your home network. You can delete any word, turn learning off, or make it forget everything, under **Settings > Writing**.

@@ -115,7 +115,7 @@ def test_switches(life):
 def test_reading_aloud_is_only_offered_with_a_voice(life):
     w = life
     assert not w.asking.canSpeak
-    w.page("settings")
+    w.page("settings/memory")
     assert w.wait(lambda: w.asking.canSpeak, 3) and w.find("Read answers aloud").isVisible() and w.complaints == []
 
 

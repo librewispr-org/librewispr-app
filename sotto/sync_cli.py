@@ -137,7 +137,7 @@ def command(args: list[str]) -> int:
                 print(f"This is for a phone's camera. On another computer, run `librewispr sync join`, and paste this link when it asks:\n\n   {s['link']}\n")
             else:
                 print(f"On the other device, run:\n\n   librewispr sync join {shlex.quote(s['server'])} {shlex.quote(s['code'])}\n")
-            print("Or open Settings there, find Devices, and choose \"Join my other devices\". Works for 10 minutes.")
+            print("Or open Settings > Devices there, and choose \"Join my other devices\". Works for 10 minutes.")
             _meet(s)
             print("It's in")
         elif cmd == "join" and len(rest) in (0, 1, 2):

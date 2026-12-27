@@ -197,9 +197,9 @@ for theme in ("light", "dark"):
     steps.append(lambda th=theme: a.hub.set("theme", th))
     for width in widths:
         steps.append(lambda w=width: a.window.setWidth(w))
-        for i, name in enumerate(("home", "recordings", "dictionary", "snippets", "rewrites", "style", "models", "settings")):
-            steps += [lambda i=i: a.window.setProperty("page", i), lambda: None, lambda: None]  # a moment to appear, also on a busy computer
-            steps.append(lambda n=f"{theme}-{name}" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png")))
+        for place in ("home", "recordings", "dictionary", "snippets", "rewrites", "style", "models", *(f"settings/{group}" for group in ("general", "keys", "microphone", "writing", "memory", "privacy", "devices"))):
+            steps += [lambda p=place: a.hub.openPage.emit(p), lambda: None, lambda: None]  # a moment to appear, also on a busy computer
+            steps.append(lambda n=f"{theme}-{place.replace('/', '-')}" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png")))
         steps += [rewriting(True), lambda: a.window.setProperty("page", 4), lambda: None, lambda: None, lambda n=f"{theme}-rewrites-ready" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png")), rewriting(False)]
         steps += [lambda: a.window.setProperty("reporting", True), lambda: None, lambda: None, lambda: None, lambda n=f"{theme}-report" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png")),
                   lambda: a.window.setProperty("reporting", False)]
