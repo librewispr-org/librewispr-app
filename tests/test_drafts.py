@@ -1,5 +1,6 @@
 """A text without a recording: written and dictated in the window, kept with the recordings."""
 import pytest
+from PySide6.QtTest import QTest
 from test_paste import desk  # noqa: F401
 from test_paste_turns import ready
 from syncing import settle
@@ -37,6 +38,34 @@ def test_a_draft_is_saved_while_it_is_written(w):
     assert w.store.note(w.id)["written"] == "two sheets of plywood and a hinge", "also right after the last letter"
     w.page("recordings")
     assert area(w).property("text") == "two sheets of plywood and a hinge" and w.complaints == []
+
+
+def test_the_first_letters_land_in_it(window):
+    """Whoever opens a draft may type at once. The box got the cursor a moment after the window had the keyboard, and what was typed until then was gone."""
+    w = window()
+    for before in ("home", "recordings", "recordings"):  # the third time with a draft open already
+        w.page(before)
+        w.hub.startDraft()
+        assert area(w).hasActiveFocus(), "without waiting for anything"
+        QTest.keyClick(w.win, "a")
+        assert area(w).property("text") == "a"
+    w.wait()
+    assert [n["written"] for n in w.store.notes()] == ["", "a", "a"] and w.complaints == []
+
+
+def test_the_cursor_is_in_it_when_the_window_is_opened_again(w):
+    w.type("One")
+    w.win.close()
+    w.wait()
+    assert not w.area.hasActiveFocus() and w.store.note(w.id)["written"] == "One"
+    w.win.show()
+    w.wait()
+    w.type(" two")
+    assert w.area.property("text") == "One two"
+    w.win.contentItem().forceActiveFocus()
+    w.hub.goesOn.emit("three")  # "Add to your draft", at the pill
+    w.type(" four")
+    assert w.area.property("text") == "One two three four"
 
 
 def test_an_empty_one_leaves_nothing_behind(w):

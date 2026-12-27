@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Window
 import Sotto
 
 // A text of the user's own: for a thought without a text box, or one that grows over several dictations. It's saved as it's written.
@@ -16,13 +17,17 @@ ColumnLayout {
         box.text = draft ? hub.draftText(draft) : ""
         shown = draft
         hub.writeIn(draft)
-        if (draft) { box.area.forceActiveFocus(); box.area.cursorPosition = box.area.length }
+        if (draft) { begin(); box.area.cursorPosition = box.area.length }
     }
-    onDraftChanged: soon.restart()
+    function begin() { box.area.forceActiveFocus() }
+    // At once, so that the box has the cursor before the window has the keyboard: somebody who opens a draft may type right away.
+    property bool ready: false
+    onDraftChanged: if (ready) open()
+    Component.onCompleted: { ready = true; open() }
     Component.onDestruction: { save(); hub.writeIn(0) }
-    Timer { id: soon; interval: 1; onTriggered: root.open() }  // not at once: it may change the list that the draft comes from
     Timer { id: later; interval: 600; onTriggered: root.save() }
-    Connections { target: hub; function onGoesOn(words) { box.add(words) } }
+    Connections { target: hub; function onGoesOn(words) { box.add(words); root.begin() } }
+    Connections { target: root.Window.window; function onVisibleChanged() { if (root.draft && root.Window.window.visible) root.begin() } }  // opened again: closing it took the cursor away
     Write {
         id: box
         Layout.fillWidth: true; least: root.tall; most: root.tall; size: 16; label: "The draft"; placeholder: "Hold " + engine.hotkeyLabel + " and talk, or type"
