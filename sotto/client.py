@@ -33,6 +33,12 @@ PRACTICE = ("um so I think we should uh go with the first one", "yes please do t
             "the button on the left does not work when you click it twice in a row")
 FIRST_TOKEN_S = 5  # a busy or cold model: after this long, basic clean-up is the better answer
 PROMPT_S = 0.7     # and for a server, if a model on this computer can take over
+HEARS_S = 3        # the same for speech: so long, and as long again as somebody talked
+AWAY_S = 60        # a speech server that takes the sound and says nothing is left alone for so long, and each time for twice as long
+AWAY_MOST_S = 600
+
+
+GONE = "Your server doesn't have this model any more. Choose another one on the Models page"
 
 
 class _Slow(Exception):
@@ -93,6 +99,9 @@ class Client:
         self._learning = 0         # how many are practising: a model that was started anew has one of its own
         self.practised: Callable[[], None] = lambda: None  # called when they are
         self.away = False  # the speech server couldn't be reached at the last check
+        self._deaf_for, self._deaf_until = 0, 0.0  # it can be reached, but didn't answer in time
+        self.stood_in = ""  # why a model on this computer heard the last dictation in place of the server
+        self._missing: dict[tuple[str, str], float] = {}  # clean-up models that their server says it doesn't have, and until when that is believed
         self._plain: set[tuple[str, str]] = set()  # models that reject our optional settings
         self._blind: set[tuple[str, str]] = set()  # models that can't take pictures
 
@@ -150,10 +159,10 @@ class Client:
         return next((m for m in dict.fromkeys((c["llm_local"], *locallm.MODELS)) if locallm.installed(m)), "")
 
     # --- status -----------------------------------------------------------------------------------------
-    def _probe(self, which: str) -> str:
+    def _probe(self, which: str, patience: float = 3) -> str:
         """Empty when the server answers, else what is wrong. Also warms the connection."""
         try:
-            r = self.http.get(self._url(which, "/models"), headers=self._headers(which), timeout=3)
+            r = self.http.get(self._url(which, "/models"), headers=self._headers(which), timeout=patience)
         except (httpx.HTTPError, httpx.InvalidURL):
             return "Can't reach it"
         if r.status_code in (401, 403):
@@ -194,8 +203,7 @@ class Client:
                     speech = str(e)
             self.away = False
         else:
-            speech = self._probe("stt") if c["stt_url"] else "No speech server is set up"
-            self.away = speech == "Can't reach it"
+            speech = self._find_listener(warm) if c["stt_url"] else "No speech server is set up"
             speech = {"Can't reach it": "Can't reach the speech server", "It rejected the API key": "The speech server rejected the API key"}.get(speech, speech)
         if warm:
             if not self.quick:
@@ -203,6 +211,48 @@ class Client:
             return {"ok": not speech, "message": speech}
         clean = self._find_cleaner()
         return {"ok": not speech, "message": speech, "llm": bool(self.polisher), "clean": clean}
+
+    def _find_listener(self, hurry: bool) -> str:
+        """Is the speech server there? Whoever has begun to talk doesn't wait for the answer if a model here can listen as well: a second at most, and not at all if it was away
+        the last time. Then it's looked for quietly, and the next dictation goes to it again."""
+        here, was = self._stand_in(), self.away
+        if hurry and here and was:
+            threading.Thread(target=self._find_listener, args=(False,), name="sotto-listener", daemon=True).start()
+            self._get_stand_in()
+            return "Can't reach it"
+        speech = self._probe("stt", 1 if hurry and here else 3)
+        self.away = speech == "Can't reach it"
+        if here and hurry and (self.away or time.monotonic() < self._deaf_until):
+            self._get_stand_in()
+        elif here and self.away and not was and locallm.ROOMY:  # it has just gone, so the next dictation will need this one
+            threading.Thread(target=self._get_stand_in, daemon=True).start()
+        return speech
+
+    def _stand_in(self) -> str:
+        """Who listens here when the server can't: the model that was chosen for this computer, or else the best one that knows the language. "" if none does, because words in the wrong
+        language are worse than a dictation that has to be tried again."""
+        c = self.config
+        here, language = [m for m in dict.fromkeys((c["stt_local"], *localstt.MODELS)) if localstt.installed(m)], c["language"]
+        if not language and c["stt_local"] in here:
+            return c["stt_local"]
+        return next((m for m in here if localstt.knows(m, language or localstt.MORE)), "" if language or not here else here[0])
+
+    def _get_stand_in(self) -> None:
+        """Into memory. Of the two that work together, the quick one is there in two seconds, and the large one follows."""
+        name = self._stand_in()
+
+        def load() -> None:
+            with suppress(localstt.SpeechError):
+                self.local.load(name)
+        if not self._pair(name):
+            return load()
+        with suppress(localstt.SpeechError):
+            self.local_quick.load(locallm.QUICK)
+        return None if self.local.loaded(name) else threading.Thread(target=load, daemon=True).start()
+
+    @staticmethod
+    def _pair(name: str) -> bool:
+        return name == locallm.SPEECH and locallm.ROOMY and localstt.installed(locallm.QUICK)
 
     def _find_cleaner(self) -> str:
         """Asks whether the clean-up server is there. Empty if it is, or if a model on this computer was chosen."""
@@ -216,7 +266,7 @@ class Client:
             elif c["llm_guard"]:
                 clean = "" if self._guard_ok() else "unloaded"
             else:
-                clean = self._probe("llm")
+                clean = self._probe("llm") or ("missing" if self.lacks_model and not self._has_it_again() else "")
             ready = clean == ""
             if clean and self._built_in():
                 clean = "standby"
@@ -228,6 +278,19 @@ class Client:
 
     def _tidy_soon(self, about: tuple[str, str, list[str]] | None) -> None:
         threading.Thread(target=self._warm, args=(self._asking, about), daemon=True).start()
+
+    @property
+    def lacks_model(self) -> bool:
+        """The clean-up server is there, but says that it has no such model."""
+        return time.monotonic() < self._missing.get((self.config["llm_url"], self.config["llm_model"]), 0)
+
+    def _has_it_again(self) -> bool:
+        about = self.config["llm_url"], self.config["llm_model"]
+        with suppress(httpx.HTTPError, httpx.InvalidURL, ValueError, KeyError, TypeError):
+            if about[1].removeprefix("models/") in self.models("llm"):
+                self._missing.pop(about, None)
+                return True
+        return False
 
     def _warm(self, asking: threading.Thread, about: tuple[str, str, list[str]] | None = None) -> None:
         asking.join()
@@ -339,14 +402,22 @@ class Client:
             if not localstt.installed(c["stt_local"]):
                 raise ServerError("Download a speech model first")
             return self._tidy(self._local(c["stt_local"], pcm, talk, over))
-        backup = next((m for m in localstt.MODELS if localstt.installed(m)), "")
+        here = self._stand_in()
         try:
-            if self.away and (backup or c["offline_command"]):
+            if self.away and (here or c["offline_command"]):
                 raise ServerError("Can't reach the speech server")  # already known: don't wait for timeouts
-            return self._tidy(self._ask_server(audio.wav_bytes(pcm)))
-        except ServerError:
-            if backup:
-                return self._tidy(self._local(backup, pcm))
+            if here and time.monotonic() < self._deaf_until:
+                raise ServerError("The speech server doesn't answer")
+            heard = self._ask_server(audio.wav_bytes(pcm), HEARS_S + len(pcm) / (audio.RATE * 2) if here else 0)
+            self.stood_in, self._deaf_for = "", 0
+            return self._tidy(heard)
+        except ServerError as e:
+            if here:
+                self.stood_in = str(e)
+                if self._pair(here) and not self.local.loaded(here):
+                    with suppress(localstt.SpeechError):
+                        return self._tidy(self.local_quick.transcribe(locallm.QUICK, pcm, c["language"]))
+                return self._tidy(self._local(here, pcm))
             if c["offline_command"]:
                 return self._tidy(self._run_command(pcm))
             raise
@@ -448,20 +519,29 @@ class Client:
         t = " ".join(t.split())
         return "" if re.fullmatch(r"\W*(blank_audio|silence|no speech|music)?\W*", t, re.I) else t
 
-    def _ask_server(self, wav: bytes) -> str:
+    def _ask_server(self, wav: bytes, patience: float = 0) -> str:
+        """`patience`: a model on this computer can do it as well, so nobody waits longer than this."""
         if not self.config["stt_url"]:
             raise ServerError("Set up speech recognition first")
         data = {"response_format": "json", "model": self.config["stt_model"], "language": self.config["language"]}
         data = {k: v for k, v in data.items() if v}
+        limit = {"timeout": httpx.Timeout(patience, connect=1)} if patience else {}
         for attempt in (1, 2):
             try:
                 r = self.http.post(self._url("stt", "/audio/transcriptions"), headers=self._headers("stt"), data=data,
-                                   files={"file": ("speech.wav", wav, "audio/wav")})
+                                   files={"file": ("speech.wav", wav, "audio/wav")}, **limit)
+            except httpx.ConnectTimeout:
+                self.away = True
+                raise ServerError("Can't reach the speech server") from None
             except httpx.TimeoutException:
+                if patience:
+                    self._deaf_for = min(AWAY_MOST_S, max(AWAY_S, self._deaf_for * 2))
+                    self._deaf_until = time.monotonic() + self._deaf_for
                 raise ServerError("The speech server took too long") from None
             except (httpx.HTTPError, httpx.InvalidURL):
                 if attempt == 1:
                     continue  # a kept-alive connection that went stale
+                self.away = True
                 raise ServerError("Can't reach the speech server") from None
             if r.status_code in (401, 403):
                 self.config.forget_secrets()
@@ -537,7 +617,14 @@ class Client:
                 self._plain.add((url, model))
                 continue
             break
+        if not builtin and status == 404:
+            self._missing[url, model] = time.monotonic() + AWAY_MOST_S
+        elif not builtin and out is not None:
+            self._missing.pop((url, model), None)
         if out is None:
+            if spare and status >= 400:  # it's there, but it won't do it
+                self._slow_until = time.monotonic() + 60
+                raise _Slow
             return None
         again = until() - time.monotonic() > took  # is there time to ask once more?
         clean, known = text.tidy(out, style), [*words, *(h.word for h in hints)]
@@ -635,6 +722,10 @@ class Client:
         if status == 400 and not plain:
             self._plain.add((url, model))
             status, out = self._stream(self._body(msgs, limit, True, url, model), limit, first=20)
+        if status == 404 and own:
+            return self._ask_big(msgs, limit, heat=heat)
+        if status == 404:
+            raise ServerError(GONE)
         if not out or not out.strip():
             raise ServerError("The model didn't come up with anything")
         return out
@@ -670,6 +761,10 @@ class Client:
         if status == 400 and not plain:
             self._plain.add((url, model))
             status, out = self._stream(self._body(messages, limit, True, url, model), limit, first=120, pace=4, cut=cut)
+        if status == 404 and locallm.for_notes(self.config["notes_model"]):
+            return self._ask_big(messages, limit, cut)
+        if status == 404:
+            raise ServerError(GONE)
         if not out or not out.strip():
             raise ServerError("The model didn't answer")
         return out
@@ -758,7 +853,7 @@ class Client:
             for row in line.ask(httpx.Request("POST", local.url + "/chat/completions", headers={"Authorization": f"Bearer {local.key}"}, json=body), first, over):
                 yield row.decode("utf-8", "replace")
             return
-        with self.http.stream("POST", self._url("llm", "/chat/completions"), headers=self._headers("llm"), json=body, timeout=httpx.Timeout(first, connect=2)) as r:
+        with self.http.stream("POST", self._url("llm", "/chat/completions"), headers=self._headers("llm"), json=body, timeout=httpx.Timeout(first, connect=min(2, first))) as r:
             r.raise_for_status()
             yield from r.iter_lines()
 

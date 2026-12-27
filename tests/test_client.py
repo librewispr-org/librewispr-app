@@ -1,5 +1,6 @@
 """The server client against a small fake server."""
 import json
+import socket
 import threading
 import time
 from contextlib import nullcontext
@@ -217,7 +218,6 @@ def test_a_proxy_gets_nothing_that_stays_on_this_computer(proxy, client, monkeyp
 
 def test_a_connection_that_drops_as_it_is_used_is_made_again(tmp_path):
     """llama.cpp closes a kept-alive connection now and then, just as the next question arrives."""
-    import socket
     body = b'data: {"choices": [{"delta": {"content": "Yes."}}]}\n\ndata: [DONE]\n\n'
     door, answered, dropped = socket.create_server(("127.0.0.1", 0)), [], []
 
@@ -402,3 +402,153 @@ def test_the_quick_model_stays_when_the_large_one_arrives(two):
     two.config.data["stt_local"] = "cohere-2b"
     two.local_quick.name = ""
     assert two.transcribe(PCM) == "heard by cohere-2b" and two.local_quick.name == "cohere-nano", "also if the large one is asked first"
+
+
+# --- a server that is away, says nothing, or has other models ----------------------------------------------------------
+
+@pytest.fixture
+def laptop(client, monkeypatch):
+    """A server is set up, and `here` are the models of this computer. What they hear says which one it was."""
+    from sotto import locallm
+    client.here, client.log = {"cohere-nano"}, []
+    for kind in (locallm, localstt):
+        monkeypatch.setattr(kind, "installed", lambda name: name in client.here)
+    monkeypatch.setattr(locallm, "ROOMY", True)
+    client.local, client.local_quick = Ear(client.log), Ear(client.log)
+    client.config.data.update(stt_local="cohere-nano", cleanup=False)
+    return client
+
+
+@pytest.fixture
+def nowhere():
+    """An address at which nobody ever answers, as when the laptop isn't at home."""
+    door = socket.create_server(("127.0.0.1", 0))
+    yield f"http://127.0.0.1:{door.getsockname()[1]}/v1"
+    door.close()
+
+
+@pytest.mark.parametrize("here, chosen, language, who", [
+    ({"parakeet-en", "ribbon"}, "ribbon", "de", "ribbon"), ({"parakeet-en", "ribbon"}, "parakeet-en", "de", "ribbon"), ({"parakeet-en", "ribbon"}, "parakeet-en", "", "parakeet-en"),
+    ({"cohere-2b", "cohere-nano"}, "cohere-nano", "en", "cohere-nano"), ({"parakeet-en", "ribbon"}, "cohere", "", "ribbon"), ({"parakeet-en"}, "cohere", "", "parakeet-en"),
+    ({"parakeet-en"}, "parakeet-en", "de", ""), (set(), "cohere", "", "")])
+def test_who_stands_in_for_the_server(laptop, nowhere, here, chosen, language, who):
+    """It was the first one in the list, whatever had been chosen and whatever language it knows."""
+    laptop.here = here
+    laptop.config.data.update(stt_url=nowhere, stt_local=chosen, language=language)
+    laptop.away = True
+    laptop.http.timeout = 0.2
+    if who:
+        assert laptop.transcribe(PCM) == f"heard by {who}"
+    else:
+        with pytest.raises(ServerError):  # words in the wrong language would be worse: the sound is kept
+            laptop.transcribe(PCM)
+
+
+def test_nobody_waits_for_a_server_that_is_away(laptop, nowhere, monkeypatch):
+    """In a cafe, every dictation waited two seconds or more until it was known once again that nobody is there."""
+    home = laptop.config["stt_url"]
+    laptop.config.data["stt_url"] = nowhere
+    for limit in (1.6, 0.4, 0.4):  # only the first one has to find it out
+        begun = time.monotonic()
+        laptop.check(warm=True)
+        assert laptop.away and laptop.local.name == "cohere-nano", "and it's in memory before the words are there"
+        assert laptop.transcribe(PCM) == "heard by cohere-nano" and time.monotonic() - begun < limit and laptop.stood_in == "Can't reach the speech server"
+    laptop.config.data["stt_url"] = home
+    laptop.check(warm=True)
+    end = time.monotonic() + 4
+    while laptop.away and time.monotonic() < end:
+        time.sleep(0.01)
+    assert laptop.transcribe(PCM) == "send it by friday no wait thursday" and not laptop.stood_in, "it was looked for meanwhile"
+
+
+def test_the_two_that_work_together_stand_in_together(laptop, nowhere):
+    """The large one was loaded for that, and the first dictation took ten seconds."""
+    laptop.here, laptop.away = {"cohere-2b", "cohere-nano"}, True
+    laptop.config.data.update(stt_url=nowhere, stt_local="cohere-2b")
+    laptop.local.slow = ("cohere-2b",)
+    laptop.check(warm=True)
+    assert laptop.transcribe(PCM) == "heard by cohere-nano"
+    time.sleep(0.7)
+    assert laptop.transcribe(PCM) == "heard by cohere-2b", "it's more accurate, as soon as it's there"
+
+
+def test_a_server_that_takes_the_sound_and_says_nothing_is_left_alone_for_a_while(laptop, monkeypatch):
+    """It cost a minute each time."""
+    monkeypatch.setattr(clients, "HEARS_S", 0.2)
+    asked, mute = [], [True]
+    answer = Fake.do_POST
+
+    def silent(self):
+        asked.append(1)
+        time.sleep(2.5) if mute[0] else answer(self)
+    monkeypatch.setattr(Fake, "do_POST", silent)
+    begun = time.monotonic()
+    assert laptop.transcribe(PCM) == "heard by cohere-nano" and 1.1 < time.monotonic() - begun < 2.2, "a moment, and as long as the sound is"
+    begun = time.monotonic()
+    assert [laptop.transcribe(PCM) for _ in range(3)] == ["heard by cohere-nano"] * 3 and time.monotonic() - begun < 0.2 and len(asked) == 1
+    assert laptop.stood_in == "The speech server doesn't answer" and laptop._deaf_for == clients.AWAY_S
+    laptop._deaf_until = 0
+    laptop.transcribe(PCM)
+    assert laptop._deaf_for == 2 * clients.AWAY_S and len(asked) == 2, "each time for longer"
+    laptop._deaf_until, mute[0] = 0, False
+    assert laptop.transcribe(PCM) == "send it by friday no wait thursday" and laptop._deaf_for == 0
+
+
+def test_without_a_model_here_the_server_has_its_time(laptop, monkeypatch):
+    monkeypatch.setattr(clients, "HEARS_S", 0)
+    laptop.here = set()
+    answer = Fake.do_POST
+    monkeypatch.setattr(Fake, "do_POST", lambda self: (time.sleep(1.5), answer(self)))
+    assert laptop.transcribe(PCM) == "send it by friday no wait thursday"
+
+
+@pytest.fixture
+def other_models(client, monkeypatch):
+    """The server has other models than when it was set up, such as after its graphics card was taken out."""
+    client.has = ["a", "b"]
+    answer = Fake.do_POST
+
+    def post(self):
+        if self.path.endswith("/chat/completions") and self.headers["authorization"] == "Bearer lk" and "q" not in client.has:
+            Fake.seen.append(("no", self.rfile.read(int(self.headers["content-length"]))))
+            return self._send(404, json.dumps({"error": {"message": "That model isn't here. There is: a, b"}}).encode())
+        return answer(self)
+    monkeypatch.setattr(Fake, "do_POST", post)
+    monkeypatch.setattr(Fake, "do_GET", lambda self: self._send(200, json.dumps({"data": [{"id": m} for m in client.has]}).encode()))
+    return client
+
+
+def test_a_clean_up_model_that_the_server_no_longer_has(other_models, monkeypatch):
+    """Every text came as it was heard, and nobody was told."""
+    from sotto import faults, locallm
+    client, said = other_models, "send it by friday no wait thursday"
+    monkeypatch.setattr(locallm, "installed", lambda n: False)
+    assert client.check()["clean"] == "" and client.polisher == "server"
+    assert not client.clean(said, "other", "formal", Personal())[1] and client.lacks_model
+    assert faults.cleaner(client, "").said == "Your clean-up server doesn't have this model any more" and faults.BASIC in faults.cleaner(client, "").detail
+    assert client.check()["clean"] == "missing" and client.polisher == ""
+    asked = len(Fake.seen)
+    assert not client.clean(said, "other", "formal", Personal())[1] and len(Fake.seen) == asked
+    monkeypatch.setattr(locallm, "installed", lambda n: n == "text-edit-0.8b")
+    monkeypatch.setattr(client.local_llm, "ready", lambda name, wait: True)
+    client.local_llm.url, client.local_llm.key = client.config["llm_url"], "local"
+    client._missing.clear()
+    assert client.check()["clean"] == "" and client.polisher == "server"
+    assert client.clean(said, "other", "formal", Personal())[1] and Fake.seen[-1][1] == "Bearer local", "this computer does it, already with the first text"
+    assert client.check()["clean"] == "standby" and "this computer tidies up" in faults.cleaner(client, "standby").detail
+    client.has, client._slow_until = ["a", "q"], 0
+    assert client.check()["clean"] == "" and client.polisher == "server" and not client.lacks_model, "it's back"
+    assert client.clean(said, "other", "formal", Personal())[1] and Fake.seen[-1][1] == "Bearer lk"
+
+
+def test_neither_does_editing_fail_without_a_reason(other_models, monkeypatch):
+    client = other_models
+    client.config.data["llm_writer"] = "q"
+    monkeypatch.setattr(clients.locallm, "for_notes", lambda chosen="": "")
+    client.check()
+    for ask in (lambda: client.edit("make it polite", "thanks", "email", Personal()), lambda: client.ask([{"role": "user", "content": "x"}], 50)):
+        with pytest.raises(ServerError, match="doesn't have this model any more"):
+            ask()
+    monkeypatch.setattr(clients.locallm, "for_notes", lambda chosen="": "qwen3.5-4b")
+    monkeypatch.setattr(client, "_ask_big", lambda *a, **k: "Thank you.")
+    assert client.edit("make it polite", "thanks", "email", Personal()) == "Thank you."

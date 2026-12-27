@@ -62,8 +62,10 @@ def _microphone(mic: str, name: str, silent: bool) -> Fault | None:
 def cleaner(client, clean: str) -> Fault | None:
     """Why texts come as they were said although there is a clean-up. `clean`: what Client.check() said about it."""
     c = client.config
-    if not c["cleanup"] or client.polisher == "server":
+    if not c["cleanup"] or client.polisher == "server" and not client.lacks_model:
         return None
+    if c["llm_source"] == "server" and client.lacks_model:
+        return Fault("Your clean-up server doesn't have this model any more", f"Choose another one. {'Until then, this computer tidies up.' if client.polisher == 'builtin' else BASIC}")
     if c["llm_source"] == "server" and not client.polisher:
         if not client.has_server_llm or clean in ("", "none", "off"):
             return None
@@ -72,6 +74,11 @@ def cleaner(client, clean: str) -> Fault | None:
     if client.polisher == "builtin" and client.local_llm.stuck:
         return Fault(f"The clean-up model doesn't {'answer' if client.local_llm.stuck == 'silent' else 'start'}", f"{'Windows or a virus scanner keeps it from running. ' if client.local_llm.stuck == 'blocked' else ''}{BASIC}")
     return None
+
+
+def listener(client) -> Fault | None:
+    """Why this computer has listened although a server was chosen for that."""
+    return Fault(client.stood_in, "This computer listens by itself until your server does.") if client.config["stt_source"] == "server" and client.stood_in else None
 
 
 def foreign(words: str, wanted: str) -> str:
@@ -187,7 +194,11 @@ class Faults(QObject):
         """It's typed and written down, so nobody waits for this."""
         if result.get("edit") or session.as_heard or not result["raw"].strip():
             return
-        if not result["polished"] and (fault := cleaner(self.engine.client, self.hub.server.get("clean", ""))):
+        if fault := listener(self.engine.client):
+            self.tell("the speech server", fault._replace(button="Open Models", do=self.engine.wantsModels.emit))
+        else:
+            self._told.discard("the speech server")  # should it go away once more
+        if (not result["polished"] or self.engine.client.lacks_model) and (fault := cleaner(self.engine.client, self.hub.server.get("clean", ""))):
             self.tell(fault.said, fault._replace(button="Open Models", do=self.engine.wantsModels.emit))
         c = self.config
         if c["language"] and (c["stt_source"] == "server" or c["stt_local"].startswith("cohere")):
