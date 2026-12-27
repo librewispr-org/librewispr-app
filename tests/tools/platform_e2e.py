@@ -619,6 +619,11 @@ def draft():
 a.hub.startDraft()
 expect(pump(6, a.window.isActive), "a new draft opens in the window, which has the keyboard")
 pump(1)
+page = next((c for c in inside(a.window.contentItem()) if c.property("placeholderText") and c.property("lineCount") is not None), None)
+tap("n")
+expect(page and pump(2, lambda: page.property("text") == "n"), f"somebody can type in it: {page and page.property('text')!r}")
+if page:
+    page.setProperty("text", "")
 for n in (1, 2):
     key("hot", True)
     pump(5.4)
@@ -626,7 +631,6 @@ for n in (1, 2):
     expect(pump(12, lambda n=n: draft().count(CLEAN) == n), f"dictation {n} goes into the draft and is saved: {draft()!r}")
     pump(1.5)
 expect(draft() == f"{CLEAN} {CLEAN}", "one after the other, with a space between them")
-page = next((c for c in inside(a.window.contentItem()) if c.property("placeholderText") and c.property("lineCount") is not None), None)
 if page:
     page.select(len(CLEAN) + 1, len(draft()))
     pump(0.3)
@@ -1029,20 +1033,38 @@ def keyboard():
     return said
 
 
+class Everywhere(QObject):
+    """Which of our objects gets a key."""
+    def __init__(self):
+        super().__init__()
+        self.got = []
+
+    def eventFilter(self, to, e):
+        if e.type() == QEvent.Type.KeyPress or e.type() == QEvent.Type.ShortcutOverride and to.isWindowType():
+            self.got.append(f"{to.objectName() or type(to).__name__} {hex(e.key())}{'' if e.type() == QEvent.Type.KeyPress else ' (a shortcut?)'}")
+        return False
+
+
 def by_keys():
-    """Dictated words go into our own window without a key. In its first round on Windows they didn't arrive there with keys, and nobody knew why. So: what happens to the keys?"""
-    seen, item = Heard(), a.window.activeFocusItem()
-    a.window.installEventFilter(seen)
+    """Dictated words go into our own window without a key. On Windows they don't arrive there with keys, and nobody knows why. So: what happens to which keys, and can somebody type there?"""
+    item, seen = a.window.activeFocusItem(), Everywhere()
     before = item.property("text")
     QGuiApplication.clipboard().setText("KEYS")
     pump(0.1)
-    print("    ", keyboard(), flush=True)
-    a.engine.keys.ignore_for(0.25)
-    begun = time.monotonic()
-    a.engine.desktop.paste(a.engine.desktop.focused() or {})
-    there = pump(3, lambda: "KEYS" in item.property("text"))
-    print(f"     with the paste keys alone: {'there after' if there else 'NOT there after'} {(time.monotonic() - begun) * 1000:.0f} ms, keys that the window got: {[hex(k) for k in seen.keys]}, {keyboard()}", flush=True)
-    a.window.removeEventFilter(seen)
+    print("    ", keyboard(), "windows:", [(w.title() or type(w).__name__, w.type().name) for w in QGuiApplication.topLevelWindows() if w.isVisible()], flush=True)
+    a.qt.installEventFilter(seen)
+    ways = [("a letter", "n", lambda: tap("n")), ("the paste keys", "KEYS", lambda: a.engine.desktop.paste(a.engine.desktop.focused() or {}))]
+    if sys.platform == "win32":
+        ways += [("a letter with our mark", "n", lambda: W.send_keys([(0x4E, True), (0x4E, False)])), ("the paste keys without it", "KEYS", lambda: W.send_keys([(0x11, True), (0x56, True), (0x56, False), (0x11, False)], tag=0))]
+    for name, want, go in ways:
+        item.setProperty("text", "")
+        seen.got.clear()
+        a.engine.keys.ignore_for(0.25)
+        go()
+        there = pump(1.5, lambda w=want: w in item.property("text"))
+        pump(0.2)
+        print(f"     {name}: {'arrives' if there else 'DOES NOT ARRIVE'}: {seen.got}, {keyboard() if not there else ''}", flush=True)
+    a.qt.removeEventFilter(seen)
     item.setProperty("text", before)
     QGuiApplication.clipboard().setText("ORIGINAL")
 
