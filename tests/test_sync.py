@@ -300,7 +300,7 @@ def test_leaving_and_coming_back_makes_no_doubles(three, server):
     settle(*three[:3])
     laptop.sync.stop()
     assert not laptop.sync.on and not laptop.sync.file.exists() and laptop.words() == {"Qwen": "quen"} and len(laptop.said()) == 2
-    assert not laptop.store.db.execute("SELECT 1 FROM sqlite_master WHERE name LIKE 'sync%'").fetchone(), "as if it had never been there"
+    assert not laptop.store.db.execute("SELECT 1 FROM sqlite_master WHERE name LIKE 'sync%' AND name<>'sync_differ'").fetchone(), "as if it had never been there"
     settle(desktop, phone)
     assert phone.names() == ["Desktop", "Phone"], "it has said goodbye"
     laptop.store.add_word("Meanwhile")

@@ -235,7 +235,7 @@ class Items:
     def _clear(self) -> None:
         for r in self.db.execute("SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'sync\\_%' ESCAPE '\\'").fetchall():
             self.db.execute(f"DROP TRIGGER {r['name']}")
-        for t in ("sync_items", "sync_meta", "sync_differ", "sync_carry"):
+        for t in ("sync_items", "sync_meta", "sync_carry"):  # but not sync_differ. If sync.json is lost, that's all there is of it. `Sync.stop` waits until somebody has chosen
             self.db.execute(f"DROP TABLE IF EXISTS {t}")
 
     def stop(self, was: list[str]) -> None:
@@ -393,26 +393,26 @@ class Items:
                         if (r["kind"] == "style") == styles and (local := self.kept.bring_back(r["n"])) is not None and on and r["kind"] in self.kinds and not ((row := self.known(r["id"])) and row["state"] == "here"):  # another version of it may be here again, and this one is beside it
                             self._put(r["id"], kind=r["kind"], local=local, state="here", seen=json.loads(r["seen"]), now={}, base={}, dirty=1)
 
+    def _differ(self, n: int = 0):
+        """(n, the kind, what it was here, which row stands for it now, what that says). The latest first: if one thing waits twice, because this device has joined two accounts, what was here before both is the last one to be chosen, and stays."""
+        for r in self.db.execute("SELECT * FROM sync_differ WHERE ? IN (0, n) ORDER BY kind, n DESC", (n,)).fetchall():
+            row, mine = self.known(r["id"]), json.loads(r["data"])
+            local = row["local"] if row and row["local"] is not None else self.kept.find(r["kind"], mine)
+            yield r["n"], r["kind"], mine, local, self.kept.read(r["kind"], local) if local is not None else None
+
     def differ(self) -> list[dict]:
         """What was different here when this device joined, and what counts now."""
-        out = []
-        for r in self.db.execute("SELECT * FROM sync_differ ORDER BY kind, n").fetchall():
-            row = self.known(r["id"])
-            now = self.kept.read(r["kind"], row["local"]) if row and row["local"] is not None else None
-            mine = json.loads(r["data"])
-            private = r["kind"] == "speakers" or bool(mine.get("private") or now and now.get("private"))  # names may be from a private recording
-            out.append({"n": r["n"], "mine": in_words(r["kind"], mine), "theirs": in_words(r["kind"], now) if now else "Deleted", "private": private})
-        return out
+        return [{"n": n, "mine": in_words(kind, mine), "theirs": in_words(kind, now) if now else "Deleted",
+                 "private": kind == "speakers" or bool(mine.get("private") or now and now.get("private"))}  # names may be from a private recording
+                for n, kind, mine, _, now in self._differ()]
 
     def choose(self, n: int, mine: bool) -> None:
-        """The row stays the same one, because sound and pictures belong to it. Only what somebody wrote or said in it changes."""
-        if (r := self._one("SELECT * FROM sync_differ WHERE n=?", n)) and mine:
-            row, data = self.known(r["id"]), json.loads(r["data"])
-            local = row["local"] if row and row["local"] is not None else self.kept.find(r["kind"], data)
-            now = self.kept.read(r["kind"], local) if local is not None else None
-            with self if r["kind"] != "style" else suppress():
-                self.kept.write(r["kind"], local, now | {f: v for f, v in data.items() if f in ASKED or f == "formatted"} if now else data)
-        self.db.execute("DELETE FROM sync_differ WHERE n=?", (n,))
+        """n: 0 for all that are left. The row stays the same one, because sound and pictures belong to it. Only what somebody wrote or said in it changes."""
+        for one, kind, data, local, now in self._differ(n):
+            if mine:
+                with self if kind != "style" else suppress():
+                    self.kept.write(kind, local, now | {f: v for f, v in data.items() if f in ASKED or f == "formatted"} if now else data)
+            self.db.execute("DELETE FROM sync_differ WHERE n=?", (one,))
 
     # --- what goes out ------------------------------------------------------------------------------------------
     def here(self, now: int) -> None:

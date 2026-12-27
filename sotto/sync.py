@@ -341,7 +341,7 @@ class Sync:
         if account != there:
             raise Broken("another account")
         server.call("POST", "/v3/devices", public(seed := secrets.token_bytes(32)))
-        self._enter(server.address, name, account, key, seed, on={"history": True, "recordings": True}, look=self.data.get("on") or {"history": False, "recordings": False})
+        self._enter(server.address, name, account, key, seed, on={"history": True, "recordings": True}, look=self.data.get("look") or self.data.get("on") or {"history": False, "recordings": False})
 
     def _switch_as_there(self) -> None:
         """Whoever comes back with the 12 words wants everything that they had. If the account has no history or no recordings, that is as it was before, before anything is sent."""
@@ -397,7 +397,7 @@ class Sync:
             raise Trouble("Choose first between the things that differ on this device. They would be gone otherwise")
         if delete:
             self._in(lambda: self.server.call("DELETE", "/v3/account"))
-        elif self.on:
+        elif self.on and not self.items.get("joining"):  # it hasn't seen yet what the others have, and fetching that now would put it in the place of what is here
             with suppress(Trouble, Broken):  # leaving has to work without the server too
                 self.items.here(0)  # so that it isn't in the list of the others any more
                 self._in(lambda: (self._pull(20), self._push()))

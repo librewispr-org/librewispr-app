@@ -556,7 +556,7 @@ def test_the_12_words_switch_on_only_what_the_account_has(tmp_path, line):
     assert old.sync.data["on"] == {"history": True, "recordings": False}
 
 
-@pytest.mark.parametrize("do", ["start over", "stop"])
+@pytest.mark.parametrize("do", ["start over", "stop", "again"])
 def test_the_line_goes_right_after_the_12_words(tmp_path, line, do):
     """Nobody knows yet what the account has, so nothing of a history that is on this computer already goes anywhere."""
     laptop, old = first(tmp_path, line), Device(tmp_path, "Found in a cupboard")
@@ -568,6 +568,14 @@ def test_the_line_goes_right_after_the_12_words(tmp_path, line, do):
     if do == "stop":
         old.sync.stop()
         line.calm()
+        laptop.sync.switch("history", True)
+        laptop.round()
+        assert laptop.said() == []
+    elif do == "again":
+        old.sync.recover("http://localhost", laptop.words12, "Old")
+        line.calm()
+        old.round()
+        assert old.sync.data["on"] == {"history": False, "recordings": False}
         laptop.sync.switch("history", True)
         laptop.round()
         assert laptop.said() == []
@@ -707,6 +715,91 @@ def test_stopping_waits_for_what_nobody_has_chosen(three):
     tablet.sync.items.choose(tablet.sync.items.differ()[0]["n"], True)
     tablet.sync.stop()
     assert not tablet.sync.on and tablet.snippets()["iban"] == "mine"
+
+
+def own(d) -> set[str]:
+    """All that somebody has written on this device, wherever it is by now: in the lists, waiting to be chosen, or aside."""
+    rows = [v for x, in d.store.db.execute("SELECT rows FROM aside") for all_ in json.loads(x).values() for v in all_]
+    if d.store.db.execute("SELECT 1 FROM sqlite_master WHERE name='sync_differ'").fetchone():
+        rows += [json.loads(x) for x, in d.store.db.execute("SELECT data FROM sync_differ")]
+    d.store.reread()
+    return {*d.snippets().values(), *d.said(), *(n["title"] for n in d.store.notes()), *d.config["style_notes"].values()} | {v for r in rows for f in ("text", "title", "note") if (v := r.get(f))}
+
+
+@pytest.mark.parametrize("out", ["stop", "stop and delete", "start over", "start over without them", "a new link", "another account", "the 12 words", "switched off, and stop", "the keys are lost"])
+@pytest.mark.parametrize("came", [0, 3, 1000])
+def test_the_line_goes_while_a_device_joins(tmp_path, line, came, out):
+    """Two devices have the same things with other texts. The second one hasn't seen everything yet when somebody decides otherwise. came: how much of it had arrived."""
+    laptop, mine, other = first(tmp_path, line), Device(tmp_path, "Mine"), first(tmp_path, line, "Other")
+    laptop.say("Meet at nine")
+    laptop.store.db.execute("INSERT INTO notes(id, started, title, seconds) VALUES(20, 1000, 'Kitchen', 60)")
+    laptop.store.db.execute("INSERT INTO parts(note, n, start, raw, text) VALUES(20, 0, 0, 'x', 'About the tiles')")
+    laptop.store.db.commit()
+    for t in ("history", "notes", "parts"):
+        rows = [tuple(r) for r in laptop.store.db.execute(f"SELECT * FROM {t}")]
+        mine.store.db.executemany(f"INSERT INTO {t} VALUES({','.join('?' * len(rows[0]))})", rows)
+    mine.store.db.commit()
+    for d in (laptop, other, mine):
+        for name in ("sig", "address", "iban"):
+            d.store.add_snippet(name, f"{name} on {d.name}")
+        d.config.update({"style_notes": {"email": f"As on {d.name}"}})
+    mine.store.edit_history(mine.store.history()[0]["id"], "Meet at ten, not at nine", learn=False)
+    mine.store.set_note(20, title="Kitchen, second visit")
+    for d in (laptop, other):
+        for g in ("history", "recordings"):
+            d.sync.switch(g, True)
+        d.round()
+    before = own(mine)
+    assert len(before) == 6
+
+    def cut(s, method, path, raw):
+        if (method, path) == ("GET", "/v3/items") and s is mine.sync.server:
+            line.after = lambda *a: (_ for _ in ()).throw(Trouble("Can't reach the server", "offline")) if a[:3] == (s, method, path) else None
+            at = 10
+            for _ in range(came):
+                at += 28 + int.from_bytes(raw[at + 24:at + 28], "big") if at < len(raw) else 0
+            return raw[:1] + b"\1" + raw[2:at]
+
+    let_in(laptop, mine)
+    for g in ("history", "recordings"):
+        mine.sync.switch(g, True)
+    line.after = cut if came else lambda *a: (_ for _ in ()).throw(Trouble("Can't reach the server", "offline")) if a[2] == "/v3/items" else None
+    with pytest.raises(Trouble, match="Can't reach"):
+        mine.round()
+    assert before <= own(mine)
+    line.calm()
+    if out == "switched off, and stop":
+        mine.sync.switch("history", False)
+        mine.sync.switch("recordings", False)
+    if "stop" in out:
+        try:
+            mine.sync.stop("delete" in out)
+        except Trouble as e:
+            assert "Choose first" in str(e) and came
+            mine.sync.items.choose(0, True)
+            mine.sync.stop("delete" in out)
+        assert not mine.sync.on
+    elif out == "the keys are lost":
+        mine.sync.file.unlink()
+        mine.again()
+    elif out in ("a new link", "another account"):
+        let_in(laptop if out == "a new link" else other, mine)
+    elif out == "the 12 words":
+        mine.sync.recover("http://localhost", laptop.words12, "Mine")
+    else:
+        mine.sync.begin(without="without" in out)
+    assert before <= own(mine)
+    if not mine.sync.on:
+        assert came or before == own(mine), "and nothing else has come here meanwhile"
+        let_in(laptop if out != "stop and delete" else other, mine)
+    for _ in range(3):
+        mine.round()
+    assert before <= own(mine)
+    assert not any(x["theirs"] == "Deleted" for x in mine.sync.items.differ())
+    mine.sync.items.choose(0, True)
+    mine.round()
+    assert before <= own(mine) and not mine.sync.items.differ()
+    assert before - {"Kitchen, second visit"} <= {*mine.snippets().values(), *mine.said(), *mine.config["style_notes"].values()}
 
 
 def test_a_copy_of_the_same_folder(three, tmp_path):

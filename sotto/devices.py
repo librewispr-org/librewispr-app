@@ -222,8 +222,7 @@ class Devices(QObject):
     def choose(self, n: int, mine: bool) -> None:
         """n: which of the things that differ. 0: all that are left."""
         def job():
-            for x in [n] if n else [d["n"] for d in self.sync.items.differ()]:
-                self.sync.items.choose(x, mine)
+            self.sync.items.choose(n, mine)
             self._show_news()
             self._go_on()
         self._ask(job)
