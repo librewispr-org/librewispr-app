@@ -51,6 +51,7 @@ class Last:
 class Rewrites(QObject):
     changed = Signal()
     listChanged = Signal()
+    modelChanged = Signal()
 
     def __init__(self, hub):
         super().__init__(hub)
@@ -181,7 +182,6 @@ class Rewrites(QObject):
             s.press_enter = False
         if self._about == "marked":
             e._certain.stop()  # no sound any more: it may be over at once
-            threading.Thread(target=self.client.wake_editor, name="sotto-editor", daemon=True).start()
         e.keys.capture_escape(True)
         self._soon.start()
         e.changed.emit()
@@ -190,6 +190,8 @@ class Rewrites(QObject):
     def _show(self) -> None:
         self._soon.stop()
         if self._open:
+            if not self._shown:  # not for a slip of the finger, because it takes gigabytes
+                threading.Thread(target=self.client.wake_editor, name="sotto-editor", daemon=True).start()
             self._shown = True
             self.changed.emit()
 
@@ -212,8 +214,10 @@ class Rewrites(QObject):
         session = self._working
         if not session or session not in self.engine.pending or self.engine.recorder:
             return False
-        session.abandon()
         session.halt.set()
+        if session.then:  # what was said is typed all the same
+            return True
+        session.abandon()
         self.engine.pending.remove(session)
         self._look_over()
         self.engine.tell("Stopped", "Your text is as it was.")
@@ -230,11 +234,12 @@ class Rewrites(QObject):
         session = e.session
         if about == "said" and session:
             session.then, session.may_begin = chosen, False
-            return e.stop()
+            e.stop()
+            return self._work(session)
         if chosen and session and seen and self.client.can_edit and e.spoke:  # they may have said which one. If it's no name, it was the room, and the marked one counts
             session.order, session.latest, session.called = chosen, e.latest(), lambda words: self.called(words, by_number=True)
-            self._work(session)
-            return e.stop()
+            e.stop()
+            return self._work(session)
         if e.recorder:
             e.cancel(silent=True)
         return self.do(chosen) if chosen else self.undo() if row["what"] == "undo" else self.again()
@@ -262,9 +267,10 @@ class Rewrites(QObject):
         chosen = self.called(which, by_number=True) if which else saved(entries[0]) if entries else None
         if not chosen:
             return e.tell(f"Nothing is saved as “{which[:40]}”" if which else "Nothing is saved for this yet", "Rewrites in LibreWispr's window has the list.")
-        if e.recorder and e.spoke and self.client.can_edit:
-            e.session.then, e.session.may_begin = chosen, False
-            return e.stop()
+        if (session := e.session) and e.recorder and e.spoke and self.client.can_edit:
+            session.then, session.may_begin = chosen, False
+            e.stop()
+            return self._work(session)
         if e.recorder:
             e.cancel(silent=True)
         return self.do(chosen)
@@ -297,10 +303,10 @@ class Rewrites(QObject):
     # --- the model for it -------------------------------------------------------------------------------------
     def _model(self) -> dict:
         name = locallm.recommended_for_rewriting()
-        m, job = locallm.GENERAL[name], self.hub._jobs.get(name, {})
+        m, job = locallm.NOTES_MODELS[name], self.hub._jobs.get(name, {})
         return {"there": self.client.can_edit, "name": m["label"], "size": f"{m['mb'] / 1000:.1f} GB", "possible": locallm.available(name), "busy": bool(job) and not job["error"], "share": job.get("progress", 0), "trouble": job.get("error", "")}
 
-    model = Property(dict, _model, notify=listChanged)
+    model = Property(dict, _model, notify=modelChanged)
 
     def fetch_first(self) -> None:
         m = self._model()
@@ -314,7 +320,6 @@ class Rewrites(QObject):
     def fetch(self) -> None:
         self._fetching = locallm.recommended_for_rewriting()
         self.hub.downloadModel(self._fetching)
-        self.listChanged.emit()
 
     def _models(self) -> None:
         """A model came or went. Whether the key is ours depends on that."""
@@ -323,7 +328,7 @@ class Rewrites(QObject):
             self._fetching = ""
             self.engine.tell("Rewriting is ready", f"Mark some text, hold {self.engine.hotkeyLabel} and press {self.config['rewrite_key'].upper()}." if "rewrite" in self.engine._letters().values() and self.engine.keys.LAST
                              else "Mark some text, then right-click the pill.")
-        self.listChanged.emit()
+        self.modelChanged.emit()
 
     # --- afterwards -------------------------------------------------------------------------------------------
     def typing(self, session, result: dict) -> None:

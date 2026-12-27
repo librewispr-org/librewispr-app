@@ -68,7 +68,7 @@ In some apps the old text isn't marked any more after its undo. Then **Again** p
 - **Program code** is left alone by the five ready ones. A model could change what it does. In a text, code between backticks stays as it is.
 - **Nothing is marked?** On GNU/Linux with X11, it's then about what LibreWispr typed last, if that was in the last two minutes, you haven't typed or clicked since, and it's no longer than 500 characters. It highlights its own words again, and only replaces them if every letter is the same.
   Everywhere else, LibreWispr says that nothing is marked.
-- **Escape** stops a rewrite that is under way.
+- **Escape** stops a rewrite that is under way. If it's about what you've just said, your words are typed as you said them.
 
 ### The model for it
 
@@ -78,7 +78,7 @@ It takes a model that can follow instructions. If you use one of the two under *
 We've tried three smaller ones as well, with two to three billion parameters: Qwen 3.5 2B, MiniCPM5 2B and Granite 4.2 3B. They changed nothing, answered the text instead of rewriting it, or mixed up who asks whom: "Have you received my file?" became "I have received your file". So LibreWispr doesn't offer them.
 [How to try your own](models.md#how-good-does-the-model-for-rewriting-need-to-be)
 
-- A model on this computer has to be loaded first if it hasn't been used for five minutes. LibreWispr begins with that as soon as you press R.
+- A model on this computer has to be loaded first if it hasn't been used for five minutes. If you keep the key down to choose, LibreWispr begins with that in the meantime.
 - **Another letter** instead of R: at the bottom of the Rewrites page. Without a model that can do it, and with **No key**, R belongs to your other apps.
 - If you mark more than about 4,000 words, LibreWispr asks you to choose less.
 

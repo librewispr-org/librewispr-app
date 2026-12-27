@@ -67,6 +67,9 @@ class Keyboard:
         return lambda *a, **k: None
 
 
+_indexes: list = []
+
+
 class Window:
     """The real window on a screen that doesn't exist, with everything behind it except the keyboard and the models."""
 
@@ -108,7 +111,8 @@ class Window:
         from sotto.capture import Capture
         self.capture = Capture(self.notes, self.engine)
         self.qml = app.interface()
-        self.asking = app.Asking(self.engine, app.recall.Recall(self.client, app.memory.Memory(tmp_path / "sotto.db", lambda: app.recall.kinds(self.config))))
+        self.asking = app.Asking(self.engine, app.recall.Recall(self.client, index := app.memory.Memory(tmp_path / "sotto.db", lambda: app.recall.kinds(self.config))))
+        _indexes.append(index)
         self.asking.opened.connect(self.hub.showMoment)
         self.hub.deleted.connect(self.asking.forget)
         self.hub.corrected.connect(self.asking.corrected)
@@ -179,7 +183,9 @@ class Window:
         self.win = self.qml = None  # before what it is bound to
         self.engine.write_down()
         self.client.http.close()
-        self.store.db.close()  # on a Mac all tests run in one program, and it may only have so many files open. Not the index: somebody may still be reading in it
+        self.store.db.close()  # on a Mac all tests run in one program, and it may only have so many files open
+        while len(_indexes) > 3:  # somebody may still be reading in this one's
+            _indexes.pop(0).close()
 
 
 @pytest.fixture

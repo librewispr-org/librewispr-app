@@ -452,9 +452,9 @@ class Session(threading.Thread):
     def _rewritten(self, result: dict) -> dict:
         """What was said, after what somebody chose for it while they were still holding the key. If nothing good comes of that, it's typed as they said it."""
         try:
-            return {**result, "text": self.client.rewrite(self.then.kind, self.then.order, result["text"], self.personal), "plain": "", "saved": self.then, "before": result["text"]}
+            return {**result, "text": self.client.rewrite(self.then.kind, self.then.order, result["text"], self.personal, halt=self.halt), "plain": "", "saved": self.then, "before": result["text"]}
         except (redo.Unsure, ServerError) as e:
-            self.remark = f"Typed as you said it. {e}"
+            self.remark = "Typed as you said it" + ("" if self.halt.is_set() else f". {e}")
             return result
 
     def run(self) -> None:

@@ -253,6 +253,42 @@ def test_talk_first_and_only_the_new_text_is_typed(marked, monkeypatch):
     assert (last["raw"], last["text"], last["plain"]) == ("the uh button is broken fix it", "Fix the broken button.", ""), "and nobody learns from it how the user writes"
 
 
+def test_escape_types_what_was_said_without_waiting(marked, monkeypatch):
+    e, s = marked.engine, recording(marked, spoke=True, monkeypatch=monkeypatch)
+    monkeypatch.setattr(marked.client, "check", lambda *a, **k: {})
+    monkeypatch.setattr(s, "_hear", lambda *a: "look at index dot ts")
+    monkeypatch.setattr(marked.client, "clean", lambda raw, *a, **k: ("Look at index.ts.", True))
+    begun = []
+
+    def rewrite(*a, halt=None, **k):
+        begun.append(1)
+        assert halt.wait(5)
+        raise ServerError("The model didn't answer")
+    monkeypatch.setattr(marked.client, "rewrite", rewrite)
+    taken = []
+    e.keys.capture_escape = taken.append
+    s.start()
+    press(marked, held=4)
+    e._on_key("up", time.monotonic())
+    assert marked.wait(lambda: begun, 5) and taken[-1] is True
+    e._on_key("escape", time.monotonic())
+    assert marked.wait(lambda: marked.desk.pasted, 3) and marked.desk.pasted == ["Look at index.ts."] and marked.wait(lambda: e.notice == "Typed as you said it", 2) and taken[-1] is False
+
+
+def test_a_slip_loads_no_model(marked, monkeypatch):
+    """Right Ctrl + R loads a page again in a browser. Whoever does that with a finger on the wrong key shouldn't lose gigabytes of memory."""
+    woken = []
+    monkeypatch.setattr(marked.client, "wake_editor", lambda: woken.append(1))
+    marked.marked = ""
+    for held in (False, True):
+        recording(marked, monkeypatch=monkeypatch)
+        press(marked)
+        if held:
+            assert marked.wait(lambda: marked.rewrites.shown, 1)
+        marked.engine._on_key("up", time.monotonic())
+        assert marked.wait(lambda: marked.engine.notice.startswith("Mark some text first"), 3) and marked.wait(lambda: len(woken) == held, 1)
+
+
 def test_in_a_terminal_it_begins_with_the_prompt(marked, monkeypatch):
     marked.desk.front = {**marked.desk.front, "class": "ghostty", "terminal": True}
     recording(marked, spoke=True, monkeypatch=monkeypatch)
@@ -497,6 +533,10 @@ def test_without_a_model_one_click_gets_it(marked, monkeypatch):
     monkeypatch.setattr(type(marked.client), "can_edit", property(lambda s: True))
     marked.hub.modelsChanged.emit()
     assert e.notice == "Rewriting is ready"
+    new = []
+    marked.rewrites.listChanged.connect(lambda: new.append(1))
+    marked.hub._set_progress("qwen3.5-4b", 0.5, "Downloading")
+    assert not new and marked.rewrites.model["share"] == 0.5, "the list on the page isn't made anew with every percent"
 
 
 # --- the page -------------------------------------------------------------------------------------------------

@@ -139,10 +139,8 @@ def recommended_for_notes() -> str:
     return "qwen3.5-9b" if memory_gb() > 23 else NOTES
 
 
-GENERAL = NOTES_MODELS
-
-
 def recommended_for_rewriting() -> str:
+    """The smallest one that is good enough. Smaller ones mixed up who asks whom: evals/editing.py."""
     return NOTES
 
 
