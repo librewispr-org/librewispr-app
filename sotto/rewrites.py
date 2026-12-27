@@ -16,7 +16,7 @@ from html import escape
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
 from . import engine as engines
-from . import locallm, redo, text
+from . import locallm, ours, redo, text
 from .redo import Saved
 
 SHOW_MS = 260     # held for longer than this, the list comes up. Whoever only wants the first one never sees it
@@ -353,7 +353,12 @@ class Rewrites(QObject):
         last, e = self._last, self.engine
         if not last or not last.caret or e._caret is not last.caret:
             return False
-        return bool(getattr(e.desktop, "swap", None)) and engines.can_reach(last.caret.target, last.after.strip()) if last.ours else hasattr(e.desktop, "undo") and engines.has_undo(last.caret.target)
+        return self._can_reach(last.after.strip()) if last.ours else e.can_take_back(last.caret.target)
+
+    def _can_reach(self, words: str) -> bool:
+        """Can they be exchanged where they stand, without being marked?"""
+        target, desktop = self._last.caret.target, self.engine.desktop
+        return bool(ours.box(target)) or bool(getattr(desktop, "swap", None)) and engines.can_reach(target, words)
 
     def _view(self) -> dict:
         last = self._last
@@ -463,7 +468,7 @@ class Rewrites(QObject):
         def beside() -> None:
             """The old text is back, but isn't marked, as in Qt's programs. The cursor may well be behind it."""
             words = last.session.selection.strip()
-            if last.session.html or not getattr(e.desktop, "swap", None) or not engines.can_reach(last.caret.target, words):
+            if last.session.html or not self._can_reach(words):
                 return leave(LEFT)
             e._caret = last.caret._replace(text=words)
             return e.correct(words, new.strip(), lambda ok: done() if ok else leave(LEFT))()

@@ -7,6 +7,7 @@ import pytest
 
 from sotto import engine, redo, rich
 from sotto.client import ServerError
+from sotto.system import LINUX
 from test_paste import desk  # noqa: F401
 
 TEXT = "This is a rather long sentence about nothing."
@@ -359,6 +360,8 @@ def test_on_wayland_what_is_highlighted_is_looked_at_twice(marked, monkeypatch, 
     marked.desk.prepare = lambda *a: None
     del marked.desk.undo
     marked.desk.front = {"class": "", "title": "", "terminal": False}
+    marked.win.hide()  # only our own window is known there, and it isn't in front
+    marked.wait()
     marked.desk.copy = lambda target: pytest.fail("Ctrl+C would stop what runs in a terminal")
     marked.desk.copied = lambda primary=False: {"text/plain;charset=utf-8": marked.marked.encode()} if primary else None
     slowly(marked, monkeypatch, lambda: setattr(marked, "marked", later))
@@ -425,6 +428,11 @@ def test_a_picture_would_be_gone(marked):
 
 # --- the last dictation ---------------------------------------------------------------------------------------
 
+# Elsewhere nobody can tell whether a terminal runs in the window of another program, so nothing is exchanged there without a mark.
+knows_programs = pytest.mark.skipif(not LINUX, reason="what runs in a window is only known on GNU/Linux")
+
+
+@knows_programs
 def test_without_a_mark_it_is_the_last_dictation_if_that_can_surely_be_replaced(marked, monkeypatch):
     e, marked.marked = marked.engine, ""
     marked.desk.front = {**marked.desk.front, "class": "firefox", "pid": os.getppid()}  # not an editor for code, which does as it likes with what is pasted
@@ -446,6 +454,7 @@ def test_without_a_mark_it_is_the_last_dictation_if_that_can_surely_be_replaced(
     assert len(marked.asked) == 1, "somebody has typed since, so nobody knows what stands there"
 
 
+@knows_programs
 def test_not_in_a_terminal_and_not_after_a_while(marked):
     e, marked.marked, marked.desk.swap = marked.engine, "", object()
     marked.desk.front = {**marked.desk.front, "class": "firefox", "pid": os.getppid()}

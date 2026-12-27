@@ -76,7 +76,7 @@ ColumnLayout {
             Component.onCompleted: hub.showSigns(textDocument, faint)
             // Also for the menu of the right mouse button. What is pasted over marked words makes a link of them, if it's an address.
             function paste() {
-                const a = selectionStart, b = selectionEnd, words = selectedText, now = hub.pasted(a ? text[a - 1] : ""), to = root.address(now)
+                const a = selectionStart, b = selectionEnd, words = selectedText, now = hub.pasted(), to = root.address(now)
                 root.put(a, b, to && words.trim() && !words.includes("\n") && !root.address(words) ? "[" + words + "](" + to + ")" : now)
             }
             Keys.onPressed: e => {

@@ -25,7 +25,7 @@ uv run sotto             # SOTTO_DEBUG=1 prints state changes and timings, never
 | `sotto/playing/` | One file per operating system: the sound of one app, or of the computer |
 | `sotto/shared.py`, `slides.py` | Finding the slide in a window, and telling slides apart |
 | `sotto/sheet.py`, `rich.py` | The finished notes as a page, and as HTML for the clipboard. And a mail that somebody has marked as Markdown. `rich.py` also has formatted snippets: what counts as a sign, and what each program gets |
-| `sotto/signs.py` | The box in which formatted text is written |
+| `sotto/signs.py`, `ours.py` | The box in which formatted text is written, and dictating into the boxes of LibreWispr's own window, without keys and without the clipboard |
 | `sotto/rewrites.py`, `redo.py` | Rewriting marked text: the list at the pill and the card afterwards, and what the model is asked and has to get right |
 | `sotto/memory.py`, `recall.py`, `asking.py`, `ask.py` | Asking what was said: finding, answering, in the window, in the terminal |
 | `sotto/hooks.py`, `cards.py`, `consent.py`, `route.py` | Coding agents: what they ask, the cards, what a spoken yes may allow, and which terminal they're in |
@@ -51,7 +51,7 @@ uv run sotto             # SOTTO_DEBUG=1 prints state changes and timings, never
   The tests of sync build the real server, so they need [Go](https://go.dev/dl). Without it they are left out, except in CI, where they fail.
 - **Something new that syncs?** `tests/test_nothing_readable.py` puts an unmistakable word into every kind of item and looks for it in the traffic and on the server. It fails until it knows the new one.
 - **Changed `server/` or the guide for self-hosting?** `go test .` in that folder, and `tests/tools/selfhost.sh FOLDER`, which runs every command of the guide in containers: the certificate, the proxies, the service, and the file on four distributions.
-- **Changed `engine.py` or `desktop/`?** `tests/tools/platform_e2e.py` presses real keys and pastes into a real window. It takes over the keyboard for 20 seconds.
+- **Changed `engine.py` or `desktop/`?** `tests/tools/platform_e2e.py` presses real keys and pastes into a real window. Its own boxes are widgets, because the words go into LibreWispr's window without a paste. It takes over the keyboard for 20 seconds.
   On Linux, `tests/tools/nested.sh` runs it on a hidden display instead. CI runs it on all three systems.
 - **Changed capture or `playing/`?** On Linux, `tests/tools/quiet.sh tests/tools/nested.sh .venv/bin/python tests/tools/capture.py MODELS_FOLDER` plays a film in a window on a hidden display with a
   sound system of its own, and checks the outline, the sound and the notes. `tests/tools/hearing.py` checks that only the captured app is heard, and CI runs it on all three systems.

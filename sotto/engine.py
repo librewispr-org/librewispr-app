@@ -13,10 +13,10 @@ from dataclasses import replace
 from pathlib import Path
 from typing import NamedTuple
 
-from PySide6.QtCore import Property, QMetaObject, QMimeData, QObject, QTimer, Signal, Slot
+from PySide6.QtCore import Property, QMimeData, QObject, QTimer, Signal, Slot
 from PySide6.QtGui import QClipboard, QGuiApplication, QImage
 
-from . import audio, faults, learn, localstt, microphones, project, providers, redo, rich, route, sounds, text
+from . import audio, faults, learn, localstt, microphones, ours, project, providers, redo, rich, route, sounds, text
 from .client import Client, ServerError
 from .config import DATA_DIR, Config
 from .debug import error, log, own
@@ -1382,15 +1382,23 @@ class Engine(QObject):
     def latest(self) -> str:
         """What was typed last, if it can surely be replaced where it stands: nobody has typed or clicked since, and it isn't long ago."""
         c = self._caret
-        words = c.text.strip().removeprefix(". ") if c and time.monotonic() - c.at < LATEST_S and getattr(self.desktop, "swap", None) else ""
-        return words if words and self.in_front(c.target) and can_reach(c.target, words) else ""
+        if not c or time.monotonic() - c.at > LATEST_S or not self.in_front(c.target):
+            return ""
+        words = c.text.strip().removeprefix(". ")
+        return words if ours.box(c.target) or getattr(self.desktop, "swap", None) and can_reach(c.target, words) else ""
+
+    def can_take_back(self, target: dict) -> bool:
+        return bool(ours.box(target)) or hasattr(self.desktop, "undo") and has_undo(target)
 
     def take_back(self, caret: Caret) -> bool:
         """Press the undo of the program in front, once. Only if our words were the last thing that happened there, and only in one where these keys mean that."""
-        if self._caret is not caret or self._pasting or self._typing or self.recorder or not hasattr(self.desktop, "undo") or not has_undo(caret.target) or not self.in_front(caret.target):
+        if self._caret is not caret or self._pasting or self._typing or self.recorder or not self.can_take_back(caret.target) or not self.in_front(caret.target):
             return False
-        self.keys.ignore_for(0.25)
-        self.desktop.undo(caret.target)
+        if box := ours.box(caret.target):
+            ours.undo(box)
+        else:
+            self.keys.ignore_for(0.25)
+            self.desktop.undo(caret.target)
         self._caret = self._ended = None
         return True
 
@@ -1456,7 +1464,7 @@ class Engine(QObject):
     def _look_around(self, session: Session) -> None:
         """What stands before and after the cursor. In another thread, because the program may be busy: then nobody waits for it, and the words are typed as they are."""
         look, target = getattr(self.desktop, "around", None), session.target
-        if not look or not self.config["fit"] or session.editing or session.reply or not target.get("window") or target.get("terminal") or target.get("parts") or self._looking and self._looking.is_alive():
+        if not look or not self.config["fit"] or session.editing or session.reply or not target.get("window") or ours.window(target) or target.get("terminal") or target.get("parts") or self._looking and self._looking.is_alive():
             return
 
         def work() -> None:
@@ -1473,12 +1481,16 @@ class Engine(QObject):
         from our own last words, if the cursor is still behind them."""
         out, place, last = result["text"], session.place, self._ended
         alone = self._spaced(out, target)
+        if box := ours.box(target):
+            place = Place(*ours.around(box), time.monotonic(), target.get("window"))
+            if not self.config["fit"]:  # only a space, if one is needed
+                return alone if alone != out or fitting(out, *place[:3])[:1] != " " else f" {out}"
         start, end = out[:len(out) - len(out.lstrip())], out[len(out.rstrip()):]
         lead, before, after, marked = alone[:len(alone) - len(out)], "", "", ""
         if place and place.at > self._touched and place.window == target.get("window"):
             before, after, marked = place[:3]
-            ours, there = (re.sub(r"\W", "", x)[-12:] for x in (last.text if last else "", before))
-            if not ours or not there.endswith(ours):
+            typed, there = (re.sub(r"\W", "", x)[-12:] for x in (last.text if last else "", before))
+            if not typed or not there.endswith(typed):
                 lead = ""  # they are gone, such as after sending them with the mouse
             if after.partition("\n")[0].strip():
                 self._stop = False  # it goes on behind these words
@@ -1789,6 +1801,9 @@ class Engine(QObject):
         if target is None:
             self._typing = False
             return self.tell("Click where the text should go first")
+        if ours.window(target):
+            self._into_ours(words, target)
+            return self._on_typed(True)
         if self.desktop.modifiers_down():  # with Ctrl held, every letter would be a shortcut
             if time.monotonic() - since > 5:
                 self._typing = False
@@ -1897,6 +1912,9 @@ class Engine(QObject):
     def _look_at_marked(self, found, waited: int = 0) -> None:
         """What is highlighted in the focused app. On X11, that can usually be read without copying. For terminals it is the only safe way."""
         target, busy = self.desktop.focused(), self._pasting or self._typing
+        if box := ours.box(target):
+            self._marked_html = ""
+            return found(ours.around(box)[2])
         # On Wayland the app in front is unknown, and Ctrl+C in a terminal stops what is running there.
         no_copy = target is None or LINUX and (target["terminal"] or hasattr(self.desktop, "prepare"))
         if busy and not no_copy and waited < 5000:  # the text before this hasn't been fetched yet
@@ -1988,6 +2006,8 @@ class Engine(QObject):
         return found[0]
 
     def _paste(self, out: str, target: dict, waited: int = 0, picture: bool = False) -> None:
+        if ours.window(target):
+            return self._into_ours(out, target)
         self._pasting = True
         if self._styled[0] != out or not self._styled[1]:
             out = self._fit_for(out, target)
@@ -2114,7 +2134,7 @@ class Engine(QObject):
             return self._keep_clipboard(look)
         self.keys.ignore_for(0.25)
         now = time.monotonic()  # before the keys: on Windows, apps come for the words within the same tick of the clock
-        if self.desktop.paste({**target, "text": mine.words}) is False and not self._into_ours():  # not allowed to press keys: leave it ready to paste by hand
+        if self.desktop.paste({**target, "text": mine.words}) is False:  # not allowed to press keys: leave it ready to paste by hand
             if self._begun:  # all of it will say so
                 return self._unanswered(mine.words)
             self._ours = self._saved = None
@@ -2125,17 +2145,34 @@ class Engine(QObject):
                 self.tell(f"Copied. Press {PASTE} to paste it")
             return self._over()
         log("paste: keys sent")
-        before, self._caret, self._touched = self._ended, Caret(target["class"], now, self._spelled[2] if self._spelled[0] == mine.words else mine.words, target, self._stop, self._broke_off), time.monotonic()
-        self._ended = self._caret
-        self._pasted_to = target
-        self.typed.emit(self._caret.text, bool(before and (before.app, before.target.get("window")) == (target["class"], target.get("window"))))
+        self._stands(self._spelled[2] if self._spelled[0] == mine.words else mine.words, target, now)
         self._restore(mine, now, target, self._ask(target))
 
-    @staticmethod
-    def _into_ours() -> bool:
-        """For a box in our own window, nobody has to allow anything."""
-        box = QGuiApplication.focusObject()
-        return bool(box) and QMetaObject.invokeMethod(box, "paste")
+    def _stands(self, words: str, target: dict, now: float) -> None:
+        """These words of ours stand there now, with the cursor behind them."""
+        before = self._ended
+        self._caret = self._ended = Caret(target["class"], now, words, target, self._stop, self._broke_off)
+        self._pasted_to, self._touched = target, time.monotonic()
+        self.typed.emit(words, bool(before and (before.app, before.target.get("window")) == (target["class"], target.get("window"))))
+
+    def _into_ours(self, words: str, target: dict) -> None:
+        """Our own window is in front. If one of its boxes has the cursor, that's where they go, and otherwise nobody would take them."""
+        box, busy, self._styled = ours.box(target), self._pasting, ("", "")
+        if self._state == "processing" and not self.pending:
+            self._set("idle")
+        if box:
+            log("typed into our own window")
+            ours.put(box, words)
+            self._stands(words, target, time.monotonic())
+            if self._enter_after:
+                ours.enter(box)
+                self._caret = self._ended = None
+        else:
+            self._ours = self._saved = None
+            self._leave(self._last_text.strip() or words)
+        self._enter_after = False
+        if busy:
+            self._over()
 
     def _over(self) -> None:
         """A paste has ended, whatever came of it. What has waited for that goes on."""
@@ -2352,11 +2389,6 @@ class Engine(QObject):
         return bool(self.pending or self.outbox or self._pasting or self._typing)
 
     @property
-    def typing(self) -> bool:
-        """Are words of ours on their way into the program in front?"""
-        return self._pasting
-
-    @property
     def holding(self) -> bool:
         """Is something of ours on the clipboard, with what the user had copied still to be put back?"""
         return self._ours is not None
@@ -2387,6 +2419,12 @@ class Engine(QObject):
         caret, desktop = self._caret, self.desktop
         full = caret.text.replace(old, new) if caret else ""  # with the space that may have been put before it
         now, then = changed_end(caret.text, full) if caret else ("", "")
+        if self.where(old) and (box := ours.box(caret.target)):
+            def ours_too() -> None:
+                ok = self._caret is caret and ours.swap(box, now, then)
+                self._caret = self._ended = caret._replace(at=time.monotonic(), text=full) if ok else None
+                done(ok)
+            return ours_too
         if not getattr(desktop, "swap", None) or self._pasting or self._typing or not self.where(old) or not can_reach(caret.target, now):
             return lambda: done(False)
         self._pasting, gone = True, 0.0

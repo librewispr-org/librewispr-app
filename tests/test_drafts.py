@@ -1,6 +1,5 @@
 """A text without a recording: written and dictated in the window, kept with the recordings."""
 import pytest
-from PySide6.QtCore import Qt
 from test_paste import desk  # noqa: F401
 from test_paste_turns import ready
 from syncing import settle
@@ -160,22 +159,6 @@ def test_words_without_a_text_box_become_one(desk):  # noqa: F811
     assert w.wait(lambda: e.notice == engine.LEFT, 2) and e.action == "Start a draft"
 
 
-def test_what_is_dictated_into_it_goes_in_like_anywhere_else(w):
-    """The paste keys are the same as in other programs, and the box reads the clipboard by itself."""
-    w.type("First.")
-    w.qt.clipboard().setMimeData(engine.ClipboardText(" Second."))
-    w.press(Qt.Key.Key_Insert, Qt.KeyboardModifier.ShiftModifier)
-    assert w.area.property("text") == "First. Second."
-
-
-def test_words_from_the_clipboard_get_no_space_of_ours(w):
-    w.type("(")
-    w.qt.clipboard().setText("one")
-    w.area.paste()
-    w.press(Qt.Key.Key_V, Qt.KeyboardModifier.ControlModifier)
-    assert w.area.property("text") == "(oneone", "what somebody pastes goes in as it is"
-
-
 def test_the_command_opens_one(w):
     from types import SimpleNamespace
 
@@ -186,18 +169,6 @@ def test_the_command_opens_one(w):
     app.App._obey(outside, SimpleNamespace(disconnectFromServer=lambda: None), "draft")
     w.wait()
     assert len(w.store.notes()) == 2 and area(w).property("text") == ""
-
-def test_a_draft_takes_words_where_librewispr_may_press_no_keys(desk):  # noqa: F811
-    """As on Wayland before anybody has allowed it. The box is ours, so nobody has to."""
-    desk.hub.startDraft("One.")
-    desk.wait()
-    desk.desk.front = {**desk.desk.front, "class": "librewispr"}
-    desk.desk.paste = lambda target: False
-    box = area(desk)
-    engine.QGuiApplication.focusObject = staticmethod(lambda: box)
-    ready(desk, "Two.")
-    assert desk.wait(lambda: "Two." in box.property("text"), 3) and box.property("text") == "One. Two." and not desk.engine.notice.startswith("Copied")
-
 
 def test_a_formatted_snippet_reaches_every_device_as_it_stands_and_a_draft_none(three):  # noqa: F811
     """Its signs are in its text. So an earlier version, which knows nothing of formatting, keeps all of it, also when somebody changes it there."""

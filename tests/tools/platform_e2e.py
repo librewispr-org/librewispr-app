@@ -1007,6 +1007,37 @@ def shown(text, at=None, whole=True):
                 return got
 
 
+def keyboard():
+    """Whose it is, as the system sees it and as Qt does."""
+    f, item = a.engine.desktop.focused() or {}, a.window.activeFocusItem()
+    said = f"in front {f.get('class')!r} {f.get('title')!r}, ours: {f.get('pid') == os.getpid()}, window {f.get('window')} of {int(a.window.winId())}, active: {a.window.isActive()}, a box: {bool(item) and item.property('selectionStart') is not None}"
+    if sys.platform == "win32":
+        class Info(W.ctypes.Structure):
+            _fields_ = [("size", W.w.DWORD), ("flags", W.w.DWORD), *((n, W.ctypes.c_void_p) for n in ("active", "focus", "capture", "menu", "moving", "caret")), ("box", W.w.RECT)]
+        info = Info(W.ctypes.sizeof(Info))
+        W.user32.GetGUIThreadInfo(0, W.ctypes.byref(info))
+        said += f", Windows: active {info.active}, focus {info.focus}, flags {info.flags}"
+    return said
+
+
+def by_keys():
+    """Dictated words go into our own window without a key. In its first round on Windows they didn't arrive there with keys, and nobody knew why. So: what happens to the keys?"""
+    seen, item = Heard(), a.window.activeFocusItem()
+    a.window.installEventFilter(seen)
+    before = item.property("text")
+    QGuiApplication.clipboard().setText("KEYS")
+    pump(0.1)
+    print("    ", keyboard(), flush=True)
+    a.engine.keys.ignore_for(0.25)
+    begun = time.monotonic()
+    a.engine.desktop.paste(a.engine.desktop.focused() or {})
+    there = pump(3, lambda: "KEYS" in item.property("text"))
+    print(f"     with the paste keys alone: {'there after' if there else 'NOT there after'} {(time.monotonic() - begun) * 1000:.0f} ms, keys that the window got: {[hex(k) for k in seen.keys]}, {keyboard()}", flush=True)
+    a.window.removeEventFilter(seen)
+    item.setProperty("text", before)
+    QGuiApplication.clipboard().setText("ORIGINAL")
+
+
 def to_us():
     a.show()
     if hasattr(a.engine.desktop, "to_front"):
@@ -1038,10 +1069,15 @@ key("hot", False)
 expect(pump(3, lambda: shown("It works.") and shown("It hears you.")), "one movement ticks off both")
 shown("Next").click()
 expect(pump(2, lambda: shown("Hold the key and talk")), "then the first try")
+print("    ", keyboard(), flush=True)
+QGuiApplication.clipboard().setText("ORIGINAL")
+pump(0.3)
 key("hot", True)
 pump(5.4)
 key("hot", False)
 expect(pump(15, lambda: shown("seconds after you", whole=False)) and "report" in a.window.activeFocusItem().property("text"), f"the words land in LibreWispr's own window: {a.window.activeFocusItem().property('text')!r}")
+expect(QGuiApplication.clipboard().text() == "ORIGINAL" and not a.engine.holding, "and the clipboard wasn't needed for that")
+by_keys()
 pump(2)
 a.window.grabWindow().save(str(shots / f"{sys.platform}-first-try.png"))
 expect(pump(5, lambda: shown("Next").property("enabled")), "and it goes on")

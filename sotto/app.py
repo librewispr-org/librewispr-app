@@ -38,7 +38,7 @@ from .desktop import permission as permission_needed
 from .devices import Devices
 from .engine import Engine, plain
 from .faults import Faults
-from .fix import Fix, without_spaces
+from .fix import Fix
 from .habits import Habits
 from .learn import study
 from .microphones import for_now as mic_for_now
@@ -259,11 +259,9 @@ class Hub(QObject):
         Signs.on(document.textDocument(), faint)
 
     @Slot(result=str)
-    @Slot(str, result=str)
-    def pasted(self, before: str = "") -> str:
-        """The clipboard, for a box with such signs. before: the letter in front of the cursor. What is dictated into a text from yesterday needs a space there."""
-        now = signs.pasted(QGuiApplication.clipboard().mimeData())
-        return " " + now if self.engine.typing and re.fullmatch(r"[\w.,;:!?)\]\"'\u2019\u201d*]", before) and re.match(r"[\w(*\[\"']", now) and not without_spaces(before + now[:1]) else now
+    def pasted(self) -> str:
+        """The clipboard, for a box with such signs."""
+        return signs.pasted(QGuiApplication.clipboard().mimeData())
 
     @Slot(str, result=bool)
     def isShaped(self, words: str) -> bool:

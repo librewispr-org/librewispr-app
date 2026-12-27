@@ -63,6 +63,7 @@ This version was tested by programs that dictate at random, with slow disks, bus
 ## Nothing gets lost
 
 - **Each dictation arrives once, in its own window,** also when a program stands still, the window changes or something is copied at that moment. If a text can't be typed, it's copied, and LibreWispr says so. What you had copied before comes back.
+- **In LibreWispr's own window, words go straight into the box,** without the clipboard. That also works on Wayland before you've allowed LibreWispr to paste. If no box has the cursor, LibreWispr says so at once.
 - **Nothing is typed twice because two copies are running.** Starting LibreWispr again, however quickly, only opens its window.
 - **If something fails while you talk,** the error is shown when you have finished, and what you said waits in the history. So does a dictation that was not understood. The last of the 20 minutes is announced.
 - **Damaged files no longer stop LibreWispr.** Settings come from their second copy, and of a damaged history everything that can still be read is kept. If LibreWispr can't start, it says why.
