@@ -43,10 +43,10 @@ Item {
     Timer { running: root.moving && root.quiet; interval: 33; repeat: true; onTriggered: root.step(33) }  // in a pause, 30 pictures a second are plenty for what moves
     onBandsChanged: {
         const now = s.now = [...bands], top = s.top = Math.max(0, ...now)  // once: every look at the list fetches all of it from Python
-        if (calm) { heard = Math.max(top, heard - 0.04); if (on) still() }
+        if (calm) { heard = Math.max(top, heard); if (on) still() }
         else if (quiet && top > 0.02) { quiet = false; s.last = 0; step(8) }  // the first sound doesn't wait for the next of them
     }
-    onOnChanged: { if (on) shown = true; wake(); if (on && !calm) step(1) }  // it's there with the first frame
+    onOnChanged: { heard = 0; if (on) shown = true; wake(); if (on && !calm) step(1) }  // it's there with the first frame
     onLiveChanged: wake()
     onThinkingChanged: wake()
     onMovingChanged: if (calm) still()
@@ -113,6 +113,7 @@ Item {
 
     // For somebody who wants less movement: the outline of the logo stands still. Dim: nothing is heard yet. Bright: a voice is. Gold: it's being tidied up.
     property real heard: 0
+    Timer { running: root.calm && root.on && root.heard > 0; interval: 100; repeat: true; onTriggered: { root.heard = Math.max(root.s.top, root.heard - 0.2); root.still() } }  // a pause is only told once, when it begins
     onOpenChanged: if (calm) still(); else if (shown) place()  // in the same frame as the pill around it
     function still() {
         if (moving) return
