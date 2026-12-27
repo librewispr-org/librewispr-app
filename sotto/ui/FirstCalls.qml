@@ -26,7 +26,7 @@ ColumnLayout {
         }
     }
     SettingRow {
-        visible: capture.canSee; last: true; title: "Offer to take notes when a call starts"; detail: "The pill asks once for each call. To notice one, LibreWispr looks at the titles of your windows."
+        visible: capture.canSee; last: true; title: "Offer to take notes when a call starts"; detail: "The pill asks once for each call. To notice one, LibreWispr looks at the titles of your windows, and at whether another program is using the microphone."
         Toggle { checked: hub.settings.offer_calls; onClicked: hub.set("offer_calls", checked) }
     }
     Card {

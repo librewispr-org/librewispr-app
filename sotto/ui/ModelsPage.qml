@@ -25,12 +25,6 @@ Page {
     }
     component Body: Detail {}
     function size(mb) { return mb >= 1000 ? (mb / 1000).toFixed(1) + "\u00a0GB" : mb + "\u00a0MB" }
-    // What stands out about a model, such as "Fastest here".
-    component Mark: Rectangle {
-        property string text
-        visible: text !== ""; implicitWidth: said.implicitWidth + 16; implicitHeight: 22; radius: 11; color: Theme.hover
-        Text { id: said; anchors.centerIn: parent; text: parent.text; font.family: Theme.sans; font.pixelSize: 12; font.weight: Font.DemiBold; color: Theme.soft }
-    }
     component Strong: Text { font.family: Theme.sans; font.pixelSize: 15; font.weight: Font.DemiBold; color: Theme.ink }
     // A model that can be downloaded and used.
     component Offer: Card {

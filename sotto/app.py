@@ -1178,7 +1178,7 @@ class Hub(QObject):
     cleanupModels = Property(list, lambda s: [{"id": k, "label": m["label"], "detail": m["detail"], "mb": m["mb"], "installed": locallm.installed(k), **s._best.about(k)}
                                               for k, m in locallm.MODELS.items()] if locallm.available() else [], notify=modelsChanged)
 
-    notesModels = Property(list, lambda s: [{"id": k, "label": m["label"], "detail": m["detail"], "mb": m["mb"], "best": k == locallm.recommended_for_notes(), "installed": locallm.installed(k),
+    notesModels = Property(list, lambda s: [{"id": k, "label": m["label"], "what": m["what"], "detail": m["detail"], "mb": m["mb"], "best": k == locallm.recommended_for_notes(), "installed": locallm.installed(k),
                                              "used": k == locallm.for_notes(s.config["notes_model"]), "trouble": "" if locallm.installed(k) else locallm.no_room(k)}
                                             for k, m in locallm.NOTES_MODELS.items()] if locallm.available() else [], notify=modelsChanged)
 

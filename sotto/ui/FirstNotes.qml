@@ -27,16 +27,20 @@ ColumnLayout {
         Card {
             id: card
             required property string modelData
-            readonly property var it: hub.notesModels.find(m => m.id === modelData) ?? ({ label: "", detail: "", mb: 0, trouble: "", best: false, installed: false })
+            readonly property var it: hub.notesModels.find(m => m.id === modelData) ?? ({ label: "", what: "", detail: "", mb: 0, trouble: "", best: false, installed: false })
             readonly property var job: hub.jobs[modelData] ?? null
             readonly property bool busy: job !== null && !job.error
-            readonly property string size: (it.mb / 1000).toFixed(1) + " GB"
+            readonly property string called: it.what + ", " + (it.mb / 1000).toFixed(1) + " GB"  // what it means to somebody. Its name comes after that, in the smaller line
             RowLayout {
                 spacing: 14
                 ColumnLayout {
                     spacing: 5
-                    Strong { text: card.it.label + (card.it.best ? ", the best one for this computer" : "") }
-                    Detail { text: card.it.detail + " Size: " + card.size + "." }
+                    Flow {
+                        Layout.fillWidth: true; spacing: 8
+                        Strong { text: card.called; height: 22; verticalAlignment: Text.AlignVCenter }
+                        Mark { text: card.it.best ? "Best for this computer" : "" }
+                    }
+                    Detail { text: card.it.detail + " It's called " + card.it.label + "." }
                     Detail {
                         visible: text !== ""; font.pixelSize: 13; color: card.busy ? Theme.soft : Theme.bad
                         text: card.job && !card.job.error ? (card.job.waits || card.job.stage !== "Downloading" ? card.job.stage : "Downloading, " + Math.floor(card.job.progress * 100) + "%") + ". You can go on meanwhile. After a break it carries on by itself."
@@ -46,7 +50,7 @@ ColumnLayout {
                 Text { visible: card.it.installed; text: "Downloaded"; font.family: Theme.sans; font.pixelSize: 14; font.weight: Font.DemiBold; color: Theme.good }
                 Btn {
                     visible: !card.it.installed; enabled: card.busy || card.it.trouble === ""; primary: card.it.best && !root.settled
-                    text: card.busy ? "Cancel" : card.job && card.job.error ? "Try again" : "Download"; Accessible.name: text + ": " + card.it.label + ", " + card.size
+                    text: card.busy ? "Cancel" : card.job && card.job.error ? "Try again" : "Download"; Accessible.name: text + ": " + card.called
                     onClicked: card.busy ? hub.cancelDownload(card.modelData) : hub.alsoDownload(card.modelData)
                 }
             }

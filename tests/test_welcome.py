@@ -208,9 +208,9 @@ def test_the_model_for_notes(first, monkeypatch, models):
     monkeypatch.setattr(w.hub, "downloadModel", asked.append)
     tick(w, "notes")
     w.first("FirstNotes")
-    small, large = w.find("Qwen 3.5 4B, the best one for this computer"), w.find("Qwen 3.5 9B")
-    assert small.mapToScene(QPointF(0, 0)).y() < large.mapToScene(QPointF(0, 0)).y(), "the one that fits comes first, and the other one is offered too"
-    assert says(w, "needs nothing more for that") and says(w, "Size: 3.4 GB.") and says(w, "Size: 6.6 GB.") and w.find("Next").property("enabled")
+    small, best, large = (w.find(t).mapToScene(QPointF(0, 0)).y() for t in ("Smaller, 3.4 GB", "Best for this computer", "Better notes, 6.6 GB"))
+    assert small == best < large, "the one that fits comes first, and the other one is offered too"
+    assert says(w, "needs nothing more for that") and says(w, "It's called Qwen 3.5 4B.") and says(w, "It's called Qwen 3.5 9B.") and w.find("Next").property("enabled")
     w.find("Download").click()
     assert asked == ["qwen3.5-4b"]
     w.hub._set_progress("qwen3.5-4b", 0.25, "Downloading")

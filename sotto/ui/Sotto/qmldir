@@ -15,6 +15,7 @@ Empty 1.0 Empty.qml
 Field 1.0 Field.qml
 Toggle 1.0 Toggle.qml
 Tick 1.0 Tick.qml
+Mark 1.0 Mark.qml
 Dropdown 1.0 Dropdown.qml
 Page 1.0 Page.qml
 SettingRow 1.0 SettingRow.qml
