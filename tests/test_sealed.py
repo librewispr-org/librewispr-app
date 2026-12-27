@@ -1,4 +1,4 @@
-"""The formats of sync against docs/sync-vectors.json, and what must never be accepted."""
+"""The formats of sync against docs/sync-vectors.json, and what must never be accepted. server/vectors_test.go reads the same file."""
 import importlib.util
 import json
 from pathlib import Path
@@ -6,28 +6,27 @@ from pathlib import Path
 import pytest
 
 from sotto import sealed, sync
-from sotto.config import Config
-from sotto.items import Items, Styles, agreed, lacks, merge
-from sotto.sealed import Broken, H, Keys, b64, unb64
-from sotto.store import Store
+from sotto.items import agreed, lacks, merge
+from sotto.sealed import Broken, H, Item, Words, b64, unb64
 
 V = json.loads((Path(__file__).parents[1] / "docs/sync-vectors.json").read_text(encoding="utf-8"))
-ACCOUNT, KEYS = unb64(V["account"]), {int(e): unb64(k) for e, k in V["content_keys"].items()}
-WHO = {k["sign"]: Keys(unb64(k["sign_seed"]), unb64(k["box_secret"])) for k in [*V["devices"].values(), *V["phrase"]]}
+ACCOUNT, KEY = unb64(V["account"]), unb64(V["key"])
 
 
-def test_hashes_keys_and_phrases():
+def test_hashes_keys_and_words():
     for h in V["hash"]:
         assert b64(H(unb64(h["in"]), unb64(h.get("key", "")))) == h["out"]
     for k in V["kdf"]:
         assert b64(sealed.kdf(unb64(k["key"]), k["n"], k["label"].encode())) == k["out"]
-    for p in V["phrase"]:
-        assert sealed.phrase_of(unb64(p["entropy"])) == p["words"] and b64(sealed.entropy_of("  " + p["words"].upper() + "\n")) == p["entropy"]
-        keys = sealed.phrase_keys(unb64(p["entropy"]))
-        assert (b64(keys.sign_seed), b64(keys.sign), b64(keys.box)) == (p["sign_seed"], p["sign"], p["box"])
-    for wrong in V["phrase_refused"]:
+    w = V["words"]
+    assert sealed.phrase_of(unb64(w["entropy"])) == w["phrase"] and b64(sealed.entropy_of("  " + w["phrase"].upper() + "\n")) == w["entropy"]
+    words = Words(w["phrase"])
+    assert (b64(words.seed), b64(words.public)) == (w["seed"], w["public"]) and words.open(unb64(w["box"])) == [ACCOUNT, KEY]
+    for wrong in V["words_refused"]:
         with pytest.raises(Broken):
             sealed.entropy_of(wrong)
+    with pytest.raises(Broken):
+        Words(sealed.phrase_of(bytes(16))).open(unb64(w["box"]))
     assert sealed.phrase_of(bytes([0x80] * 16)) == "letter advice cage absurd amount doctor acoustic avoid letter advice cage above", "as BIP 39 has it"
 
 
@@ -37,21 +36,78 @@ def test_libsodium_agrees_about_the_key_derivation():
     if not (name := ctypes.util.find_library("sodium")):
         pytest.skip("no libsodium on this computer")
     lib, out = ctypes.CDLL(name), ctypes.create_string_buffer(32)
-    lib.crypto_kdf_derive_from_key(out, 32, ctypes.c_uint64(7), b"sottosyn", KEYS[1])
-    assert out.raw == sealed.kdf(KEYS[1], 7, b"sottosyn")
+    lib.crypto_kdf_derive_from_key(out, 32, ctypes.c_uint64(7), b"sottosyn", KEY)
+    assert out.raw == sealed.kdf(KEY, 7, b"sottosyn")
 
 
 def test_envelopes():
     assert [[n, sealed.padded_size(n)] for n, _ in V["padding"]] == V["padding"]
     for e in V["envelopes"]:
-        where = (KEYS[e["epoch"]], ACCOUNT, unb64(e["id"]), e["version"], e["epoch"])
-        assert sealed.unseal(*where, unb64(e["envelope"])) == e["item"]
-        assert b64(sealed.seal(*where, e["item"], unb64(e["nonce"]))) == e["envelope"] and b64(H(unb64(e["envelope"]))) == e["mark"]
-    for e in V["envelopes_refused"]:
+        item = sealed.unseal(KEY, ACCOUNT, unb64(e["id"]), unb64(e["envelope"]))
+        assert sealed.write_item(item).decode() == e["json"] and b64(sealed.seal(KEY, ACCOUNT, unb64(e["id"]), item, unb64(e["nonce"]))) == e["envelope"]
+    for e in V["refused"]:
         with pytest.raises(Broken):
-            sealed.unseal(KEYS[e["epoch"]], ACCOUNT, unb64(e["id"]), e["version"], e["epoch"], unb64(e["envelope"]))
-    with pytest.raises(Broken):
-        sealed.unseal(KEYS[1], bytes(16), unb64(V["envelopes"][0]["id"]), 3, 1, unb64(V["envelopes"][0]["envelope"]))
+            sealed.unseal(KEY, ACCOUNT, unb64(e["id"]), unb64(e["envelope"]))
+    for key, account in ((bytes(32), ACCOUNT), (KEY, bytes(16))):
+        with pytest.raises(Broken):
+            sealed.unseal(key, account, unb64(V["envelopes"][0]["id"]), unb64(V["envelopes"][0]["envelope"]))
+
+
+def test_short_things_all_have_the_same_size_and_never_the_same_bytes():
+    made = [sealed.seal(KEY, ACCOUNT, bytes(16), Item("ignored", {"word": w}, {"abcdefgh": 1})) for w in ("I", "I", "Kubernetes")]
+    assert len({len(m) for m in made}) == 1 and len(set(made)) == 3
+
+
+@pytest.mark.parametrize("x", V["items"], ids=lambda x: x["why"])
+def test_the_form_of_an_item(x):
+    if x["fine"]:
+        assert (got := sealed.read_item(x["json"].encode())) and sealed.read_item(sealed.write_item(got)) == got
+    else:
+        with pytest.raises(Broken):
+            sealed.read_item(x["json"].encode("utf-8", "surrogatepass"))
+
+
+def test_what_is_not_even_text():
+    for raw in (b"\xff\xfe{", b'{"kind":"snippet","gone":true,"seen":{"abcdefgh":1}}\xff', b"[" * 1_900_000, b"\x80" * 1000):
+        with pytest.raises(Broken):
+            sealed.read_item(raw)
+
+
+def test_what_nobody_else_would_take_is_not_sent():
+    for data in ({"trigger": "a", "text": "\ud800"}, {"trigger": "a"}, {"trigger": "a", "text": "x" * sealed.BIGGEST}, {"trigger": "a", "text": float("nan")}):
+        with pytest.raises(Broken):
+            sealed.seal(KEY, ACCOUNT, bytes(16), Item("snippet", data, {"abcdefgh": 1}))
+    empty = len(sealed.write_item(Item("snippet", {"trigger": "a", "text": ""}, {"abcdefgh": 1})))
+    long = Item("snippet", {"trigger": "a", "text": "x" * (sealed.BIGGEST - 1 - empty)}, {"abcdefgh": 1})
+    assert len(sealed.write_item(long)) == sealed.BIGGEST - 1 and sealed.unseal(KEY, ACCOUNT, bytes(16), sealed.seal(KEY, ACCOUNT, bytes(16), long)) == long, "as long as it gets"
+
+
+def test_what_the_server_is_told():
+    """The app writes exactly the bytes that are in the file. That the server takes them is tried in Go."""
+    fine = {(r["to"], r["why"]): unb64(r["body"]) for r in V["requests"]}
+    item = fine["POST /v3/items", "one item"]
+    assert sealed.write_items([(item[:16], 7, item[28:])]) == item
+    login = V["login"]
+    assert unb64(login["public"]) + unb64(login["challenge"]) + sealed.login_proof(unb64(login["seed"]), unb64(login["challenge"]), login["host"].upper()) == fine["POST /v3/login", "fine"] and fine["POST /v3/login", "fine"][64:] == unb64(login["sig"])
+    assert fine["POST /v3/accounts", "without an invitation"] == ACCOUNT + sealed.public(unb64(login["seed"])) + unb64(V["words"]["public"]) + unb64(V["words"]["box"])
+
+
+@pytest.mark.parametrize("kind,x", [(k, x) for k, all_ in V["answers"].items() for x in all_], ids=lambda x: x if type(x) is str else x["why"])
+def test_what_the_server_answers(kind, x):
+    read = {"items": lambda raw: sealed.read_items(raw, x["after"]), "taken": lambda raw: sealed.read_taken(raw, x["of"]), "room": sealed.read_notes}[kind]
+    if x["fine"]:
+        read(unb64(x["body"]))
+    else:
+        with pytest.raises(Broken):
+            read(unb64(x["body"]))
+
+
+def test_what_is_in_an_answer():
+    good = {x["why"]: x for x in V["answers"]["items"]}
+    ended, more, rows = sealed.read_items(unb64(good["one item, more to come, and the account has ended"]["body"]), 0)
+    assert ended and more and [(b64(i), n, b64(e)) for i, n, e in rows] == [(V["envelopes"][0]["id"], 9, V["envelopes"][0]["envelope"])]
+    assert [r[1] for r in sealed.read_items(unb64(good["two"]["body"]), 0)[2]] == [9, 10] and sealed.read_items(unb64(good["nothing new"]["body"]), 9) == (False, False, [])
+    assert sealed.read_taken(unb64(V["answers"]["taken"][0]["body"]), 2) == [5, 0] and sealed.read_notes(unb64(V["answers"]["room"][1]["body"])) == {1: bytes(32), 6: b""}
 
 
 def test_whose_changes_are_in_it():
@@ -59,86 +115,9 @@ def test_whose_changes_are_in_it():
         assert {(False, False): "the same", (True, False): "newer", (False, True): "older", (True, True): "both"}[lacks(s["here"], s["there"]), lacks(s["there"], s["here"])] == s["is"]
 
 
-@pytest.fixture
-def items(tmp_path):
-    Store(tmp_path / "sotto.db")
-    i = Items(tmp_path / "sotto.db", Styles(Config(tmp_path / "config.json")))
-    i.start(V["devices"]["laptop"]["sign"], "Laptop", ["words"])
-    yield i
-    i.db.close()
-
-
-def test_items_that_open_and_are_damaged_all_the_same(items):
-    for n, x in enumerate(V["items_refused"]):
-        with pytest.raises(Broken), items:
-            items.take(bytes([n] * 16), 1, bytes(32), x["item"])
-    with items:
-        items.take(bytes(16), 1, bytes(32), {**x["item"], "data": {"trigger": "a", "text": "b"}})
-
-
-def test_the_next_version(items):
-    items.kept.write("snippet", None, {"trigger": "a", "text": "b"})
-    (id_, *_), = [x for batch in items.outgoing({}) for x in batch]
-    for x in V["next_version"]:
-        items.db.execute("UPDATE sync_items SET version=?, dirty=2 WHERE id=?", (x["newest_seen"], id_))
-        there = {id_: x["on_the_server"]} if x["on_the_server"] != x["newest_seen"] else {}
-        assert [(got, version, over) for batch in items.outgoing(there) for got, version, over, _ in batch] == [(id_, x["version"], x["over"])]
-
-
-def test_two_devices_changed_the_same_thing():
-    for m in V["merges"]:
-        assert merge(m["kind"], agreed(m["base"] or {}), m["here"], m["there"]) == (m["becomes"], m["beside"]), m["what"]
-
-
-def test_short_things_all_have_the_same_size_and_never_the_same_bytes():
-    made = [sealed.seal(KEYS[1], ACCOUNT, bytes(16), 1, 1, {"kind": "word", "data": {"word": w}}) for w in ("I", "I", "Kubernetes")]
-    assert len({len(m) for m in made}) == 1 and len(set(made)) == 3
-
-
-def test_the_inventory():
-    items = {unb64(i["id"]): (i["version"], unb64(i["mark"])) for i in V["inventory"]["items"]}
-    raw = sealed.inventory(items)
-    assert b64(raw) == V["inventory"]["list"] and b64(H(raw)) == V["inventory"]["hash"] and sealed.read_inventory(raw) == items
-    for wrong in (raw[:-1], raw[56:] + raw[:56], raw[:56] * 2):
-        with pytest.raises(Broken):
-            sealed.read_inventory(wrong)
-
-
-def test_the_register():
-    pages = [sealed.read_page(p) for p in V["register"]["pages"]]
-    assert [b64(p.hash) for p in pages] == V["register"]["hashes"] and [p.wire() for p in pages] == V["register"]["pages"]
-    sealed.first(pages[0])
-    for n in range(1, len(pages)):
-        sealed.follows(pages[n], pages[n - 1], pages[:n - 1])
-    for o in V["register"]["opens"]:
-        assert sealed.content_keys(pages[o["page"] - 1], WHO[o["who"]]) == {e: KEYS[e] for e in range(1, o["epochs"] + 1)}
-    for o in V["register"]["stays_closed"]:
-        with pytest.raises(Broken):
-            sealed.content_keys(pages[o["page"] - 1], WHO[o["who"]])
-    for r in V["register"]["refused"]:
-        with pytest.raises(Broken):
-            sealed.follows(sealed.read_page(r["page"]), pages[r["after"] - 1], pages[:r["after"] - 1])
-    phrase, second = (unb64(p["sign"]) for p in V["phrase"])
-    assert [sealed.proven(p, phrase) for p in pages] == [True, False, False, False] and sealed.proven(pages[3], second)
-
-
-def test_a_way_in_that_this_version_does_not_know_is_kept_and_gets_new_keys():
-    one = sealed.read_page(V["register"]["pages"][0])
-    laptop, later = WHO[V["devices"]["laptop"]["sign"]], sealed.new_keys()
-    ways = {s: (w["kind"], w["box"]) for s, w in one.ways.items()} | {later.sign: ("password", later.box)}
-    two = sealed.write_page(laptop, one, ACCOUNT, {1: KEYS[1]}, {laptop.sign: laptop.box}, ways, 0, b"", (later,))
-    sealed.follows(two, one)
-    assert two.ways[later.sign]["kind"] == "password" and sealed.content_keys(two, later) == {1: KEYS[1]}
-
-
-def test_receipts_and_logging_in():
-    r = sealed.read_receipt(V["receipt"], ACCOUNT)
-    assert b64(r["device"]) == V["receipt"]["device"] and r["page"] == 3 and b64(r["inventory"]) == V["inventory"]["hash"]
-    for wrong, account in [(w, ACCOUNT) for w in V["receipt"]["refused"]] + [(V["receipt"], bytes(16))]:
-        with pytest.raises(Broken):
-            sealed.read_receipt(wrong, account)
-    got = V["login"]
-    assert b64(sealed.login_proof(WHO[got["device"]], unb64(got["challenge"]), got["host"])) == got["sig"]
+@pytest.mark.parametrize("m", V["merges"], ids=lambda m: m["what"])
+def test_two_devices_changed_the_same_thing(m):
+    assert merge(m["kind"], agreed(m["base"] or {}), m["here"], m["there"]) == (m["becomes"], m["beside"])
 
 
 def test_addresses():
@@ -154,21 +133,22 @@ def test_addresses():
 def test_joining():
     j = V["joining"]
     there, new = unb64(j["there"]), unb64(j["new"])
-    assert b64(sealed.commitment(new)) == j["commit"]
+    assert b64(sealed.commitment(new)) == j["commit"] and unb64(j["hands"]) == ACCOUNT + KEY
     for way in ("link", "typed"):
         w = j[way]
         for mine in ("there_secret", "new_secret"):
-            got = sealed.joining(unb64(j[mine]), j["room"], there, new, unb64(w["link_key"]))
-            assert (b64(got.secret), got.number) == (w["secret"], w["number"]) and got.unlock(True, unb64(w["from_new"])) == j["hello"] and got.unlock(False, unb64(w["from_there"])) == j["welcome"]
+            got = sealed.joining(unb64(j[mine]), j["code"], there, new, unb64(w["link_key"]))
+            assert (b64(got.secret), got.number) == (w["secret"], w["number"]) and b64(got.unlock(True, unb64(w["from_new"]))) == j["device"] and b64(got.unlock(False, unb64(w["from_there"]))) == j["hands"]
         with pytest.raises(Broken):
-            got.unlock(False, unb64(w["from_new"]))  # a message sent back to where it came from
-    with pytest.raises(Broken):
-        sealed.joining(unb64(j["there_secret"]), j["room"], there, bytes(32))  # a public key that would make the secret zero
+            got.unlock(False, unb64(w["from_new"]))  # a note sent back to where it came from
+    for wrong in (bytes(32), b"short", bytes(33)):  # the first would make the secret zero
+        with pytest.raises(Broken):
+            sealed.joining(unb64(j["there_secret"]), j["code"], there, wrong)
 
 
 def test_codes_and_numbers():
-    assert [sync.room_code(r["typed"]) for r in V["rooms"]] == [r["room"] for r in V["rooms"]]
-    assert not any(sync.ROOM.fullmatch(r) for r in V["rooms_refused"]) and all(sync.ROOM.fullmatch(r["room"]) for r in V["rooms"])
+    assert [sync.as_code(r["typed"]) for r in V["codes"]] == [r["code"] for r in V["codes"]]
+    assert not any(sync.ROOM.fullmatch(r) for r in V["codes_refused"]) and all(sync.ROOM.fullmatch(r["code"]) for r in V["codes"])
     assert sync.read_link(V["links"]["good"])["room"] == "K7QM2XPD"
     for wrong in V["links"]["wrong"]:
         with pytest.raises(sync.Trouble):
@@ -179,7 +159,7 @@ def test_codes_and_numbers():
 def test_the_file_is_what_this_version_makes():
     spec = importlib.util.spec_from_file_location("vectors", Path(__file__).parent / "tools/vectors.py")
     spec.loader.exec_module(tool := importlib.util.module_from_spec(spec))
-    assert tool.make() == V, "the format changed: is that meant? Then run tests/tools/vectors.py, and change the document too"
+    assert json.loads(json.dumps(tool.make())) == V, "the format changed: is that meant? Then run tests/tools/vectors.py, and change the document too"
 
 
 def test_only_one_way_to_write_bytes():

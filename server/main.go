@@ -266,7 +266,7 @@ func run(args []string) error {
 	case "accounts":
 		rows, err := store.accounts()
 		for _, r := range rows {
-			fmt.Printf("%s  %d device%s, %d items, %.1f MB\n", r.id, r.devices, plural(r.devices), r.items, float64(r.size)/1e6)
+			fmt.Printf("%s  %d device%s, %d items, %.1f MB%s\n", r.id, r.devices, plural(r.devices), r.items, float64(r.size)/1e6, map[bool]string{true: ", ended"}[r.ended])
 		}
 		fmt.Printf("%d account%s\n", len(rows), plural(int64(len(rows))))
 		return err

@@ -21,9 +21,9 @@ import pytest
 
 from sotto.config import Config
 from sotto.items import Styles
-from sotto.sealed import phrase_of
+from sotto.sealed import b64
 from sotto.store import Store
-from sotto.sync import ComeIn, LetIn, Sync
+from sotto.sync import SAYS, ComeIn, LetIn, Sync, Trouble, read_link
 
 HERE = Path(__file__).parents[1]
 
@@ -126,10 +126,16 @@ class Device:
         self.store.add(words.lower(), words, "ghostty", 3, 500, True, True, folder)
         time.sleep(0.002)
 
-    def new_phrase(self) -> str:
-        words = phrase_of(os.urandom(16))
-        self.sync.new_phrase(words)
-        return words
+    def start_over(self) -> str:
+        self.words12 = self.sync.begin()
+        return self.words12
+
+    def stands(self) -> dict:
+        """What it knows of each thing, to compare it with other devices."""
+        return {r["id"]: (r["state"], json.loads(r["seen"])) for r in self.sync.items.db.execute("SELECT * FROM sync_items WHERE state<>'hidden'")}
+
+    def names(self) -> list[str]:
+        return sorted(d["name"] for d in self.sync.devices())
 
     # what can be seen on it
     def words(self) -> dict:
@@ -143,7 +149,6 @@ class Device:
 
 
 def let_in(there: Device, new: Device, by_link: bool = True) -> tuple[str, str]:
-    from sotto.sync import read_link
     host = LetIn(there.sync, by_link)
     if by_link:
         link = read_link(host.link)
@@ -197,43 +202,60 @@ class Tables:
 
     @staticmethod
     def restore(folder: Path, copy: Path) -> None:
-        """`from sotto_server import store; store.restore(…)`, as the tests write it since the server was a Python program."""
         server = next(s for s in RealServer.running if s.folder == folder)
         server.stop()
         server.run("restore", str(copy))
         server.start()
 
 
-sys.modules["sotto_server"] = type("SottoServer", (), {"store": Tables})
-
-
 _direct: list[RealServer] = []
 
 
-def directly(server, folder: Path):
-    """The same server without limits, and with answers that can get lost, for tests that ask it thousands of things."""
-    from sotto import sync
-    while _direct:  # of the test before this one
-        _direct.pop().stop()
-    server = RealServer(folder, LIBREWISPR_TEST_UNLIMITED="1")
-    _direct.append(server)
-    http = httpx.Client(timeout=30, headers={"Host": "localhost"})
+class Line:
+    """The way from the devices to a server without limits, for tests that ask it thousands of things. before(server, method, path, body, query): an answer in the place of the server's, or None.
+    after(server, method, path, answer): what becomes of its answer, or None. lose(): does this one get lost?"""
 
-    def call(self, method, path, body=None, **query):
+    def __init__(self, folder: Path):
+        while _direct:  # of the test before this one
+            _direct.pop().stop()
+        self.server = RealServer(folder, LIBREWISPR_TEST_UNLIMITED="1")
+        self.store = Tables(self.server)
+        _direct.append(self.server)
+        self.http = httpx.Client(timeout=30, headers={"Host": "localhost"})
+        self.calm()
+
+    def calm(self) -> None:
+        self.before, self.after, self.lose = lambda *a: None, lambda *a: None, lambda: False
+
+    def ask(self, method: str, path: str, body: bytes = b"", token: bytes = b"", **query) -> httpx.Response:
         for again in (True, False):
             try:
-                r = http.request(method, server.url + path, json=body, params=query, headers={"Authorization": f"Bearer {self.token}"} if self.token else {})
-                break
-            except httpx.TransportError:  # the line to the server from before it was restarted
+                return self.http.request(method, self.server.url + path, content=body, params=query, headers={"Authorization": f"Bearer {b64(token)}"} if token else {})
+            except httpx.TransportError:  # the line from before the server was restarted
                 if not again:
                     raise
-        got = json.loads(r.content)
-        if call.lose():
-            raise sync.Trouble("lost", "offline")
-        if r.status_code != 200:
-            raise sync.Trouble(got["error"], got["error"])
+
+    def call(self, server, method: str, path: str, body: bytes = b"", **query) -> bytes:
+        got = self.before(server, method, path, body, query)
+        if got is None:
+            r = self.ask(method, path, body, server.token, **query)
+            if self.lose():
+                raise Trouble("lost", "offline")
+            if r.status_code != 200:
+                why = r.json()["error"]
+                raise Trouble(SAYS.get(why, why), why)
+            got = r.content
+            changed = self.after(server, method, path, got)
+            got = got if changed is None else changed
         return got
-    call.lose = lambda: False
-    forget = type("Nothing", (), {"clear": lambda self: None})()  # it was restarted, and has forgotten all logins
-    call.app = type("App", (), {"store": Tables(server), "logins": type("Logins", (), {"things": forget})(), "server": server})()
-    return call
+
+    def restore(self, copy: Path) -> None:
+        self.store.restore(self.server.folder, copy)
+
+
+def first(folder: Path, server, name: str = "Laptop") -> Device:
+    """The first device of a new account. server: a Line or a RealServer."""
+    d = Device(folder, name)
+    d.words12 = d.sync.begin(name, "http://localhost" if isinstance(server, Line) else server.url, server.store.invite(1) if isinstance(server, Line) else server.invite())
+    d.round()
+    return d

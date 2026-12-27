@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
 	"errors"
@@ -19,32 +18,38 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// Everything the server keeps, in one SQLite file. This list of tables is all there is: no names, no addresses, no times.
+// Everything the server keeps, in one SQLite file. This list of tables is all there is: no names, and no addresses.
 const schema = `
--- n: the newest page of its register. epoch: the number of its current content key. seq: counts every change. size: bytes of envelopes.
-CREATE TABLE IF NOT EXISTS accounts(id BLOB PRIMARY KEY, n INTEGER NOT NULL, epoch INTEGER NOT NULL, seq INTEGER NOT NULL DEFAULT 0, size INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE IF NOT EXISTS pages(account BLOB NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, n INTEGER NOT NULL, page TEXT NOT NULL, PRIMARY KEY(account, n));
--- What was on the server when the newest page was written.
-CREATE TABLE IF NOT EXISTS inventories(account BLOB PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, n INTEGER NOT NULL, list BLOB NOT NULL);
--- Public keys that may log in. The recovery phrase counts as a device. Removed ones stay with active = 0, to be told so.
-CREATE TABLE IF NOT EXISTS devices(device BLOB NOT NULL, account BLOB NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, active INTEGER NOT NULL, PRIMARY KEY(device, account));
-CREATE TABLE IF NOT EXISTS items(account BLOB NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, id BLOB NOT NULL, version INTEGER NOT NULL, epoch INTEGER NOT NULL,
-  seq INTEGER NOT NULL, envelope BLOB NOT NULL, PRIMARY KEY(account, id));
+-- root: the first of all accounts that go back to the same invitation. seq: counts every change. size: bytes of envelopes. ended: when somebody left it behind, or 0.
+CREATE TABLE IF NOT EXISTS accounts(id BLOB PRIMARY KEY, root BLOB NOT NULL, seq INTEGER NOT NULL DEFAULT 0, size INTEGER NOT NULL DEFAULT 0, ended INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS accounts_root ON accounts(root);
+-- Public keys that may log in: of each device, and of the 12 words. Those have a box that only they open.
+CREATE TABLE IF NOT EXISTS members(key BLOB PRIMARY KEY, account BLOB NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, box BLOB);
+CREATE INDEX IF NOT EXISTS members_account ON members(account);
+CREATE TABLE IF NOT EXISTS items(account BLOB NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, id BLOB NOT NULL, seq INTEGER NOT NULL, envelope BLOB NOT NULL, PRIMARY KEY(account, id));
 CREATE INDEX IF NOT EXISTS items_seq ON items(account, seq);
-CREATE TABLE IF NOT EXISTS receipts(account BLOB NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, device BLOB NOT NULL, receipt TEXT NOT NULL, PRIMARY KEY(account, device));
 -- Only a hash of each invitation, until it's used or too old.
 CREATE TABLE IF NOT EXISTS invitations(code BLOB PRIMARY KEY, until INTEGER NOT NULL);
 `
 
+// Version 0.9 kept other things. Its accounts can't be read by anybody now, and the devices have all that was in them. So only the keys stay, for a year, with which they may begin new ones.
+const from09 = `
+DROP TABLE pages; DROP TABLE inventories; DROP TABLE receipts; DROP TABLE items;
+ALTER TABLE accounts RENAME TO accounts09;
+ALTER TABLE devices RENAME TO members09;
+` + schema + `
+INSERT INTO accounts(id, root, ended) SELECT id, id, unixepoch() + 335 * 86400 FROM accounts09;
+INSERT OR IGNORE INTO members(key, account) SELECT device, account FROM members09 WHERE active;
+DROP TABLE members09; DROP TABLE accounts09;
+`
+
 const (
-	fileKind = 0x50770                            // marks the file as ours, so that restoring another program's database is refused
-	letters  = "0123456789ABCDEFGHJKMNPQRSTVWXYZ" // without I, L, O and U, which get misread
+	fileKind = 0x50770 // marks the file as ours, so that restoring another program's database is refused
 	notOurs  = "That isn't a backup of a LibreWispr sync server"
 )
 
 func newCode(n int) string {
-	raw := make([]byte, n)
-	rand.Read(raw)
+	raw := random(n)
 	for i, b := range raw {
 		raw[i] = letters[b&31] // 32 letters, so each is as likely as the others
 	}
@@ -86,7 +91,7 @@ func openStore(folder string) (*Store, error) {
 		return nil, err
 	}
 	s.write.SetMaxOpenConns(1)
-	if _, err = s.write.Exec(fmt.Sprintf("PRAGMA journal_mode=WAL; PRAGMA application_id=%d; %s", fileKind, schema)); err != nil {
+	if err = s.prepare(); err != nil {
 		return nil, fmt.Errorf("%s: %w", s.path, err)
 	}
 	if s.read, err = sql.Open("sqlite", dsn(s.path, append(each, "_pragma=query_only(1)")...)); err != nil {
@@ -94,6 +99,26 @@ func openStore(folder string) (*Store, error) {
 	}
 	s.read.SetMaxOpenConns(8)
 	return s, nil
+}
+
+func (s *Store) prepare() error {
+	if _, err := s.write.Exec(fmt.Sprintf("PRAGMA journal_mode=WAL; PRAGMA application_id=%d", fileKind)); err != nil {
+		return err
+	}
+	tables := schema
+	if s.write.QueryRow("SELECT 1 FROM sqlite_master WHERE name='pages'").Scan(new(int)) == nil {
+		before := filepath.Join(s.folder, "sync-0.9.db")
+		os.Remove(before)
+		if err := s.backup(before); err != nil {
+			return err
+		}
+		fmt.Fprintln(os.Stderr, "The accounts are from version 0.9. Devices with version 0.10 begin new ones. What was here before is in", before)
+		tables = from09
+	}
+	return s.change(func(tx *sql.Tx) error {
+		_, err := tx.Exec(tables)
+		return err
+	})
 }
 
 func (s *Store) close() {
@@ -137,14 +162,51 @@ func (s *Store) invite(days float64) (string, error) {
 	return code[:5] + "-" + code[5:10] + "-" + code[10:15] + "-" + code[15:], err
 }
 
+// accountOf: which account this key belongs to. nil: none.
+func (s *Store) accountOf(key []byte) (account []byte, err error) {
+	if err = s.read.QueryRow("SELECT account FROM members WHERE key=?", key).Scan(&account); errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return account, err
+}
+
+// sizeAfter: how long an answer with what has changed after this number gets, or as much of it as fits into one.
+func (s *Store) sizeAfter(account []byte, after int64) (size int64, err error) {
+	rows, err := s.read.Query("SELECT octet_length(envelope) + 28 FROM items WHERE account=? AND seq>? ORDER BY seq LIMIT ?", account, after, atOnce)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	for size <= answerMost && rows.Next() {
+		var one int64
+		if err := rows.Scan(&one); err != nil {
+			return 0, err
+		}
+		size += one
+	}
+	return size, errors.Join(rows.Err(), rows.Close())
+}
+
+// sweep deletes what was left behind long ago.
+func (s *Store) sweep() error {
+	before := time.Now().Add(-endedFor).Unix()
+	if s.read.QueryRow("SELECT 1 FROM accounts WHERE ended>0 AND ended<?", before).Scan(new(int)) != nil {
+		return nil
+	}
+	return s.change(func(tx *sql.Tx) error {
+		_, err := tx.Exec("DELETE FROM accounts WHERE ended>0 AND ended<?", before)
+		return err
+	})
+}
+
 type accountRow struct {
 	id                   string
 	devices, items, size int64
+	ended                bool
 }
 
 func (s *Store) accounts() (rows []accountRow, err error) {
-	r, err := s.read.Query("SELECT id, size + (SELECT COALESCE(SUM(octet_length(page)), 0) FROM pages WHERE account=a.id) + COALESCE((SELECT octet_length(list) FROM inventories WHERE account=a.id), 0)," +
-		" (SELECT COUNT(*) FROM items WHERE account=a.id), (SELECT COUNT(*) FROM devices WHERE account=a.id AND active) - 1 FROM accounts a ORDER BY id")
+	r, err := s.read.Query("SELECT id, size, (SELECT COUNT(*) FROM items WHERE account=a.id), (SELECT COUNT(*) FROM members WHERE account=a.id AND box IS NULL), ended>0 FROM accounts a ORDER BY id")
 	if err != nil {
 		return nil, err
 	}
@@ -152,7 +214,7 @@ func (s *Store) accounts() (rows []accountRow, err error) {
 	for r.Next() {
 		var id []byte
 		var a accountRow
-		if err := r.Scan(&id, &a.size, &a.items, &a.devices); err != nil {
+		if err := r.Scan(&id, &a.size, &a.items, &a.devices, &a.ended); err != nil {
 			return nil, err
 		}
 		a.id = hex.EncodeToString(id)

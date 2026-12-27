@@ -5,10 +5,8 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
-	"encoding/json"
 	"net"
 	"net/http"
-	"strings"
 	"testing"
 	"time"
 )
@@ -38,14 +36,14 @@ func TestChallenges(t *testing.T) {
 }
 
 func TestLoginsOfOneDeviceDontPileUp(t *testing.T) {
-	l := &Logins{tokens: map[[32]byte]login{}, of: map[string][][32]byte{}}
+	l := newLogins()
 	for i := range 100 {
-		l.add(string(rune('a'+i)), []byte("account"), []byte("device"))
+		l.add([]byte{byte(i)}, []byte("account"), []byte("device"))
 	}
-	if _, ok := l.who("a"); ok || len(l.tokens) != loginsEach {
+	if _, ok := l.who([]byte{0}); ok || len(l.tokens) != loginsEach {
 		t.Error(len(l.tokens), "are kept")
 	}
-	if w, ok := l.who(string(rune('a' + 99))); !ok || string(w.account) != "account" {
+	if w, ok := l.who([]byte{99}); !ok || string(w.account) != "account" {
 		t.Error("the newest works")
 	}
 }
@@ -67,56 +65,29 @@ func TestShare(t *testing.T) {
 	for range 10 {
 		s.take("a")
 	}
-	if s.give("a", 1); s.take("a") != nil || s.take("a") == nil {
-		t.Error("one more, and not two")
-	}
-	rare := newShare(2, 1.0/60)
-	rare.take("a")
-	rare.take("a")
-	rare.left["a"].at = time.Now().Add(-59 * time.Minute)
-	if rare.take("a") == nil {
-		t.Error("it's only once in an hour")
-	}
-}
-
-func TestCountingBeforeUnpacking(t *testing.T) {
-	for in, n := range map[string]int{`[]`: 0, ` [ ] `: 0, `{}`: 0, `[{}]`: 1, `[[]]`: 1, `[""]`: 1, `[1]`: 1, `[1,2,3]`: 3, `[{"a":[1,2,3],"b":"]"},{}]`: 2, `["a,b","c\",,d"]`: 2, `["\\","\\\"",3]`: 3, `{"a":1,"b":{"c":1,"d":2}}`: 2,
-		"[\n1 ,\t2 ]": 2} {
-		if !json.Valid([]byte(in)) {
-			t.Fatal(in)
-		}
-		if !few([]byte(in), n) || n > 0 && few([]byte(in), n-1) {
-			t.Errorf("%s has %d", in, n)
-		}
-	}
-	var c changes
-	if err := json.Unmarshal([]byte("["+strings.Repeat("{},", atOnce)+"{}]"), &c); err == nil || len(c) > 0 {
-		t.Error("one too many, and something was made of it")
-	}
-	if err := json.Unmarshal([]byte("["+strings.Repeat("{},", atOnce-1)+"{}]"), &c); err != nil || len(c) != atOnce {
-		t.Error("as many as are allowed", err)
+	if s.take("a") == nil {
+		t.Error("it's used up again")
 	}
 }
 
 func TestTheMemoryIsSharedOut(t *testing.T) {
 	b := newBudget()
-	if b.take("ann", "ann's laptop", budgetDevice) != nil || b.take("ann", "ann's phone", budgetAccount-budgetDevice) != nil || b.take("bob", "bob's laptop", budgetAll-budgetAccount) != nil {
+	if b.take("ann", budgetAccount) != nil || b.take("bob", budgetAll-budgetAccount) != nil {
 		t.Fatal("there is room for all of them")
 	}
 	got := make(chan error, 1)
-	go func() { got <- b.take("bob", "bob's laptop", 1<<20) }()
+	go func() { got <- b.take("carl", 1<<20) }()
 	select {
 	case <-got:
 		t.Fatal("there is no more")
 	case <-time.After(50 * time.Millisecond):
 	}
-	b.give("ann", "ann's laptop", budgetDevice)
+	b.give("ann", budgetAccount)
 	if <-got != nil {
 		t.Error("as soon as there is room, it goes on")
 	}
-	b.give("ann", "ann's phone", budgetAccount-budgetDevice)
-	b.give("bob", "bob's laptop", budgetAll-budgetAccount)
-	b.give("bob", "bob's laptop", 1<<20)
+	b.give("bob", budgetAll-budgetAccount)
+	b.give("carl", 1<<20)
 	if b.free != budgetAll || len(b.of) != 0 {
 		t.Error("it's all back", b.free, b.of)
 	}
@@ -186,19 +157,5 @@ func TestNobodyHoldsAllConnections(t *testing.T) {
 	case <-in:
 	case <-time.After(2 * time.Second):
 		t.Error("when one has left, another gets in")
-	}
-}
-
-func TestNothingTurnsUpTwice(t *testing.T) {
-	for in, ok := range map[string]bool{"AAAA": true, "AAA": true, "AAB": false, "AA==": false, "AA\nAA": false, "A": false, "+/+/": false, "-_-_": true} {
-		if _, err := unb64(in); (err == nil) != ok {
-			t.Error(in)
-		}
-	}
-	for in, ok := range map[string]bool{"0": true, "4503599627370495": true, "4503599627370496": false, "-1": false, "1.0": false, "1e3": false, "true": false, "\"1\"": false, "null": false} {
-		var n Number
-		if err := n.UnmarshalJSON([]byte(in)); (err == nil) != ok {
-			t.Error(in)
-		}
 	}
 }

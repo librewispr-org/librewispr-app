@@ -1,7 +1,6 @@
 """The sync server as the program that people start: what it prints, what it takes, and who can get at whom. test_sync_server.py has the protocol."""
 import os
 import re
-import secrets
 import subprocess
 import sys
 import time
@@ -10,8 +9,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from sotto import sealed, sync
-from sotto.sealed import b64
+from sotto import sync
 from syncing import HERE, RealServer, program
 from test_sync_server import Client
 
@@ -98,51 +96,6 @@ def test_the_port_is_taken(tmp_path, server):
     p, said = start(server.folder, "--listen", "127.0.0.1:0")
     assert p.wait(5) == 1 and "already using" in said
     p.stdout.close()
-
-
-def with_others(c: Client, *devices: bytes, new: tuple = ()) -> sealed.Page:
-    """The next page of an account, with the keys of others on it. It needs only their public ones."""
-    return sealed.write_page(c.me, c.page, c.account, {1: c.key}, {c.me.sign: c.me.box, **{d: bytes(31) + b"\x09" for d in devices}}, {w: (v["kind"], v["box"]) for w, v in c.page.ways.items()} | {
-        k.sign: ("phrase", k.box) for k in new}, 0, b"", new)
-
-
-def test_nobody_can_list_the_keys_of_others_in_their_own_account(server):
-    """Whoever was in an account knows the public keys of all its devices. In an account of their own, these would make the others' logins go astray."""
-    c, ex = Client(server).join(), Client(server)
-    ex.account = bytes(16)  # sorts first
-    phrase = sealed.new_keys()
-    ex.page = sealed.write_page(ex.me, None, ex.account, {1: ex.key}, {ex.me.sign: ex.me.box}, {phrase.sign: ("phrase", phrase.box)}, 0, b"", (phrase,))
-    ex.join()
-    way = next(iter(c.page.ways))
-    for key in (c.me.sign, way):
-        assert ex.ask("POST", "/v1/pages", {"page": with_others(ex, key).wire(), "list": "", "seq": 0}, 400) == {"error": "not understood"}
-    assert ex.ask("GET", "/v1/pages")["page"] == 1 and c.log_in()["account"] == b64(c.account)
-    # Nor one that was removed there.
-    second = sealed.new_keys()
-    two = with_others(c, second.sign)
-    c.ask("POST", "/v1/pages", {"page": two.wire(), "list": "", "seq": 0})
-    out = sealed.write_page(c.me, two, c.account, {1: c.key, 2: secrets.token_bytes(32)}, {c.me.sign: c.me.box}, {w: (v["kind"], v["box"]) for w, v in c.page.ways.items()}, 0, b"")
-    c.ask("POST", "/v1/pages", {"page": out.wire(), "list": "", "seq": 0})
-    ex.ask("POST", "/v1/pages", {"page": with_others(ex, second.sign).wire(), "list": "", "seq": 0}, 400)
-    ex.ask("POST", "/v1/pages", {"page": with_others(ex, sealed.new_keys().sign).wire(), "list": "", "seq": 0})  # an honest one goes
-
-
-def test_a_refused_account_leaves_nothing_behind(server):
-    c, twice, code = Client(server).join(), Client(server), server.invite()
-    first = lambda me: sealed.write_page(me, None, twice.account, {1: twice.key}, {me.sign: me.box}, {twice.phrase.sign: ("phrase", twice.phrase.box)}, 0, b"", (twice.phrase,)).wire()  # noqa: E731
-    twice.phrase = sealed.new_keys()
-    assert twice.ask("POST", "/v1/accounts", {"invitation": code, "page": first(c.me)}, 400) == {"error": "not understood"}
-    assert server.run("accounts").stdout.count(b"device") == 1
-    twice.ask("POST", "/v1/accounts", {"invitation": code, "page": first(twice.me)})  # and the invitation still works
-
-
-def test_a_login_can_say_which_account_it_means(server):
-    a, b = Client(server).join(), Client(server).join()
-    assert a.log_in(account=b64(a.account))["account"] == b64(a.account) == a.log_in()["account"]
-    assert a.log_in(403, account=b64(b.account))["error"] == "unknown"
-    for wrong in ("", "AA", 5, b64(bytes(17))):
-        a.log_in(400, account=wrong)
-    a.log_in(account=None)
 
 
 def test_the_folder_is_marked_with_its_own_licence():

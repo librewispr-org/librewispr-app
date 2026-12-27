@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -40,16 +41,6 @@ func (s *Share) take(who string) error {
 		return nil
 	}
 	return refuse(429, "slow down")
-}
-
-// give: somebody may do it more often than usual, because of what they did.
-func (s *Share) give(who string, n float64) {
-	if s != nil {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		b := s.of(who)
-		b.left = min(s.most, b.left+n)
-	}
 }
 
 func (s *Share) of(who string) *bucket {
@@ -94,8 +85,7 @@ func (c *Crowd) leave(who string) {
 	}
 }
 
-// Budget is the memory that all large requests and answers together may take. A device gets a part of its account's, and an account a part of the whole, so that
-// a stolen laptop can't keep the others from removing it, and nobody can keep other people out.
+// Budget is the memory that all large requests and answers together may take. An account gets a part of the whole, so that nobody can keep other people out.
 type Budget struct {
 	mu      sync.Mutex
 	free    int64
@@ -104,22 +94,19 @@ type Budget struct {
 }
 
 const (
-	budgetAll     = 230 << 20
-	budgetAccount = 150 << 20
-	budgetDevice  = 110 << 20
+	budgetAll     = 200 << 20
+	budgetAccount = 100 << 20
 	budgetWait    = 10 * time.Second
 )
 
 // take waits for a while if there isn't enough. The answer to give is `busy` if there still isn't.
-func (b *Budget) take(account, device string, n int64) error {
-	n = min(n, budgetDevice)
+func (b *Budget) take(account string, n int64) error {
 	over := time.After(budgetWait)
 	for {
 		b.mu.Lock()
-		if b.free >= n && b.of[account]+n <= budgetAccount && b.of[device]+n <= budgetDevice {
+		if b.free >= n && b.of[account]+n <= budgetAccount {
 			b.free -= n
 			b.of[account] += n
-			b.of[device] += n
 			b.mu.Unlock()
 			return nil
 		}
@@ -133,15 +120,12 @@ func (b *Budget) take(account, device string, n int64) error {
 	}
 }
 
-func (b *Budget) give(account, device string, n int64) {
-	n = min(n, budgetDevice)
+func (b *Budget) give(account string, n int64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.free += n
-	for _, who := range []string{account, device} {
-		if b.of[who] -= n; b.of[who] <= 0 {
-			delete(b.of, who)
-		}
+	if b.of[account] -= n; b.of[account] <= 0 {
+		delete(b.of, account)
 	}
 	close(b.changed)
 	b.changed = make(chan struct{})
@@ -158,7 +142,7 @@ type Rooms struct {
 }
 
 type room struct {
-	notes map[string]string
+	notes [7][]byte // by their number in docs/sync-protocol.md. nil: not there yet
 	until time.Time
 }
 
@@ -168,46 +152,48 @@ func (r *Rooms) open(code string) error {
 	now := time.Now()
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if len(r.rooms) >= roomsAtOnce {
-		for k, v := range r.rooms {
-			if now.After(v.until) {
-				delete(r.rooms, k)
-			}
-		}
-		if len(r.rooms) >= roomsAtOnce {
-			return refuse(503, "busy")
+	for k, v := range r.rooms {
+		if now.After(v.until) {
+			delete(r.rooms, k)
 		}
 	}
-	r.rooms[code] = &room{map[string]string{}, now.Add(roomFor)}
+	if len(r.rooms) >= roomsAtOnce {
+		return refuse(503, "busy")
+	}
+	if r.rooms[code] != nil {
+		return refuse(409, "taken")
+	}
+	r.rooms[code] = &room{until: now.Add(roomFor)}
 	return nil
 }
 
-func (r *Rooms) look(code string) (map[string]string, error) {
+func (r *Rooms) look(code string) (out []byte, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	v := r.rooms[code]
 	if v == nil || time.Now().After(v.until) {
 		return nil, refuse(404, "room")
 	}
-	notes := map[string]string{}
-	for k, n := range v.notes {
-		notes[k] = n
+	for which, note := range v.notes {
+		if note != nil {
+			out = append(append(out, byte(which), byte(len(note))), note...)
+		}
 	}
-	return notes, nil
+	return out, nil
 }
 
-// say leaves a note. Each has a name, can be left once, and stays until the room is gone.
-func (r *Rooms) say(code, name, note string) error {
+// say leaves a note. Each can be left once, and stays until the room is gone.
+func (r *Rooms) say(code string, which byte, note []byte) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	v := r.rooms[code]
 	if v == nil || time.Now().After(v.until) {
 		return refuse(404, "room")
 	}
-	if there, taken := v.notes[name]; taken && there != note {
+	if there := v.notes[which]; there != nil && !bytes.Equal(there, note) {
 		return refuse(409, "taken")
 	}
-	v.notes[name] = note
+	v.notes[which] = append([]byte{}, note...)
 	return nil
 }
 
@@ -219,17 +205,18 @@ type Logins struct {
 }
 
 type login struct {
-	account, device []byte
-	until           time.Time
+	account, key []byte
+	until        time.Time
 }
 
 const loginFor, loginsEach = 24 * time.Hour, 16
 
-func (l *Logins) add(token string, account, device []byte) {
-	h, now := sha256.Sum256([]byte(token)), time.Now()
+func newLogins() *Logins { return &Logins{tokens: map[[32]byte]login{}, of: map[string][][32]byte{}} }
+
+func (l *Logins) add(token, account, key []byte) {
+	h, now, who := sha256.Sum256(token), time.Now(), string(key)
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	who := string(account) + string(device)
 	keep := [][32]byte{}
 	for _, t := range l.of[who] {
 		if now.Before(l.tokens[t].until) {
@@ -243,13 +230,13 @@ func (l *Logins) add(token string, account, device []byte) {
 		keep = keep[1:]
 	}
 	l.of[who] = append(keep, h)
-	l.tokens[h] = login{account, device, now.Add(loginFor)}
+	l.tokens[h] = login{bytes.Clone(account), bytes.Clone(key), now.Add(loginFor)}
 }
 
-func (l *Logins) who(token string) (login, bool) {
+func (l *Logins) who(token []byte) (login, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	v, ok := l.tokens[sha256.Sum256([]byte(token))]
+	v, ok := l.tokens[sha256.Sum256(token)]
 	return v, ok && time.Now().Before(v.until)
 }
 

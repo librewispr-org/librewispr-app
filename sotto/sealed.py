@@ -1,14 +1,13 @@
-"""All of the cryptography behind sync, in one place: keys, envelopes, the register of devices, receipts, and letting a device in.
+"""All of the cryptography behind sync, and the one exact form of everything that is sent, in one place.
 
-It only puts together what libsodium offers. The formats, and what they do and don't protect, are in docs/sync-protocol.md; docs/sync-vectors.json
-has fixed examples for apps in other languages. Nothing here talks to the network or the database, and nothing should be changed without
-changing those two."""
+It only puts together what libsodium offers. docs/sync-protocol.md says why, and what it does and doesn't protect. docs/sync-vectors.json has fixed
+examples for apps in other languages. Nothing here talks to the network or the database, and nothing should be changed without changing those two."""
 from __future__ import annotations
 
 import base64
 import hashlib
-import hmac
 import json
+import re
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -17,13 +16,17 @@ from nacl import bindings as sodium
 from nacl.exceptions import CryptoError
 from nacl.utils import random
 
-SMALLEST = 256       # envelopes hold at least this much, so that short things all look the same
+SMALLEST = 512       # envelopes hold at least this much, so that short things all look the same
 BIGGEST = 2_000_000  # and at most this
-TOP = 1 << 52        # versions and numbers beyond this are nonsense
+TOP = 1 << 52        # whole numbers stay below this
+MOST = 1 << 32       # and those that count the changes of one thing below this
+NAMES = 100          # so many devices may have changed one thing
+NO_ROOM = (1 << 64) - 1
+TRUST = ("used", "notes", "fixed", "you")  # where a word came from
 
 
 class Broken(Exception):
-    """Something isn't what it claims to be: damaged, or made by someone who isn't allowed to."""
+    """Something isn't what it claims to be: damaged, or made by someone who doesn't have the key."""
 
 
 # --- small tools ------------------------------------------------------------------------------------------
@@ -53,24 +56,23 @@ def kdf(key: bytes, n: int, label: bytes) -> bytes:
     return hashlib.blake2b(b"", digest_size=32, key=key, salt=n.to_bytes(8, "little") + bytes(8), person=label + bytes(8)).digest()
 
 
-def u64(n: int) -> bytes:
-    if type(n) is not int or not 0 <= n < TOP:
-        raise Broken("not a number that makes sense")
-    return n.to_bytes(8, "big")
-
-
 def dumps(o: object) -> bytes:
-    return json.dumps(o, ensure_ascii=False, separators=(",", ":")).encode("utf-8", "replace")
+    return json.dumps(o, ensure_ascii=False, separators=(",", ":")).encode("utf-8", "surrogatepass")
 
 
-def loads(raw: bytes) -> dict:
+def loads(raw: bytes) -> object:
+    """JSON that says everything once."""
+    def once(pairs: list) -> dict:
+        if len(got := dict(pairs)) != len(pairs):
+            raise Broken("the same field twice")
+        return got
+
+    def nonsense(name: str):
+        raise Broken(f"{name} isn't a number")
     try:
-        got = json.loads(raw)
+        return json.loads(raw.decode(), object_pairs_hook=once, parse_constant=nonsense)
     except (ValueError, RecursionError):
         raise Broken("not JSON") from None
-    if not isinstance(got, dict):
-        raise Broken("not an object")
-    return got
 
 
 def lock(key: bytes, plain: bytes, bound: bytes, nonce: bytes | None = None) -> bytes:
@@ -87,44 +89,22 @@ def unlock(key: bytes, locked: bytes, bound: bytes) -> bytes:
         raise Broken("doesn't open") from None
 
 
-def signed_by(public: bytes, label: bytes, body: bytes, sig: bytes) -> bool:
-    try:
-        return len(public) == 32 and len(sig) == 64 and sodium.crypto_sign_open(sig + label + b"\0" + body, public) is not None
-    except (CryptoError, ValueError):
-        return False
+def split(raw: bytes, *sizes: int) -> list[bytes]:
+    """Pieces of exactly these lengths."""
+    if len(raw) != sum(sizes):
+        raise Broken("not the right length")
+    return [raw[(at := sum(sizes[:n])):at + size] for n, size in enumerate(sizes)]
 
 
 # --- keys -------------------------------------------------------------------------------------------------
 
-@dataclass(frozen=True)
-class Keys:
-    """A device, or the recovery phrase: one pair of keys for signing, one for receiving. Known to others by `sign`."""
-    sign_seed: bytes
-    box_secret: bytes
-
-    @property
-    def sign(self) -> bytes:
-        return sodium.crypto_sign_seed_keypair(self.sign_seed)[0]
-
-    @property
-    def box(self) -> bytes:
-        return sodium.crypto_scalarmult_base(self.box_secret)
-
-    def signature(self, label: bytes, body: bytes) -> bytes:
-        return sodium.crypto_sign(label + b"\0" + body, sodium.crypto_sign_seed_keypair(self.sign_seed)[1])[:64]
-
-    def receive(self, sealed: bytes) -> bytes:
-        try:
-            key = sodium.crypto_box_seal_open(sealed, self.box, self.box_secret)
-        except (CryptoError, ValueError, TypeError):
-            raise Broken("the key isn't for this device") from None
-        if len(key) != 32:
-            raise Broken("not a key")
-        return key
+def public(seed: bytes) -> bytes:
+    """What the server knows a device or the 12 words by."""
+    return sodium.crypto_sign_seed_keypair(seed)[0]
 
 
-def new_keys() -> Keys:
-    return Keys(random(32), random(32))
+def login_proof(seed: bytes, challenge: bytes, host: str) -> bytes:
+    return sodium.crypto_sign(b"sotto login 1\0" + challenge + host.lower().encode(), sodium.crypto_sign_seed_keypair(seed)[1])[:64]
 
 
 @lru_cache(maxsize=1)
@@ -141,7 +121,7 @@ def phrase_of(entropy: bytes) -> str:
 def entropy_of(phrase: str) -> bytes:
     known, words = _words(), phrase.lower().split()
     if len(words) != 12:
-        raise Broken(f"The phrase has 12 words. This has {len(words)}")
+        raise Broken(f"There are 12 words. This has {len(words)}")
     bits = 0
     for w in words:
         if w not in known:
@@ -153,13 +133,102 @@ def entropy_of(phrase: str) -> bytes:
     return entropy
 
 
-def phrase_keys(entropy: bytes) -> Keys:
-    master = H(b"sotto recovery 1\0" + entropy)
-    # crypto_box_seed_keypair: the secret is the first half of the seed's SHA-512.
-    return Keys(kdf(master, 1, b"sottorec"), hashlib.sha512(kdf(master, 2, b"sottorec")).digest()[:32])
+class Words:
+    """What the 12 words are worth: a pair of keys to log in with, and a key for the box that the server keeps for them."""
+
+    def __init__(self, phrase: str):
+        master = H(b"sotto recovery 1\0" + entropy_of(phrase))
+        self.seed, self._key = kdf(master, 1, b"sottorec"), kdf(master, 3, b"sottorec")
+        self.public = public(self.seed)
+
+    def box(self, account: bytes, key: bytes, nonce: bytes | None = None) -> bytes:
+        return lock(self._key, account + key, b"sotto words 3\0" + self.public, nonce)
+
+    def open(self, box: bytes) -> list[bytes]:
+        """The account and its content key."""
+        return split(unlock(self._key, box, b"sotto words 3\0" + self.public), 16, 32)
 
 
 # --- items ------------------------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Item:
+    """One thing as it is sent. data: None if it was deleted. seen: how many changes of each device are in it."""
+    kind: str
+    data: dict | None
+    seen: dict[str, int]
+
+
+_ODD = re.compile("[\0\ud800-\udfff]")  # what isn't text, or what the database would cut it off at
+
+
+def _text(v) -> bool:
+    return type(v) is str and not _ODD.search(v)
+
+
+def _line(v) -> bool:
+    return _text(v) and v != "" and "\n" not in v
+
+
+def _id(v) -> bool:
+    return type(v) is str and bool(re.fullmatch(r"[\w-]{1,64}", v, re.A))
+
+
+def _whole(low: int, high: int):
+    return lambda v: type(v) is int and low <= v <= high
+
+
+def _number(low: float, high: float):
+    return lambda v: type(v) in (int, float) and low <= v <= high
+
+
+def _list(*form):
+    """Of texts, or of rows with these fields, the first of which rises."""
+    if len(form) == 1:
+        return lambda v: type(v) is list and all(map(form[0], v))
+    return lambda v: type(v) is list and all(type(r) is list and len(r) == len(form) and all(f(x) for f, x in zip(form, r)) for r in v) and all(a[0] < b[0] for a, b in zip(v, v[1:]))
+
+
+def _map(form):
+    return lambda v: type(v) is dict and all(_text(k) and form(x) for k, x in v.items())
+
+
+_count, _yes, _time, _seconds = _whole(0, TOP), _whole(0, 1), _number(0, 32e9), _number(-1e9, 1e9)
+FORMS = {
+    "word": {"word": _line, "sounds": _text, "source": lambda v: v in TRUST, "uses": _count, "near": _map(_count)},
+    "heard": {"heard": _line, "typed": _text, "n": _whole(-TOP, TOP)}, "ignored": {"word": _text},
+    "habit": {"said": _line, "typed": _text, "kinds": _list(_text), "fixed": _count}, "unwanted": {"said": _line, "typed": _text},
+    "snippet": {"trigger": _text, "text": _text}, "style": {"category": _line, "style": _text, "note": _text},
+    "history": {"ts": _time, "raw": _text, "text": _text, "app": _text, "folder": _text, "words": _count, "latency_ms": _count, "speech_s": _seconds, "polished": _yes, "device": _id},
+    "note": {"started": _time, "title": _text, "kind": _text, "written": _text, "seconds": _seconds, "private": _yes, "device": _id,
+             "parts": _list(_count, _seconds, _text, _text, _time), "slides": _list(_count, _seconds, _text, _time)},
+    "speakers": {"started": _time, "voices": _list(_count, _text), "names": _map(_text), "device": _id},
+    "device": {"id": _id, "name": lambda v: _line(v) and len(v) <= 60, "at": _time}}
+
+
+def read_item(raw: bytes) -> Item:
+    """The only way for something from elsewhere to get in. It raises unless everything is exactly as the document says, so nothing after this has to look again.
+    Something of a kind that this version doesn't know comes without a promise about `data`."""
+    o = loads(raw)
+    if type(o) is not dict or o.keys() not in ({"kind", "data", "seen"}, {"kind", "gone", "seen"}):
+        raise Broken("not an item")
+    kind, data, seen, form = o["kind"], o.get("data"), o["seen"], None
+    if type(kind) is not str or not re.fullmatch("[a-z]{1,20}", kind) or (type(data) is not dict if "data" in o else o["gone"] is not True):
+        raise Broken("not an item")
+    if type(seen) is not dict or not 1 <= len(seen) <= NAMES or not all(re.fullmatch(r"[\w-]{8}", d, re.A) and type(n) is int and 0 < n < MOST for d, n in seen.items()):
+        raise Broken("its numbers make no sense")
+    if data is not None and (form := FORMS.get(kind)) and (data.keys() != form.keys() or not all(fits(data[f]) for f, fits in form.items())):
+        raise Broken(f"not a {kind}")
+    return Item(kind, data, seen)
+
+
+def write_item(item: Item) -> bytes:
+    raw = dumps({"kind": item.kind, **({"gone": True} if item.data is None else {"data": item.data}), "seen": item.seen})
+    if len(raw) >= BIGGEST:
+        raise Broken("too big to sync")
+    read_item(raw)  # what nobody else would take isn't sent
+    return raw
+
 
 def padded_size(n: int) -> int:
     """How long something of n bytes is made. Above the smallest size this is Padmé: at most 12% more."""
@@ -170,197 +239,68 @@ def padded_size(n: int) -> int:
     return n + low & ~low
 
 
-def _bound(account: bytes, id_: bytes, version: int, epoch: int) -> bytes:
-    if len(account) != 16 or len(id_) != 16:
-        raise Broken("not an id")
-    return b"sotto item 1\0" + account + id_ + u64(version) + u64(epoch)
+def seal(key: bytes, account: bytes, id_: bytes, item: Item, nonce: bytes | None = None) -> bytes:
+    plain = write_item(item) + b"\x80"
+    return b"\x03" + lock(kdf(key, 1, b"sottosyn"), plain.ljust(padded_size(len(plain)), b"\0"), b"sotto item 3\0" + account + id_, nonce)
 
 
-def seal(content_key: bytes, account: bytes, id_: bytes, version: int, epoch: int, item: dict, nonce: bytes | None = None) -> bytes:
-    plain = dumps(item) + b"\x80"
-    if len(plain) > BIGGEST:
-        raise ValueError("too big to sync")
-    return b"\x01" + lock(kdf(content_key, 1, b"sottosyn"), plain.ljust(padded_size(len(plain)), b"\0"), _bound(account, id_, version, epoch), nonce)
-
-
-def unseal(content_key: bytes, account: bytes, id_: bytes, version: int, epoch: int, envelope: bytes) -> dict:
-    if envelope[:1] != b"\x01":
+def unseal(key: bytes, account: bytes, id_: bytes, envelope: bytes) -> Item:
+    if envelope[:1] != b"\x03":
         raise Broken("an envelope of a kind that this version doesn't know")
-    plain = unlock(kdf(content_key, 1, b"sottosyn"), envelope[1:], _bound(account, id_, version, epoch)).rstrip(b"\0")
-    if plain[-1:] != b"\x80":
+    whole = unlock(kdf(key, 1, b"sottosyn"), envelope[1:], b"sotto item 3\0" + account + id_)
+    plain = whole.rstrip(b"\0")
+    if plain[-1:] != b"\x80" or len(whole) != padded_size(len(plain)) or len(plain) > BIGGEST:
         raise Broken("badly padded")
-    return loads(plain[:-1])
+    return read_item(plain[:-1])
 
 
-def inventory(marks: dict[bytes, tuple[int, bytes]]) -> bytes:
-    """{id: (version, mark)} as the list that pages and receipts are about."""
-    return b"".join(id_ + u64(version) + mark for id_, (version, mark) in sorted(marks.items()))
+# --- what the server is told, and what it answers ---------------------------------------------------------------
+
+def read_items(raw: bytes, after: int) -> tuple[bool, bool, list[tuple[bytes, int, bytes]]]:
+    """Has the account ended, is there more to fetch, and (id, number, envelope) of what has changed after that number."""
+    if len(raw) < 10 or raw[0] > 1 or raw[1] > 1:
+        raise Broken("not a list of items")
+    newest, at, rows = int.from_bytes(raw[2:10], "big"), 10, []
+    while at < len(raw):
+        number, size = int.from_bytes(raw[at + 16:at + 24], "big"), int.from_bytes(raw[at + 24:at + 28], "big")
+        if at + 28 + size > len(raw) or not after < number <= newest < TOP:  # in order, so that a server can't keep us going round in circles
+            raise Broken("an item that doesn't fit")
+        rows.append((raw[at:at + 16], number, raw[at + 28:at + 28 + size]))
+        at, after = at + 28 + size, number
+    if raw[1] and not rows:
+        raise Broken("more, but nothing")
+    return bool(raw[0]), bool(raw[1]), rows
 
 
-def read_inventory(raw: bytes) -> dict[bytes, tuple[int, bytes]]:
-    if len(raw) % 56:
-        raise Broken("not an inventory")
-    rows = [raw[i:i + 56] for i in range(0, len(raw), 56)]
-    if any(a[:16] >= b[:16] for a, b in zip(rows, rows[1:])):
-        raise Broken("not in order")
-    return {r[:16]: (int.from_bytes(r[16:24], "big"), r[24:]) for r in rows}
+def write_items(rows: list[tuple[bytes, int, bytes]]) -> bytes:
+    """(id, the number of what it replaces, envelope)"""
+    return b"".join(id_ + over.to_bytes(8, "big") + len(envelope).to_bytes(4, "big") + envelope for id_, over, envelope in rows)
 
 
-# --- the register -----------------------------------------------------------------------------------------
-
-@dataclass(frozen=True)
-class Page:
-    """One page of the register, already checked for form. `follows` checks whether it may come after another."""
-    body: bytes
-    by: bytes
-    sig: bytes
-    proofs: dict[bytes, bytes]
-    account: bytes
-    n: int
-    before: bytes
-    epoch: int
-    devices: dict[bytes, dict]  # public signing key -> {"box", "key"}
-    ways: dict[bytes, dict]     # the same, with "kind"
-    past: bytes
-    seq: int
-    inventory: bytes
-
-    @property
-    def hash(self) -> bytes:
-        return H(self.body)
-
-    def wire(self) -> dict:
-        return {"body": b64(self.body), "by": b64(self.by), "sig": b64(self.sig), "proofs": {b64(k): b64(v) for k, v in self.proofs.items()}}
+def read_taken(raw: bytes, count: int) -> list[int]:
+    """The new number of each, 0 if something else is there now, or NO_ROOM."""
+    numbers = [int.from_bytes(n, "big") for n in split(raw, *[8] * count)] if len(raw) == 8 * count else [-1]
+    if any(not (0 <= n < TOP or n == NO_ROOM) for n in numbers):
+        raise Broken("not what was asked for")
+    return numbers
 
 
-def read_page(wire: object) -> Page:
-    """Only the form. Whether to trust it is up to `follows`, `first` or `proven`."""
-    try:
-        body = unb64(wire["body"])
-        b = loads(body)
-        if b["v"] != 1:
-            raise Broken("This account was changed by a newer LibreWispr. Update this one")
-
-        def members(rows: list, more: tuple = ()) -> dict:
-            got = {unb64(r["sign"], 32): {"box": unb64(r["box"], 32), "key": unb64(r["key"], 80), **{k: str(r[k]) for k in more}} for r in rows}
-            if len(got) != len(rows) or len(rows) > 100:
-                raise Broken("the same device twice")
-            return got
-        page = Page(body, unb64(wire["by"], 32), unb64(wire["sig"], 64), {unb64(k, 32): unb64(v, 64) for k, v in dict(wire["proofs"]).items()},
-                    unb64(b["account"], 16), b["n"], unb64(b["before"]), b["epoch"], members(b["devices"]), members(b["ways"], ("kind",)),
-                    unb64(b["past"]), b["seq"], unb64(b["inventory"], 32))
-        for n in (page.n, page.epoch, page.seq):
-            u64(n)
-        return page
-    except (KeyError, TypeError, AttributeError, IndexError):
-        raise Broken("not a page") from None
-
-
-def _signed(page: Page, before: Page) -> bool:
-    return page.by in {**before.devices, **before.ways} and signed_by(page.by, b"sotto page 1", page.body, page.sig)
-
-
-def proven(page: Page, way: bytes) -> bool:
-    """Did the holder of this phrase take part in making this page?"""
-    return way in page.ways and signed_by(way, b"sotto way 1", page.body, page.proofs.get(way, b""))
-
-
-def first(page: Page) -> None:
-    if page.n != 1 or page.epoch != 1 or page.before or not _signed(page, page) or not all(proven(page, w) for w in page.ways):
-        raise Broken("not a first page")
-
-
-def members(page: Page) -> set[bytes]:
-    """Everybody who gets the content key."""
-    return {*page.devices, *page.ways}
-
-
-def follows(page: Page, before: Page, earlier: tuple[Page, ...] | list[Page] = ()) -> None:
-    """Raises unless `page` may come right after `before`. earlier: the pages before that one."""
-    if page.account != before.account or page.n != before.n + 1 or page.before != before.hash:
-        raise Broken("doesn't belong after the page before it")
-    if not _signed(page, before):
-        raise Broken("not signed by one of your devices")
-    gone = before.devices.keys() - page.devices.keys() or before.ways.keys() - page.ways.keys()
-    if page.epoch not in ((before.epoch + 1,) if gone else (before.epoch, before.epoch + 1)):
-        raise Broken("a device was removed without a new key")
-    if any(page.devices[d]["box"] != before.devices[d]["box"] for d in page.devices.keys() & before.devices.keys()):
-        raise Broken("a device's key was swapped")
-    if any((page.ways[w]["box"], page.ways[w]["kind"]) != (before.ways[w]["box"], before.ways[w]["kind"]) for w in page.ways.keys() & before.ways.keys()):
-        raise Broken("the key of the recovery phrase was swapped")
-    if not all(proven(page, w) for w in page.ways.keys() - before.ways.keys()):
-        raise Broken("a way in was added without its proof")
-    if members(page) - members(before) & set().union(*map(members, earlier)):  # whoever joins again has new keys
-        raise Broken("a device that was removed is on it again")
-
-
-def write_page(by: Keys, before: Page | None, account: bytes, contents: dict[int, bytes], devices: dict[bytes, bytes], ways: dict[bytes, tuple[str, bytes]],
-               seq: int, inventory_: bytes, new_ways: tuple[Keys, ...] = ()) -> Page:
-    """A new page. contents: every content key so far, by epoch; the highest one is handed to all `devices` and `ways` ({sign: box}, {sign: (kind, box)})."""
-    epoch = max(contents)
-    old = [b64(contents[e]) for e in range(1, epoch)]
-    past = lock(kdf(contents[epoch], 2, b"sottosyn"), json.dumps(old).encode(), b"sotto past 1\0" + account + u64(epoch)) if old else b""
-
-    def entry(sign: bytes, box: bytes) -> dict:
-        return {"sign": b64(sign), "box": b64(box), "key": b64(sodium.crypto_box_seal(contents[epoch], box))}
-    body = dumps({"v": 1, "account": b64(account), "n": before.n + 1 if before else 1, "before": b64(before.hash) if before else "", "epoch": epoch,
-                  "devices": [entry(s, b) for s, b in devices.items()], "ways": [{"kind": k, **entry(s, b)} for s, (k, b) in ways.items()],
-                  "past": b64(past), "seq": seq, "inventory": b64(H(inventory_))})
-    return read_page({"body": b64(body), "by": b64(by.sign), "sig": b64(by.signature(b"sotto page 1", body)),
-                      "proofs": {b64(w.sign): b64(w.signature(b"sotto way 1", body)) for w in new_ways}})
-
-
-def content_keys(page: Page, me: Keys) -> dict[int, bytes]:
-    """All content keys, for a device or a phrase that is on the page."""
-    mine = page.devices.get(me.sign) or page.ways.get(me.sign)
-    if not mine:
-        raise Broken("this device isn't on the page")
-    key = me.receive(mine["key"])
-    if page.epoch == 1:
-        return {1: key}
-    try:
-        old = json.loads(unlock(kdf(key, 2, b"sottosyn"), page.past, b"sotto past 1\0" + page.account + u64(page.epoch)))
-        if len(old) != page.epoch - 1:
-            raise Broken("earlier keys are missing")
-        return {**{e: unb64(k, 32) for e, k in enumerate(old, 1)}, page.epoch: key}
-    except (ValueError, TypeError):
-        raise Broken("the earlier keys can't be read") from None
-
-
-# --- receipts and logging in --------------------------------------------------------------------------------
-
-def write_receipt(me: Keys, page: Page, seq: int, inventory_: bytes, at: int, made: int) -> dict:
-    """made: how many changes of this device are in everything that it has, as `seen` counts them."""
-    body = dumps({"v": 1, "account": b64(page.account), "device": b64(me.sign), "page": page.n, "page_hash": b64(page.hash), "seq": seq,
-                  "inventory": b64(H(inventory_)), "at": at, "made": made})
-    return {"body": b64(body), "sig": b64(me.signature(b"sotto receipt 1", body))}
-
-
-def read_receipt(wire: object, account: bytes) -> dict:
-    """{"device", "page", "page_hash", "seq", "inventory", "at", "made"}. Versions before 0.10 don't write the last one. Then it's 0, and "old" is true. Whether that device still belongs is for the caller to check."""
-    try:
-        body = unb64(wire["body"])
-        r = loads(body)
-        got = {"device": unb64(r["device"], 32), "page": r["page"], "page_hash": unb64(r["page_hash"], 32), "seq": r["seq"], "inventory": unb64(r["inventory"], 32), "at": r["at"], "made": r.get("made", 0), "old": "made" not in r}
-        for n in (got["page"], got["seq"], got["at"], got["made"]):
-            u64(n)
-        if r["v"] != 1 or unb64(r["account"]) != account or not signed_by(got["device"], b"sotto receipt 1", body, unb64(wire["sig"], 64)):
-            raise Broken("a receipt that nobody signed")
-        return got
-    except (KeyError, TypeError):
-        raise Broken("not a receipt") from None
-
-
-def login_proof(me: Keys, challenge: bytes, host: str) -> bytes:
-    if len(challenge) != 32:
-        raise Broken("not a challenge")
-    return me.signature(b"sotto login 1", challenge + host.lower().encode())
+def read_notes(raw: bytes) -> dict[int, bytes]:
+    """What was left in a room, by its number in the document."""
+    at, notes = 0, {}
+    while at < len(raw):
+        which, note = raw[at], raw[at + 2:at + 2 + (raw[at + 1] if at + 1 < len(raw) else 256)]
+        if not 1 <= which <= 6 or which in notes or at + 1 >= len(raw) or len(note) != raw[at + 1] or len(note) > 100:
+            raise Broken("not a note")
+        notes[which] = note
+        at += 2 + len(note)
+    return notes
 
 
 # --- letting a device in ------------------------------------------------------------------------------------
 
-def commitment(public: bytes) -> bytes:
-    return H(b"sotto join commit 1\0" + public)
+def commitment(key: bytes) -> bytes:
+    return H(b"sotto join commit 1\0" + key)
 
 
 @dataclass(frozen=True)
@@ -372,22 +312,20 @@ class Joining:
     def number(self) -> str:
         return f"{int.from_bytes(kdf(self.secret, 1, b'sottojoi')[:8], 'big') % 1_000_000:06}"
 
-    def lock(self, from_new: bool, message: dict, nonce: bytes | None = None) -> bytes:
-        return lock(kdf(self.secret, 2 if from_new else 3, b"sottojoi"), dumps(message), b"sotto join message 1\0", nonce)
+    def lock(self, from_new: bool, note: bytes, nonce: bytes | None = None) -> bytes:
+        return lock(kdf(self.secret, 2 if from_new else 3, b"sottojoi"), note, b"sotto join message 3\0", nonce)
 
-    def unlock(self, from_new: bool, locked: bytes) -> dict:
-        return loads(unlock(kdf(self.secret, 2 if from_new else 3, b"sottojoi"), locked, b"sotto join message 1\0"))
+    def unlock(self, from_new: bool, locked: bytes) -> bytes:
+        return unlock(kdf(self.secret, 2 if from_new else 3, b"sottojoi"), locked, b"sotto join message 3\0")
 
 
 def joining(mine: bytes, room: str, there: bytes, new: bytes, link_key: bytes = b"") -> Joining:
     """mine: this side's secret. there, new: the public keys of the device that is already in, and of the new one."""
+    if len(there) != 32 or len(new) != 32:  # libsodium reads 32 bytes, however many there are
+        raise Broken("not a key")
     other = new if sodium.crypto_scalarmult_base(mine) == there else there
     try:
         shared = sodium.crypto_scalarmult(mine, other)
-    except (CryptoError, ValueError):
+    except CryptoError:
         raise Broken("not a key") from None
     return Joining(H(b"sotto join 1\0" + room.encode() + there + new + shared, link_key))
-
-
-def same(a: bytes, b: bytes) -> bool:
-    return hmac.compare_digest(a, b)
