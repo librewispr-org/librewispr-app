@@ -85,8 +85,8 @@ def signed(out: str, name: str) -> str:
 def tidied(out: str, words: str) -> str:
     """Without what models like to put around their answer. Spaces and line breaks at both ends stay as they were in the text."""
     t = _TAGS.sub("", out).strip()
-    if "\u00ab" not in words:
-        t = re.sub(r"\u00ab\s?|\s?\u00bb", '"', t)
+    if "\u00ab" not in words:  # French has spaces inside of them, and German puts them the other way round
+        t = re.sub(r"[\u00ab\u00bb]" if -1 < t.find("\u00bb") < t.find("\u00ab") else r"\u00ab\s?|\s?\u00bb", '"', t)
     marks = "\u201e\u201c\u201d"  # German closes with what opens in English, so they come and go together
     for theirs, ours in (("\u2019", "'"), ("\u2018", "'"), ("\u201a", "'"), *((m, '"') for m in marks if not any(x in words for x in marks)), ("\u202f", " "), ("\u2011", "-")):  # signs that nobody has on their keyboard, unless the text has them too
         t = t if theirs in words else t.replace(theirs, ours)

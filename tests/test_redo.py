@@ -135,7 +135,7 @@ def test_an_instruction_is_no_part_of_the_text(wish, after):
 
 @pytest.mark.parametrize("out, words, clean", [
     ("Er sagte „Hallo“ und ging.", 'er sagte "Hallo" und ging', 'Er sagte "Hallo" und ging.'), ("Er sagte „Hallo“ und ging.", "er sagte „Hallo“ und ging", "Er sagte „Hallo“ und ging."), ("Er sagte „Hallo“ und ging.", "er sagte „Hallo\" und ging", "Er sagte „Hallo“ und ging."),
-    ("Il a dit « bonjour ».", 'il a dit "bonjour"', 'Il a dit "bonjour".'), ("Il a dit « bonjour ».", "il a dit « bonjour »", "Il a dit « bonjour »."), ("He said \u201chi\u201d.", 'he said "hi"', 'He said "hi".'), ("He said \u201chi\u201d.", "he said \u201chi\u201d", "He said \u201chi\u201d."),
+    ("Il a dit « bonjour ».", 'il a dit "bonjour"', 'Il a dit "bonjour".'), ("Il a dit « bonjour ».", "il a dit « bonjour »", "Il a dit « bonjour »."), ("Er sagte »Hallo« und ging.", 'er sagte "Hallo" und ging', 'Er sagte "Hallo" und ging.'), ("He said \u201chi\u201d.", 'he said "hi"', 'He said "hi".'), ("He said \u201chi\u201d.", "he said \u201chi\u201d", "He said \u201chi\u201d."),
 ])
 def test_two_quotation_marks_belong_together(out, words, clean):
     assert redo.tidied(out, words) == clean

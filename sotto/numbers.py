@@ -428,7 +428,7 @@ _MORE = re.compile(r"\b(?:\w*(?:hundert|tausend|milli[oa]|miljo|miljard|hundred|
 _BETWEEN = set("uhr o'clock oclock heures heure h horas hora ore uur часов часа год oh o null zéro".split())  # "neun Uhr fünfzehn"
 
 
-def _value(w: str) -> int | None:
+def value(w: str) -> int | None:
     """What one word is worth: "zwölf", "fünfundzwanzig", "trentadue"."""
     if w in _WORTH:
         return _WORTH[w]
@@ -444,7 +444,7 @@ def worth(text: str) -> tuple[set[str], bool]:
     words = [p for w in re.findall(r"[^\W\d_]+(?:['’-][^\W\d_]+)*", text.lower().replace("’", "'")) for p in ([w] if w in _WORTH or "-" not in w else w.split("-"))]
     at = 0
     for w in words:
-        if (n := _value(w)) is not None and w not in ("a", "an"):
+        if (n := value(w)) is not None and w not in ("a", "an"):
             row.append((at, n))
         at += w not in _BETWEEN
     out = {"1"} if {"a", "an"} & {*words} else set()

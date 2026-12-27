@@ -609,6 +609,20 @@ def test_a_figure_may_be_written_in_another_way(heard, typed):
     assert text.misnumbered(heard, typed) == [] and text.misnumbered(text.figures(heard), typed) == []
 
 
+@pytest.mark.parametrize("heard, typed", [
+    ("明日の会議は三時に変更になりました", "明日の会議は3時に変更になりました。"), ("我们二十分钟后见", "我们20分钟后见。"), ("회의는 세 시에 시작합니다", "회의는 3시에 시작합니다."), ("الاجتماع في الساعة ثلاثة", "الاجتماع في الساعة 3."), ("الاجتماع في الساعة ٣", "الاجتماع في الساعة 3."),
+    ("Toplantı saat beşte", "Toplantı saat 5'te."), ("Vi ses klockan fem på fredag", "Vi ses klockan 5 på fredag."), ("Sejdeme se v pět hodin", "Sejdeme se v 5 hodin."), ("Ne vedem la ora cinci", "Ne vedem la ora 5."), ("Hẹn gặp lúc năm giờ", "Hẹn gặp lúc 5 giờ."), ("Viisi euroa", "5 euroa"),
+    ("Die Fläche ist 20 m².", "Die Fläche ist 20 m²."),
+])
+def test_number_words_that_nobody_knows_here_are_believed(heard, typed):
+    assert text.misnumbered(heard, typed) == []
+
+
+@pytest.mark.parametrize("heard, typed", [("Vi ses klockan 5 på fredag", "Vi ses klockan 6 på fredag."), ("会議は3時です", "会議は8時です。"), ("Toplantı saat 14.30'da", "Toplantı saat 14.50'da."), ("Fiyatı 40 lira", "Fiyatı lira"), ("Vi ses på fredag", "Vi ses på fredag 19:30.")])
+def test_but_a_figure_stays_a_figure_there_too(heard, typed):
+    assert text.misnumbered(heard, typed)
+
+
 def test_a_name_may_have_a_figure_in_it():
     assert text.misnumbered("ask ess four about it", "Ask S4 about it.", ["S4"]) == [] and text.misnumbered("the pee ninety five latency", "The p95 latency.", ["p95"]) == []
 

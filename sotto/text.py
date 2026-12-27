@@ -1066,8 +1066,19 @@ def _forms(t: str) -> set[str]:
     return out
 
 
+def _judged(a: list[str], b: list[str], n: str) -> bool:
+    """A number that is in the words b and not in a: can it be told that it's wrong? What stands in its place in a may be a number word of a language that isn't known here, such as
+    "beş" or 三. Not if nothing is there, or a figure, or a number that is known."""
+    parts = set(re.findall(r"\d+", n))
+    for op, i, j, k, m in SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if op != "equal" and parts & {d for w in b[k:m] for d in re.findall(r"\d+", w)}:
+            return j - i <= sum(not re.search(r"\d", w) for w in b[k:m]) or any(re.search(r"\d", w) or numbers.value(w) is not None for w in a[i:j])
+    return True
+
+
 def misnumbered(raw: str, clean: str, known=()) -> list[str]:
     """Figures that were heard and are gone, and those that nobody said, in any language. Numbers in words aren't always worked out, and then nothing is said about them."""
+    raw, clean = (t if t.isascii() else "".join(str(d) if (d := unicodedata.decimal(c, None)) is not None else c for c in t) for t in (raw, clean))  # Arabic and Hindi have figures of their own
     items = {n for t in (raw, clean) for m in _ITEM.findall(t) for n in re.findall(r"\d+", m)}  # of a list
     raw, clean = (_ITEM.sub("", t) for t in (raw, clean))
     if not re.search(r"\d", raw + clean) or re.sub(r"\D", "", raw) == re.sub(r"\D", "", clean):
@@ -1076,7 +1087,7 @@ def misnumbered(raw: str, clean: str, known=()) -> list[str]:
         if re.search(r"\d", k):
             clean = re.sub(rf"(?<!\w){re.escape(k)}(?!\w)", " ", clean, flags=re.I)
     (said, unsure), (wrote, more) = numbers.worth(raw), numbers.worth(clean)
-    if is_english(raw):
+    if speaks_english := is_english(raw):
         said |= {*numbers.said(numbers.write(raw)), *numbers.days(raw)}
     heard, typed, clock, month = _forms(raw), _forms(clean), _CLOCK.search(raw + " " + clean), _MONTH.search(raw + " " + clean)
     names = items | {n for k in known for n in re.findall(r"\d+", k)}
@@ -1098,7 +1109,9 @@ def misnumbered(raw: str, clean: str, known=()) -> list[str]:
             out.append(m[0])
     if not unsure:
         out += [n for n in _NUMBER.findall(clean) if not there(n, heard | said) and _bare(n) not in names | alike(raw)]
-    return out
+    a, b = _norm(raw), _norm(clean)
+    speaks_english = speaks_english and any(w in common() for w in a)  # two words can be anything
+    return [n for n in out if speaks_english or _judged(*((b, a) if n in raw else (a, b)), n)]
 
 
 _TURN = re.compile(r"\b(?:you know what|on second thoughts?|(?:i(?: ha)?ve |i )?changed my mind|forget (?:that|it)|or better|better yet|nah|nope|no wait|wait no|no|scratch that|strike that|delete that|never ?mind|i mean|actually|sorry|or rather|make that)\b")
