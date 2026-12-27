@@ -21,7 +21,7 @@ for v in ("CONFIG", "DATA", "CACHE"):
 os.environ["SOTTO_DEBUG"] = "1"
 if len(sys.argv) > 1:
     os.environ["SOTTO_MODELS"] = sys.argv[1]
-sys.path.insert(0, str(here.parents[1]))
+sys.path[:0] = [str(here.parents[1]), str(here)]
 
 KEY = os.environ.get("SOTTO_TEST_KEY", "")
 SAID = "um can you send me the report by friday no wait thursday end of day"
@@ -71,6 +71,7 @@ mic = f"{sys.executable} {here / 'fake_mic.py'} {pcm}"
 from PySide6.QtGui import QGuiApplication, QTextCursor  # noqa: E402
 from PySide6.QtWidgets import QPlainTextEdit  # noqa: E402
 
+from forward import bring  # noqa: E402
 from sotto import app, desktop  # noqa: E402
 
 if sys.platform == "win32":
@@ -583,14 +584,9 @@ a.store.add_snippet("my signature", "Best,\n**Zoë Müller**\n[our page](https:/
 for kind in ("formats", "plain"):
     mirror = tmp / f"{kind}.txt"
     program = subprocess.Popen([sys.executable, here / "boxes.py", kind, mirror])
-    ours = (a.engine.desktop.focused() or {}).get("window")
-    pump(5)
-    if sys.platform == "win32" and (found := next((w["id"] for w in a.engine.desktop.windows() if w["title"] == f"A box that {kind}"), 0)):
-        a.engine.desktop.to_front(found)
+    expect(front := bring(a.engine.desktop, program, f"A box that {kind}", pump), f"another program is in front, with a box that {kind}")
+    if front:
         pump(1)
-    if (a.engine.desktop.focused() or {}).get("window") in (None, ours):
-        print("     another program didn't come to the front here", flush=True)
-    else:
         a.engine._moved(False)
         session = a.engine._new_session(a.engine.desktop.focused())
         a.engine.pending.append(session)
@@ -634,12 +630,12 @@ page = next((c for c in inside(a.window.contentItem()) if c.property("placeholde
 if page:
     page.select(len(CLEAN) + 1, len(draft()))
     pump(0.3)
-    key("shift", True)
+    key("hot", True)  # this one first: Shift and then Caps Lock is for capitals
     pump(0.1)
-    key("hot", True)
+    key("shift", True)
     pump(1.8)
-    key("hot", False)
     key("shift", False)
+    key("hot", False)
     expect(pump(12, lambda: draft() == f"{CLEAN} EDITED {CLEAN.upper()}"), f"what is marked in it can be changed by voice: {draft()!r}")
     screen(f"{sys.platform}-draft")
     pump(2, lambda: not a.engine.holding)

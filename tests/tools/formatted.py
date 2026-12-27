@@ -16,11 +16,12 @@ from pathlib import Path
 
 LINUX, WINDOWS = sys.platform == "linux", sys.platform == "win32"
 assert os.environ.get("CI") or LINUX and os.environ.get("DISPLAY", ":0") != ":0" and os.environ.get("SOTTO_QUIET"), "only on a hidden display, and inside quiet.sh"
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.path[:0] = [str(Path(__file__).resolve().parents[2]), str(Path(__file__).resolve().parent)]
 tmp, failures = Path(tempfile.mkdtemp(prefix="sotto-formatted-")), []
 os.environ.update({f"XDG_{v}_HOME": str(tmp) for v in ("CONFIG", "DATA", "CACHE")}, **({"HOME": str(tmp), "LIBGL_ALWAYS_SOFTWARE": "1"} if LINUX else {}))
 from PySide6.QtGui import QGuiApplication  # noqa: E402
 
+from forward import bring  # noqa: E402
 from sotto import app, config, text  # noqa: E402
 
 config.CONFIG_DIR.mkdir(parents=True, exist_ok=True)
@@ -108,18 +109,6 @@ def in_writer():
     return QGuiApplication.clipboard().mimeData().html()
 
 
-def comes(p, name):
-    """Wait until its window is in front. On Windows a program that was started by another one doesn't get there by itself."""
-    want = {"Writer": "Writer", "xterm": ""}.get(name, "A box that")
-    if WINDOWS:
-        pump(25, lambda: any(want in w["title"] for w in e.desktop.windows()))
-        if found := next((w["id"] for w in e.desktop.windows() if want in w["title"]), 0):
-            e.desktop.to_front(found)
-    if sys.platform == "darwin":  # titles need a permission there
-        return pump(25, lambda: (e.desktop.focused() or {}).get("pid") not in (None, os.getpid(), before))
-    return pump(40, lambda: (f := e.desktop.focused() or {}).get("window") and want in f.get("title", "") and (name != "xterm" or f.get("xterm")))
-
-
 def end(p):
     if WINDOWS:
         subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True)
@@ -136,10 +125,9 @@ for name, cmd in START.items():
     if os.environ.get("ONLY") and os.environ["ONLY"] not in name or not shutil.which(cmd[0]):
         continue
     got.unlink(missing_ok=True)
-    before = (e.desktop.focused() or {}).get("pid")
     p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **({} if WINDOWS else {"start_new_session": True}))
-    if not comes(p, name):
-        expect(False, f"{name}: didn't open, in front is {e.desktop.focused()}")
+    if not bring(e.desktop, p, {"Writer": "Writer", "xterm": ""}.get(name, "A box that"), pump, 40):
+        expect(False, f"{name}: doesn't come to the front, there is {e.desktop.focused()}")
         end(p)
         continue
     pump(5 if name == "Writer" or not LINUX else 2.5)
@@ -147,6 +135,7 @@ for name, cmd in START.items():
     dictate("See my calendar for a time.")
     dictate("My signature")
     pump(1)
+    front = e.desktop.focused() or {}
     there = in_writer() if name == "Writer" else got.read_text("utf-8", errors="replace") if got.exists() else ""
     if out := os.environ.get("SOTTO_SHOTS"):
         Path(out).mkdir(exist_ok=True)
@@ -159,6 +148,8 @@ for name, cmd in START.items():
     else:
         want = LETTERS if name != "xterm" else said("See my calendar for a time. my signature")
         expect(there.strip() == want, f"{name}: " + ("the signs, for programs that know them" if name == "xterm" else "clean text") + ("" if there.strip() == want else f": {there!r}"))
+    if not there:
+        print(f"     nothing arrived. In front: {front.get('class')!r} {front.get('title')!r}, process {front.get('pid')} and not {p.pid}? {e.notice!r}", flush=True)
     end(p)
 shutil.rmtree(tmp, ignore_errors=True)
 print("all good" if not failures else f"{len(failures)} failed")
