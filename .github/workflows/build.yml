@@ -227,6 +227,9 @@ jobs:
       - name: Opened while it runs, its window is there (macOS)
         if: runner.os == 'macOS'
         run: uv run python -u tests/tools/again.py /Applications/LibreWispr.app
+      - name: Dictations with it arrive in the program in front, which keeps the keyboard (macOS)
+        if: runner.os == 'macOS'
+        run: uv run python -u tests/tools/arrives.py /Applications/LibreWispr.app
 
       - name: The installer script with these files, and the packaged app connecting an agent
         if: runner.os != 'Windows'

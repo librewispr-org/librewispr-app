@@ -9,6 +9,7 @@ Rectangle {
     id: root
     property string how: "hold"
     property bool untidy: false  // the part that tidies up is still being downloaded
+    readonly property bool plain: untidy || hub.tidiesSoon  // or it's here, and getting ready
     readonly property var last: hub.tries.last
     property bool landed: false  // the words are in the box, which is a moment after they are known
     readonly property bool done: !!last.text && landed
@@ -65,13 +66,12 @@ Rectangle {
                 onTextChanged: if (landing.running) root.land()
                 placeholderText: root.how === "free" ? "Say what you've done today, and what is left to do."
                     : root.how === "talk" ? "Say what you'd like to do this week, and why. Half a minute or longer."
-                    : hub.gettingReady && !root.untidy ? "One moment, LibreWispr is getting ready."
-                    : hub.server.llm ? "Say: \"Um, let's meet on Friday, no wait, Thursday at three.\" Or something of your own." : "Say: \"Um, this is me talking instead of typing.\" Or something of your own."
+                    : hub.server.llm && !root.plain ? "Say: \"Um, let's meet on Friday, no wait, Thursday at three.\" Or something of your own." : "Say: \"Um, this is me talking instead of typing.\" Or something of your own."
             }
         }
         Text {
-            visible: root.untidy && root.how !== "talk"; Layout.fillWidth: true; wrapMode: Text.Wrap; font.family: Theme.sans; font.pixelSize: 14; color: "#C9DDD6"
-            text: "The part that tidies up is still coming. For now, only the ums go."
+            visible: root.plain && root.how !== "talk"; Layout.fillWidth: true; wrapMode: Text.Wrap; font.family: Theme.sans; font.pixelSize: 14; color: "#C9DDD6"
+            text: "The part that tidies up is " + (root.untidy ? "still coming" : "getting ready") + ". For now, only the ums go."
         }
         ColumnLayout {
             id: result
@@ -84,7 +84,7 @@ Rectangle {
             }
             Line { visible: root.shows && !said.comparable; text: "Heard: " + (root.last.raw ?? ""); maximumLineCount: 4; elide: Text.ElideRight }
             Line { visible: root.shows; text: root.done ? "Typed " + root.last.seconds.toFixed(1) + " seconds after you " + (root.last.free ? "tapped the key." : "let go.") : "" }
-            Line { visible: root.shows && !!root.last.rough; color: "#FFDB80"; text: "This one wasn't tidied up in time, so it stands there as you said it. Try it once more." }
+            Line { visible: root.shows && !!root.last.rough && !root.plain; color: "#FFDB80"; text: "This one wasn't tidied up in time, so it stands there as you said it. Try it once more." }
             Line { visible: root.shows && root.how === "free" && !root.last.free; color: "#FFDB80"; text: "That was with the key held down. Tap it twice, quickly, and you can take your hand away." }
             Trouble { id: trouble; onOnChanged: if (on) Qt.callLater(root.answered) }
             Dropdown {

@@ -27,6 +27,7 @@ _media.CMBlockBufferCopyDataBytes.argtypes = [ctypes.c_void_p, ctypes.c_size_t, 
 
 
 _HEARD = 30  # of 32768: quieter than this is silence
+TRIES = 5  # macOS sometimes can't start the sound of an app at the first try. Until then everything that plays is recorded, so nothing is lost by trying again
 warnings.filterwarnings("ignore", category=objc.ObjCPointerWarning)  # one for every piece of sound
 
 
@@ -178,6 +179,7 @@ class Playing:
         def ended(why: str) -> None:
             self.trouble = why
             over.set()
+        failed = 0
         while not self._stopped and (own or not self.alone):
             over.clear()
             stream = None
@@ -189,7 +191,8 @@ class Playing:
                     self._wake.wait(0.5) if not own else over.wait(0.5)
             except OSError as e:
                 self.trouble = f"{'the app' if own else 'everything'}: {e}"
-                if own and not self.alone:
+                failed += 1
+                if own and not self.alone and failed == TRIES:
                     break
                 (over if own else self._wake).wait(3)  # once only the app is heard, nobody else records anything, so this has to work again
             if stream:

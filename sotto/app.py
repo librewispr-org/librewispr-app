@@ -17,8 +17,8 @@ from datetime import datetime
 from importlib.util import find_spec
 from pathlib import Path
 
-from PySide6.QtCore import Property, QObject, QPoint, QRect, QRectF, QStandardPaths, QTimer, QUrl, Qt, Signal, Slot
-from PySide6.QtGui import QAction, QColor, QCursor, QDesktopServices, QFont, QFontDatabase, QGuiApplication, QIcon, QPainter, QPixmap, QTextBlockFormat, QTextCharFormat, QTextCursor, QTextDocument
+from PySide6.QtCore import Property, QEvent, QObject, QPoint, QPointF, QRect, QRectF, QStandardPaths, QTimer, QUrl, Qt, Signal, Slot
+from PySide6.QtGui import QAction, QColor, QCursor, QDesktopServices, QFont, QFontDatabase, QGuiApplication, QIcon, QMouseEvent, QPainter, QPixmap, QTextBlockFormat, QTextCharFormat, QTextCursor, QTextDocument
 from PySide6.QtNetwork import QLocalServer, QLocalSocket, QNetworkProxy
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickTextDocument
@@ -53,7 +53,7 @@ from .retouch import Retouch
 from .rewrites import Rewrites
 from .rows import Rows
 from .signs import Signs
-from .start import lock
+from .start import QUIETLY, lock
 from .store import NO_SHOWING, Store, label
 from .system import LINUX, MAC, desktop_entry, first_name, microphones, prefers_dark, prefers_still, refresh_login, rival, start_at_login, starts_at_login, tidy
 from .tally import Tally
@@ -1214,6 +1214,10 @@ class Hub(QObject):
 
     gettingReady = Property(bool, lambda s: bool(s._preparing or s.client.practising or any(j["stage"] == "Getting ready" for j in s._jobs.values())), notify=readyChanged)
 
+    # The part that tidies up is here, but texts don't wait for it yet: only simple rules tidy them, for some seconds
+    tidiesSoon = Property(bool, lambda s: s.client.cold, notify=readyChanged)
+    learned = Property(float, lambda s: s.client.learned, notify=readyChanged)  # how far that is
+
     def _say_ready(self) -> None:
         """To somebody who is doing something else while everything is downloaded, once the first sentence comes out as quickly and as tidy as all others."""
         cleaner = self.config["llm_local"]
@@ -1580,9 +1584,12 @@ class App:
             self.engine.desktop.overlay(int(w.winId()))
         self._clickable = False
         self._region()
+        if MAC:  # it would keep the keyboard, with nothing left to type in
+            self.window.visibleChanged.connect(lambda there: there or self.engine.give_back({"window": os.getpid()}))
         if not LINUX:  # no click-through regions there: let the mouse in only while it is over the pill
             for w in (self.card, self.answer_card):
                 self.engine.desktop.click_through(int(w.winId()), False)
+            self._pointed = None, None  # which of them the mouse is on, and where
             self._mouse = QTimer(interval=40)
             self._mouse.timeout.connect(self._follow_mouse)
             self._mouse.start()
@@ -1615,6 +1622,7 @@ class App:
         if locallm.ROOMY and self.config["setup_done"]:
             QTimer.singleShot(1500, lambda: threading.Thread(target=self.client.get_ready, name="sotto-ready", daemon=True).start())
         if not hidden or not self.config["setup_done"]:
+            os.environ.pop(QUIETLY, None)
             self.show()
         if trouble := rescued or self.config.damaged:
             QTimer.singleShot(2500, lambda: self.engine.tell("Your history was damaged" if rescued else "Your settings were damaged", trouble))
@@ -1723,6 +1731,17 @@ class App:
         if inside != self._clickable:
             self._clickable = inside
             self.engine.desktop.click_through(int(self.pill.winId()), not inside)
+        if MAC and not QGuiApplication.mouseButtons():
+            self._tell_pointer(self.pill if inside else next((w for w in (self.card, self.answer_card) if w.isVisible() and w.geometry().contains(QCursor.pos())), None))
+
+    def _tell_pointer(self, on) -> None:
+        """Qt says nothing of the mouse there as long as another program is in front, and with the pill one always is: it wouldn't open, and its menu would close under the hand."""
+        (was, _), at, none = self._pointed, QPointF(QCursor.pos()), Qt.MouseButton.NoButton
+        if was and on is not was:
+            QGuiApplication.sendEvent(was, QEvent(QEvent.Type.Leave))
+        before, self._pointed = self._pointed, (on, at)
+        if on and before != self._pointed and self.qt.applicationState() != Qt.ApplicationState.ApplicationActive:
+            QGuiApplication.sendEvent(on, QMouseEvent(QEvent.Type.MouseMove, at - QPointF(on.position()), at, none, none, Qt.KeyboardModifier.NoModifier))
 
     def _region(self) -> None:
         self._stack()
@@ -1889,6 +1908,8 @@ class App:
 
     def _show_card(self) -> None:
         """The capture card, just above the pill. It takes the keyboard: Enter starts, Escape closes."""
+        if self.fix.isOpen:  # this one takes its place, and has only seen that one
+            self.capture.before = self.fix.front
         self.fix.close()
         if not self.choices:
             self.qml.load(QUrl.fromLocalFile(str(UI / "CaptureCard.qml")))
@@ -1899,6 +1920,7 @@ class App:
     def _show_fix(self) -> None:
         """The last text, ready to be put right, in the same place."""
         if self.capture.isOpen:
+            self.fix.front = self.capture.before
             self.capture.close()
         if not self.right:
             self.qml.load(QUrl.fromLocalFile(str(UI / "FixCard.qml")))
@@ -1913,6 +1935,7 @@ class App:
 
     def _to_front(self, window) -> None:
         """Asking for it isn't enough where nobody has used LibreWispr just now: Windows would only let the button in the taskbar blink."""
+        self.engine.giving.stop()  # a card before it may just have closed
         window.raise_()
         window.requestActivate()
         if hasattr(self.engine.desktop, "to_front"):
@@ -1928,6 +1951,7 @@ class App:
         """Pick mode starts: our own window is most likely lying on top of the one that's wanted."""
         self._was_open = self.window.isVisible()
         self.window.hide()
+        self.engine.giving.stop()  # pick mode is about to have it
         self.capture.picker.still = self.hub.still
 
     def _picked(self, something: bool) -> None:

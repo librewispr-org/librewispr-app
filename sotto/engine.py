@@ -31,6 +31,8 @@ from .store import Store
 from .system import LINUX, MAC, WINDOWS
 
 THINKS_S = 1800       # between two dictations, somebody may think for this long. Any key they press meanwhile ends it
+COLD_S = 0.7          # so long while the clean-up model is still being loaded or used for the first time, which takes seconds. Quick and a little untidy is better than that
+BACK_S = 2.5          # and so long if they took something back, because without a model that isn't untidy but wrong: "on Friday, no wait, on Thursday"
 COMMA_S = 0.55        # the same, once the words were heard, if there's little to gain
 TIDY_S = 5            # so long somebody may wait for the clean-up of everything they said. After that, basic rules are the better answer
 TAP_S = 0.28          # shorter than this is a tap, not a hold
@@ -389,7 +391,12 @@ class Session(threading.Thread):
     def _limit(self, raw: str):
         """What only a model can put right is worth waiting for: a change of mind, a list. For a comma nobody waits longer than a second."""
         if self.category == "email" or self.style not in ("casual", "formal") or text.needs_sense(raw):
-            return self._until
+            most = BACK_S if text.takes_back(raw) else COLD_S
+
+            def patient() -> float:
+                return self._until() - (TIDY_S - most if self.client.cold else 0)
+            patient.strict = self.client.cold  # the first word of a cold model says nothing about when the last one comes
+            return patient
 
         def soon() -> float:
             return self._until() - TIDY_S + COMMA_S
@@ -782,6 +789,8 @@ class Engine(QObject):
         self._clear = self._timer(3500, self._dismiss)
         self._hidden = self._timer(3600_000, self.changed.emit)  # "Hide for an hour" is on while this runs
         self._watch = self._timer(500, self._watchdog, single=False)
+        self.giving = self._timer(50, lambda: self.desktop.back_to(self._behind))
+        self._behind = 0  # the program that gets the keyboard back then
         self._key.connect(self._on_key)
         self._done.connect(self._on_done)
         self._level.connect(self._on_sound)
@@ -2589,8 +2598,11 @@ class Engine(QObject):
 
     def give_back(self, front: dict) -> None:
         """The keyboard goes back to the window that had it before our card."""
-        if front.get("window") and (to := getattr(self.desktop, "back_to" if MAC else "to_front", None)):
-            QTimer.singleShot(50, lambda: to(front["window"])) if MAC else to(front["window"])  # there, once the card has really gone
+        if front.get("window") and MAC:  # there, once the card has really gone, and unless another one takes its place
+            self._behind = front["window"]
+            self.giving.start()
+        elif front.get("window") and hasattr(self.desktop, "to_front"):
+            self.desktop.to_front(front["window"])
 
     def busy(self, on: bool) -> None:
         """Show that something is being worked on, such as the end of a long recording."""

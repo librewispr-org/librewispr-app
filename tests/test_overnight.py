@@ -126,7 +126,7 @@ def test_a_dictation_uses_the_habits_and_remembers_the_text_without_them():
     from sotto.learn import Personal
 
     class Client:
-        config = Config()
+        config, cold = Config(), False
 
         def clean(self, raw, *_):
             return raw.capitalize(), True

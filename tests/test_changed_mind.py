@@ -28,6 +28,18 @@ def test_it_is_worth_waiting_for():
         assert text.needs_sense(f"{PIZZA} {turn} {TACOS}"), turn
 
 
+def test_what_was_taken_back_is_seen_without_a_model():
+    """While the model is still being loaded, only these are worth a longer wait: without it, the text would be wrong."""
+    assert [said for said, wanted in EVERY if wanted and not text.takes_back(said)] == []
+    for said in ("The mediation is on Monday, no, Tuesday.", "can we meet on tuesday no wait wednesday at three", "I'll be out on Tuesday, I mean Wednesday.", "Friday, sorry, Monday at two.", "Dinner at seven, actually make it eight.",
+                 "Freitag um drei, ach nein, um vier.", "Wir treffen uns am Freitag, nein, am Donnerstag.", "On se voit vendredi, non, jeudi.", "El viernes, no, el jueves.", "Vrijdag, nee, donderdag."):
+        assert text.takes_back(said), said
+    for said in ("I actually like it.", "Please wait for me, I'm late.", "Patient settled overnight, no complaints of pain.", "It's out, no errors so far.", "No, I don't think so.", "Um, no, I can't come.", "I'm sorry, the meeting is at four.",
+                 "There is no time, sorry.", "You know what I mean. It's hard to explain.", "A list. New line. Milk.", "I think we should start over with the design.", "No, Freitag passt mir nicht.", "Ich komme nicht, weil ich keine Zeit habe.",
+                 "No puedo ir hoy.", "Je ne peux pas venir.", "Never mind the noise."):
+        assert not text.takes_back(said), said
+
+
 def test_what_only_sounds_like_it_needs_nobody():
     for said in ("Do you know what time it is? I have to leave soon.", "You know what they say. Better late than never.", "Did you call Anna? You know what she said to me?", "Forget that meeting. It's cancelled for today.",
                  "I'm sorry, the meeting is at four today."):

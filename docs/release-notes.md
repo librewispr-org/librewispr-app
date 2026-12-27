@@ -32,7 +32,7 @@ This version was tested by programs that dictate at random, with slow disks, bus
 - **The search on Home also looks in recordings,** and opens them at the place where the words were said.
 - **A lecture that goes on past midnight** is found as a whole when you ask about that day, also if you imported it late in the evening. Until now, the rest of it counted as the next day.
 - **Undo after deleting** a dictation, a word or a snippet. The dictionary has a search field, and entries can be changed.
-- **Editing by voice asks twice.** If the model refuses, repeats itself or leaves a gap such as "[Recipient]", LibreWispr asks once more before it types anything. Letters end with your name instead of "[Your Name]".
+- **Editing by voice asks twice.** If the model refuses, repeats itself or leaves a gap such as "[Recipient]", LibreWispr asks once more before it types anything. Letters end with your name instead of "[Your Name]". And it no longer says that a model on a server isn't available when clean-up is switched off.
 
 ## The text is there sooner
 
@@ -47,7 +47,7 @@ This version was tested by programs that dictate at random, with slow disks, bus
 - **Letting go of the key no longer starts the listening anew.** If you had paused for a moment after more than six seconds, what LibreWispr was just recognizing was thrown away, and it heard all of it once more. A large speech model that has already begun to write is no longer given up either.
 - **A moment without sound does no harm.** Some microphones send nothing for a moment while they wake up, and a busy computer can lose a little sound. After that, LibreWispr no longer noticed your pauses, so it only began to listen when you had finished.
 - **Your own words cost no time.** The clean-up model reads what comes before the words, such as your dictionary, while you are still talking, and goes on from there. Until now, it read all of it again whenever one of your words had been said, and that took about half a second.
-- **The first dictations after a start are as quick as the others.** With two speech models, the small one is loaded first and listens until the large one is there. Whoever dictated right after logging in waited five to seven seconds. The clean-up model practises for a quarter of a minute when it's loaded, as long as nobody is talking. In the first run, the first try waits until that is over, so that the first sentence is as quick and as tidy as all others. If the graphics chip failed once, it's tried again later.
+- **The first dictations after a start are as quick as the others.** With two speech models, the small one is loaded first and listens until the large one is there. Whoever dictated right after logging in waited five to seven seconds. A graphics chip is slow at everything that it does for the first time, so the clean-up model practises for some seconds when it's loaded, also while you talk. Until that is over, a text waits for it 0.7 seconds at the most, and is then tidied by simple rules. Only if you changed your mind in it ("on Friday, no wait, on Thursday"), it waits up to 2.5 seconds, because without the model it would be wrong. Before, the first two texts took two to five seconds, whatever was in them. In the first run, the page says so, and "Just talk" waits until it's over. If the graphics chip failed once, it's tried again later.
 
 ## The right words
 
@@ -73,7 +73,7 @@ This version was tested by programs that dictate at random, with slow disks, bus
 ## Nothing gets lost
 
 - **Each dictation arrives once, in its own window,** also when a program stands still, the window changes or something is copied at that moment. If a text can't be typed, it's copied, and LibreWispr says so. What you had copied before comes back.
-- **What LibreWispr shows at the pill leaves the keyboard alone on a Mac.** It took it away from the program in front, so the next words could go nowhere. And programs that need more than three seconds to take the first text now get the next one as well, not that one twice.
+- **What LibreWispr shows at the pill leaves the keyboard alone on a Mac.** It took it away from the program in front, so the next words could go nowhere. The same goes for a click on the pill or on one of its cards, and for the start after an update. When a card or the window of LibreWispr closes, the program behind it has the keyboard again, without a click. And the pill opens under the mouse whichever program is in front. Programs that need more than three seconds to take the first text now get the next one as well, not that one twice.
 - **In LibreWispr's own window, words go straight into the box,** without the clipboard. That also works on Wayland before you've allowed LibreWispr to paste. If no box has the cursor, LibreWispr says so at once.
 - **Nothing is typed twice because two copies are running.** Starting LibreWispr again, however quickly, only opens its window.
 - **A download survives a break.** If the lid is closed or the Wi-Fi drops while the models are on their way, LibreWispr says that it waits for the network, and goes on where it stopped, also after a restart. Until now the download ended there, and on smaller computers the clean-up model could be missing for good.

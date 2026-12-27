@@ -73,6 +73,13 @@ def test_speech_then_cleanup(client):
     assert [s[:2] for s in Fake.seen] == [("stt", "Bearer sk"), ("chat", "Bearer lk")]
 
 
+def test_with_clean_up_off_the_server_still_edits(client):
+    """It said that its model wasn't available: whether the server is there was only looked at for the clean-up."""
+    client.config.set("cleanup", False)
+    assert client.check()["ok"] and client.can_edit and not client.polisher
+    assert client.edit("make it shorter", "Could you please send it by Thursday?", "other", Personal()) == "Send it by Thursday."
+
+
 def test_models_that_refuse_settings_are_asked_again_plainly(client):
     Fake.picky = True
     assert client.polish("send it by friday no wait thursday", "other", "formal", []) == "Send it by Thursday."
@@ -86,7 +93,7 @@ def test_the_built_in_model_stands_in_when_the_server_is_away(client, monkeypatc
     assert client.check()["clean"] == "unloaded" and client.polisher == ""
     monkeypatch.setattr(locallm, "installed", lambda n: n == "text-edit-0.8b")
     assert client.check()["clean"] == "standby" and client.polisher == "builtin"
-    monkeypatch.setattr(client.local_llm, "ready", lambda name, wait: name == "text-edit-0.8b")
+    monkeypatch.setattr(client.local_llm, "ready", lambda name, *_: name == "text-edit-0.8b")
     client.local_llm.url, client.local_llm.key = client.config["llm_url"], "local"
     assert client.clean("send it by friday no wait thursday", "chat", "casual", Personal([Term("Qwen", uses=1)])) == ("Send it by Thursday", True)
     _, key, body = Fake.seen[-1]
@@ -102,7 +109,7 @@ def test_a_server_that_keeps_somebody_waiting_is_relieved(client, monkeypatch):
     begun = time.monotonic()
     assert client.clean("send it by friday no wait thursday", "chat", "casual", Personal())[1] and 2 < time.monotonic() - begun, "nobody else is there"
     monkeypatch.setattr(locallm, "installed", lambda n: n == "text-edit-0.8b")
-    monkeypatch.setattr(client.local_llm, "ready", lambda name, wait: True)
+    monkeypatch.setattr(client.local_llm, "ready", lambda name, *_: True)
     client.local_llm.url, client.local_llm.key = client.config["llm_url"], "local"
     begun = time.monotonic()
     assert client.clean("send it by friday no wait thursday", "chat", "casual", Personal()) == ("Send it by Thursday", True)
@@ -285,7 +292,7 @@ def test_stuck():
 def practising(tmp_path, monkeypatch):
     c = Client(Config(tmp_path / "c.json"))
     c.done, c.taking = [], 0.0
-    c.local_llm = SimpleNamespace(key="a", url="http://127.0.0.1:1/v1", running=True, on_processor=False, busy=nullcontext, turn=threading.Lock())
+    c.local_llm = SimpleNamespace(key="a", url="http://127.0.0.1:1/v1", running=True, on_processor=False, busy=nullcontext, turn=threading.Lock(), answered=lambda: None, unanswered=lambda *a, **k: None)
 
     def ask(question, patience, over):
         end, body = time.monotonic() + c.taking, json.loads(question.content)
@@ -296,32 +303,108 @@ def practising(tmp_path, monkeypatch):
         c.done.append(len(body["prompt"]) if "prompt" in body else body["messages"][-1]["content"])
         yield b""
     monkeypatch.setattr(clients.line, "ask", ask)
-    monkeypatch.setattr(clients, "MAKE_WAY_S", 0.3)
     return c
 
 
 def test_a_new_model_is_given_every_size_once(practising):
     practising.practise()
-    assert practising.done[:13] == [150 + n for n in range(1, 14)] and len(practising.done) == 13 + len(clients.PRACTICE)
+    assert practising.done[:13] == [150 + n for n in range(1, 14)] and len(practising.done) == 13 + len(clients.PRACTICE), "what a text needs comes first"
     practising.done.clear()
     practising.local_llm.on_processor = True
     practising.practise()
     assert not practising.done, "a processor has no first times"
 
 
-def test_practising_makes_way_for_whoever_talks(practising):
-    practising.taking = 0.05
+def test_practising_steps_aside_only_while_a_model_is_wanted(practising, monkeypatch):
+    """The driver builds its programs on the processor, so somebody who is still talking isn't held up. A model that has to hear or tidy something is."""
+    monkeypatch.setattr(clients, "MAKE_WAY_S", 1.5)
+    practising.taking = 0.03
     t = threading.Thread(target=practising.practise)
     t.start()
-    time.sleep(0.12)
-    practising._talked = time.monotonic()
-    time.sleep(0.03)
-    n = len(practising.done)
-    assert 0 < n < 5 and not practising.local_llm.turn.locked(), "in the middle of something, it hangs up"
-    time.sleep(0.15)
-    assert len(practising.done) == n
+    time.sleep(0.08)
+    with practising._first():
+        time.sleep(0.03)
+        n = len(practising.done)
+        assert 0 < n < clients.SIZES and not practising.local_llm.turn.locked(), "in the middle of something, it hangs up"
+        time.sleep(0.2)
+        assert len(practising.done) == n
+    end = time.monotonic() + 3
+    while len(practising.done) < clients.SIZES and time.monotonic() < end:
+        time.sleep(0.005)
+    time.sleep(0.1)
+    assert len(practising.done) == clients.SIZES, "it goes on at once with what ordinary texts need, and not with the rest: one step of that would hold up the next text for seconds"
     t.join(4)
-    assert len(practising.done) == 13 + len(clients.PRACTICE), "and goes on afterwards with what it hadn't finished"
+    assert len(practising.done) == 13 + len(clients.PRACTICE)
+
+
+def test_what_ordinary_texts_need_is_there_soon_also_with_somebody_who_never_stops(practising):
+    """In every gap it can only begin, and is interrupted again."""
+    practising.taking, practising._learning, over = 0.06, 1, threading.Event()
+
+    def talks():
+        while not over.is_set():
+            with practising._first():
+                time.sleep(0.02)
+            time.sleep(0.03)
+    talker = threading.Thread(target=talks, daemon=True)
+    talker.start()
+    threading.Thread(target=practising.practise, daemon=True).start()
+    end = time.monotonic() + 8
+    while practising.practising and time.monotonic() < end:
+        time.sleep(0.01)
+    assert not practising.practising and len(practising.done) == clients.SIZES
+    practising.local_llm.key = "ended"
+    over.set()
+    talker.join(1)
+
+
+def test_giving_up_on_a_cold_model_says_nothing_about_it(practising, monkeypatch):
+    """Two texts in a row without an answer have it looked into, and maybe started anew. Then all the first times would begin again."""
+    c, noted = practising, []
+    monkeypatch.setattr(clients.Client, "_built_in", lambda s: "text-edit-2b")
+    c.config.data.update(cleanup=True, llm_source="builtin")
+    c.local_llm.loaded, c.local_llm.fresh, c.taking = True, False, 5
+    c.local_llm.unanswered = lambda error=False: noted.append("error" if error else "nothing")
+    c._learning = 1
+    soon = time.monotonic() + 0.05
+    assert c._stream({"prompt": "x"}, 10, builtin=True, until=lambda: soon) == (0, None) and noted == []
+    c._learning, soon = 0, time.monotonic() + 0.05
+    assert c._stream({"prompt": "x"}, 10, builtin=True, until=lambda: soon) == (0, None) and noted == ["nothing"], "a warm one should have answered"
+    noted.clear()
+
+    def hangs(*a):
+        raise clients.httpx.ReadTimeout("It takes too long")
+        yield
+    monkeypatch.setattr(clients.line, "ask", hangs)
+    monkeypatch.setattr(clients, "MAKE_WAY_S", 0)
+    c.practise()
+    assert noted[:2] == ["nothing", "nothing"], "but one that hangs is noticed while it practises"
+
+
+def test_what_a_dictation_wants_from_a_model_comes_first(client, monkeypatch):
+    seen = []
+    ear = SimpleNamespace(transcribe=lambda *a, **k: seen.append(len(client._needed)) or "so", peek=lambda *a: seen.append(len(client._needed)) or "so", loaded=lambda name: False)
+    client.local = client.local_quick = ear
+    monkeypatch.setattr(clients.Client, "quick", "cohere-nano")
+    monkeypatch.setattr(clients.localstt, "installed", lambda name: True)
+    client.config.data.update(stt_source="builtin", cleanup=True, llm_source="builtin")
+    client.transcribe(bytes(32000)), client.transcribe_quickly(bytes(32000)), client.peek(bytes(32000), "", lambda: True), client.peek_quickly(bytes(32000), lambda: True)
+    monkeypatch.setattr(clients.Client, "_built_in", lambda s: "text-edit-2b")
+    monkeypatch.setattr(client, "polish", lambda *a, **k: seen.append(len(client._needed)) and None)
+    client.clean("send it by friday no wait thursday", "other", "formal", Personal())
+    assert seen == [1] * 5 and not client._needed
+
+
+def test_a_cold_model_is_one_that_was_never_used(client, monkeypatch):
+    monkeypatch.setattr(clients.Client, "_built_in", lambda s: "text-edit-2b")
+    client.config.data.update(cleanup=True, llm_source="builtin")
+    for loaded, fresh, learning, cold in ((False, False, 0, True), (True, True, 0, True), (True, False, 1, True), (True, False, 0, False)):
+        client.local_llm = SimpleNamespace(loaded=loaded, fresh=fresh)
+        client._learning = learning
+        assert client.cold is cold
+    client._learning = 1
+    client.config.data["cleanup"] = False
+    assert not client.cold, "nobody waits for it anyway"
 
 
 def test_it_can_be_known_when_the_first_times_are_over(practising, monkeypatch):
@@ -336,14 +419,10 @@ def test_it_can_be_known_when_the_first_times_are_over(practising, monkeypatch):
     end = time.monotonic() + 5
     while c.practising and time.monotonic() < end:
         time.sleep(0.005)
-    assert told == [13 + len(clients.PRACTICE)] and not c.practising
-    monkeypatch.setattr(clients, "MAKE_WAY_S", 60)
-    c._talked = time.monotonic()
-    c.nobody_talks()
-    again = threading.Thread(target=c.practise, daemon=True)
-    again.start()
-    again.join(20)
-    assert not again.is_alive() and len(told) == 2, "nobody dictates into another program at the moment, so it needn't make way"
+    assert not c.practising and c.learned == 1 and clients.SIZES <= len(c.done) < 13 + len(clients.PRACTICE), "what ordinary texts need is enough. The rest follows"
+    while len(told) <= clients.SIZES and time.monotonic() < end:
+        time.sleep(0.005)
+    assert told == [*range(1, clients.SIZES + 1), 13 + len(clients.PRACTICE)], "each step of it is told, and the end"
 
 
 def test_nobody_practises_with_a_model_that_was_started_anew(practising, monkeypatch):
@@ -549,7 +628,7 @@ def test_a_clean_up_model_that_the_server_no_longer_has(other_models, monkeypatc
     asked = len(Fake.seen)
     assert not client.clean(said, "other", "formal", Personal())[1] and len(Fake.seen) == asked
     monkeypatch.setattr(locallm, "installed", lambda n: n == "text-edit-0.8b")
-    monkeypatch.setattr(client.local_llm, "ready", lambda name, wait: True)
+    monkeypatch.setattr(client.local_llm, "ready", lambda name, *_: True)
     client.local_llm.url, client.local_llm.key = client.config["llm_url"], "local"
     client._missing.clear()
     assert client.check()["clean"] == "" and client.polisher == "server"

@@ -287,7 +287,6 @@ class Teach(QObject):
         """A dictation is ready. True if it was meant for here."""
         if not session.as_heard:
             return False
-        self.engine.client.nobody_talks()  # the clean-up model has nothing to do with this, and may still be getting ready for what comes next
         if session is self._mine:  # otherwise the key was pressed again meanwhile, and they are saying more
             self._mine, self._stage = None, ""
         heard = result.get("raw", "")

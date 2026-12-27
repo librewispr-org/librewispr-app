@@ -3,6 +3,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -343,11 +344,11 @@ def icon(home, tmp_path, monkeypatch):
     path = tmp_path / "sotto-icon"
     path.write_text(agents.template("icon.sh"))
 
-    def run(word, *args, said="", pid=os.getpid()):
+    def run(word, *args, said="", pid=os.getpid(), programs=os.environ["PATH"]):
         state.unlink(missing_ok=True)
         if word:
             state.write_text(f"{pid} {word}\n")
-        r = subprocess.run(["sh", str(path), *args], input=said, capture_output=True, text=True)
+        r = subprocess.run([shutil.which("sh"), str(path), *args], input=said, capture_output=True, text=True, env={**os.environ, "PATH": programs})
         assert not r.stderr
         return r.stdout, r.returncode
     return run
@@ -369,14 +370,17 @@ def test_the_mark_comes_after_your_own_line(icon):
     assert icon("ready", "true")[0] == "\033[2m▂▄▆▃▁\033[0m\n"
 
 
-def test_the_mark_is_quick(icon):
-    icon("listening")
-    took = []
-    for _ in range(9):
-        start = time.perf_counter()
-        icon("listening")
-        took.append(time.perf_counter() - start)
-    assert min(took) < 0.05, took  # what the script needs, not what else the computer is doing
+def test_the_mark_is_quick(icon, tmp_path):
+    """An agent asks for it over and over. A busy Mac needs 50 ms to start a shell that does nothing, so that is what it's compared with."""
+    assert icon("listening", programs="/nowhere") == icon("listening") != ("", 0), "it starts no other program"
+    (tmp_path / "nothing").write_text("")
+    took = {"sotto-icon": [], "nothing": []}
+    for _ in range(15):
+        for script, times in took.items():
+            start = time.perf_counter()
+            subprocess.run(["sh", str(tmp_path / script)], input="", capture_output=True, text=True)
+            times.append(time.perf_counter() - start)
+    assert min(took["sotto-icon"]) < 4 * min(took["nothing"]), took
 
 
 def test_presence(tmp_path, monkeypatch):

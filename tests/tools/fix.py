@@ -160,7 +160,7 @@ def round_trip(name, cmd, wait, read=everything, there=True, tries=3):
             key("Left")
         pump(0.3)
         dictate(OLD)
-        if not expect(ask(), f"{name}: the card opens and has the keyboard. In front before: {a.fix._front.get('class')!r}"):
+        if not expect(ask(), f"{name}: the card opens and has the keyboard. In front before: {a.fix.front.get('class')!r}"):
             return
         key("Tab")  # to the name, which it doesn't know
         pump(0.1)
@@ -281,7 +281,7 @@ if p := case("other-window"):
 if p := case("clicked-meanwhile"):
     was = file.read_text()
     ask(), edit(NEW + " ")
-    w = a.engine.desktop.place(a.fix._front["window"])["rect"]
+    w = a.engine.desktop.place(a.fix.front["window"])["rect"]
     xtest.fake_input(d, X.MotionNotify, x=w[0] + 60, y=w[1] + w[3] - 20)
     xtest.fake_input(d, X.ButtonPress, 1), xtest.fake_input(d, X.ButtonRelease, 1), d.sync()
     pump(0.5)
