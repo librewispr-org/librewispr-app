@@ -27,7 +27,7 @@ SOON_MS = 3000           # after a change here, wait for more of them before sen
 LOOK_S = 1.5             # while another device is being let in
 KEEN_S, KEEN_FOR_S = 3, 45  # and when it's in, until it shows up in the list
 NOTHING = {"on": False, "stage": "", "busy": False, "error": "", "notices": [], "warnings": [], "server": "", "name": "", "devices": [], "history": False, "recordings": False,
-           "last": "", "link": "", "qr": "", "code": "", "number": "", "words": "", "replaces": False, "unwritten": False, "back": False, "guest": False, "agreed": False, "lost": "", "invite": False, "before": False, "without": False, "aside": [], "lot": False, "differ": []}
+           "last": "", "link": "", "qr": "", "code": "", "number": "", "words": "", "replaces": False, "unwritten": False, "back": False, "guest": False, "agreed": False, "lost": "", "invite": False, "before": False, "without": False, "aside": [], "deleted": "", "lot": False, "differ": []}
 STALE_S = 7 * 86400      # so long may it fail before Home says so
 LEFT_FOR_S = 30 * 86400  # so long does the server keep an account that was left behind
 HOME = {  # what somebody has to know who doesn't look into the settings, see HomePage.qml
@@ -52,7 +52,7 @@ def when(at: float) -> str:
 class Devices(QObject):
     """`state` is all that the interface and the command line see. stage: empty, "phrase" (show the words), "waiting" (for the other device), "check" (compare the number) or "finishing". replaces: the words that are shown
     don't count until the user has them. unwritten: nobody has said that the words are on paper. back: earlier ones count again, because the server was restored. busy: something was asked for and isn't done. lost: the account can't be used any more, because it has "ended", is "unknown" to the
-    server, or from an "old" version. invite: starting over needs an invitation. before: the account that was left behind is still there. without: not everything could be fetched, and the next try starts over without it. aside: what others have deleted, by day, see aside.py. lot: a lot of it at once. differ: what was different when this device joined."""
+    server, or from an "old" version. invite: starting over needs an invitation. before: the account that was left behind is still there. without: not everything could be fetched, and the next try starts over without it. aside: what others have deleted, by day, see aside.py. deleted: all of it in numbers. lot: a lot of it at once. differ: what was different when this device joined."""
     changed = Signal()
     _told = Signal(dict)
     _put = Signal(object, object)
@@ -446,10 +446,10 @@ class Devices(QObject):
             raise Trouble(done.unsaved)
 
     def _report(self) -> None:
-        s, m = self.sync, self._meeting
+        s, m, put = self.sync, self._meeting, aside.days(self.sync.items.db)
         now = {**NOTHING, "done": self._done, "error": self._error or (self._failed if s.on and not self._lost else ""), "notices": self._notices, "stage": m.stage if m else self._stage, "words": self._words, "replaces": self._replaces,
                "name": device_name(), "lost": "old" if s.old else self._lost, "invite": self._invite, "without": self._without,
-               "aside": [{"day": day_name(date.fromisoformat(d["day"]), date.today()), "what": in_numbers(d["kinds"]), "first": d["first"], "last": d["last"]} for d in aside.days(s.items.db)]}
+               "aside": [{"day": day_name(date.fromisoformat(d["day"]), date.today()), "what": in_numbers(d["kinds"]), "first": d["first"], "last": d["last"]} for d in put], "deleted": in_numbers(aside.in_all(put))}
         if s.data:
             now |= {"server": s.data["server"], "name": s.data["name"], "history": bool(s.data["on"].get("history")), "recordings": bool(s.data["on"].get("recordings"))}
         last = 0.0

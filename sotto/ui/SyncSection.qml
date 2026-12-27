@@ -81,7 +81,7 @@ ColumnLayout {
         property bool open: false
         Layout.fillWidth: true; spacing: 0
         SettingRow {
-            title: "Deleted on your other devices"; detail: "Out of your lists and searches. This computer keeps it for 30 days, in case it wasn't you."; last: !(list.open || root.s.lot)
+            title: "Deleted on your other devices"; detail: root.s.deleted + ". Out of your lists and searches, but this computer keeps it for 30 days, in case it wasn't you."; last: !(list.open || root.s.lot)
             Btn { visible: !root.s.lot; text: list.open ? "Less" : "Show"; onClicked: list.open = !list.open }
         }
         Repeater {

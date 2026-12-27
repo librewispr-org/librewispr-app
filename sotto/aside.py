@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
+from collections import Counter
 
 DAYS = 30
 MOST = 300_000_000  # bytes. A thief could go on making things and deleting them. If it's more, what came to this device last goes first, so nobody can push out what was here before
@@ -40,6 +41,10 @@ def days(db: sqlite3.Connection) -> list[dict]:
         d["kinds"][r["kind"]] = r["n"]
         d["first"], d["last"] = min(d["first"], r["first"]), max(d["last"], r["last"])
     return list(out.values())
+
+
+def in_all(per_day: list[dict]) -> dict[str, int]:
+    return dict(sum((Counter(d["kinds"]) for d in per_day), Counter()))
 
 
 def in_numbers(kinds: dict[str, int]) -> str:
