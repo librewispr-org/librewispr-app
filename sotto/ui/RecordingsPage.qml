@@ -19,6 +19,7 @@ Page {
     onMomentChanged: if (moment) tab = moment.source === "notes" ? "notes" : "text"
     function bring(item, y) { contentY = Math.max(0, Math.min(contentHeight - height, item.mapToItem(contentItem, 0, y).y - 90)) }
     property string tab: "notes"
+    unsaved: names.unsaved ? "the name you typed" : name.activeFocus && open && name.text !== called ? "the title" : ""
     property bool options: hub.recordings.length === 0
     readonly property bool draft: open !== null && open.kind === "draft"  // a text without a recording
     readonly property bool reading: open !== null && open.written !== "" && tab === "notes" && !draft  // the written notes are showing, not the transcript

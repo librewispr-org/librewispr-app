@@ -188,15 +188,29 @@ def address(what: str, about: str) -> str:
 class Report(QObject):
     """The page "Report a problem"."""
     changed = Signal()
+    wrote = Signal()
     _done = Signal(str)
 
     def __init__(self, hub):
         super().__init__(hub)
-        self.hub, self._text, self._what = hub, "", ""
+        self.hub, self._text, self._what, self._given = hub, "", "", ""
         self._done.connect(self._show)
 
     text = Property(str, lambda s: s._text, notify=changed)
-    what = Property(str, lambda s: s._what, lambda s, said: setattr(s, "_what", said), notify=changed)  # what somebody has written stays until LibreWispr is closed
+
+    def _write(self, said: str) -> None:
+        self._what = said
+        self.wrote.emit()
+    what = Property(str, lambda s: s._what, _write, notify=wrote)  # what somebody has written stays until LibreWispr is closed
+    unsaved = Property(bool, lambda s: s._what.strip() not in ("", s._given), notify=wrote)  # and no update does that before it was copied, saved or taken to GitHub
+
+    def _gave(self, what: str) -> None:
+        self._given = what.strip()
+        self.wrote.emit()
+
+    @Slot()
+    def forget(self) -> None:
+        self._write("")
 
     @Slot()
     def begin(self) -> None:
@@ -217,17 +231,21 @@ class Report(QObject):
     @Slot(str, str)
     def copy(self, what: str, about: str) -> None:
         self.hub.copy(self._whole(what, about))
+        self._gave(what)
 
-    @Slot(str, str)
-    def save(self, what: str, about: str) -> None:
+    @Slot(str, str, result=bool)
+    def save(self, what: str, about: str) -> bool:
         start = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)) / "LibreWispr report.txt"
         path, _ = QFileDialog.getSaveFileName(None, "Save the report", str(start), "Text (*.txt)")
         if path:
             try:
                 Path(path).write_text(self._whole(what, about), encoding="utf-8")
                 self.hub.toast.emit("Saved")
+                self._gave(what)
+                return True
             except OSError as e:
                 self.hub.toast.emit(e.strerror or "Couldn't save there")
+        return False
 
     @Slot(str, str)
     def open(self, what: str, about: str) -> None:

@@ -6,12 +6,15 @@ import Sotto
 Page {
     id: page
     property string changing: ""     // the one that is in the form, "new", or "" while there's no form
+    property var was: ({ name: "", order: "" })
+    unsaved: changing !== "" && (name.text.trim() !== was.name.trim() || order.text.trim() !== was.order.trim()) ? "your rewrite" : ""
     property bool ready: false       // it came with LibreWispr, so it can be put back
     readonly property bool byKey: engine.lastLabel !== "" && hub.settings.rewrite_key !== "" && !engine.typedInstead[hub.settings.rewrite_key]
     readonly property var model: rewrites.model
     function change(entry) {
         changing = entry ? entry.id : "new"; ready = !!entry && entry.changed
         name.text = entry ? entry.name : ""; order.text = entry ? entry.order : ""
+        was = { name: name.text, order: order.text }
         contentY = 0; (entry ? order : name).forceActiveFocus()
     }
     function back() { if (changing === "") return false; changing = ""; more.forceActiveFocus(); return true }

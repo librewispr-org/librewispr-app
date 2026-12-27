@@ -41,7 +41,7 @@ own number is all the words that were heard in the tries, divided by how long th
 
 If you let it, LibreWispr looks once a day whether there is a new version, and Home shows **Update available**. [What is sent](privacy.md#new-versions)
 
-**Update now** downloads it, waits until nobody is dictating, recording or typing in LibreWispr's window, closes LibreWispr for a moment, and opens the new version. Your settings, words, history and models stay. Nothing is installed without that click. **Not now** puts the card away until
+**Update now** downloads it, waits until nobody is dictating or recording and nothing in LibreWispr's window is half-written, closes LibreWispr for a moment, and opens the new version. Your settings, words, history and models stay. Nothing is installed without that click. **Not now** puts the card away until
 the next version.
 
 | Installed with | What happens |

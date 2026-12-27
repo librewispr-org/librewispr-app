@@ -9,8 +9,11 @@ Page {
     property int seen: -1
     property bool saying: false  // the words are being said aloud, in place of the form
     property int changing: 0     // the word that is in the form at the top
+    property var was: ({ word: "", sounds: "" })
+    unsaved: saying ? (lesson.item && lesson.item.unsaved ? "your words" : "") : word.text.trim() !== was.word || sounds.text.trim() !== was.sounds ? "your word" : bringing.open && list.text.trim() ? "your list" : ""
     function change(entry) {
         changing = entry ? entry.id : 0; word.text = entry ? entry.word : ""; sounds.text = entry ? entry.sounds : ""
+        was = { word: word.text.trim(), sounds: sounds.text.trim() }
         if (entry) { saying = false; contentY = 0; word.forceActiveFocus() }
     }
     // Many words: a field to find one.

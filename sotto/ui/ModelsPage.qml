@@ -6,6 +6,7 @@ import Sotto
 Page {
     id: page
     readonly property var s: hub.settings
+    unsaved: link.visible && link.text.trim() || [hears, hearsAway, cleans, cleansAway, inOllama, inStudio].some(x => x.unsaved) ? "what you typed under Models" : ""
     readonly property var clouds: hub.cleanupProviders.filter(p => p.key).map(p => p.url).concat(hub.speechProviders.filter(p => p.key).map(p => p.url))
     function kind(url) { return clouds.includes(url) ? "api" : "server" }
     property string speechTab: s.stt_source === "builtin" ? "local" : kind(s.stt_url)
@@ -148,8 +149,8 @@ Page {
             HoverHandler { cursorShape: Qt.PointingHandCursor }
         }
     }
-    Card { visible: page.speechTab === "server"; Strong { visible: hub.voiceServer.offered; text: "Any other server" } Body { text: "With an OpenAI-style /v1/audio/transcriptions address: llama-swap, LocalAI, speaches, vLLM and others." } ProviderForm { which: "stt"; providers: hub.speechProviders } }
-    Card { visible: page.speechTab === "api"; Body { text: "Your recordings are sent to the service you choose." } ProviderForm { which: "stt"; cloud: true; providers: hub.speechProviders.filter(p => p.key) } }
+    Card { visible: page.speechTab === "server"; Strong { visible: hub.voiceServer.offered; text: "Any other server" } Body { text: "With an OpenAI-style /v1/audio/transcriptions address: llama-swap, LocalAI, speaches, vLLM and others." } ProviderForm { id: hears; which: "stt"; providers: hub.speechProviders } }
+    Card { visible: page.speechTab === "api"; Body { text: "Your recordings are sent to the service you choose." } ProviderForm { id: hearsAway; which: "stt"; cloud: true; providers: hub.speechProviders.filter(p => p.key) } }
     Text { visible: !hub.server.ok && page.speechTab !== "local"; text: hub.server.message; font.family: Theme.sans; font.pixelSize: 14; color: Theme.bad; Layout.topMargin: 10 }
 
     Heading { Layout.topMargin: 38; text: "2. Clean-up"; note: "A language model that drops the ums, applies your corrections and adds punctuation. Optional, but it's what makes dictation feel effortless." }
@@ -194,6 +195,7 @@ Page {
             }
             Job { name: hub.recommended }
             ModelField {
+                id: inOllama
                 visible: localClean.ollama !== null && localClean.ollama.length > 0; Layout.fillWidth: true; options: localClean.ollama ?? []; placeholderText: "Or choose another model you have"
                 value: page.s.llm_url.includes(":11434") ? page.s.llm_model : ""
                 onPicked: v => hub.configure({ cleanup: true, llm_source: "server", llm_url: "http://localhost:11434/v1", llm_key: "", llm_model: v, llm_guard: "" })
@@ -203,14 +205,15 @@ Page {
             Strong { text: "LM Studio" }
             Body { text: localClean.studio ? "Running. Choose a model below." : "Not running. In LM Studio, open Developer and start the server, then check again." }
             ModelField {
+                id: inStudio
                 visible: localClean.studio !== null; Layout.fillWidth: true; options: localClean.studio ?? []; placeholderText: "Choose a model"
                 value: page.s.llm_url.includes(":1234") ? page.s.llm_model : ""
                 onPicked: v => hub.configure({ cleanup: true, llm_source: "server", llm_url: "http://localhost:1234/v1", llm_key: "", llm_model: v, llm_guard: "" })
             }
         }
     }
-    Card { visible: page.cleanTab === "server"; Body { text: "Any server with an OpenAI-style /v1/chat/completions address: llama.cpp, llama-swap, vLLM and others." } ProviderForm { which: "llm"; providers: hub.cleanupProviders } }
-    Card { visible: page.cleanTab === "api"; Body { text: "The text of what you say is sent to the service you choose. Your voice isn't." } ProviderForm { which: "llm"; cloud: true; providers: hub.cleanupProviders.filter(p => p.key) } }
+    Card { visible: page.cleanTab === "server"; Body { text: "Any server with an OpenAI-style /v1/chat/completions address: llama.cpp, llama-swap, vLLM and others." } ProviderForm { id: cleans; which: "llm"; providers: hub.cleanupProviders } }
+    Card { visible: page.cleanTab === "api"; Body { text: "The text of what you say is sent to the service you choose. Your voice isn't." } ProviderForm { id: cleansAway; which: "llm"; cloud: true; providers: hub.cleanupProviders.filter(p => p.key) } }
     Card {
         visible: page.cleanTab !== "off" && page.s.cleanup && (page.s.llm_source === "builtin" ? page.installedCleaner !== null : page.s.llm_model !== "" && page.s.llm_url !== ""); Layout.topMargin: 10
         RowLayout {

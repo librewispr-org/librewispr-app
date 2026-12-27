@@ -9,6 +9,9 @@ Page {
     id: page
     objectName: "reportPage"
     function back() { Window.window.reporting = false; return true }
+    property string gone  // the lower text, as it was copied, saved or taken to GitHub
+    unsaved: about.text !== hub.report.text && about.text !== gone ? "your report" : ""  // what is in the upper box stays in any case, see report.py
+    function given() { gone = about.text }
     Component.onCompleted: { what.text = hub.report.what; hub.report.begin(); what.forceActiveFocus() }
     Connections { target: hub.report; function onChanged() { about.text = hub.report.text } }
 
@@ -46,9 +49,9 @@ Page {
     }
     RowLayout {
         spacing: 10
-        Btn { id: github; text: "Open GitHub"; primary: true; enabled: about.text !== ""; onClicked: hub.report.open(what.text, about.text) }
-        Btn { text: "Copy"; enabled: about.text !== ""; onClicked: hub.report.copy(what.text, about.text) }
-        Btn { text: "Save"; enabled: about.text !== ""; onClicked: hub.report.save(what.text, about.text) }
+        Btn { id: github; text: "Open GitHub"; primary: true; enabled: about.text !== ""; onClicked: { hub.report.open(what.text, about.text); page.given() } }
+        Btn { text: "Copy"; enabled: about.text !== ""; onClicked: { hub.report.copy(what.text, about.text); page.given() } }
+        Btn { text: "Save"; enabled: about.text !== ""; onClicked: if (hub.report.save(what.text, about.text)) page.given() }
     }
     Detail { Layout.topMargin: 12; font.pixelSize: 13; text: "Open GitHub copies all of it and opens a form in your browser, where you paste it into the last box. Everybody can read it there once you've sent the form, and you need an account. Without one, copy or save it, and send it to whoever gave you LibreWispr." }
 }

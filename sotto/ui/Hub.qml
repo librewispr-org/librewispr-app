@@ -47,12 +47,24 @@ Window {
         onActivated: {
             const at = win.activeFocusItem
             if (at && at.echoMode === TextInput.Password && at.text) at.clear()  // half a key mustn't take the place of a whole one
-            else if (!content.item.back()) win.close()
+            else if (!stack.item.back()) win.close()
         }
     }
-    Shortcut { sequence: "Ctrl+F"; onActivated: if (!content.item.find()) { win.turn(0); content.item.find() } }
+    Shortcut { sequence: "Ctrl+F"; onActivated: if (!stack.item.find()) { win.turn(0); stack.item.find() } }
     Shortcut { sequences: [StandardKey.Undo]; enabled: undo.on; onActivated: hub.undoDelete() }
-    onVisibleChanged: hub.looking(visible, !!(content.item && content.item.edited))
+    onVisibleChanged: hub.looking(visible, stack.unsaved !== "" || !!(stack.item && stack.item.edited))
+    Binding { target: hub.updates; property: "unsaved"; value: stack.unsaved }
+    function showUnsaved() {  // the page on which something has been typed and not saved
+        const at = stack.halfway()
+        if (!at) return report()
+        if (at.name === "ReportPage") return report()
+        turn(Math.max(0, pages.findIndex(p => p[2] === at.name)))
+        if (at.item.look) at.item.look()
+    }
+    function dropUnsaved() {  // somebody has said that they don't need it
+        for (let at = stack.halfway(); at; at = stack.halfway()) if (at === stack.room) { if (!at.item.back()) return } else at.active = false
+        hub.report.forget()
+    }
     // A field saves what was typed when it's left. A page that is replaced and a window that is closed don't count as leaving, so do that first.
     function leave() { sheet.forceActiveFocus() }
     function turn(n) { leave(); at(n) }
@@ -139,7 +151,31 @@ Window {
                 anchors { fill: parent; margins: 1; topMargin: 46 }
                 function currentItemFade() { fade.restart() }
                 NumberAnimation { id: fade; target: stack; property: "opacity"; from: 0; to: 1; duration: Theme.ms(180); easing.type: Easing.OutCubic }
-                Loader { id: content; anchors.fill: parent; source: (win.reporting ? "ReportPage" : win.counting ? "NumbersPage" : win.page === 0 && (win.practising || !hub.settings.setup_done) ? "WelcomePage" : win.pages[win.page][2]) + ".qml" }
+                // One page at a time. Only one with something half-written in it stays, out of sight, until that is saved or given up.
+                readonly property string wanted: win.reporting ? "ReportPage" : win.counting ? "NumbersPage" : win.page === 0 && (win.practising || !hub.settings.setup_done) ? "WelcomePage" : win.pages[win.page][2]
+                property Loader room: null
+                readonly property Item item: room ? room.item : null
+                readonly property string unsaved: { const at = halfway(); return at ? at.unsaved : hub.report.unsaved ? "your report" : "" }
+                function halfway() { return Array.from(children).find(r => r.unsaved !== "") ?? null }
+                function enter() {
+                    const to = Array.from(children).find(r => r.name === wanted), from = room
+                    if (!to || to === from) return
+                    room = to
+                    if (from) from.tidy()
+                    to.active = true
+                }
+                onWantedChanged: enter()
+                Component.onCompleted: enter()
+                component Room: Loader {
+                    id: room
+                    property string name
+                    readonly property string unsaved: item ? item.unsaved : ""
+                    function tidy() { if (stack.room !== room && unsaved === "") active = false }
+                    onUnsavedChanged: if (stack.room !== room) Qt.callLater(tidy)
+                    anchors.fill: parent; visible: stack.room === room; active: false; source: name + ".qml"
+                }
+                Room { name: "HomePage" } Room { name: "RecordingsPage" } Room { name: "DictionaryPage" } Room { name: "SnippetsPage" } Room { name: "RewritesPage" } Room { name: "StylePage" }
+                Room { name: "ModelsPage" } Room { name: "SettingsPage" } Room { name: "WelcomePage" } Room { name: "NumbersPage" } Room { name: "ReportPage" }
             }
             Row {
                 anchors { right: parent.right; top: parent.top; margins: 9 } spacing: 2

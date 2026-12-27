@@ -6,6 +6,7 @@ import Sotto
 Page {
     id: page
     readonly property var s: hub.settings
+    unsaved: sync.unsaved ? "what you typed under Devices" : ""
     readonly property string rewriting: s.rewrite_key || "-"  // the letter that the Rewrites page has
     property int keep: -1  // the shorter time that was chosen for "Keep for", until there's a yes
     property string tooOld
@@ -111,6 +112,6 @@ Page {
         last: true; title: "Forget what you've learned"; detail: "Keeps only the dictionary words you added yourself."
         SureBtn { danger: true; what: "Forget"; ask: "Really forget"; onConfirmed: hub.forgetLearned() }
     }
-    SyncSection {}
+    SyncSection { id: sync }
     Text { Layout.topMargin: 26; text: "LibreWispr " + hub.version + ", free software under the GNU GPL"; font.family: Theme.sans; font.pixelSize: 13; color: Theme.faint }
 }

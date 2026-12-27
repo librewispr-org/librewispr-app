@@ -6,6 +6,7 @@ Field {
     id: root
     property var options: []
     property string value
+    readonly property bool unsaved: visible && text.trim() !== value
     signal picked(string value)
     text: value
     rightPadding: 40

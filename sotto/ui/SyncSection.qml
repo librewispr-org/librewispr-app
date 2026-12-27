@@ -7,6 +7,7 @@ ColumnLayout {
     id: root
     Layout.fillWidth: true; spacing: 0
     readonly property var s: devices.state
+    readonly property bool unsaved: form !== "" && first.text + second.text + own.text !== "" || more && moved.text.trim() !== ""
     property string form: ""       // what is being filled in: setup, join or recover
     property bool more: false      // the settings that are seldom needed
     readonly property string guide: "https://github.com/librewispr-org/librewispr-app/blob/main/docs/"

@@ -173,6 +173,7 @@ class Updates(QObject):
         self._up.timeout.connect(replace.arrived)
         self._up.start()
         self._quiet, self._calm, self._then = QTimer(self, interval=500), 0, None
+        self._unsaved = ""
         self._quiet.timeout.connect(self._listen)
 
     # --- what the card shows ------------------------------------------------------------------------------------
@@ -180,6 +181,12 @@ class Updates(QObject):
     step = Property(str, lambda s: s._step, notify=changed)
     share = Property(float, lambda s: s._share[0] / s._share[1] if s._share[1] else 0.0, notify=changed)
     why = Property(str, lambda s: s._why, notify=changed)
+
+    def _set_unsaved(self, what: str) -> None:
+        if what != self._unsaved:
+            self._unsaved = what
+            self.changed.emit()
+    unsaved = Property(str, lambda s: s._unsaved, _set_unsaved, notify=changed)  # what somebody has typed in the window and not saved, as in "your snippet". The window says it
 
     def _news(self) -> dict:
         seen = self.config["updates_seen"]
@@ -202,6 +209,8 @@ class Updates(QObject):
 
     def _detail(self) -> str:
         done, size = self._share
+        if self._unsaved and self._step in ("waiting", "installing"):
+            return f"It goes in as soon as you've saved {self._unsaved} or cancelled it. LibreWispr closes for a moment and opens again."
         return {"loading": f"{done / 1e6:.0f} of {size / 1e6:.0f} MB. You can go on dictating." if size else "You can go on dictating.",
                 "waiting": "It goes in as soon as nobody is dictating, recording or typing here. LibreWispr closes for a moment and opens again.",
                 "installing": ("Your computer asks for your password. " if self.way and self.way.kind == "deb" else "") + "LibreWispr closes for a moment and opens again.",
@@ -315,8 +324,8 @@ class Updates(QObject):
         self._quiet.start()
 
     def _listen(self) -> None:
-        """Two seconds in which nobody talks and no text is on its way: then it isn't between two dictations either."""
-        self._calm = 0 if self.occupied() else self._calm + 1
+        """Two seconds in which nobody talks and no text is on its way: then it isn't between two dictations either. And nothing that somebody has typed is lost by closing, however long ago that was."""
+        self._calm = 0 if self.occupied() or self._unsaved and self._then != self._tell else self._calm + 1
         if self._calm >= 4:
             self._quiet.stop()
             self._then()
