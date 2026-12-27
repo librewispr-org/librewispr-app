@@ -827,7 +827,7 @@ class Capture(QObject):
         if self.engine.recorder or self.notes.active or self._open:
             return
         self.configure({"calls_asked": True})
-        self.engine.offer("Offer this for every call?", "Yes", self._offer_every_call, "LibreWispr then looks at the titles of your windows for a call. It never starts by itself.", OFFER_S)
+        self.engine.offer("Offer this for every call?", "Yes", self._offer_every_call, "To notice one, LibreWispr then looks at the titles of your windows, and at whether another program uses the microphone. It never starts by itself.", OFFER_S)
 
     def _offer_every_call(self) -> None:
         self.configure({"offer_calls": True})
