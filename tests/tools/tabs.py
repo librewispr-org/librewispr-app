@@ -111,7 +111,7 @@ if LOUD:
         (tmp / f"{name}.html").write_text('<!doctype html><meta charset="utf-8">' + page + sound + '<a style="position:fixed;left:100px;bottom:50px" href="second.html">Next video</a>')
 else:
     playing.Playing, playing.available = Quiet, lambda: True
-playing.permission, playing.mic_in_use = lambda: "", lambda: True
+playing.permission = lambda: ""
 audio.Later, audio.open_source = lambda *_: Quiet(), Quiet
 StayAwake.__init__ = lambda self: setattr(self, "_proc", None)
 
@@ -152,6 +152,7 @@ engine, d = Engine(), display.Display()
 TAKING, SOUND = "LibreWispr is taking notes", "LibreWispr only takes in the sound"
 for kind in ("lecture", "playlist", "call", *(["first"] if LOUD else [])):
     print(f"--- a {kind}")
+    playing.mic_in_use = lambda called=kind == "call": called
     seen.clear()
     profile = tmp / f"profile-{kind}"
     browser = subprocess.Popen([sys.argv[1], f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check", "--disable-sync", "--disable-background-networking",

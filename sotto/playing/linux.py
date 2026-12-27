@@ -71,10 +71,13 @@ def choose(streams: list[dict], pid: int, name: str, parents: Callable[[int], li
     return [s["index"] for s in streams if mine(s)]
 
 
-def mic_in_use() -> bool:
-    ours, sources = str(os.getpid()), {s["index"]: s["name"] for s in _list("sources") or []}
+def mic_in_use() -> bool | None:
+    ours, sources, recording = str(os.getpid()), _list("sources"), _list("source-outputs")
+    if sources is None or recording is None:
+        return None
+    sources = {s["index"]: s["name"] for s in sources}
     return any(not sources.get(s.get("source"), "").endswith(".monitor") and s.get("properties", {}).get("application.name") != "LibreWispr"
-               and s.get("properties", {}).get("application.process.id") != ours and not s.get("corked") for s in _list("source-outputs") or [])
+               and s.get("properties", {}).get("application.process.id") != ours and not s.get("corked") for s in recording)
 
 
 def speakers() -> str:

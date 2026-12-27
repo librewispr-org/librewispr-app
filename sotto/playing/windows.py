@@ -335,8 +335,8 @@ def microphone_allowed() -> bool:
     return True
 
 
-def mic_in_use() -> bool:
-    """Windows keeps a list of which app used the microphone when. An app that is using it now has no end time yet."""
+def mic_in_use() -> bool | None:
+    """Windows keeps a list of which app used the microphone when. An app that is using it now has no end time yet. None: there is no such list."""
     import winreg
     base = _CONSENT
 
@@ -346,6 +346,8 @@ def mic_in_use() -> bool:
                 return [winreg.EnumKey(k, i) for i in range(winreg.QueryInfoKey(k)[0])]
         except OSError:
             return []
+    if not names(base):
+        return None
     for path in [f"{base}\\{n}" for n in names(base) if n != "NonPackaged"] + [f"{base}\\NonPackaged\\{n}" for n in names(base + r"\NonPackaged")]:
         try:
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as k:

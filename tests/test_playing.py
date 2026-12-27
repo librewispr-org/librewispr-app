@@ -85,6 +85,6 @@ def test_a_failure_is_not_nothing(monkeypatch, tmp_path):
     (tmp_path / "pactl").write_text("#!/bin/sh\nexit 1\n")
     (tmp_path / "pactl").chmod(0o755)
     monkeypatch.setattr(linux, "_ENV", {"PATH": str(tmp_path)})  # never the real one
-    assert linux._streams() is None and linux.mic_in_use() is False
+    assert linux._streams() is None and linux.mic_in_use() is None
     (tmp_path / "pactl").write_text("#!/bin/sh\necho []\n")
-    assert linux._streams() == []
+    assert linux._streams() == [] and linux.mic_in_use() is False

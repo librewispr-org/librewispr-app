@@ -2140,7 +2140,7 @@ class App:
         if front and front.get("terminal") and not name:  # the window in front is the terminal the command was typed in
             found = [w for w in self.engine.desktop.windows() if w["id"] != front.get("window")]
         if len(found) > 1:
-            capture.choose([w["id"] for w in found])
+            capture.choose([w["id"] for w in found], kind, str(q.get("to", "")))
             return {"text": "Click the window you mean"}
         said = capture.begin(found[0]["id"] if found else 0, kind, str(q.get("to", "")), clear=bool(name))
         return {"text": said} if capture.running or capture.isOpen else {"error": said}

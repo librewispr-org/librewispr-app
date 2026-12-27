@@ -6,7 +6,7 @@ Every system provides the same names:
   Playing(pid, name, window)   the sound of that app, or without one, of everything. start(lane), stop(), and `alone`: is it only that app right now?
                             Until the app itself has been heard, everything is recorded: a call whose sound comes from an unexpected
                             place must not end as an empty page.
-  mic_in_use()              is another app using a microphone? That is how a call is told from a window that is only open
+  mic_in_use()              is another app using a microphone? That is how a call is told from a window that is only open. None: this system can't say, or not for whom
   permission() / ask_permission()   what the user still has to allow, if anything
 """
 from __future__ import annotations

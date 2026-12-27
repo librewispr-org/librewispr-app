@@ -96,7 +96,7 @@ def run(args: list[str]) -> int:
 
     def playing():
         from . import playing as p
-        return f"{'can' if p.available() else 'can not'} be recorded, permission: {p.permission() or 'none needed'}, a microphone is {'' if p.mic_in_use() else 'not '}in use"
+        return f"{'can' if p.available() else 'can not'} be recorded, permission: {p.permission() or 'none needed'}, a microphone is in use: {p.mic_in_use()}"
     def microphone():
         from . import microphones as m
         return f"allowed: {m.access() or 'not asked yet'}, muted: {m._part().microphone_off('')}, none there: {m.none_there()}, under a closed lid: {m.shut_in('')}"

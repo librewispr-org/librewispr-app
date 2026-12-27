@@ -6,7 +6,7 @@ LibreWispr types what you say, in any program, and the models for it run on your
 - **The text is there sooner.** LibreWispr listens and tidies up while you are still talking, so a long dictation is ready as quickly as a short one. The first word is no longer cut off.
 - **There is less to put right.** Change your mind in the middle of a sentence, and only what you meant is typed. If the clean-up swaps a word, changes a figure or loses a "not", LibreWispr notices.
 - **Each dictation arrives once, in its own window,** also when the computer is busy. If a text can't be typed, it's copied, and LibreWispr says so.
-- **Better notes of calls.** They end with the call, take no pictures of your other tabs, and have what you said, also without headphones.
+- **Better notes of calls.** They have what you said, in every program and also without headphones. They end with the call, and take no pictures of your other tabs.
 - **An easier first day.** LibreWispr picks the models that suit your computer, checks the key and the microphone with you, and lets you try the three ways to dictate.
 - **It says what is in the way,** such as a muted microphone or a missing permission, and has a button that solves it.
 - **Rewrite what you have marked.** Hold the dictation key and press R, and the text gets tidier, shorter, friendlier, or a clear prompt for a coding agent.
@@ -96,6 +96,8 @@ Install the new file over the old version. Your settings, history, words and mod
 
 ## Calls, lectures and files
 
+- **Your own voice is in the notes of every call.** Some calls in a browser were taken for a lecture, such as Zoom or a Jitsi server with a name of its own, and half of the call was missing. LibreWispr now goes by whether another program uses the microphone. If you join only after the notes have begun, the pill asks once whether to take in your voice too. And if you choose **Meeting** while notes are running, your voice is switched on.
+- **`librewispr capture --meeting` stays a meeting** if several windows fit and you have to click the one you mean. So do `--lecture` and `--to`.
 - **Notes of a call end with the call,** also in a browser. They pause first, and one click goes on. Until now, they went on with whatever was opened next. What you dictate during a call is no longer in its notes. After the first call, LibreWispr asks once whether to offer notes for every call.
 - **Your mail in another tab stays out of the notes.** A picture of it was kept among the slides. Now LibreWispr stops taking pictures until you're back, and the outline and the notes say so. The sound goes on, and so do the pictures if a playlist begins the next video by itself. If LibreWispr isn't sure, one click on the outline goes on. [How it works](https://github.com/librewispr-org/librewispr-app/blob/main/docs/recordings.md#take-notes-of-a-window)
 - **What you say without headphones is in the notes.** The microphone of a laptop hears the others too, and LibreWispr took a short answer such as "Yes, I'll send it by Friday" for a part of that. Only what you say while the others are talking can still get lost, so headphones remain the better way. [More about it](https://github.com/librewispr-org/librewispr-app/blob/main/docs/recordings.md#whose-sound)

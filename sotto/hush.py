@@ -38,7 +38,7 @@ class _System:
         self._part().mute(speakers, on)
 
     def in_call(self) -> bool:
-        return playing.mic_in_use()
+        return playing.mic_in_use() is not False  # nobody mutes a call, so if it can't be told, it may be one
 
 
 class Hush:

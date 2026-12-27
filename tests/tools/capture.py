@@ -1,6 +1,6 @@
 """Capture, for real: a video in a window, the real keys, the outline, the sound, the notes. On a hidden display and with a sound system of its own:
 
-  quiet.sh nested.sh python capture.py MODELS_FOLDER [lecture] [escape] [meeting] [offer] [over] [pick] [screen] [selection] [away] [screens]
+  quiet.sh nested.sh python capture.py MODELS_FOLDER [lecture] [escape] [meeting] [offer] [over] [nameless] [pick] [screen] [selection] [away] [screens]
 
 Needs ffmpeg and ffplay. The model for notes is a stand-in (stand_in.py)."""
 import json
@@ -28,7 +28,7 @@ from Xlib.protocol import event  # noqa: E402
 
 from sotto import shared  # noqa: E402
 
-wanted = sys.argv[2:] or ["lecture", "escape", "meeting", "offer", "over", "pick", "screen", "selection", "away", "screens"]
+wanted = sys.argv[2:] or ["lecture", "escape", "meeting", "offer", "over", "nameless", "pick", "screen", "selection", "away", "screens"]
 tmp = Path(tempfile.mkdtemp(prefix="sotto-capture-"))
 shots = Path(os.environ.get("SOTTO_SHOTS", tmp / "shots"))
 shots.mkdir(parents=True, exist_ok=True)
@@ -473,6 +473,38 @@ if "over" in wanted:
     file = next(iter(set(docs.glob("*.md")) - before), None)
     text = file.read_text().lower() if file else ""
     expect(file and not any(word in text for word in ("function", "code", "test")), f"what was dictated meanwhile isn't in the notes: {text[-300:]!r}")
+    page.destroy()
+    d.sync()
+    end(app)
+
+if "nameless" in wanted:
+    print("--- a call whose page says nothing about it")
+    app = run(capture_known=["lecture", "meeting"])
+    page = plain("Weekly sync | Our Meet - Google Chrome", 60, 90, 620, 400, "google-chrome")
+    activate(page)
+    time.sleep(0.5)
+    before = files()
+    move()
+    expect(wait(outline, 3), "nobody uses a microphone yet: notes like those of a lecture")
+    time.sleep(7)
+    subprocess.run(["pactl", "load-module", "module-virtual-source", "source_name=sotto_mic", "master=sotto_test.monitor"], capture_output=True)
+    joined = lambda: subprocess.Popen(["parecord", "--client-name=Chrome", "--device=sotto_mic", str(tmp / "call.wav")])  # noqa: E731
+    mic = joined()
+    expect(wait(lambda: "This looks like a call" in log(), 12), "somebody joins the call, and the pill asks")
+    time.sleep(0.6)
+    shoot("nameless")
+    move()
+    expect(wait(lambda: not outline(), 3), "the same keys end them")
+    time.sleep(1)
+    began = files()
+    move()
+    expect(wait(outline, 3), "now it's a call from the beginning")
+    new = lambda: next(iter(files() - began), None)  # noqa: E731
+    expect(wait(lambda: new() and "you:" in new().read_text().lower(), 45), "with what the user says in the notes")
+    page.set_wm_name("Inbox - Mail - Google Chrome")
+    d.sync()
+    mic.kill()
+    expect(wait(lambda: "The call is over" in log(), 60), "and it ends when the microphone is free and the page shows something else")
     page.destroy()
     d.sync()
     end(app)
