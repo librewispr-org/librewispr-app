@@ -32,7 +32,9 @@ failures = []
 def start(mic):
     (tmp / "sotto/config.json").write_text(json.dumps({"setup_done": True, "sound": "off", "cleanup": False, "stt_source": "builtin", "stt_local": "parakeet-small", "mic_command": mic}))
     p = subprocess.Popen([SOTTO, "run", "--hidden"], env=env, stderr=open(tmp / "log", "a"))
-    time.sleep(2.5)
+    ready = lambda: any(f.read_text(encoding="utf-8").startswith(f"{p.pid} ready") for f in (tmp / "sotto/state", tmp / "librewispr/state") if f.exists())  # noqa: E731
+    wait(ready, 20 if not os.environ.get("SOTTO_TEST_APP") else 4)  # a slow computer needs longer than others
+    time.sleep(1.5)
     return p
 
 
@@ -166,6 +168,8 @@ key("Control_R", True)
 time.sleep(6)
 key("Control_R", False)
 expect(wait(lambda: len(box.read_text()) > len(before) + 15, 10), f"a microphone that drops out keeps what it heard: {box.read_text()[len(before):]!r}")
+if failures and "drops out" in failures[-1]:
+    print("     the history:", rows()[-2:], "\n     what the app says:", *(tmp / "log").read_text(encoding="utf-8").splitlines()[-40:], sep="\n       ", flush=True)
 app.terminate()
 app.wait()
 

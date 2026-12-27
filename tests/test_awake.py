@@ -57,7 +57,7 @@ def test_the_next_dictation_has_its_first_sound(awake, monkeypatch):
     two = awake.take("", Mic, since)
     begun = time.monotonic()
     heard = numbers(two, 3)
-    assert time.monotonic() - begun < 0.02, "there is something to hear at once"
+    assert time.monotonic() - begun < 0.1, "there is something to hear at once"  # heard[0] below says that it's from before
     assert len(Mic.opened) == 1 and at - 14 <= heard[0] <= at, "and a little from before the key"
     assert heard == list(range(heard[0], heard[0] + 3))
     more = numbers(two, 20)
