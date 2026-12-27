@@ -107,7 +107,7 @@ If something was deleted and made again, it has a new id. So of all that comes i
 
 Nothing else depends on how much was deleted. If it was a lot at once, Home says so. Somebody who changes things isn't noticed.
 
-What is brought back is a change of this device, and goes to the others as well. The same if somebody has changed something here that another device has deleted. Neither takes over the numbers of the deletion: there may be changes in them that this device has never seen, and on a third device they would be written over. If it was said on another device, it belongs to this one from then on, or the other one would delete it again when it's too old there.
+What is brought back is a change of this device, and goes to the others as well. The same if somebody has changed something here that another device has deleted. Neither takes over the numbers of the deletion: there may be changes in them that this device has never seen, and on a third device they would be written over. If a device had marked a recording as private, or given a voice a name, before that was deleted elsewhere, both stay when another device brings back an earlier version. If it was said on another device, it belongs to this one from then on, or the other one would delete it again when it's too old there.
 
 ## Starting over
 
@@ -124,7 +124,7 @@ Nothing in this depends on what the old account holds, or on what another device
 **Joining, with things on it.** A device sends everything that it has before it lets another one in. The new one looks at all of that before it sends anything:
 
 - What the account doesn't have is added, also what was deleted. What is the same on both is one thing.
-- If a text differs (`text`, `written`, `title`, `trigger`, `word`, `note`, `style`, `names`, `parts`, `slides`), the account's counts. The device's own stays on it, and is shown once next to the other, with "Use this one". The rest is merged as above.
+- If a text differs (`text`, `written`, `title`, `trigger`, `word`, `note`, `style`, `names`, `parts`, `slides`), the account's counts. The device's own stays on it, and is shown once next to the other, with "Use this one". `names` only differ if the same voice has two. The rest is merged as above, so a recording that is private on one side is private.
 - What was deleted in the account is put aside here, also if this device had changed it.
 
 Setting up, starting over, joining, and getting in with the 12 words are the same step on the device: it has an account and a key, and looks at everything in it. After the 12 words, history and recordings are switched on if the account has any. An account from version 0.9 is left behind in the same way. Nothing in it is read.
