@@ -37,8 +37,8 @@ def key(code, down, flags):
     Q.CGEventPost(Q.kCGHIDEventTap, e)
 
 
-def types(codes, wait):
-    """Hold Option, wait, and press these keys one after the other. What stands in the box then, and what the dictation key did."""
+def types(codes, wait, after=()):
+    """Hold Option, wait, and press these keys one after the other. What stands in the box then, and what the dictation key did. after: keys that come once Option is up."""
     box.clear()
     said.clear()
     held = Q.kCGEventFlagMaskAlternate | 0x40
@@ -49,6 +49,10 @@ def types(codes, wait):
             key(code, down, held)
             pump(0.05)
     key(61, False, 0)
+    pump(0.1)
+    for code in after:
+        key(code, True, 0)
+        key(code, False, 0)
     pump(0.4)
     return box.toPlainText().replace("\xa0", " "), [w for w in said if w not in ("down", "up", "other", "click", "shift")]
 
@@ -80,6 +84,10 @@ for name in ("US", "British", "ABC", "ABC-QWERTZ", "USExtended", "Polish", "Poli
         for wait in (0.03, 0.15, 0.6, 1.5):
             got = types(codes, wait)
             expect(got == (text, []), f"{name}: {text!r}, {wait} s after Option: {got}")
+    if name in ("German", "French", "Italian-Pro"):  # N waits there, for a letter or for a space
+        for wait in (0.03, 0.6, 1.5):
+            got = types([45], wait, after=[space])
+            expect(got == ("~", []), f"{name}: '~' with N and then a space, {wait} s after Option: {got}")
     if name in ("US", "PolishPro", "German"):
         got = types([38], 0.5)
         expect(got == ("", ["fix"]), f"{name}: Option held for a moment, then J: {got}")
@@ -87,7 +95,7 @@ for name in ("US", "British", "ABC", "ABC-QWERTZ", "USExtended", "Polish", "Poli
         expect(got[0] and not got[1], f"{name}: pressed at once, it's the program's: {got}")
         got = types([space], 0.1)
         expect(got == ("", ["space"]), f"{name}: Option and Space: {got}")
-        expect(("n" in lost) == (name == "PolishPro"), f"{name}: N is {'ń' if name == 'PolishPro' else 'free'}")
+        expect(lost.get("n", "") == {"PolishPro": "ń", "German": "~"}.get(name, ""), f"{name}: what N writes that nothing else does: {lost.get('n', 'nothing')}")
 choose("US")
 pump(0.5)
 keys.stop()

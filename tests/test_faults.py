@@ -331,6 +331,19 @@ def write(w, **result):
     return w.engine.notice
 
 
+def test_it_is_said_once_that_this_computer_listens_and_not_the_server(told):
+    c = told.client
+    told.config.data.update(stt_source="server")
+    c.stood_in = "Can't reach the speech server"
+    assert write(told, polished=True) == "Can't reach the speech server" and "This computer listens by itself" in told.engine.detail
+    told.engine.dismiss()
+    assert not write(told, polished=True), "not with every dictation"
+    c.stood_in = ""
+    assert not write(told, polished=True)
+    c.stood_in = "The speech server doesn't answer"
+    assert write(told, polished=True) == "The speech server doesn't answer", "but the next time it goes away"
+
+
 def test_the_clean_up_is_away(told, monkeypatch):
     told.config.data.update({"cleanup": True, "llm_source": "server", "llm_url": "http://127.0.0.1:9/v1", "llm_model": "x"})
     monkeypatch.setattr(told.client, "_built_in", lambda: "")

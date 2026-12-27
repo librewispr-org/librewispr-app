@@ -65,6 +65,8 @@ def test_a_mistake_while_opening_doesnt_reach_macos(tray, monkeypatch, tmp_path)
     desktop = mac.start().Desktop()
     desktop.when_opened(lambda: 1 / 0)
     mac.events.opened_again()
+    monkeypatch.setattr(mac.events, "sharedAppleEventManager", lambda: None)
+    desktop.when_opened(lambda: None)  # and one of macOS doesn't keep LibreWispr from starting
 
 
 @pytest.mark.parametrize("mac", [True, False])

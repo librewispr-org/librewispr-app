@@ -164,6 +164,7 @@ def test_the_pill_and_its_cards_near_the_edges(window):
     pill, card, answer = w.qml.rootObjects()[-3:]
     assert (pill.width(), pill.height()) == (WIDE, HIGH)
     pill.show()  # or nothing in it has a size
+    w.wait(seconds=0.1)  # Qt's clock for timers stands still while something is loaded, and the first one after that would come up to 50 ms too soon
     menu = pill.findChild(QObject, "menu")
 
     def parts():

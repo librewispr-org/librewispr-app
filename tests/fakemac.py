@@ -15,6 +15,7 @@ class Item:
 
     def __init__(self):
         self.forms, self.from_, self.written = {}, None, False
+        self.of = None  # the clipboard, if somebody else has copied this
 
     alloc = classmethod(lambda cls: cls())
 
@@ -38,6 +39,8 @@ class Item:
         return True
 
     def dataForType_(self, kind):
+        if self.of and not self.of.may_read:
+            return None
         if self.forms.get(kind) is None and self.from_:
             self.from_.pasteboard_item_provideDataForType_(None, self, kind)
         return self.forms.get(kind)
@@ -59,6 +62,12 @@ class NSObject:
 class Board:
     def __init__(self):
         self.items, self.count = [], 1
+        self.may_read = True  # what others have copied. Otherwise the kinds are listed, and the data isn't there
+
+    def privacy(self, choice):
+        """From macOS 15.4 on: what is chosen under "Paste from Other Apps". 0: nothing yet, 1: ask, 2: always allow, 3: always deny."""
+        self.accessBehavior = lambda: choice
+        self.may_read = choice in (0, 2)
 
     def generalPasteboard(self):
         return self
@@ -84,8 +93,30 @@ class Board:
         self.clearContents()
         for forms in items:
             i = Item()
-            i.forms = dict(forms)
+            i.forms, i.of = dict(forms), self
             self.writeObjects_([i])
+
+
+ALPHABETS = {"en": "", "de": "äöüß", "pl": "ąćęłńóśźż", "fr": "éèàçù", "es": "ñáéíóú"}
+
+
+class CharacterSet:
+    """What a locale says about its letters. PyObjC hands it over as a thing of CoreFoundation, and the methods that Apple describes for NSCharacterSet can't be called on that. On a real Mac this
+    kept LibreWispr from starting."""
+
+    def __init__(self, letters):
+        self.letters = {*"abcdefghijklmnopqrstuvwxyz", *letters}
+
+    def _not_here(self, *_):
+        raise TypeError("Expecting instance of __NSCFCharacterSet as self, got one of CFMutableCharacterSetRef")
+    characterIsMember_ = longCharacterIsMember_ = bitmapRepresentation = _not_here
+
+
+def is_member(letters, sign):
+    """CFCharacterSetIsLongCharacterMember, as PyObjC describes it: a set, and a number."""
+    if not isinstance(letters, CharacterSet) or not isinstance(sign, int):
+        raise ValueError("depythonifying")
+    return chr(sign) in letters.letters
 
 
 class AppleEvents:
@@ -235,12 +266,15 @@ def load(monkeypatch, tmp_path, listed=True, version="26.4"):
     quartz.CGEventGetFlags, quartz.CGEventGetIntegerValueField = (lambda e: e["flags"]), lambda e, field: e.get(field, 0)
     appkit.NSObject, objc.protocolNamed = NSObject, lambda name: name
     appkit.NSPasteboard, appkit.NSPasteboardItem = mac.board, Item
-    appkit.NSAppleEventManager = mac.events
+    appkit.NSAppleEventManager, appkit.NSLocaleExemplarCharacterSet = mac.events, "kCFLocaleExemplarCharacterSetKey"
+    appkit.NSLocale = types.SimpleNamespace(localeWithLocaleIdentifier_=lambda name: types.SimpleNamespace(
+        objectForKey_={"kCFLocaleExemplarCharacterSetKey": CharacterSet(ALPHABETS[name])}.get))
     appkit.NSPasteboardTypeString = "public.utf8-plain-text"
     appkit.NSData = types.SimpleNamespace(data=lambda: b"")
     cf = types.ModuleType("CoreFoundation")
     cf.CFPreferencesCopyAppValue = lambda key, domain: mac.prefs.get((domain, key))
     cf.CFPreferencesSetAppValue = lambda key, value, domain: mac.prefs.update({(domain, key): value})
+    cf.CFCharacterSetIsLongCharacterMember = is_member
     cf.CFPreferencesAppSynchronize = lambda domain: mac.calls.append(domain)
     for name, module in (("CoreFoundation", cf), ("ApplicationServices", ax), ("objc", objc), ("AppKit", appkit), ("Quartz", quartz)):
         monkeypatch.setitem(sys.modules, name, module)

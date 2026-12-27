@@ -132,8 +132,8 @@ It's **Right Ctrl** on Windows and Linux, and **Right Option** on a Mac. **Setti
   In Windows programs that run as administrator, LibreWispr doesn't get the key, so there Caps Lock does what it always did.
 - **Ctrl + Win**, on Linux **Ctrl + Super** (Windows, and Linux with X11). Hold both, on either side, in any order. The Start menu stays closed. If you press another key within a second, such
   as D for a new desktop, that shortcut works as usual and nothing is dictated.
-- **Right Option** (Mac). What you type with it arrives as usual, such as ń, [ or @. So the letters that do something together with the dictation key, such as N for notes, only count once you've held it for a quarter of a second,
-  and not at all where you need the character: on a Polish keyboard, Right Option + N is always ń. The row for that letter in Settings then says so, and you can choose another one.
+- **Right Option** (Mac). What you type with it arrives as usual, such as ń, ~, [ or @. So the letters that do something together with the dictation key, such as N for notes, only count once you've held it for a quarter of a second,
+  and not at all where you need the character: on a Polish keyboard, Right Option + N is always ń, and on a German or French one it's always ~. The row for that letter in Settings then says so, and you can choose another one.
   If you often type such characters, Right Command or Fn is the better dictation key. The left Option key is never touched.
 - **Fn** (Mac). It's also the globe key, which opens the emoji window, changes the input source or starts Apple's dictation. When you choose Fn, LibreWispr sets **Keyboard > Press 🌐 key to** to
   **Do Nothing**, and says so with an **Undo** button. When you choose another dictation key, it goes back to what it was. So do that before you remove LibreWispr. If pressing Fn twice still
@@ -171,6 +171,10 @@ Most of the time it's a permission, the microphone or another program. Where Lib
 **Another program reacts to the key as well**
 
 - Choose another key in one of the two. VirtualBox, for one, has Right Ctrl as its own key, and other dictation programs that start with the computer may go on listening too.
+
+**On a Mac, the words appear letter by letter**
+
+- macOS doesn't let LibreWispr read what you've copied. It couldn't put that back after a dictation, so it leaves the clipboard alone and types instead. That is slower, and puts everything in one line. Allow it under **System Settings > Privacy & Security > Paste from Other Apps**.
 
 **The microphone is silent, or nobody is heard**
 

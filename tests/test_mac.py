@@ -1,5 +1,6 @@
 """What is particular to macOS, with stand-ins for its clipboard and its list of allowed apps. The real clipboard: tests/tools/clipboard.py, on GitHub."""
 import sys
+import time
 
 import pytest
 from PySide6.QtCore import QMimeData
@@ -98,6 +99,9 @@ class Qt:
     def setMimeData(self, data, *_):
         self.board.copy({"public.utf8-plain-text": data.text(), "com.trolltech.anymime": b""})
 
+    def clear(self):
+        self.board.clearContents()
+
 
 def test_our_words_are_marked_and_what_was_copied_comes_back_as_it_was(desk):
     board = desk.mac.board
@@ -127,6 +131,72 @@ def test_when_marking_fails_the_words_arrive_all_the_same(desk, monkeypatch, why
     monkeypatch.setattr(desk.module._Words, *(("alloc", None) if why == "an error" else ("protocols", ())))
     desk.engine.paste_text("Some words.")
     assert desk.wait(lambda: desk.pasted == ["Some words."], 2)
+
+
+@pytest.fixture
+def typing(desk, monkeypatch):
+    """The same with a program that takes keys, and somebody who doesn't let LibreWispr read what they have copied."""
+    desk.typed, desk.told = [], []
+
+    def type_out(words, stopped=lambda: False):
+        for letter in words:
+            if stopped():
+                break
+            desk.typed.append(letter)
+            time.sleep(0.002)
+        return True
+    d = desk.engine.desktop
+    d.type_out, d.guarded, d.press_enter = type_out, desk.module.Desktop.guarded.__get__(d), lambda: desk.typed.append("<Enter>")
+    d._read = (0, [])
+    desk.engine.guarded.connect(lambda: desk.told.append(True))
+    return desk
+
+
+@pytest.mark.parametrize("choice", [None, 0, 1, 3])
+def test_what_cant_be_read_stays_and_the_words_are_typed(typing, choice):
+    """It couldn't be put back, so after each dictation the clipboard was empty."""
+    board, copied = typing.mac.board, {"public.utf8-plain-text": "my address", "public.html": "<b>my address</b>"}
+    if choice is not None:
+        board.privacy(choice)
+    board.may_read = False
+    board.copy(copied)
+    typing.engine.paste_text("Two lines.\nAnd a second.")
+    assert typing.wait(lambda: "".join(typing.typed) == "Two lines. And a second." and not typing.engine.working, 3), typing.typed
+    assert [i.forms for i in board.items] == [copied] and not typing.pasted and typing.told == [True]
+    assert typing.engine._caret.text == "Two lines. And a second.", "and they can be put right like any others"
+    typing.engine._enter_after = True
+    typing.engine._paste("Send it.", typing.engine.desktop.front)
+    assert typing.wait(lambda: typing.typed[-1:] == ["<Enter>"] and not typing.engine.working, 3)
+
+
+def test_the_rest_isnt_typed_into_another_window(typing):
+    typing.mac.board.privacy(3)
+    typing.mac.board.copy({"public.utf8-plain-text": "my address"})
+    typing.engine.paste_text("word " * 200)
+    typing.wait(lambda: len(typing.typed) > 20, 2)
+    type(typing.engine.desktop).front = {"class": "Mail", "title": "", "terminal": False, "window": 2, "pid": 0}
+    assert typing.wait(lambda: not typing.engine.working, 3) and len(typing.typed) < 500 and typing.engine.notice.startswith("The window changed")
+
+
+@pytest.mark.parametrize("choice, copied", [(2, True), (0, True), (None, True), (3, False)])
+def test_what_can_be_read_or_isnt_there_is_no_reason_to_type(typing, choice, copied):
+    board = typing.mac.board
+    if choice is not None:
+        board.privacy(choice)
+    if copied:
+        board.copy({"public.utf8-plain-text": "my address"})
+    typing.engine.paste_text("Some words.")
+    assert typing.wait(lambda: typing.pasted == ["Some words."], 2) and not typing.typed and not typing.told
+    assert typing.wait(lambda: typing.engine._ours is None, 3) and [i.forms for i in board.items] == [{"public.utf8-plain-text": "my address"}] * copied
+
+
+def test_marked_text_isnt_copied_over_what_cant_be_put_back(typing, monkeypatch):
+    monkeypatch.setattr(engine, "LINUX", False)
+    typing.mac.board.privacy(3)
+    typing.mac.board.copy({"public.utf8-plain-text": "my address"})
+    typing.engine.desktop.copy, found = lambda target: found.append("copied"), []
+    typing.engine._look_at_marked(found.append)
+    assert typing.wait(lambda: found, 2) and found == [""] and typing.mac.board.items[0].forms == {"public.utf8-plain-text": "my address"}
 
 
 KEY = ("com.apple.HIToolbox", "AppleFnUsageType")
@@ -221,11 +291,13 @@ class Layout:
 
 
 LAYOUTS = {  # what stands on none of the other keys is left out of the first list
-    "US": Layout("en", "!`~!@#$%^&*()_+-=[]{}\\|;:'\",.<>?", "h=˙ j=∆ r=® l=¬ 5=∞ a=å", "n=˜ e=´"),
+    "US": Layout("en", "!`~!@#$%^&*()_+-=[]{}\\|;:'\",.<>?", "h=˙ j=∆ r=® l=¬ 5=∞ a=å", "n=˜ e=´ i=ˆ u=¨"),
     "Polish": Layout("pl", "!`~!@#$%^&*()_+-=[]{}\\|;:'\",.<>?", "n=ń a=ą c=ć e=ę h=˙ j=∆ r=®"),
-    "German": Layout("de", "/!!$%&/()=?_:;,.-+*#'<>ßäöü\"", "l=@ 5=[ 6=] 7=| 8={ 9=} e=€ h=ª j=º r=®", "n=~"),
+    "German": Layout("de", "/!!$%&/()=?_:;,.-+*#'<>^`´ßäöü\"", "l=@ 5=[ 6=] 7=| 8={ 9=} e=€ h=ª j=º r=®", "n=˜"),
+    "French": Layout("fr", "!!$%&/()=?_:;,.-+*#'<>^`@\"éèàçù", "5={ 7=\\ r=®", "n=~"),
+    "Spanish": Layout("es", "!!$%&/()=?_:;,.-+*'<>^`´ñ\"", "2=@ 3=# e=€ r=® j=~", "n=~"),  # J is where the ñ is there
 }
-ALPHABETS = {"en": "", "de": "äöüß", "pl": "ąćęłńóśźż"}
+LOST = {("Polish", "n"): "ń", ("German", "n"): "˜", ("French", "n"): "~", ("Spanish", "j"): "~"}  # what a letter writes, and so does nothing else
 
 
 @pytest.fixture
@@ -234,13 +306,12 @@ def option(mac, monkeypatch):
     m, q, clock = mac.start(), mac.quartz, [1000.0]
     monkeypatch.setattr(m.time, "monotonic", lambda: clock[0])
 
-    def type_(layout, keys, wait, between=0.12, hotkey="Alt_R"):
+    def type_(layout, keys, wait, between=0.12, hotkey="Alt_R", does=None):
         board, said, reached = LAYOUTS[layout], [], ""
         monkeypatch.setattr(m, "_signs", board.signs)
         monkeypatch.setattr(m, "_layout", lambda: (layout, board.language), raising=False)
-        monkeypatch.setattr(m, "_alphabet", lambda language: type("Set", (), {"longCharacterIsMember_": lambda self, n: chr(n) in ALPHABETS[language]})(), raising=False)
         k = m.KeyWatcher(hotkey, lambda what, at: said.append(what))
-        k.set_letters({"h": "hide", "j": "fix", "n": "notes", "r": "rewrite"})
+        k.set_letters(does or {"h": "hide", "j": "fix", "n": "notes", "r": "rewrite"})
         k.set_ask("?")
         code, held = {"Alt_R": (61, 0x40 | q.kCGEventFlagMaskAlternate), "Super_R": (54, 0x10 | q.kCGEventFlagMaskCommand)}[hotkey]
         k._handle(q.kCGEventFlagsChanged, {"flags": held, q.kCGKeyboardEventKeycode: code})
@@ -257,7 +328,7 @@ def option(mac, monkeypatch):
 
 @pytest.mark.parametrize("wait", [0.03, 0.2, 0.5, 3])
 @pytest.mark.parametrize("layout, keys, wanted", [("Polish", "n", "ń"), ("Polish", "n ", "ń "), ("Polish", "a", "ą"), ("German", "5", "["), ("German", "5 ", "[ "), ("German", "l", "@"), ("German", "8 ", "{ "),
-                                                  ("German", "e", "€"), ("German", "e ", "€ ")])
+                                                  ("German", "e", "€"), ("German", "e ", "€ "), ("German", "n", "˜"), ("French", "n", "~"), ("Spanish", "j", "~"), ("Spanish", "2 ", "@ ")])
 def test_a_character_that_needs_option_is_typed_and_records_nothing(option, layout, keys, wanted, wait):
     """The Polish n with its accent never arrived, and notes of the window began. After a "[", the space was gone, and a long recording ran."""
     assert option(layout, keys, wait)[:2] == (wanted, [])
@@ -268,14 +339,43 @@ def test_what_the_letters_do_together_with_option_takes_a_moment(option, layout)
     for keys, does in (("n", "notes"), ("j", "fix"), ("h", "hide"), ("r", "rewrite")):
         assert option(layout, keys, 0.1)[1] == [], "typed at once, as a shortcut or a sign"
         got = option(layout, keys, 0.4)
-        assert got[:2] == (("ń", []) if (layout, keys) == ("Polish", "n") else ("", [does]))
+        assert got[:2] == ((LOST[layout, keys], []) if (layout, keys) in LOST else ("", [does]))
     assert option(layout, " ", 0.05)[:2] == ("", ["space"]), "for a long recording, nobody has to wait"
+    for keys in "eiua" if layout == "US" else "":  # there, these write an accent or an å, but every sign that people need has a key of its own
+        assert option(layout, keys, 0.4, does={keys: "notes"})[:2] == ("", ["notes"])
     assert option(layout, "n", 0.1, hotkey="Super_R")[1] == [] and option(layout, "n", 0.4, hotkey="Super_R")[:2] == ("", ["notes"]), "Command with a letter is a shortcut, but writes nothing"
 
 
+@pytest.mark.parametrize("what, wrong", [("_layout", lambda: ("Klingon", "tlh")), ("_layout", lambda: ("Klingon", 7)), ("NSLocale", None), ("CFCharacterSetIsLongCharacterMember", None), ("_load", None)])
+def test_nothing_that_macos_answers_keeps_a_key_from_working(mac, monkeypatch, what, wrong):
+    """A set of letters that couldn't be asked kept LibreWispr from starting, on every real Mac."""
+    m, q, said, logged = mac.start(), mac.quartz, [], []
+
+    def fails(*_):
+        raise TypeError("Expecting instance of something else")
+    monkeypatch.setattr(m, "error", lambda e, about="": logged.append(about))
+    monkeypatch.setattr(m, "_signs", LAYOUTS["Polish"].signs) if what != "_load" else None
+    monkeypatch.setattr(m, "_layout", lambda: ("PolishPro", "pl")) if what != "_load" else None
+    owner = {"NSLocale": m.AppKit, "CFCharacterSetIsLongCharacterMember": m.CF}.get(what, m)
+    monkeypatch.setattr(owner, what, type("Locale", (), {"localeWithLocaleIdentifier_": fails}) if what == "NSLocale" else wrong or fails)
+    for _ in range(3):
+        k = m.KeyWatcher("Alt_R", lambda what, at: said.append(what))
+        k.set_ask("?")
+        k.set_letters({"n": "notes"})
+        k.capture_escape(True)
+        assert k.typed() == ({}, []), "then no sign is protected"
+        k._handle(q.kCGEventFlagsChanged, {"flags": 0x40, q.kCGKeyboardEventKeycode: 61})
+        k._handle(q.kCGEventFlagsChanged, {"flags": 0, q.kCGKeyboardEventKeycode: 61})
+    assert said == ["down", "up"] * 3 and m.key_for("v") == 9
+    assert logged and len(logged) == len(set(logged)), "and each is written down once"
+
+
 def test_a_letter_that_cant_be_had_is_known(option):
+    assert option("German", "e", 2, does={"e": "notes"})[:2] == ("€", []) and option("German", "", 0, does={"e": "notes"})[2].typed()[0] == {"e": "€"}
     assert option("Polish", "", 0)[2].typed() == ({"n": "ń"}, ["ą", "ć", "ę", "ń"])
-    assert option("German", "", 0)[2].typed()[0] == {} and option("German", "", 0)[2].typed()[1][:3] == ["@", "[", "{"]
+    assert option("German", "", 0)[2].typed()[0] == {"n": "~"} and option("German", "", 0)[2].typed()[1][:4] == ["@", "[", "{", "~"]
+    assert option("French", "", 0)[2].typed()[0] == {"n": "~"}
+    assert option("Spanish", "", 0)[2].typed()[0] == {"j": "~"}, "N is free there, because another key has the sign at once"
     assert option("US", "", 0)[2].typed() == ({}, [])
     assert option("Polish", "", 0, hotkey="Super_R")[2].typed() == ({}, []), "with another dictation key, nothing is in the way"
 

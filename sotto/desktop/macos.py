@@ -47,6 +47,16 @@ _US |= {up: (_US[low][0], True) for low, up in zip("asdfghjkl;'zxcvbnm,./qwertyu
 _MODS = Q.kCGEventFlagMaskCommand | Q.kCGEventFlagMaskControl | Q.kCGEventFlagMaskAlternate | Q.kCGEventFlagMaskShift
 
 
+_strange: set[str] = set()
+
+
+def _odd(e: Exception, what: str) -> None:
+    """macOS has answered with something else than expected. That's written down once, and everything goes on without the answer: none of this may keep LibreWispr from starting, or a key from working."""
+    if what not in _strange:
+        _strange.add(what)
+        error(e, what)
+
+
 def _load():
     c = ctypes.CDLL("/System/Library/Frameworks/Carbon.framework/Carbon")
     p, u16, u32 = ctypes.c_void_p, ctypes.c_uint16, ctypes.c_uint32
@@ -63,7 +73,8 @@ def _signs(*states: int, accents: bool = True) -> list[tuple[str, int]]:
     found = []
     try:
         carbon, layout_data = _load()
-        source = carbon.TISCopyCurrentKeyboardLayoutInputSource()
+        if not (source := carbon.TISCopyCurrentKeyboardLayoutInputSource()):
+            return found
         try:
             data = carbon.TISGetInputSourceProperty(source, layout_data)
             layout = carbon.CFDataGetBytePtr(data) if data else None
@@ -75,35 +86,48 @@ def _signs(*states: int, accents: bool = True) -> list[tuple[str, int]]:
                         found.append((chr(out[0]).lower(), code))
         finally:
             carbon.CFRelease(source)
-    except (OSError, AttributeError, ValueError, ctypes.ArgumentError):
-        pass
+    except Exception as e:
+        _odd(e, "the keys of the layout")
     return found
 
 
 def _layout() -> tuple[str, str]:
     """The keyboard layout in use, by the name that macOS has for it, and the language that it's made for. Only for the main thread."""
-    with suppress(Exception):
+    try:
         carbon = _load()[0]
-        source = carbon.TISCopyCurrentKeyboardLayoutInputSource()
+        if not (source := carbon.TISCopyCurrentKeyboardLayoutInputSource()):
+            return "", ""
         try:
             name, languages = (objc.objc_object(c_void_p=carbon.TISGetInputSourceProperty(source, ctypes.c_void_p.in_dll(carbon, f"kTISPropertyInputSource{what}"))) for what in ("ID", "Languages"))
             return str(name), str(languages[0])
         finally:
             carbon.CFRelease(source)
+    except Exception as e:
+        _odd(e, "the layout")
     return "", ""
 
 
-def _alphabet(language: str):
-    """The letters that a language is written with."""
-    return AppKit.NSLocale.localeWithLocaleIdentifier_(language).objectForKey_(AppKit.NSLocaleExemplarCharacterSet) if language else None
+def _in_alphabet(language: str) -> Callable[[str], bool]:
+    """Is this a letter that the language is written with? Asked by way of CoreFoundation: the set is one of its kind, and in Python the methods of NSCharacterSet can't be called on that."""
+    letters = AppKit.NSLocale.localeWithLocaleIdentifier_(language).objectForKey_(AppKit.NSLocaleExemplarCharacterSet) if language else None
+    return lambda sign: letters is not None and bool(CF.CFCharacterSetIsLongCharacterMember(letters, ord(sign)))
 
 
 @functools.lru_cache(maxsize=4)
 def _with_option(_name: str, language: str) -> dict[int, str]:
     """{key: sign} of what somebody has to type with Option on this layout, which is the one in use, because no other key has it: the letters of their language, such as the Polish n with its
-    accent, and [ or @ in many countries. Not what hardly anybody types, such as the triangle on J. Only for the main thread."""
-    there, letters = {sign for sign, _ in _signs(0, 2)}, _alphabet(language)
-    return {code: sign for sign, code in reversed(_signs(8, 10, accents=False)) if sign not in there and (" " < sign < "\x7f" or letters and letters.longCharacterIsMember_(ord(sign)))}
+    accent, [ or @ in many countries, and the German ~, for which N waits for a space. Not what hardly anybody types, such as the triangle on J. Only for the main thread."""
+    def on(*states: int, **how) -> list[tuple[str, int]]:
+        return [({"˜": "~", "ˆ": "^"}.get(sign, sign), code) for sign, code in _signs(*states, **how)]  # macOS has these for an accent without its letter, and types the plain ones
+
+    try:
+        there, letter, at_once = {sign for sign, _ in on(0, 2)}, _in_alphabet(language), on(8, 10, accents=False)
+        found = [(sign, code) for sign, code in at_once if sign not in there and (" " < sign < "\x7f" or sign == "€" and not language.startswith("en") or letter(sign))]
+        found += [(sign, code) for sign, code in on(8, 10) if " " < sign < "\x7f" and sign not in there | {s for s, _ in at_once}]
+        return {code: sign for sign, code in reversed(found)}
+    except Exception as e:
+        _odd(e, "what Option writes")
+        return {}
 
 
 def key_for(letter: str) -> int:
@@ -425,7 +449,8 @@ class KeyWatcher(threading.Thread):
         typed with Option, the ones first that everybody knows."""
         if self.name != "Alt_R":
             return {}, []
-        letters = {self._ask: self._sign, **{code: next(k for k, w in self._does.items() if w == what) for code, what in self._letters.items()}}
+        by = {what: letter for letter, what in self._does.items()}
+        letters = {self._ask: self._sign, **{code: by[what] for code, what in self._letters.items() if what in by}}
         return {letters[code]: sign for code, sign in self._theirs.items() if code in letters}, sorted(set(self._theirs.values()), key=lambda c: ("@[{~#|\\".find(c) % 99, c))
 
     def follow(self, on: bool) -> None:
@@ -630,13 +655,17 @@ class _Opened(AppKit.NSObject):
 
 class Desktop:
     sees_windows = True  # can other windows be looked at here?
+    _read: tuple[int, list] = (0, [])  # what is on the clipboard, and its number then
 
     def when_opened(self, do: Callable[[], None]) -> None:
         """Somebody opens LibreWispr while it's running: in Finder, Spotlight or the Dock, or with `open -a`. macOS then starts no second copy, it only sends an event, of which Qt says no more than
         that LibreWispr is active. Only once the event loop runs: macOS sets its own answers when that begins, and they'd take the place of this one."""
-        self._opened = _Opened.alloc().init()  # macOS doesn't hold on to it
-        self._opened.do = do
-        AppKit.NSAppleEventManager.sharedAppleEventManager().setEventHandler_andSelector_forEventClass_andEventID_(self._opened, "handleReopen:withReplyEvent:", 0x61657674, 0x72617070)  # "aevt", "rapp"
+        try:
+            self._opened = _Opened.alloc().init()  # macOS doesn't hold on to it
+            self._opened.do = do
+            AppKit.NSAppleEventManager.sharedAppleEventManager().setEventHandler_andSelector_forEventClass_andEventID_(self._opened, "handleReopen:withReplyEvent:", 0x61657674, 0x72617070)  # "aevt", "rapp"
+        except Exception as e:
+            _odd(e, "being opened again")
 
     def focused(self) -> dict | None:
         app = AppKit.NSWorkspace.sharedWorkspace().frontmostApplication()
@@ -781,8 +810,25 @@ class Desktop:
             return bool(board.writeObjects_([item]))
         return False
 
+    def guarded(self) -> bool:
+        """Has something been copied that macOS doesn't let LibreWispr read? Since macOS 15.4 that's a choice in its settings, "Paste from Other Apps". What can't be read can't be put back, so
+        nothing may take its place. Where macOS asks somebody each time, that counts as well: nobody wants a question with every dictation."""
+        with suppress(Exception):
+            board = AppKit.NSPasteboard.generalPasteboard()
+            if not any(item.types() for item in board.pasteboardItems() or []):
+                return False
+            if hasattr(board, "accessBehavior") and (may := board.accessBehavior()):  # 0: nobody was asked yet, 1: ask, 2: always allow, 3: always deny
+                return may != 2
+            serial = self.clipboard_serial()
+            self._read = serial, self.kept(2)
+            return not self._read[1]
+        return False
+
     def kept(self, seconds: float) -> list[list[tuple]]:
         """What the user has copied, in every form there is. Qt only knows the usual ones. It would leave out, for one, the mark that says that it's a password."""
+        (serial, read), self._read = self._read, (0, [])
+        if read and serial == self.clipboard_serial():  # guarded() has just done it
+            return read
         end, out = time.monotonic() + seconds, []
         with suppress(Exception):
             for item in AppKit.NSPasteboard.generalPasteboard().pasteboardItems() or []:

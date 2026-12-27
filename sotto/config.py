@@ -230,7 +230,7 @@ class Config:
             raw = str(self.data[name]).strip()
             if raw.startswith("!"):
                 try:
-                    raw = subprocess.run(raw[1:], shell=True, capture_output=True, text=True, timeout=10).stdout.strip()
+                    raw = subprocess.run(raw[1:], shell=True, capture_output=True, text=True, errors="replace", timeout=10).stdout.strip()
                 except subprocess.TimeoutExpired:  # such as a password manager waiting to be unlocked: go on without, and ask again next time
                     return ""
             elif raw.startswith("$"):

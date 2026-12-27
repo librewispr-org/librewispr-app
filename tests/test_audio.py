@@ -343,3 +343,26 @@ def test_the_log_shows_how_loud_it_was_around_the_key():
     r._room.extend(r.loud)
     assert r.around(61) == "3 is a word: " + " ".join(["0"] * 49 + ["30"]) + " | 29 2"
     assert audio.Recorder(None, lambda pcm: None, lambda bands: None, print).around(0).endswith(" | ")  # nothing recorded at all
+
+
+def test_the_pill_shows_a_whisper_and_a_shout_and_no_empty_room():
+    """How high the lines are, from what is heard: rooms that are quiet or have a fan, and a voice of three kinds."""
+    rng, hz = np.random.default_rng(1), np.fft.rfftfreq(audio.RATE, 1 / audio.RATE)
+
+    def sound(seconds, db, low, high):
+        x = np.fft.irfft(np.fft.rfft(rng.standard_normal(audio.RATE)) * ((hz > low) & (hz < high)))
+        return np.tile(x * 32768 * 10 ** (db / 20) / np.sqrt(np.mean(x * x)), 9)[:int(seconds * audio.RATE)]
+    for room in (-62, -48):
+        words = [sound(2, room, 60, 7000)]
+        for db in (-20, -40, -8):  # aloud, whispered, shouted
+            for _ in range(5):
+                words += [sound(0.3, db, 150, 4000), sound(0.1, room, 60, 7000)]
+            words.append(sound(1, room, 60, 7000))
+        pcm, told = np.concatenate(words).clip(-32767, 32767).astype("<i2").tobytes(), []
+        chunks = iter([pcm[i:i + audio.CHUNK] for i in range(0, len(pcm), audio.CHUNK)])
+        audio.Recorder(types.SimpleNamespace(read=lambda c=chunks: next(c, b"")), lambda pcm: None, told.append, lambda why: None)._run()
+        assert len(told) == len(pcm) // audio.CHUNK and all(len(b) == audio.BANDS and 0 <= min(b) and max(b) <= 1 for b in told), "one for every 20 ms"
+        top = [max(b) for b in told]
+        aloud, whispered, shouted = (float(np.median([v for v in top[at:at + 100] if v > 0.05] or [0])) for at in (100, 250, 400))
+        assert max(top[:98]) < 0.15 and max(top[215:248]) < 0.15, "an empty room is flat, also in the first second"
+        assert 0.6 < aloud < shouted <= 1 and 0.12 < whispered < aloud - 0.2, (room, aloud, whispered, shouted)

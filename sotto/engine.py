@@ -69,6 +69,8 @@ LARGE_S = 0.5        # so long after the key went up, the large model has to be 
 WRITES_S = 0.4       # and so much longer if its first words are there: the rest takes it less time than the quick one needs for all of it
 SLOW_S = 0.7         # if the large model takes longer than this at the moment, it would only be in the way of the quick one
 GRACE_S = 0.1        # it may be about to finish when the key goes up
+HANGS_S = 30         # a dictation that gets no further for this long and the time that it took to say it is given up. Its sound stays, and can be tried again
+WRITES_ANEW_S = 900  # the same for editing and rewriting, where a large model can take minutes
 EARLY = 200           # so many characters are worth typing while the last sentence is still being heard
 BLOCK_LETTERS = 240   # the same for languages that don't put spaces between words
 BLOCK_WORDS = 30      # long dictations are cleaned up in blocks while the speaker is still talking
@@ -170,6 +172,8 @@ class Session(threading.Thread):
         self.seconds = 0.0
         self.released = 0.0
         self.ready = 0.0  # when the text was there
+        self.doing, self.moved = "", 0.0  # what it's waiting for, and when something was last done
+        self.since = 0.0  # when somebody began to wait for it
         self.closing = False  # the key has just gone up, and what is looked at now is most likely all
         self.abandoned = False
         self.place: Place | None = None  # what stands around the cursor
@@ -248,23 +252,24 @@ class Session(threading.Thread):
         look = self._newest
         if not look or look[0] != piece or self._ahead and self._ahead[:2] == (piece, len(look[1])):
             return
-        self._hearing = piece, len(look[1])
+        self._hearing, self.doing = (piece, len(look[1])), "hearing"
         seconds = len(look[1]) / (audio.RATE * 2)
         most = LARGE_S - TAIL_MS / 1000 if self.closing else SLOW_S  # with the key up, the last syllable may still have to be added
-        if self.client.quick and (seconds > self.client.short_s or self.client.quick_is_ready and self.client.pace.expects(seconds) > most):
+        if self.client.quick and (seconds > self.client.short_s or self.client.quick_is_ready and (not self.client.large_is_ready or self.client.pace.expects(seconds) > most)):
             words = self.client.peek_quickly(look[1], lambda: self._finished == piece)
         else:
             words = self._large(lambda over: self.client.peek(look[1], f"{self.ticket}-{piece}", lambda: self._finished == piece), LARGE_S, look[1])
-        self._hearing = None
+        self._hearing, self.doing, self.moved = None, "", time.monotonic()
         if words is not None:
             self._ahead = piece, len(look[1]), words
             self._think(words, self._pauses_before(piece))
 
     def _hear(self, piece: int, pcm: bytes, looked: int | None) -> str:
-        begun = time.monotonic()
+        begun, self.doing = time.monotonic(), "hearing"
         try:
             return self._listen(piece, pcm, looked)
         finally:
+            self.doing, self.moved = "", time.monotonic()
             if self._up.is_set():
                 log(f"heard {len(pcm) / (audio.RATE * 2):.1f} s of sound in {(time.monotonic() - begun) * 1000:.0f} ms")
 
@@ -288,6 +293,8 @@ class Session(threading.Thread):
         begun, seconds = time.monotonic(), len(pcm) / (audio.RATE * 2)
 
         def late(writing: bool = False) -> bool:
+            if self._up.is_set() and self.client.quick_is_ready and not self.client.large_is_ready:
+                return True  # it's still being loaded, and that takes seconds
             ready = time.monotonic() if writing else max(time.monotonic(), begun + self.client.pace.expects(seconds))  # at the earliest
             return self._up.is_set() and ready - self.released > patience + WRITES_S * writing and self.client.quick_is_ready
         if late():
@@ -483,6 +490,7 @@ class Session(threading.Thread):
                     early = None
                 got = early.get(*about) if early else None
                 blocks.append((about[0], *(got or self._clean(*about)), pause))
+                self.moved = time.monotonic()
                 pause = 0.0
                 if self._up.is_set():
                     log(f"cleaned {len(about[0].split())} words in {(time.monotonic() - begun) * 1000:.0f} ms", "begun early" if got else "", self.client.polisher)
@@ -674,6 +682,7 @@ class Engine(QObject):
     rehearsed = Signal(bool)  # the key was tried before there is a model: was there a voice?
     unready = Signal()  # someone dictated without a model
     wantsModels = Signal()  # to the Models page
+    guarded = Signal()  # macOS doesn't let us read what was copied, so the words are typed key by key
     goesOn = Signal(str)  # there was no text box for these words, and somebody wants to go on writing
     _key = Signal(str, float)
     stroke = Signal(str)         # what was pressed while a text is being put right: see retouch.py
@@ -687,6 +696,7 @@ class Engine(QObject):
     _not_heard = Signal(list)  # the same, after the key was only tried
     _unheard = Signal(object, list)  # why nobody can be heard, once it's known which microphone that is
     _typed = Signal(bool)  # the last dictation was typed out, key by key
+    _by_keys = Signal(object, str, bool)  # the same with one that couldn't be pasted: where, which words, and all of them?
     _swapped = Signal(float)  # the last text was put right where it stands, and when, or 0
     _level = Signal(object, list)
     _micError = Signal(object, str)
@@ -716,6 +726,7 @@ class Engine(QObject):
         self._books: list = []  # what has to be written down about texts that are typed already, or on their way
         self._turn = self._timer(1000, self._flush)
         self._again = self._timer(250, self._flush)
+        self._patient, self._patient_at = self._timer(1000, self._look_after, single=False), 0.0
         self._pressed_at = self._started = self._freed = 0.0
         self._caret: Caret | None = None
         self._awake = audio.Awake()
@@ -748,6 +759,7 @@ class Engine(QObject):
         self._unheard.connect(self._warn)
         self._not_heard.connect(lambda t: self._state == "idle" and self.offer(t[0], t[2], t[3] and t[3].do or self.chooseMicrophone.emit, t[1]))
         self._typed.connect(self._on_typed)
+        self._by_keys.connect(self._on_by_keys)
         self._swapped.connect(self._on_swapped)
         self._swap = None  # what to do when that has ended
         self._last_text = ""
@@ -840,6 +852,9 @@ class Engine(QObject):
             self._clear.start(8000 if action or detail else 2200 + 45 * len(notice))  # long enough to read
         if state != "idle":
             self.raisePill.emit()
+        if state == "processing" and not self._patient.isActive():
+            self._patient_at = time.monotonic()
+            self._patient.start()
         self.changed.emit()
 
     def _dismiss(self) -> None:
@@ -897,8 +912,9 @@ class Engine(QObject):
             self._clear.stop() if on else self._clear.start(1500)
 
     def _on_level(self, bands: list) -> None:
-        self._bands = bands
-        self.bandsChanged.emit()
+        if bands != self._bands:  # a pause is all zeros, and nothing has to be drawn again for that
+            self._bands = bands
+            self.bandsChanged.emit()
 
     def _on_sound(self, session: Session, bands: list) -> None:
         if session is not self.session:
@@ -1552,6 +1568,40 @@ class Engine(QObject):
         self.outbox.append((session, result))
         self._flush()
 
+    def _look_after(self) -> None:
+        """Nothing may hang for good: a dictation that doesn't get any further is given up, and those behind it have all their time again."""
+        now, before = time.monotonic(), self._patient_at
+        self._patient_at = now
+        if not self.pending:
+            return self._patient.stop()
+        for s in self.pending:
+            if not s.since or now - before > 10 or self.client.loading:  # the computer was asleep, or a model is being loaded, which has limits of its own
+                s.since = now
+        for s in list(self.pending):
+            patience = WRITES_ANEW_S if s.editing or s.then else HANGS_S + min(60, s.seconds) + (60 if self.config["stt_source"] != "builtin" else 0)
+            if now - max(s.since, s.moved, s.released) > patience:
+                self._give_up(s)
+                for other in self.pending:
+                    other.since = now
+        return None
+
+    def _give_up(self, session: Session) -> None:
+        log("a dictation gets no further, while", session.doing or "something else")
+        hearing, session.abandoned = session.doing == "hearing", True
+        session.halt.set()
+
+        def let_go() -> None:  # not here, because whoever hangs may hold what this needs
+            if hearing:
+                self.client.unblock()
+            session.abandon()
+        threading.Thread(target=let_go, daemon=True).start()
+        if not session.released and session.spool:  # the microphone hasn't come to an end either, so the last piece is only on the disk
+            with suppress(OSError):
+                sound = session.spool.read_bytes()
+                if len(sound) > sum(map(len, session.pcm)):
+                    session.pcm, session.seconds = [sound[:len(sound) & ~1]], len(sound) / (audio.RATE * 2)
+        self._on_done(session, {"error": "That took too long"})
+
     def _flush(self) -> None:
         """The one place that hands texts out. To be called whenever something ends that they may have been waiting for."""
         # Don't paste into the middle of the next dictation while its key is held down.
@@ -1919,7 +1969,7 @@ class Engine(QObject):
             self._marked_html = ""
             return found(ours.around(box)[2])
         # On Wayland the app in front is unknown, and Ctrl+C in a terminal stops what is running there.
-        no_copy = target is None or LINUX and (target["terminal"] or hasattr(self.desktop, "prepare"))
+        no_copy = target is None or LINUX and (target["terminal"] or hasattr(self.desktop, "prepare")) or not busy and self._guarded()
         if busy and not no_copy and waited < 5000:  # the text before this hasn't been fetched yet
             return QTimer.singleShot(15, lambda: self._look_at_marked(found, waited + 15))
         self._marked_html = ""
@@ -2023,9 +2073,46 @@ class Engine(QObject):
                 QTimer.singleShot(15, lambda: self._paste(out, target, waited + 15, picture))
                 return
             return self._unanswered(out, "A key was held down")
+        if self._guarded():
+            return self._type_instead(out, target)
         if not picture:
             return self._keep_clipboard(lambda: self._put(out, target))
         return self._keep_clipboard(lambda: self.picture.first(self._saved, target, out, lambda _done, rest: self._paste(rest, target)))
+
+    def _guarded(self) -> bool:
+        """Is something on the clipboard that we couldn't put back?"""
+        return self._ours is None and getattr(self.desktop, "guarded", bool)() is True
+
+    def _type_instead(self, out: str, target: dict) -> None:
+        """What the user has copied stays where it is. In one line, because in chats and terminals the key for a new line sends what is there."""
+        words, self._parts = " ".join((out + "".join(self._parts)).split("\n")), []
+        log("paste: typed instead, because the clipboard can't be read")
+        self.guarded.emit()
+
+        left = threading.Event()
+
+        def work() -> None:
+            ok = False
+            try:
+                ok = self.desktop.type_out(words, left.is_set) and not left.is_set()
+            finally:
+                self._by_keys.emit(target, words, bool(ok))
+
+        def look() -> None:  # the rest of it isn't meant for another window
+            if there.is_alive():
+                left.set() if not self.in_front(target) else QTimer.singleShot(120, look)
+        there = threading.Thread(target=work, daemon=True)
+        there.start()
+        look()
+
+    def _on_by_keys(self, target: dict, words: str, ok: bool) -> None:
+        if self._state == "processing" and not self.pending:
+            self._set("idle")
+        if not ok:
+            self.tell("The window changed, so the end is missing there", "All of it is in your history." if self.config["history"] else words.strip())
+            return self._over()
+        self._stands(words, target, time.monotonic())
+        return self._finish(target, self._over)
 
     def _put(self, out: str, target: dict, since: float = 0.0, again: int = 0) -> None:
         log("paste: start", "terminal" if target.get("terminal") else "")

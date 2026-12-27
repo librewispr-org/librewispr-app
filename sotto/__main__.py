@@ -69,8 +69,9 @@ def words(args: list[str]) -> int:
     return 0 if found.words or found.snippets else 1
 
 
-def quick(cmd: str) -> bool:
-    """Pass a command to the running app without loading Qt first, so that key bindings feel instant."""
+def quick(cmd: str) -> str:
+    """Pass a command to the running app without loading Qt first, so that key bindings feel instant. Returns why that wasn't possible, or nothing. agent.connect does the same for longer
+    conversations, and takes longer to load."""
     import getpass
     import os
     import socket
@@ -80,21 +81,28 @@ def quick(cmd: str) -> bool:
     def elsewhere() -> str:  # it may have been started with another name for the same screen, :0.0 and not :0
         from . import presence
         return presence.door()
-    with socket.socket(socket.AF_UNIX) as s:
-        s.settimeout(1)
+    begun = time.monotonic()  # when the key was pressed, however long this has to wait
+    while True:
+        busy = False
         for door in (lambda: f"{tempfile.gettempdir()}/sotto-{getpass.getuser()}{os.environ.get('DISPLAY', '')}", elsewhere):
-            try:
-                s.connect(door())
-                break
-            except OSError:
-                pass
-        else:
-            return False
-        with suppress(OSError):  # it has it, and does it as soon as it can. Asking again would do it twice
-            s.sendall(f"{cmd} {time.monotonic()}".encode() if cmd in ("press", "release") else cmd.encode())
-            s.shutdown(socket.SHUT_WR)
-            s.recv(1)
-    return True
+            with socket.socket(socket.AF_UNIX) as s:
+                s.settimeout(1)
+                try:
+                    s.connect(door())
+                except (BlockingIOError, TimeoutError):  # it's there, but its thread is held up and the queue is full. Then a dictation would be lost
+                    busy = True
+                    continue
+                except OSError:
+                    continue
+                with suppress(OSError):  # it has it, and does it as soon as it can. Asking again would do it twice
+                    s.sendall(f"{cmd} {begun}".encode() if cmd in ("press", "release") else cmd.encode())
+                    s.shutdown(socket.SHUT_WR)
+                    s.recv(1)
+                return ""
+        if not busy or time.monotonic() - begun > 1:
+            from . import agent
+            return str(agent.Busy() if busy else agent.NotRunning())
+        time.sleep(0.02)
 
 
 def main() -> int:
@@ -142,10 +150,9 @@ def main() -> int:
     if cmd == "rewrite":
         cmd = " ".join(args)
     if cmd.split(" ")[0] in COMMANDS and sys.platform.startswith("linux"):
-        if quick(cmd):
-            return 0
-        print("LibreWispr isn't running", file=sys.stderr)
-        return 1
+        if why := quick(cmd):
+            print(why, file=sys.stderr)
+        return int(bool(why))
     if cmd == "graphics" and len(args) == 2:
         from .computer import answer
         return answer(args[1])
@@ -164,7 +171,8 @@ def main() -> int:
     if cmd.split(" ")[0] in COMMANDS:
         if app.send(cmd) is not None:
             return 0
-        print("LibreWispr isn't running", file=sys.stderr)
+        from . import agent
+        print(agent.Busy() if app.answers(app.SOCKET) else agent.NotRunning(), file=sys.stderr)
         return 1
     if cmd != "run":
         print(USAGE, file=sys.stderr)
