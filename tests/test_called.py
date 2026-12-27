@@ -46,7 +46,7 @@ def tray(monkeypatch):
         changed = []
         a = Some(qt=qt, shown=shown, show=lambda: shown.append(True), capture=nothing, asking=nothing, fix=nothing, notes=nothing, config={"paste_key": True},
                  hub=Some(configChanged=Some(connect=changed.append, emit=lambda: [do() for do in changed])),
-                 engine=Some(desktop=desktop, toggle=None, pasteLast=lambda: shown.append("pasted"), typeLast=None, fixLabel="Right Ctrl + J", lastLabel="Alt + Shift + Z"))
+                 engine=Some(desktop=desktop, recorder=None, toggle=lambda: shown.append("dictates"), pasteLast=lambda: shown.append("pasted"), typeLast=None, fixLabel="Right Ctrl + J", lastLabel="Alt + Shift + Z"))
         app.App._tray(a)
         return a
     yield make
@@ -131,6 +131,22 @@ def test_on_windows_the_menu_is_about_the_program_used_before_it(tray, monkeypat
         while not a.shown and time.monotonic() < end:
             QCoreApplication.processEvents()
         assert a.shown == ["pasted"] and board.front == (player if front == player else letter)
+    line, board.front, a.shown[:] = next(line for line in a.menu.lines if line.words.startswith("Start or stop dictating")), hidden, []
+    line.triggered.emit()
+    assert not a.shown, "the program comes back first"
+    end = time.monotonic() + 2
+    while not a.shown and time.monotonic() < end:
+        QCoreApplication.processEvents()
+    assert a.shown == ["dictates"] and board.front == letter
+    a.engine.recorder = object()
+    line.triggered.emit()
+    assert a.shown == ["dictates"] * 2, "and to stop, nobody waits"
+
+
+def test_elsewhere_the_menu_starts_a_dictation_at_once(tray):
+    a = tray(False, Some())
+    next(line for line in a.menu.lines if line.words.startswith("Start or stop dictating")).triggered.emit()
+    assert a.shown == ["dictates"]
 
 
 def test_the_window_comes_back_as_large_as_it_was(window):
