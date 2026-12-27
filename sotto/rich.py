@@ -58,14 +58,16 @@ def _has_list(text: str) -> bool:
 
 
 def bare(text: str, addresses: bool = True) -> str:
-    """The same for programs that only know letters: without the stars, and with the address behind the words of a link. Without `addresses`, it's what is seen in the others."""
+    """The same for programs that only know letters: without the two stars of bold words, and with the address behind the words of a link. Single stars stay: they are bold in WhatsApp and Slack,
+    and files in a command. Without `addresses`, it's what is seen in the others."""
     def put(m: re.Match) -> str:
         if m["code"]:
             return m[0]
         if m["link"]:
             words, to = bare(m["link"]), m["to"].removeprefix("mailto:")
             return words if not addresses or words.strip().rstrip("/") in (to.rstrip("/"), re.sub(r"^https?://(?:www\.)?", "", to).rstrip("/")) else f"{words} ({to})"
-        return bare(m["words"], addresses)
+        words = bare(m["words"], addresses)
+        return f"*{words}*" if m["stars"] == "*" and addresses else words
     return _SHAPE.sub(put, text)
 
 
@@ -77,6 +79,9 @@ def _certain(text: str) -> str:
         out += [text[at:m.start()].translate(signs), f"{chr(0xF0100 + n)}{_certain(m['words'])}{chr(0xF0200 + n)}" if n else f"[{_certain(m['link'])}]({m['to']})" if m["link"] else m[0]]
         at = m.end()
     lines = "".join([*out, text[at:].translate(signs)])
+    if not _has_list(text):  # a lonely "- Sam", and "1. January"
+        lines = re.sub(r"^([ \t]*)([-+\U000f002a]|\d{1,3}[.)])(?=[ \t]+\S)", lambda m: m[1] + m[2].translate(_AS_IS), lines, flags=re.M)
+    lines = re.sub(r"^#", "\U000f0023", lines, flags=re.M)
     return re.sub(r"^>", "\U000f003e", re.sub(r"^([ \t]*)\U000f002a(?=[ \t]+\S)", r"\1*", lines, flags=re.M), flags=re.M)  # "* one" is an item of a list
 
 

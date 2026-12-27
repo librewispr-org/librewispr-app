@@ -181,7 +181,7 @@ with Running(NEWER, "newer again") as new:
     says[0] = "The blood pressure is fine"
     key("Control_R", hold=1.2)
     expect(wait(lambda: rows("history")[-1]["text"] == "The BP is fine", 8), f"and the habit still works: {rows('history')[-1]['text']!r}")
-    expect(all(r in rows("snippets") for r in first["snippets"]), "and the snippets are there")
+    expect(first["snippets"] and not kept({"snippets": first["snippets"]}, everything()), "and the snippets are there")
 with sqlite3.connect(base) as c:
     expect(c.execute("PRAGMA integrity_check").fetchone()[0] == "ok", "the database is sound")
 text.kill()

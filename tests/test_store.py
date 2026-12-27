@@ -1,3 +1,4 @@
+import contextlib
 import sqlite3
 import time
 
@@ -454,3 +455,22 @@ def test_a_damaged_database_isnt_kept_open(tmp_path, monkeypatch):
     with pytest.raises(sqlite3.DatabaseError):
         Store(tmp_path / "x.db")
     assert closed
+
+
+def test_the_snippets_of_an_earlier_version_are_letters_until_somebody_says_otherwise(tmp_path):
+    """So there they go in every program as they did in 0.9.3, whatever signs are in them."""
+    with contextlib.closing(sqlite3.connect(tmp_path / "x.db")) as old:
+        old.execute("CREATE TABLE snippets(id INTEGER PRIMARY KEY, trigger TEXT NOT NULL UNIQUE, text TEXT NOT NULL)")
+        old.execute("INSERT INTO snippets(trigger, text) VALUES('role', '**Role:** be *brief*')")
+        old.commit()
+    s = Store(tmp_path / "x.db")
+    s.add_snippet("mine", "**Sam**")
+    s.add_snippet("calendar", "https://cal.example.com/sam")
+    how = lambda: {x["trigger"]: x["formatted"] for x in s.snippets()}  # noqa: E731
+    assert how() == {"role": None, "mine": 1, "calendar": 1}
+    s = Store(tmp_path / "x.db")
+    with s.db:  # somebody goes back to 0.9.3 for a while
+        s.db.execute("INSERT INTO snippets(trigger,text) VALUES('new', '*x*') ON CONFLICT(trigger) DO UPDATE SET text=excluded.text")
+    assert how() == {"role": None, "mine": 1, "calendar": 1, "new": None}
+    s.change_snippet(s.snippets()[-1]["id"], "role", "**Role:** be *brief*", True)
+    assert how()["role"] == 1

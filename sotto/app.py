@@ -241,7 +241,7 @@ class Hub(QObject):
     shownEntry = Property(int, lambda s: s._around, notify=listsChanged)
     shownDay = Property(str, lambda s: next((h["day"] for h in s.store.history(around=s._around)), "") if s._around else "", notify=listsChanged)
     words = Property(list, lambda s: [w for w in s.store.words() if w["id"] not in s._gone["word"]], notify=listsChanged)
-    snippets = Property(list, lambda s: [{**x, "looks": rich.glimpse(x["text"]) if rich.shaped(x["text"]) else ""} for x in s.store.snippets() if x["id"] not in s._gone["snippet"]], notify=listsChanged)
+    snippets = Property(list, lambda s: [{**x, "looks": rich.glimpse(x["text"]) if x["formatted"] and rich.shaped(x["text"]) else ""} for x in s.store.snippets() if x["id"] not in s._gone["snippet"]], notify=listsChanged)
     recordings = Property(list, lambda s: [n for n in s.store.notes() if n["id"] not in s._gone["draft"]], notify=listsChanged)
 
     @Slot(QQuickTextDocument, int)
@@ -700,15 +700,16 @@ class Hub(QObject):
         self._delete("word", id_)
 
     @Slot(str, str)
-    def addSnippet(self, trigger: str, value: str) -> None:
+    @Slot(str, str, bool)
+    def addSnippet(self, trigger: str, value: str, formatted: bool = True) -> None:
         self.emptyBin()
-        self.store.add_snippet(trigger, value)
+        self.store.add_snippet(trigger, value, formatted)
         self.dataChanged.emit()
 
-    @Slot(int, str, str)
-    def changeSnippet(self, id_: int, trigger: str, value: str) -> None:
+    @Slot(int, str, str, bool)
+    def changeSnippet(self, id_: int, trigger: str, value: str, formatted: bool) -> None:
         self.emptyBin()
-        self.store.change_snippet(id_, trigger, value)
+        self.store.change_snippet(id_, trigger, value, formatted)
         self.dataChanged.emit()
 
     @Slot(int)

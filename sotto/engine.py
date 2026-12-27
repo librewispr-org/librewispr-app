@@ -2049,7 +2049,7 @@ class Engine(QObject):
     def dressed(self, words: str) -> tuple[str, str, str] | None:
         """If a formatted snippet stands in it: the letters alone, the same as HTML, and what is seen of that."""
         with suppress(sqlite3.Error):
-            return rich.dressed(words, [s["text"] for s in self.store.snippets()])
+            return rich.dressed(words, [s["text"] for s in self.store.snippets() if s["formatted"]])
         return None
 
     def ready(self, words: str) -> QMimeData:

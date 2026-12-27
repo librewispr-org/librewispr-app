@@ -98,6 +98,8 @@ def merge(kind: str, base: dict, mine: dict, theirs: dict) -> tuple[dict, dict |
             out[f] = sorted({p[0]: p for p in [*m, *t]}.values())
         elif f == "text" and kind in ("snippet", "history"):
             spare = mine
+    if kind == "snippet" and "formatted" in i_did - theirs.keys() and not spare:
+        out["formatted"] = mine["formatted"]
     return out, spare
 
 
@@ -278,8 +280,11 @@ class Items:
                     self.db.execute("UPDATE sync_items SET state='gone', local=NULL, dirty=1 WHERE id=?", (other["id"],))
             else:
                 merged, spare = data, None
-            local = self.kept.write(kind, local, merged)
             news = merged != data
+            if kind == "snippet" and "formatted" not in merged and local is not None and (not spare or "formatted" in base):
+                # An earlier version loses this one when somebody changes the text there. It stays as it is here, but that's no news: nobody passes on in their own name what others have written.
+                merged = {**merged, **{f: v for f, v in (self.kept.read(kind, local) or {}).items() if f == "formatted"}}
+            local = self.kept.write(kind, local, merged)
             # Without news of our own, remember it as it reads back here. Otherwise two apps that write numbers differently would correct each other for ever.
             self._map(id_, kind, local, "here", version, mark, theirs if news else agreed(self.kept.read(kind, local) or data), every if news else seen, news)
             if spare:
