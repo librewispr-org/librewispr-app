@@ -352,23 +352,33 @@ def test_what_older_versions_wrote_down_with_the_history_off_is_cleaned_up_once(
         s.db.commit()
         assert s.db.execute("PRAGMA user_version").fetchone()[0] == 0
         return s
+    everything = ["Ghostty", "Kyra", "Przybylski", "Raghunathan", "SilverBullet"]
     s = older("off.db", False)
     s.saves(False)
-    assert [w["word"] for w in s.words()] == ["Ghostty", "Kyra", "SilverBullet"], "what they added, corrected or chose stays"
     assert not s._all("SELECT * FROM seen") and "depression" not in left(s)
-    assert not any(b"Przybylski" in f.read_bytes() or b"mirtazapine" in f.read_bytes() for f in tmp_path.iterdir())
-    s = older("before.db", True)  # it was switched off only a while ago, and there's still something from before
-    s.saves(False)
-    assert "Raghunathan" in {w["word"] for w in s.words()} and "Przybylski" not in left(s)
+    assert not any(b"mirtazapine" in f.read_bytes() or b"ketamine" in f.read_bytes() for f in tmp_path.iterdir())
+    assert [w["word"] for w in s.words()] == everything, "words in the dictionary can be seen there, and somebody may rely on them, also on those that were picked up"
     s = older("on.db", True)
-    s.saves(True)
-    assert len(s.words()) == 5 and s._all("SELECT word FROM seen") == [{"word": "Raghunathan"}] and "ketamine" not in left(s), "only what was deleted since then is gone"
-    s.add_word("Halloran")
-    s.db.execute("UPDATE dictionary SET source='used' WHERE word='Halloran'")
+    s.saves(True)  # in the background
+    end = time.monotonic() + 10
+    while not s.db.execute("PRAGMA user_version").fetchone()[0] and time.monotonic() < end:
+        time.sleep(0.01)
+    assert [w["word"] for w in s.words()] == everything and s._all("SELECT word FROM seen") == [{"word": "Raghunathan"}] and "ketamine" not in left(s) and "depression" in left(s), "only what was deleted since then is gone"
     for on in (True, False, False, True):
         s.saves(on)
-    assert "Halloran" in {w["word"] for w in s.words()}, "from now on, the dictionary is only changed on the Dictionary page"
+    assert [w["word"] for w in s.words()] == everything
 
+
+def test_tidying_up_doesnt_undo_a_switch(tmp_path, monkeypatch):
+    """The history is switched off while the words of the older version are still being looked through."""
+    s = Store(tmp_path / "sotto.db")
+    s.learn_use(CLIENT)
+    later = []
+    monkeypatch.setattr("sotto.store.threading.Thread", lambda target, args, daemon: later.append(lambda: target(*args)) or type("T", (), {"start": lambda self: None})())
+    s.saves(True)
+    s.saves(False)
+    later[0]()
+    assert s.db.execute("PRAGMA user_version").fetchone()[0] == 2
 
 def test_the_window_tells_the_database_when_the_history_is_switched_off(window):
     w = window(history=False)

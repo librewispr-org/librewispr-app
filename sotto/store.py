@@ -4,10 +4,11 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import threading
 import time
 import unicodedata
 from collections import Counter
-from contextlib import contextmanager
+from contextlib import closing, contextmanager, suppress
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -205,16 +206,29 @@ class Store:
         self._saves, was = on, self.db.execute("PRAGMA user_version").fetchone()[0]
         if was == 2 - on:
             return
+        if on and not was and self.db.execute("SELECT 1 FROM seen UNION ALL SELECT 1 FROM dictionary WHERE near<>'{}' LIMIT 1").fetchone():  # it can take seconds, and somebody may be about to talk
+            threading.Thread(target=self._tidy_older, args=[self.db.execute("PRAGMA database_list").fetchone()["file"]], daemon=True).start()
+            return
         with self.db:
             memory.alone(self.db)
             if not on:
                 self._forget_said()
-            if not was:
-                kept = self._only_said()
-                if not on:  # picked up from dictations that nobody wanted to be kept
-                    self.db.executemany("DELETE FROM dictionary WHERE id=?", [(r["id"],) for r in self._all("SELECT id, word FROM dictionary WHERE source='used'") if r["word"].lower() not in kept])
             self.db.execute(f"PRAGMA user_version={2 - on}")
         memory.wipe(self.db)
+
+    def _tidy_older(self, path: str) -> None:
+        """Once, in a thread: up to 0.9.3, dictations that were deleted left their words behind."""
+        with suppress(sqlite3.Error), closing(sqlite3.connect(path)) as db:
+            db.row_factory = sqlite3.Row
+            db.execute("PRAGMA secure_delete=ON")
+            there = Store.reading(db)
+            kept = there._words_kept(pause=0.01)
+            with db:
+                memory.alone(db)
+                if not db.execute("PRAGMA user_version").fetchone()[0]:  # it may have been switched off meanwhile
+                    there._only_said(kept)
+                    db.execute("PRAGMA user_version=1")
+            memory.wipe(db)
         self._personal = None
 
     def _forget_said(self) -> None:
@@ -224,25 +238,30 @@ class Store:
         self.db.execute("UPDATE dictionary SET near='{}' WHERE near<>'{}'")
         self._personal, self._no = None, set()
 
-    def _only_said(self) -> set[str]:
-        """The same, but only words that are nowhere in what is still kept. Returns the ones that are."""
+    def _words_kept(self, pause: float = 0) -> set[str]:
+        """Every word in the history and in recordings."""
         kept: set[str] = set()
-        for r in self.db.execute("SELECT raw, text FROM history UNION ALL SELECT raw, text FROM parts"):
+        for n, r in enumerate(self.db.execute("SELECT raw, text FROM history UNION ALL SELECT raw, text FROM parts")):
             kept.update(w.lower() for w in WORD.findall(f"{r['raw']} {r['text']}"))
+            if pause and n % 1000 == 999:
+                time.sleep(pause)
+        return kept
+
+    def _only_said(self, kept: set[str]) -> None:
+        """The same, but only words that aren't among these."""
         self.db.executemany("DELETE FROM seen WHERE word=?", [(r["word"],) for r in self._all("SELECT word FROM seen") if r["word"].lower() not in kept])
         for r in self._all("SELECT id, near FROM dictionary WHERE near<>'{}'"):
             near = json.loads(r["near"])
             if left := near.keys() - kept:
                 self.db.execute("UPDATE dictionary SET near=? WHERE id=?", (json.dumps({w: n for w, n in near.items() if w not in left}), r["id"]))
         self._personal = None
-        return kept
 
     def unsay(self, said: list[dict]) -> None:
         """These dictations or parts of recordings were deleted just now, inside `with db`. What was counted when they were said goes with them, as far as that can be known. Words in the
         dictionary stay until they are deleted there."""
         said = [r for r in said if not r.get("device")]  # another device has counted its own
         if len(said) > 300:
-            self._only_said()
+            self._only_said(self._words_kept())
             return
         near: dict[str, Counter] = {}
         for r in said:
