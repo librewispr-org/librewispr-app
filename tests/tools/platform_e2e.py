@@ -2,7 +2,7 @@
 Runs on CI for macOS, Windows and Linux. Takes over the keyboard for about 20 seconds.
 
 usage: platform_e2e.py [model folder]   with a folder, speech recognition is the real built-in model
-SOTTO_TEST_KEY: another dictation key than the usual one: Caps_Lock or Control_Super (not on macOS), F13 (only on Windows), or Fn (only on macOS)"""
+SOTTO_TEST_KEY: another dictation key than the usual one: Caps_Lock or Control_Super (not on macOS), F13 (only on Windows), F5, Menu or Insert (only on Linux), or Fn (only on macOS)"""
 import faulthandler
 import json
 import os
@@ -117,7 +117,7 @@ else:
     _d = display.Display()
     CODES = {"hot": "Control_R", "space": "space", "escape": "Escape", "shift": "Shift_L", "reply": "Alt_L", "enter": "Return", "two": "2", "z": "z", "n": "n", "j": "j", "r": "r", "tab": "Tab", "ask": "question"}
     LAST = ("reply", "shift", "z")
-    HOT = {"Caps_Lock": ["Caps_Lock"], "Control_Super": ["Control_L", "Super_L"]}.get(KEY, [CODES["hot"]])
+    HOT = {"": [CODES["hot"]], "Control_Super": ["Control_L", "Super_L"]}.get(KEY, [KEY])
 
     def key(name, down):
         for k in HOT if name == "hot" else [CODES[name]]:
@@ -145,6 +145,8 @@ box.show()
 box.raise_()
 box.activateWindow()
 failures = []
+reached = []  # what comes through to the app in front of a dictation key that does something by itself
+box.keyPressEvent = lambda e, usual=box.keyPressEvent: (reached.append(e.key()), usual(e))
 
 
 def pump(seconds, until=lambda: False):
@@ -409,6 +411,24 @@ if a.right:
         expect(pump(3, lambda: not a.fix.isOpen) and pump(3, lambda: front() == there), "Escape closes it, and that program has the keyboard again")
     else:
         print("     another program didn't come to the front here", flush=True)
+    if sys.platform == "win32" and there == found:  # what the menu of the tray does: a window that nobody sees takes the keyboard, and keeps it
+        unseen = []
+
+        @W.ctypes.WINFUNCTYPE(W.ctypes.c_bool, W.ctypes.c_void_p, W.ctypes.c_void_p)
+        def each(hwnd, _):
+            name = W.ctypes.create_unicode_buffer(200)
+            W.user32.GetClassNameW(W.ctypes.c_void_p(hwnd), name, 200)
+            unseen.extend([hwnd] if "Tray" in name.value and W._program(W.ctypes.c_void_p(hwnd))[1] == os.getpid() else [])
+            return True
+        W.user32.EnumWindows(each, None)
+        if unseen:
+            a.engine.desktop.to_front(unseen[0])
+            pump(0.5)
+            print("     after the menu, in front:", a.engine.desktop.focused(), flush=True)
+            next(x for x in a.menu.actions() if x.text().startswith("Paste my last")).trigger()
+            expect(pump(5, lambda: mirror.exists() and "Kowalski" in mirror.read_text(encoding="utf-8")), f"what is chosen in the menu of the tray is about the program used before it: {mirror.exists() and mirror.read_text(encoding='utf-8')!r}")
+        else:
+            print("     NOT PROVEN: the tray's own window isn't to be found", flush=True)
     program.kill()
     box.raise_()
     box.activateWindow()
@@ -574,7 +594,7 @@ for wait, name in ((0.05, "pressed quickly, the two keys are the app's own short
     tap("ask")
     key("hot", False)
     pump(0.6)
-    alone = KEY == "F13"  # no program has shortcuts with that one held, so the dictation goes on
+    alone = KEY in ("F13", "F5", "Menu", "Insert")  # no program has shortcuts with that one held, so the dictation goes on
     expect(len(SLASH & set(heard.keys)) == 1 and sum(k in SLASH for k in heard.keys) == 2 and a.asking.card["stage"] == "" and (alone or a.engine.state == "idle"), f"{name}: {[hex(k) for k in heard.keys]}, {a.engine.state}")
     pump(3 if alone else 0)  # until it has said that it heard nothing
     heard.keys.clear()
@@ -863,6 +883,29 @@ if KEY == "Fn":
     pump(0.5)
     expect((macos.globe(), kept()) == (2, "2"), f"and what it did before when it isn't: {macos.globe()}, {kept()!r}")
     macos.globe(globe_before)
+if alone:
+    own = {"F13": Qt.Key.Key_F13, "F5": Qt.Key.Key_F5, "Menu": Qt.Key.Key_Menu, "Insert": Qt.Key.Key_Insert}[KEY]
+    expect(own not in reached and reached, f"the app in front never heard of {KEY}, and of {len(reached)} other keys")
+    if sys.platform == "linux":
+        key("hot", True)
+        pump(1.2)
+        expect(a.engine.state == "recording" and own not in reached, "also when it's held long enough to repeat itself")
+        box.setPlainText("")
+        a.engine._free = True  # hands-free, so that the next text doesn't wait for this one
+        a.engine.paste_text("Meanwhile.")
+        expect(pump(2, lambda: box.toPlainText() == "Meanwhile."), f"and a text that is pasted while it's down arrives: {box.toPlainText()!r}")
+        a.engine.cancel(silent=True)
+        key("hot", False)
+        pump(0.5)
+        a.hub.set("hotkey", "Control_R")
+        pump(0.5)
+        again, code = _d.get_keyboard_control().auto_repeats, _d.keysym_to_keycode(XK.string_to_keysym(KEY))
+        expect(again[code // 8] >> code % 8 & 1, "when another key is chosen, this one repeats itself as before")
+        key("hot", True)
+        key("hot", False)
+        expect(pump(1, lambda: own in reached) and a.engine.recorder is None, "and it's the app's again")
+        a.hub.set("hotkey", KEY)
+        pump(0.5)
 if KEY in ("Caps_Lock", "Control_Super"):
     expect(not capitals(), "capitals are off after all of this")
     for n in range(30):  # quick presses in a row. Two of them together are a double tap, so some start a dictation, and some end one
@@ -1060,19 +1103,30 @@ def to_us():
     return pump(4, a.window.isActive)
 
 
-if sys.platform != "linux":  # somebody closes the window, goes on in another program, and opens LibreWispr once more. With the installed app: again.py
-    def opened():
-        """What the Start menu does: another copy. macOS starts none and sends an event, here to ourselves, because only an app can be opened."""
-        if sys.platform == "win32":
-            return subprocess.Popen([sys.executable, "-m", "sotto"], cwd=here.parents[1])
-        from AppKit import NSAppleEventDescriptor as D
-        D.appleEventWithEventClass_eventID_targetDescriptor_returnID_transactionID_(0x61657674, 0x72617070, D.currentProcessDescriptor(), -1, 0).sendEventWithOptions_timeout_error_(1, 5, None)  # 1: no answer needed
-    for closed in (True, False):
-        a.window.close() if closed else None
-        to_front()
-        expect(pump(2, lambda: a.window.isVisible() != closed and not a.window.isActive()), f"LibreWispr's window is {'closed' if closed else 'behind another one'}")
-        opened()
-        expect(pump(15, lambda: a.window.isVisible() and a.window.isActive()), f"opening it shows the window: {a.window.isVisible()}, with the keyboard: {a.window.isActive()}, in front: {(a.engine.desktop.focused() or {}).get('title')!r}")
+# somebody closes the window, goes on in another program, and opens LibreWispr once more. With the installed app: again.py
+def opened():
+    """What the Start menu does: another copy. macOS starts none and sends an event, here to ourselves, because only an app can be opened."""
+    if sys.platform != "darwin":
+        return subprocess.Popen([sys.executable, "-m", "sotto"], cwd=here.parents[1])
+    from AppKit import NSAppleEventDescriptor as D
+    D.appleEventWithEventClass_eventID_targetDescriptor_returnID_transactionID_(0x61657674, 0x72617070, D.currentProcessDescriptor(), -1, 0).sendEventWithOptions_timeout_error_(1, 5, None)  # 1: no answer needed
+
+
+a.window.show()
+for closed, large in ((True, False), (False, False), (True, True)):
+    if large:
+        a.window.showMaximized()
+        pump(1)
+    size = a.window.size()
+    a.window.close() if closed else None
+    to_front()
+    expect(pump(2, lambda: a.window.isVisible() != closed and not a.window.isActive()), f"LibreWispr's window is {'closed' if closed else 'behind another one'}")
+    opened()
+    expect(pump(15, lambda: a.window.isVisible() and a.window.isActive()), f"opening it shows the window: {a.window.isVisible()}, with the keyboard: {a.window.isActive()}, in front: {(a.engine.desktop.focused() or {}).get('title')!r}")
+    pump(0.5)
+    expect((a.window.size() - size).width() == 0 and bool(a.window.windowStates() & Qt.WindowState.WindowMaximized) == large, f"as {'large' if large else 'small'} as it was: {size.toTuple()}, now {a.window.size().toTuple()}")
+a.window.showNormal()
+pump(0.5)
 app.start_at_login, app.rival = lambda on: None, lambda: ""
 if KEY == "Fn":
     a.hub.set("hotkey", "Fn")

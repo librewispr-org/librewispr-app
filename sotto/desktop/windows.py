@@ -462,7 +462,7 @@ class Desktop:
             return None
         buf = ctypes.create_unicode_buffer(512)
         user32.GetClassNameW(hwnd, buf, 512)
-        if buf.value in ("Progman", "WorkerW", "Shell_TrayWnd"):  # the desktop and the taskbar
+        if buf.value in ("Progman", "WorkerW", "Shell_TrayWnd", "NotifyIconOverflowWindow", "TopLevelWindowForOverflowXamlIsland"):  # the desktop and the taskbar, with the icons that it hides
             return None
         console = buf.value == "ConsoleWindowClass"  # such a window belongs to the program in it, which can be any
         user32.GetWindowTextW(hwnd, buf, 512)
@@ -538,6 +538,14 @@ class Desktop:
         """Windows only lets a program take the keyboard if it was the last to get a key press. So it presses one that means nothing."""
         send_keys([(0xE8, True), (0xE8, False)])
         user32.SetForegroundWindow(ctypes.c_void_p(window_id))
+
+    def back_from_menu(self) -> None:
+        """Whoever chooses something in the menu of the tray means the program that they used before. But a window that nobody sees had to take the keyboard for that menu, and Windows leaves it there."""
+        front = self.focused()
+        if front and user32.IsWindowVisible(ctypes.c_void_p(front["window"])):
+            return
+        if before := next((p["id"] for p in self.programs() if (self.place(p["id"]) or {}).get("shown")), 0):
+            self.to_front(before)
 
     def picture(self, window: int):
         """What a window shows, even behind others. None if it can't be read, such as when it is minimised."""

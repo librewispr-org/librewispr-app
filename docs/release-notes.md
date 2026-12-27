@@ -116,6 +116,7 @@ After the update, open **Settings > Devices**. If there is something that you do
 - **F5, Menu and other keys that do something by themselves** are kept from the app in front while they are the dictation key, now also on macOS and on GNU/Linux with X11. F5 no longer loads a page anew.
 - **A setting that is saved while you talk no longer ends the dictation.** On Windows, a download that had just ended was enough.
 - **Removing LibreWispr leaves nothing behind that you don't want.** On Windows, the uninstaller asks whether your dictations, recordings and models should be deleted too, and takes LibreWispr out of your coding agents. For the other systems, the guide says how. [Removing it](https://github.com/librewispr-org/librewispr-app/blob/main/docs/install.md#removing-librewispr)
+- **Small things about the window:** it comes back maximised if it was, **Needs permission** leads to where you can give it, and the menu of the icon shows the keys as you've set them. On Windows, **Paste my last dictation** and **Type it out** in that menu are about the program you used before.
 - **Commands wait for LibreWispr when it's busy.** `librewispr press`, `quit` and the others could say that it isn't running while it was. With `press` on a key of your desktop, that was a lost dictation. Now they try for a second, and then say what is the matter.
 - **Models never outlive LibreWispr.** If the program is ended by force, its models are removed from memory too.
 

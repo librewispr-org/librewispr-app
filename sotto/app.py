@@ -1725,17 +1725,32 @@ class App:
         icon.setIsMask(MAC)  # macOS recolours it to suit the menu bar
         self.tray = QSystemTrayIcon(icon, self.qt)
         self.menu = QMenu()
-        for label, fn in (("Open LibreWispr", self.show), ("Start or stop dictating", self.engine.toggle),
-                          ("Start or stop a long recording", self.notes.toggle), ("Take notes of a window", lambda: QTimer.singleShot(250, self.capture.choose)),
-                          ("Ask what you've said", self.asking.talk),
-                          ("Fix my last dictation" + (f"\t{self.engine.fixLabel}" if self.engine.fixLabel else ""), lambda: QTimer.singleShot(300, self.fix.open)),
-                          ("Paste my last dictation" + (f"\t{self.engine.lastLabel}" if self.engine.lastLabel and self.config["paste_key"] else ""), lambda: QTimer.singleShot(300, self.engine.pasteLast)), ("Type it out, key by key", lambda: QTimer.singleShot(300, self.engine.typeLast)), (None, None), ("Quit", self.qt.quit)):
+        e, keyed = self.engine, []
+
+        def there(do):
+            """Once the menu is gone: this is about the program that was used before it."""
+            def back() -> None:
+                getattr(e.desktop, "back_from_menu", lambda: None)()
+                QTimer.singleShot(150, do)
+            return lambda: QTimer.singleShot(150, back)
+        for label, fn, *key in (("Open LibreWispr", self.show), ("Start or stop dictating", there(e.toggle)),
+                                ("Start or stop a long recording", self.notes.toggle), ("Take notes of a window", there(self.capture.choose)), ("Ask what you've said", self.asking.talk),
+                                ("Fix my last dictation", there(self.fix.open), lambda: e.fixLabel), ("Paste my last dictation", there(e.pasteLast), lambda: self.config["paste_key"] and e.lastLabel),
+                                ("Type it out, key by key", there(e.typeLast)), (None, None), ("Quit", self.qt.quit)):
             if label is None:
                 self.menu.addSeparator()
             else:
                 a = QAction(label, self.menu)
                 a.triggered.connect(lambda _=False, fn=fn: fn())
                 self.menu.addAction(a)
+                keyed += [(a, label, key[0])] if key else []
+
+        def with_keys() -> None:  # they can be changed, and on Wayland the desktop tells them later
+            for action, words, key in keyed:
+                action.setText(f"{words}\t{key()}" if key() else words)
+        with_keys()
+        self.menu.aboutToShow.connect(with_keys)
+        self.hub.configChanged.connect(with_keys)
         self.tray.setContextMenu(self.menu)
         self.tray.setToolTip("LibreWispr")
         if MAC:  # there, a click opens the menu, which Qt reports as a click as well. And whoever opens LibreWispr once more starts no second copy
@@ -2091,7 +2106,8 @@ class App:
 
     def show(self) -> None:
         self.hub.dataChanged.emit()
-        self.window.show()
+        self.window.setWindowStates(self.window.windowStates() & ~Qt.WindowState.WindowMinimized)
+        self.window.setVisible(True)  # show() would make it small again if it was maximised
         self._to_front(self.window)
         self.hub.lookAtTheme()
 
