@@ -8,12 +8,18 @@ ColumnLayout {
     property alias text: area.text
     property alias area: area
     property string placeholder
+    property string label  // for screen readers, where the placeholder doesn't say what the box is for
     property real least: 92
     property real most: 300
+    property int size: 14
     default property alias more: bar.data  // what comes behind the four buttons
     spacing: 8
 
     function put(a, b, words) { area.remove(a, b); area.insert(a, words) }
+    function add(words) {  // at the cursor, or at the end if nobody has been here
+        const at = area.cursorPosition, before = area.text.slice(0, at)
+        area.insert(at, (/\S$/.test(before) ? " " : "") + words)
+    }
     function chosen() {  // what is marked, or else the word at the cursor, without the spaces around it
         if (area.selectionStart === area.selectionEnd) area.selectWord()
         let a = area.selectionStart, b = area.selectionEnd
@@ -61,8 +67,8 @@ ColumnLayout {
         Layout.fillWidth: true; Layout.preferredHeight: Math.max(root.least, Math.min(root.most, area.implicitHeight))
         TextArea {
             id: area
-            placeholderText: root.placeholder; Accessible.name: placeholderText; wrapMode: TextEdit.Wrap; padding: 13; textFormat: TextEdit.PlainText
-            font.family: Theme.sans; font.pixelSize: 14; color: Theme.ink; placeholderTextColor: Theme.faint
+            placeholderText: root.placeholder; Accessible.name: root.label || placeholderText; wrapMode: TextEdit.Wrap; padding: 13; textFormat: TextEdit.PlainText
+            font.family: Theme.sans; font.pixelSize: root.size; color: Theme.ink; placeholderTextColor: Theme.faint
             selectionColor: Theme.accent; selectedTextColor: Theme.accentInk; selectByMouse: true
             background: Rectangle { radius: 11; color: Theme.well; border.color: area.activeFocus ? Theme.ink : Theme.line }
             readonly property color faint: Theme.faint
@@ -70,7 +76,7 @@ ColumnLayout {
             Component.onCompleted: hub.showSigns(textDocument, faint)
             // Also for the menu of the right mouse button. What is pasted over marked words makes a link of them, if it's an address.
             function paste() {
-                const a = selectionStart, b = selectionEnd, words = selectedText, now = hub.pasted(), to = root.address(now)
+                const a = selectionStart, b = selectionEnd, words = selectedText, now = hub.pasted(a ? text[a - 1] : ""), to = root.address(now)
                 root.put(a, b, to && words.trim() && !words.includes("\n") && !root.address(words) ? "[" + words + "](" + to + ")" : now)
             }
             Keys.onPressed: e => {

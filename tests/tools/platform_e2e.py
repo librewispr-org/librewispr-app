@@ -548,6 +548,73 @@ for wait, name in ((0.05, "pressed quickly, the two keys are the app's own short
     expect(len(SLASH & set(heard.keys)) == 1 and sum(k in SLASH for k in heard.keys) == 2 and a.asking.card["stage"] == "" and (alone or a.engine.state == "idle"), f"{name}: {[hex(k) for k in heard.keys]}, {a.engine.state}")
     pump(3 if alone else 0)  # until it has said that it heard nothing
     heard.keys.clear()
+# a formatted snippet, into programs of their own: Qt hands a paste within this one to itself
+a.store.add_snippet("my signature", "Best,\n**Zoë Müller**\n[our page](https://example.com/zoe)\n- weekdays\n- mornings")
+for kind in ("formats", "plain"):
+    mirror = tmp / f"{kind}.txt"
+    program = subprocess.Popen([sys.executable, here / "boxes.py", kind, mirror])
+    ours = (a.engine.desktop.focused() or {}).get("window")
+    pump(5)
+    if sys.platform == "win32" and (found := next((w["id"] for w in a.engine.desktop.windows() if w["title"] == f"A box that {kind}"), 0)):
+        a.engine.desktop.to_front(found)
+        pump(1)
+    if (a.engine.desktop.focused() or {}).get("window") in (None, ours):
+        print("     another program didn't come to the front here", flush=True)
+    else:
+        a.engine._moved(False)
+        session = a.engine._new_session(a.engine.desktop.focused())
+        a.engine.pending.append(session)
+        a.engine._done.emit(session, {"raw": "my signature", "text": a.store.snippets()[0]["text"], "polished": False, "plain": "", "enter": False})
+        pump(5, lambda: mirror.exists() and "mornings" in mirror.read_text("utf-8"))
+        got = mirror.read_text("utf-8") if mirror.exists() else ""
+        if kind == "plain":
+            expect(got == "Best,\nZoë Müller\nour page (https://example.com/zoe)\n- weekdays\n- mornings", f"a formatted snippet arrives without its signs where only letters go: {got!r}")
+        else:
+            expect('href="https://example.com/zoe"' in got and "<li" in got and "Zoë Müller" in got and "font-weight:700" in got.partition("Zoë")[0][-60:] and "**" not in got, f"and with a bold name, a link and a list where they can be shown: {got[-900:]!r}")
+        pump(2, lambda: not a.engine.holding)
+    program.kill()
+    box.raise_()
+    box.activateWindow()
+    pump(1)
+
+
+# a draft in LibreWispr's own window: dictated into twice, and changed by voice
+def inside(at):
+    for c in at.childItems():
+        if c.isVisible():
+            yield c
+            yield from inside(c)
+
+
+def draft():
+    return next((n["written"] for n in a.store.notes() if n["kind"] == "draft"), "")
+
+
+a.hub.startDraft()
+expect(pump(6, a.window.isActive), "a new draft opens in the window, which has the keyboard")
+pump(1)
+for n in (1, 2):
+    key("hot", True)
+    pump(5.4)
+    key("hot", False)
+    expect(pump(12, lambda n=n: draft().count(CLEAN) == n), f"dictation {n} goes into the draft and is saved: {draft()!r}")
+    pump(1.5)
+expect(draft() == f"{CLEAN} {CLEAN}", "one after the other, with a space between them")
+page = next((c for c in inside(a.window.contentItem()) if c.property("placeholderText") and c.property("lineCount") is not None), None)
+if page:
+    page.select(len(CLEAN) + 1, len(draft()))
+    pump(0.3)
+    key("shift", True)
+    pump(0.1)
+    key("hot", True)
+    pump(1.8)
+    key("hot", False)
+    key("shift", False)
+    expect(pump(12, lambda: draft() == f"{CLEAN} EDITED {CLEAN.upper()}"), f"what is marked in it can be changed by voice: {draft()!r}")
+    screen(f"{sys.platform}-draft")
+    pump(2, lambda: not a.engine.holding)
+a.window.close()
+pump(1)
 # a button of the mouse, which does the same as the key
 from PySide6.QtGui import QCursor  # noqa: E402
 

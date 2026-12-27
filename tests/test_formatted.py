@@ -8,7 +8,7 @@ from PySide6.QtTest import QTest
 from test_paste import desk  # noqa: F401
 from test_paste_turns import ready
 
-from sotto import bring, engine, rich, text
+from sotto import bring, rich, text
 
 SIGNATURE = "Best,\n**Zoë Müller**\n[acme.com](https://acme.com/zoe) · *Berlin*\nPhone:\t555 0123"
 PACKING = "- Passport\n- **Charger**\n- Keys"
@@ -154,14 +154,14 @@ def test_snippets_of_other_programs_stay_formatted():
 def form(window):
     w = window()
     w.page(3)
-    w.box = next(c for c in w.items() if c.metaObject().className().startswith("Write"))
-    w.area = next(c for c in w.items(w.box) if c.metaObject().className().startswith("TextArea"))
+    w.box = next(c for c in w.items() if c.property("least") is not None)
+    w.area = next(c for c in w.items(w.box) if c.property("placeholderText") and c.property("lineCount") is not None)
     w.area.forceActiveFocus()
     return w
 
 
 def press(w, name):
-    button = next(c for c in w.items(w.box) if c.property("text") == name and c.metaObject().className().startswith("IconBtn"))
+    button = next(c for c in w.items(w.box) if c.property("text") == name and c.property("glyph"))
     button.click()
     w.wait()
 

@@ -13,7 +13,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import NamedTuple
 
-from PySide6.QtCore import Property, QMimeData, QObject, QTimer, Signal, Slot
+from PySide6.QtCore import Property, QMetaObject, QMimeData, QObject, QTimer, Signal, Slot
 from PySide6.QtGui import QClipboard, QGuiApplication, QImage
 
 from . import audio, faults, learn, localstt, microphones, project, providers, rich, route, sounds, text
@@ -636,6 +636,7 @@ class Engine(QObject):
     rehearsed = Signal(bool)  # the key was tried before there is a model: was there a voice?
     unready = Signal()  # someone dictated without a model
     wantsModels = Signal()  # to the Models page
+    goesOn = Signal(str)  # there was no text box for these words, and somebody wants to go on writing
     _key = Signal(str, float)
     stroke = Signal(str)         # what was pressed while a text is being put right: see retouch.py
     typed = Signal(str, bool)    # our own words have been typed, and whether they stand right after the ones before
@@ -694,7 +695,8 @@ class Engine(QObject):
         self.on_us = lambda: False  # is the mouse on the pill or a card of ours?
         self._saved: QMimeData | None = None
         self._copied: Copied | None = None
-        self._unsaid: tuple[str, str] | None = None  # why words were left on the clipboard, and which, for as long as somebody talks
+        self.drafting = lambda: False  # is a draft open in the window?
+        self._unsaid: tuple[str, str, str] | None = None  # why words were left on the clipboard, and which, without and with the signs of a formatted snippet, for as long as somebody talks
         self._ours: ClipboardText | None = None
         self._also: ClipboardText | None = None  # the same words, as highlighted text
         self._pasting = self._enter_after = self._typing = False
@@ -709,7 +711,6 @@ class Engine(QObject):
         self._swap = None  # what to do when that has ended
         self._last_text = ""
         self._styled = "", ""   # a text that is on its way in, and the same as HTML
-        self._spelled = "", "", ""  # the same text, with the signs of Markdown, and what is seen of it where it's formatted
         self._menu = False  # the pill's menu is open
         self._rehearsing = False
         self._begun: Session | None = None  # the beginning of its text is being typed already
@@ -718,6 +719,7 @@ class Engine(QObject):
         self.asked = None  # called with what is said after the key for asking: asking.py
         self.lesson = None  # gets each dictation first, and says whether it was for the window: teach.py
         self._offer = None  # what the notice's button does, when it isn't Undo or Try again
+        self._spelled = "", "", ""  # a text with a formatted snippet that is on its way in, the same with the signs of Markdown, and what is seen of it where it's formatted
         self._cancelled: Session | None = None  # the last one that was cancelled, until the next one is typed. Never on disk: somebody cancelled it on purpose
         self._recover()
 
@@ -1867,7 +1869,7 @@ class Engine(QObject):
 
     def _paste(self, out: str, target: dict, waited: int = 0, picture: bool = False) -> None:
         self._pasting = True
-        if self._styled[0] != out:
+        if self._styled[0] != out or not self._styled[1]:
             out = self._fit_for(out, target)
         if (target.get("terminal") or target.get("parts")) and not self._parts:
             out, *self._parts = text.in_parts(out) or [out]
@@ -1992,7 +1994,7 @@ class Engine(QObject):
             return self._keep_clipboard(look)
         self.keys.ignore_for(0.25)
         now = time.monotonic()  # before the keys: on Windows, apps come for the words within the same tick of the clock
-        if self.desktop.paste({**target, "text": mine.words}) is False:  # not allowed to press keys: leave it ready to paste by hand
+        if self.desktop.paste({**target, "text": mine.words}) is False and not self._into_ours():  # not allowed to press keys: leave it ready to paste by hand
             if self._begun:  # all of it will say so
                 return self._unanswered(mine.words)
             self._ours = self._saved = None
@@ -2008,6 +2010,12 @@ class Engine(QObject):
         self._pasted_to = target
         self.typed.emit(self._caret.text, bool(before and (before.app, before.target.get("window")) == (target["class"], target.get("window"))))
         self._restore(mine, now, target, self._ask(target))
+
+    @staticmethod
+    def _into_ours() -> bool:
+        """For a box in our own window, nobody has to allow anything."""
+        box = QGuiApplication.focusObject()
+        return bool(box) and QMetaObject.invokeMethod(box, "paste")
 
     def _over(self) -> None:
         """A paste has ended, whatever came of it. What has waited for that goes on."""
@@ -2131,14 +2139,14 @@ class Engine(QObject):
             # and one that keeps looking must not hold things up.
             if nobody and not begun and not told and now - max(heard, since) > NOBODY_S and self._state == "idle":
                 told = True
-                self.tell(self._left(target), words)
+                self._say_left(self._left(target), words, self._last_text.strip())
             elif (told or stuck) and came and self._detail == words:
                 self._dismiss()  # it only took its time
             if nobody and not begun and over and now - since > 7:  # what had been copied before would be of less use now
                 self._ours = self._saved = None
                 self._copy(lambda: self.ready(self._last_text.strip() or words))
                 if not told:
-                    self._unsaid = self._left(target), words
+                    self._unsaid = self._left(target), words, self._last_text.strip()
                     self._overdue()
             elif over and (came and now - came > 0.8 or now - since > (2.5 if blind else 7)):
                 if mine.taken and (still := self._taken(mine)) is None:
@@ -2165,17 +2173,24 @@ class Engine(QObject):
     def _leave(self, words: str, why: str = LEFT) -> None:
         """The words can't be typed now: leave them on the clipboard, and show that they aren't lost."""
         self._copy(lambda: self.ready(words))
-        self._unsaid = why, self.ready(words).text()
+        self._unsaid = why, self.ready(words).text(), words
         self._overdue(at_once=True)
 
     def _overdue(self, at_once: bool = False) -> None:
         """Say why words were left on the clipboard. If somebody is talking just now, it's said once that is over, unless something else is on the clipboard by then."""
         if not self._unsaid or self.recorder or not at_once and (self._state != "idle" or self.working or self.holding):
             return
-        (why, words), self._unsaid = self._unsaid, None
+        (why, words, whole), self._unsaid = self._unsaid, None
         board = QGuiApplication.clipboard()
         if at_once or (MAC or board.ownsClipboard()) and same(words, board.text()):
-            self.tell(why, words.strip())
+            self._say_left(why, words.strip(), whole.strip())
+
+    def _say_left(self, why: str, words: str, whole: str) -> None:
+        """whole: with the signs of a formatted snippet. If there was no text box, there's one in the window."""
+        if why == LEFT:
+            self.offer(why, "Add to your draft" if self.drafting() else "Start a draft", lambda: self.goesOn.emit(whole or words), words)
+        else:
+            self.tell(why, words)
 
     @Slot(str)
     def tell(self, message: str, detail: str = "") -> None:
@@ -2215,6 +2230,11 @@ class Engine(QObject):
     @property
     def working(self) -> bool:
         return bool(self.pending or self.outbox or self._pasting or self._typing)
+
+    @property
+    def typing(self) -> bool:
+        """Are words of ours on their way into the program in front?"""
+        return self._pasting
 
     @property
     def holding(self) -> bool:

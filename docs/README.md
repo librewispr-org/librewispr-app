@@ -7,6 +7,7 @@
 | Get ideas | [What people use LibreWispr for](use-cases.md) |
 | Choose what listens and what tidies up | [Choosing models](models.md) |
 | Make it know your words | [How LibreWispr learns your words](learning.md) |
+| Write something that has no text box yet | [Drafts](recordings.md#drafts) |
 | Record a call, a meeting or a lecture | [Long recordings](recordings.md) |
 | Ask what you've said | [Ask what you've said](memory.md) |
 | Use one strong computer for all, or LibreWispr's models in other programs | [Use this computer's models from elsewhere](serve.md) |

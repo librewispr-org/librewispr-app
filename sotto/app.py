@@ -37,7 +37,7 @@ from .desktop import permission as permission_needed
 from .devices import Devices
 from .engine import Engine, plain
 from .faults import Faults
-from .fix import Fix
+from .fix import Fix, without_spaces
 from .habits import Habits
 from .learn import study
 from .microphones import for_now as mic_for_now
@@ -111,6 +111,7 @@ class Hub(QObject):
     _scheme = Signal(bool, bool)
     openPage = Signal(str)
     openRecording = Signal(int)
+    goesOn = Signal(str)  # these words belong into the draft that is open
     openMoment = Signal(str, int, int)
     deleted = Signal()  # something the user said: an answer on the screen may still have it
     corrected = Signal(int)  # a dictation in the history says something else now
@@ -140,7 +141,7 @@ class Hub(QObject):
         self.config, self.store, self.client, self.engine, self.notes = config, store, client, engine, notes
         self._query, self._shown, self._rows, self._sessions = "", PAGE, Rows(), Rows()
         self._open = self._by_session = False  # is the window open, and does it show the history by project?
-        self._gone: dict[str, set[int]] = {"history": set(), "word": set(), "snippet": set()}  # deleted for the user, and in a moment for good
+        self._gone: dict[str, set[int]] = {"history": set(), "word": set(), "snippet": set(), "draft": set()}  # deleted for the user, and in a moment for good
         self._bin = QTimer(self, interval=UNDO_MS, singleShot=True)
         self._bin.timeout.connect(self.emptyBin)
         self._around = 0  # the dictation an answer came from: only its day is shown
@@ -177,6 +178,9 @@ class Hub(QObject):
         self._retrying: dict[int, str] = {}  # the dictation, and the file with its sound
         self._wanted = 0  # the dictation in the history that is typed as soon as it is transcribed
         engine.tryAgain.connect(self._try_and_paste)
+        self._draft = 0  # the one that is open in the window
+        engine.drafting = lambda: bool(self._open and self._draft)
+        engine.goesOn.connect(self._go_on)
         self.dataChanged.connect(self._show_lists)
         self._nightDone.connect(self._set_night)
         self._studying = False
@@ -217,7 +221,7 @@ class Hub(QObject):
     shownDay = Property(str, lambda s: next((h["day"] for h in s.store.history(around=s._around)), "") if s._around else "", notify=listsChanged)
     words = Property(list, lambda s: [w for w in s.store.words() if w["id"] not in s._gone["word"]], notify=listsChanged)
     snippets = Property(list, lambda s: [{**x, "looks": rich.glimpse(x["text"]) if rich.shaped(x["text"]) else ""} for x in s.store.snippets() if x["id"] not in s._gone["snippet"]], notify=listsChanged)
-    recordings = Property(list, lambda s: s.store.notes(), notify=listsChanged)
+    recordings = Property(list, lambda s: [n for n in s.store.notes() if n["id"] not in s._gone["draft"]], notify=listsChanged)
 
     @Slot(QQuickTextDocument, int)
     def spaceLines(self, document: QQuickTextDocument, line: int) -> None:
@@ -237,9 +241,11 @@ class Hub(QObject):
         Signs.on(document.textDocument(), faint)
 
     @Slot(result=str)
-    def pasted(self) -> str:
-        """The clipboard, for a box with such signs."""
-        return signs.pasted(QGuiApplication.clipboard().mimeData())
+    @Slot(str, result=str)
+    def pasted(self, before: str = "") -> str:
+        """The clipboard, for a box with such signs. before: the letter in front of the cursor. What is dictated into a text from yesterday needs a space there."""
+        now = signs.pasted(QGuiApplication.clipboard().mimeData())
+        return " " + now if self.engine.typing and re.fullmatch(r"[\w.,;:!?)\]\"'\u2019\u201d*]", before) and re.match(r"[\w(*\[\"']", now) and not without_spaces(before + now[:1]) else now
 
     @Slot(str, result=bool)
     def isShaped(self, words: str) -> bool:
@@ -322,13 +328,13 @@ class Hub(QObject):
         gone, self._gone = self._gone, {k: set() for k in self._gone}
         if not any(gone.values()):
             return
-        for kind, delete in (("history", self.store.delete_history), ("word", self.store.delete_word), ("snippet", self.store.delete_snippet)):
+        for kind, delete in (("history", self.store.delete_history), ("word", self.store.delete_word), ("snippet", self.store.delete_snippet), ("draft", self.store.delete_note)):
             for id_ in gone[kind]:
                 delete(id_)
         if gone["word"]:
             memory.wipe(self.store.db)
         self.undoable.emit("")
-        if gone["history"]:
+        if gone["history"] or gone["draft"]:
             self.deleted.emit()
         self.prune()
 
@@ -801,6 +807,54 @@ class Hub(QObject):
         folder = QFileDialog.getExistingDirectory(None, "Choose where to write your recordings", self.config["notes_folder"] or str(Path.home()))
         if folder:
             self.configure({"notes_folder": folder})
+
+    # --- drafts -----------------------------------------------------------------------------------------------
+    @Slot()
+    @Slot(str)
+    def startDraft(self, words: str = "") -> None:
+        """A text without a recording. It's kept with those, so it's found, asked about and cleared away like them. Agents never get it, and it stays on this computer."""
+        id_ = self.store.new_note("draft")
+        self.store.set_note(id_, private=1, written=words)
+        self.dataChanged.emit()
+        self.openRecording.emit(id_)
+        self.windowWanted.emit()
+
+    def _go_on(self, words: str) -> None:
+        if not self.engine.drafting():
+            return self.startDraft(words)
+        self.goesOn.emit(words)
+        return self.windowWanted.emit()
+
+    @Slot(int)
+    def writeIn(self, id_: int) -> None:
+        """This one is open now, or none. One that was left with nothing in it goes."""
+        left, self._draft = self._draft, id_
+        if left and left != id_ and (row := self.store.note(left)) and not row["written"].strip() and not row["title"]:
+            self.store.delete_note(left)
+            self.dataChanged.emit()
+
+    @Slot(int, result=str)
+    def draftText(self, id_: int) -> str:
+        return (self.store.note(id_) or {"written": ""})["written"]
+
+    @Slot(int, str)
+    def saveDraft(self, id_: int, words: str) -> None:
+        if (row := self.store.note(id_)) and row["written"] != words:
+            self.store.set_note(id_, written=words, started=time.time())  # it's as old as its last change
+            self.dataChanged.emit()
+
+    @Slot(int)
+    def deleteDraft(self, id_: int) -> None:
+        self._delete("draft", id_)
+
+    @Slot(str, bool)
+    def copyDraft(self, words: str, formatted: bool) -> None:
+        letters, page, _ = rich.dressed(words, [words]) or (words, "", "")
+        data = plain(letters)
+        if formatted and page:
+            data.setHtml(page)
+        QGuiApplication.clipboard().setMimeData(data)
+        self.toast.emit("Copied")
 
     # --- from a recording to work ----------------------------------------------------------------------------
     agents = Property(list, lambda s: s._agents, notify=agentsChanged)
@@ -1608,7 +1662,7 @@ class App:
             return self._bound_key(*cmd.split(" "))
         if cmd.startswith("transcribe\t"):
             return self._transcribe(c, cmd.split("\t", 1)[1])
-        fn = {"toggle": self.engine.toggle, "cancel": self.engine.cancel, "record": self.notes.toggle, "paste": self.engine.pasteLast, "type": self.engine.typeLast, "fix": self.fix.open, "rewrite": self.engine.rewrite, "words": self._words_changed, "quit": self.qt.quit}.get(cmd)
+        fn = {"toggle": self.engine.toggle, "cancel": self.engine.cancel, "record": self.notes.toggle, "paste": self.engine.pasteLast, "type": self.engine.typeLast, "fix": self.fix.open, "rewrite": self.engine.rewrite, "draft": lambda: self.hub.startDraft(), "words": self._words_changed, "quit": self.qt.quit}.get(cmd)
         c.disconnectFromServer()
         if fn:
             fn()
