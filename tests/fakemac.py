@@ -97,7 +97,7 @@ class Board:
             self.writeObjects_([i])
 
 
-ALPHABETS = {"en": "", "de": "äöüß", "pl": "ąćęłńóśźż", "fr": "éèàçù", "es": "ñáéíóú"}
+ALPHABETS = {"en": "", "de": "äöüß", "pl": "ąćęłńóśźż", "fr": "éèàçù", "es": "ñáéíóú", "it": "àèéìòù"}
 
 
 class CharacterSet:

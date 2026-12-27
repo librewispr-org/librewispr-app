@@ -261,7 +261,7 @@ def test_the_key_for_asking_is_where_its_sign_is(mac, monkeypatch, layout, sign,
     monkeypatch.setattr(m.time, "monotonic", lambda: clock[0])
     k = m.KeyWatcher("Alt_R", lambda what, at: said.append(what))
     k.set_ask(sign)
-    monkeypatch.setattr(m, "_signs", lambda *states, accents=True: layout)  # switched to another layout since the start
+    monkeypatch.setattr(m, "_signs", lambda *states: layout)  # switched to another layout since the start
     held = 0x40 | q.kCGEventFlagMaskAlternate
     for code in (key, other):
         k.capture_escape(False)
@@ -274,30 +274,71 @@ def test_the_key_for_asking_is_where_its_sign_is(mac, monkeypatch, layout, sign,
         said.clear()
 
 
+KEYS = dict(zip("asdfhgzxcvbqweryt", (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17))) | dict(zip("ouipljknm", (31, 32, 34, 35, 37, 38, 40, 45, 46))) | dict(zip("1234567890 ^/", (18, 19, 20, 21, 23, 22, 26, 28, 25, 29, 49, 33, 44)))
+
+
 class Layout:
-    """A keyboard layout with the places that Apple gives the keys. `signs`: the keys of a US layout that write something else, then "!", then what else can be typed without Option.
-    `option`: what the keys write together with it, `accents`: the same for those that wait for a letter."""
+    """A keyboard layout as macOS describes it: what each key writes, and which ones wait for the next key. `plain`: what can be typed without Option, besides letters and digits. `option` and `shifted`:
+    with Option, and with Shift as well. `waits`: {(state, key): what comes of it with a space, and then with each letter}."""
 
-    def __init__(self, language, signs="", option="", accents="", places=()):
-        keys = [("abcdefghijklmnopqrstuvwxyz".index(c), code) for c, code in zip("asdfhgzxcvbqweryt", (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17))] + [
-            ("abcdefghijklmnopqrstuvwxyz".index(c), code) for c, code in zip("ouipljknm", (31, 32, 34, 35, 37, 38, 40, 45, 46))]
-        self.language, self.code = language, {chr(97 + n): code for n, code in keys} | dict(zip("1234567890", (18, 19, 20, 21, 23, 22, 26, 28, 25, 29))) | {" ": 49, "/": 44, **dict(places)}
-        self.plain = [(c, code) for c, code in self.code.items() if c not in signs.split("!")[0]] + [(c, 50) for c in signs.partition("!")[2]]
-        self.option = {self.code[key]: sign for key, sign in (pair.split("=") for pair in option.split())}
-        self.accents = {self.code[key]: sign for key, sign in (pair.split("=") for pair in accents.split())}
+    def __init__(self, language, plain, option, shifted="", waits=()):
+        self.language, self.code = language, KEYS
+        self.writes = {(code, 0): key for key, code in KEYS.items() if key not in "^/"} | {(code, 2): sign for code, sign in enumerate(plain)}
+        for state, which in ((8, option), (10, shifted)):
+            self.writes |= {(KEYS[key], state): sign for key, sign in (pair.split("=") for pair in which.split())}
+        self.waits = {(KEYS[key], state): dict(zip([" ", *becomes[1::2]], [becomes[0], *becomes[2::2]])) for (state, key), becomes in dict(waits).items()}
 
-    def signs(self, *states, accents=True):
-        return (self.plain if 0 in states else []) + ([(sign, code) for code, sign in {**self.option, **(self.accents if accents else {})}.items()] if 8 in states else [])
+    def press(self, code, state, waiting=0, shown=False):
+        """UCKeyTranslate. An accent without its letter gives none."""
+        if waiting:
+            return list(self.waits.values())[waiting - 1].get(self.writes.get((code, 0)), ""), 0
+        if (code, state) in self.waits and not shown:
+            return "", 1 + list(self.waits).index((code, state))
+        return self.waits.get((code, state), {" ": self.writes.get((code, state), "")})[" "], 0
 
 
-LAYOUTS = {  # what stands on none of the other keys is left out of the first list
-    "US": Layout("en", "!`~!@#$%^&*()_+-=[]{}\\|;:'\",.<>?", "h=˙ j=∆ r=® l=¬ 5=∞ a=å", "n=˜ e=´ i=ˆ u=¨"),
-    "Polish": Layout("pl", "!`~!@#$%^&*()_+-=[]{}\\|;:'\",.<>?", "n=ń a=ą c=ć e=ę h=˙ j=∆ r=®"),
-    "German": Layout("de", "/!!$%&/()=?_:;,.-+*#'<>^`´ßäöü\"", "l=@ 5=[ 6=] 7=| 8={ 9=} e=€ h=ª j=º r=®", "n=˜"),
-    "French": Layout("fr", "!!$%&/()=?_:;,.-+*#'<>^`@\"éèàçù", "5={ 7=\\ r=®", "n=~"),
-    "Spanish": Layout("es", "!!$%&/()=?_:;,.-+*'<>^`´ñ\"", "2=@ 3=# e=€ r=® j=~", "n=~"),  # J is where the ñ is there
+class Carbon:
+    """The part of macOS that knows the layout in use, called as ctypes does it."""
+
+    def __init__(self, board):
+        self.board, self.held = board, 0
+
+    def TISCopyCurrentKeyboardLayoutInputSource(self):
+        self.held += 1
+        return 1
+
+    def TISGetInputSourceProperty(self, source, what):
+        return 2
+
+    def CFDataGetBytePtr(self, data):
+        return 3
+
+    def LMGetKbdType(self):
+        return 40
+
+    def CFRelease(self, source):
+        assert source == 1
+        self.held -= 1
+
+    def UCKeyTranslate(self, layout, code, action, state, board, options, waiting, room, long, out):
+        assert (layout, board, room) == (3, 40, 4) and (action, bool(options)) in ((0, False), (3, True))
+        sign, waiting._obj.value = self.board.press(code, state, waiting._obj.value, bool(options))
+        long._obj.value = len(sign)
+        out[0] = ord(sign or "\0")
+        return 0
+
+
+SIGNS = "`~!@#$%^&*()_+-=[]{}\\|;:'\",.<>?/"
+LAYOUTS = {  # as the ones of macOS are, as far as it matters here: tests/tools/option.py says what is on them
+    "US": Layout("en", SIGNS, "h=˙ j=∆ r=® l=¬ 5=∞ a=å", "h=Ó j=Ô", {(8, "n"): "˜nñ", (8, "e"): "´eéoó", (8, "i"): "ˆiîoô", (8, "u"): "¨uü"}),
+    "PolishPro": Layout("pl", SIGNS, "n=ń a=ą c=ć e=ę o=ó h=˙ j=∆ r=®", "n=Ń o=Ó h=Ó j=Ô"),
+    "German": Layout("de", "!$%&/()=?_:;,.-+*#'<>ßäöü\"", "l=@ 5=[ 6=] 7=| 8={ 9=} e=€ h=ª j=º r=®", "7=\\", {(0, "^"): "^aâ", (8, "n"): "~nñ"}),
+    "SwissGerman": Layout("de", "!$%&/()=?_:;,.-+*'<>äöü\"", "g=@ 3=# 5=[ 6=] e=€ h=ª r=®", "", {(0, "^"): "^aâ", (8, "n"): "~nñ", (8, "j"): "~nñ"}),
+    "French": Layout("fr", "!$%&/()=?_:;,.-+*#'<>`@\"éèàçù", "5={ h=î j=ï r=® e=ê", "7=\\", {(0, "^"): "^iîeêaâ", (2, "^"): "¨iïeë", (8, "n"): "~nñ"}),
+    "Spanish": Layout("es", "!$%&/()=?_:;,.-+*'<>ñ\"", "2=@ 3=# e=€ r=á j=~", "", {(0, "^"): "´aáeé", (8, "n"): "~nñ"}),
+    "Italian": Layout("it", "!$%&/()=?^_:;,.-+*'<>èàòù\"", "2=@ 3=# e=€", "", {(8, "n"): "˜nñ"}),
 }
-LOST = {("Polish", "n"): "ń", ("German", "n"): "˜", ("French", "n"): "~", ("Spanish", "j"): "~"}  # what a letter writes, and so does nothing else
+LOST = {("PolishPro", "n"): "ń", ("German", "n"): "~", ("SwissGerman", "n"): "~", ("French", "n"): "~", ("Spanish", "j"): "~"}  # what a letter writes, and so does nothing else
 
 
 @pytest.fixture
@@ -307,8 +348,9 @@ def option(mac, monkeypatch):
     monkeypatch.setattr(m.time, "monotonic", lambda: clock[0])
 
     def type_(layout, keys, wait, between=0.12, hotkey="Alt_R", does=None):
-        board, said, reached = LAYOUTS[layout], [], ""
-        monkeypatch.setattr(m, "_signs", board.signs)
+        board, said, reached, waiting = LAYOUTS[layout], [], "", 0
+        carbon = Carbon(board)
+        monkeypatch.setattr(m, "_load", lambda: (carbon, "the data"))
         monkeypatch.setattr(m, "_layout", lambda: (layout, board.language), raising=False)
         k = m.KeyWatcher(hotkey, lambda what, at: said.append(what))
         k.set_letters(does or {"h": "hide", "j": "fix", "n": "notes", "r": "rewrite"})
@@ -318,17 +360,20 @@ def option(mac, monkeypatch):
         clock[0] += wait
         for key in keys:
             event = {"flags": held, q.kCGKeyboardEventKeycode: board.code[key]}
-            reached += "" if k._handle(q.kCGEventKeyDown, event) else {**board.accents, **board.option}.get(board.code[key], key)
+            if not k._handle(q.kCGEventKeyDown, event):
+                sign, waiting = board.press(board.code[key], 8, waiting)
+                reached += sign or ("" if waiting else key)
             k._handle(q.kCGEventKeyUp, event)
             clock[0] += between
         k._handle(q.kCGEventFlagsChanged, {"flags": 0, q.kCGKeyboardEventKeycode: code})
+        assert not carbon.held, "what macOS hands over is given back"
         return reached, [w for w in said if w not in ("down", "up", "other")], k
     return type_
 
 
 @pytest.mark.parametrize("wait", [0.03, 0.2, 0.5, 3])
-@pytest.mark.parametrize("layout, keys, wanted", [("Polish", "n", "ń"), ("Polish", "n ", "ń "), ("Polish", "a", "ą"), ("German", "5", "["), ("German", "5 ", "[ "), ("German", "l", "@"), ("German", "8 ", "{ "),
-                                                  ("German", "e", "€"), ("German", "e ", "€ "), ("German", "n", "˜"), ("French", "n", "~"), ("Spanish", "j", "~"), ("Spanish", "2 ", "@ ")])
+@pytest.mark.parametrize("layout, keys, wanted", [("PolishPro", "n", "ń"), ("PolishPro", "n ", "ń "), ("PolishPro", "a", "ą"), ("German", "5", "["), ("German", "5 ", "[ "), ("German", "l", "@"), ("German", "8 ", "{ "),
+                                                  ("German", "e", "€"), ("German", "e ", "€ "), ("German", "n ", "~"), ("SwissGerman", "n ", "~"), ("French", "n ", "~"), ("French", "nn", "ñ"), ("Spanish", "j", "~"), ("Spanish", "2 ", "@ ")])
 def test_a_character_that_needs_option_is_typed_and_records_nothing(option, layout, keys, wanted, wait):
     """The Polish n with its accent never arrived, and notes of the window began. After a "[", the space was gone, and a long recording ran."""
     assert option(layout, keys, wait)[:2] == (wanted, [])
@@ -339,7 +384,7 @@ def test_what_the_letters_do_together_with_option_takes_a_moment(option, layout)
     for keys, does in (("n", "notes"), ("j", "fix"), ("h", "hide"), ("r", "rewrite")):
         assert option(layout, keys, 0.1)[1] == [], "typed at once, as a shortcut or a sign"
         got = option(layout, keys, 0.4)
-        assert got[:2] == ((LOST[layout, keys], []) if (layout, keys) in LOST else ("", [does]))
+        assert got[:2] == ((LOST[layout, keys] if layout in ("PolishPro", "Spanish") else "", []) if (layout, keys) in LOST else ("", [does]))  # the others wait for a space
     assert option(layout, " ", 0.05)[:2] == ("", ["space"]), "for a long recording, nobody has to wait"
     for keys in "eiua" if layout == "US" else "":  # there, these write an accent or an å, but every sign that people need has a key of its own
         assert option(layout, keys, 0.4, does={keys: "notes"})[:2] == ("", ["notes"])
@@ -354,7 +399,7 @@ def test_nothing_that_macos_answers_keeps_a_key_from_working(mac, monkeypatch, w
     def fails(*_):
         raise TypeError("Expecting instance of something else")
     monkeypatch.setattr(m, "error", lambda e, about="": logged.append(about))
-    monkeypatch.setattr(m, "_signs", LAYOUTS["Polish"].signs) if what != "_load" else None
+    monkeypatch.setattr(m, "_load", lambda: (Carbon(LAYOUTS["PolishPro"]), "the data"))
     monkeypatch.setattr(m, "_layout", lambda: ("PolishPro", "pl")) if what != "_load" else None
     owner = {"NSLocale": m.AppKit, "CFCharacterSetIsLongCharacterMember": m.CF}.get(what, m)
     monkeypatch.setattr(owner, what, type("Locale", (), {"localeWithLocaleIdentifier_": fails}) if what == "NSLocale" else wrong or fails)
@@ -372,12 +417,15 @@ def test_nothing_that_macos_answers_keeps_a_key_from_working(mac, monkeypatch, w
 
 def test_a_letter_that_cant_be_had_is_known(option):
     assert option("German", "e", 2, does={"e": "notes"})[:2] == ("€", []) and option("German", "", 0, does={"e": "notes"})[2].typed()[0] == {"e": "€"}
-    assert option("Polish", "", 0)[2].typed() == ({"n": "ń"}, ["ą", "ć", "ę", "ń"])
+    assert option("PolishPro", "", 0)[2].typed() == ({"n": "ń"}, ["ó", "ą", "ć", "ę", "ń"]), "and H isn't lost for a capital Ó"
     assert option("German", "", 0)[2].typed()[0] == {"n": "~"} and option("German", "", 0)[2].typed()[1][:4] == ["@", "[", "{", "~"]
-    assert option("French", "", 0)[2].typed()[0] == {"n": "~"}
+    assert option("French", "", 0)[2].typed() == ({"n": "~"}, ["{", "~", "\\"]), "î and ï are typed with ^, which has a key of its own"
+    assert option("SwissGerman", "", 0)[2].typed()[0] == {"n": "~"}, "one of its two keys is enough"
+    assert option("SwissGerman", "", 0, does={"j": "fix"})[2].typed()[0] == {}, "and the other one, if N isn't ours"
+    assert option("Italian", "", 0)[2].typed()[0] == {}, "what N writes there isn't the ~ that anybody needs"
     assert option("Spanish", "", 0)[2].typed()[0] == {"j": "~"}, "N is free there, because another key has the sign at once"
     assert option("US", "", 0)[2].typed() == ({}, [])
-    assert option("Polish", "", 0, hotkey="Super_R")[2].typed() == ({}, []), "with another dictation key, nothing is in the way"
+    assert option("PolishPro", "", 0, hotkey="Super_R")[2].typed() == ({}, []), "with another dictation key, nothing is in the way"
 
 
 @pytest.mark.parametrize("typed, hint, settings", [(({}, []), " No such key on your keyboard? Choose another.", False),
@@ -401,7 +449,7 @@ def test_digits_and_arrows_are_only_ours_after_the_key_for_rewriting(mac, monkey
     m, q, said, clock = mac.start(), mac.quartz, [], [1000.0]
     monkeypatch.setattr(m.time, "monotonic", lambda: clock[0])
     k = m.KeyWatcher("Alt_R", lambda what, at: said.append(what))
-    monkeypatch.setattr(m, "_signs", lambda *states, accents=True: [("r", 15)])
+    monkeypatch.setattr(m, "_signs", lambda *states: [("r", 15)])
     k.set_letters({"r": "rewrite"})
     held = 0x40 | q.kCGEventFlagMaskAlternate
 

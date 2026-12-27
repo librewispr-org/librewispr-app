@@ -67,28 +67,32 @@ def _load():
     return c, p.in_dll(c, "kTISPropertyUnicodeKeyLayoutData")
 
 
-def _signs(*states: int, accents: bool = True) -> list[tuple[str, int]]:
-    """What is on the keys of the keyboard layout in use, as (sign, key), or nothing if macOS doesn't say. `states`: 0 for the key alone, 1 with Command, 2 with Shift, 8 with Option.
-    `accents`: also the keys that write nothing yet and wait for a letter. Only for the main thread."""
-    found = []
+def _ask_layout(do: Callable, otherwise):
+    """do(press) for the keyboard layout in use, and `otherwise` if macOS doesn't say. press(key, state, waiting): what this key writes, and what waits for the next one after it, as an accent does for
+    its letter. `state`: 0 for the key alone, 1 with Command, 2 with Shift, 8 with Option. `shown`: as it stands on the key, so an accent alone counts too. Only for the main thread."""
     try:
         carbon, layout_data = _load()
         if not (source := carbon.TISCopyCurrentKeyboardLayoutInputSource()):
-            return found
+            return otherwise
         try:
             data = carbon.TISGetInputSourceProperty(source, layout_data)
-            layout = carbon.CFDataGetBytePtr(data) if data else None
-            for state in states if layout else ():
-                for code in range(51):
-                    dead, n, out = ctypes.c_uint32(), ctypes.c_ulong(), (ctypes.c_uint16 * 4)()
-                    failed = carbon.UCKeyTranslate(layout, code, 3, state, carbon.LMGetKbdType(), accents, ctypes.byref(dead), 4, ctypes.byref(n), out)  # 3: as it's shown
-                    if not failed and n.value == 1:
-                        found.append((chr(out[0]).lower(), code))
+            layout, board = carbon.CFDataGetBytePtr(data) if data else None, carbon.LMGetKbdType()
+
+            def press(code: int, state: int, waiting: int = 0, shown: bool = False) -> tuple[str, int]:
+                dead, n, out = ctypes.c_uint32(waiting), ctypes.c_ulong(), (ctypes.c_uint16 * 4)()
+                failed = carbon.UCKeyTranslate(layout, code, 3 if shown else 0, state, board, shown, ctypes.byref(dead), 4, ctypes.byref(n), out)
+                return chr(out[0]) if not failed and n.value == 1 else "", dead.value
+            return do(press) if layout else otherwise
         finally:
             carbon.CFRelease(source)
     except Exception as e:
         _odd(e, "the keys of the layout")
-    return found
+        return otherwise
+
+
+def _signs(*states: int) -> list[tuple[str, int]]:
+    """What is on the keys of the layout in use, as (sign, key), or nothing if macOS doesn't say. Only for the main thread."""
+    return _ask_layout(lambda press: [(sign.lower(), code) for state in states for code in range(51) if (sign := press(code, state, shown=True)[0])], [])
 
 
 def _layout() -> tuple[str, str]:
@@ -114,20 +118,23 @@ def _in_alphabet(language: str) -> Callable[[str], bool]:
 
 
 @functools.lru_cache(maxsize=4)
-def _with_option(_name: str, language: str) -> dict[int, str]:
-    """{key: sign} of what somebody has to type with Option on this layout, which is the one in use, because no other key has it: the letters of their language, such as the Polish n with its
-    accent, [ or @ in many countries, and the German ~, for which N waits for a space. Not what hardly anybody types, such as the triangle on J. Only for the main thread."""
-    def on(*states: int, **how) -> list[tuple[str, int]]:
-        return [({"˜": "~", "ˆ": "^"}.get(sign, sign), code) for sign, code in _signs(*states, **how)]  # macOS has these for an accent without its letter, and types the plain ones
-
-    try:
-        there, letter, at_once = {sign for sign, _ in on(0, 2)}, _in_alphabet(language), on(8, 10, accents=False)
-        found = [(sign, code) for sign, code in at_once if sign not in there and (" " < sign < "\x7f" or sign == "€" and not language.startswith("en") or letter(sign))]
-        found += [(sign, code) for sign, code in on(8, 10) if " " < sign < "\x7f" and sign not in there | {s for s, _ in at_once}]
-        return {code: sign for sign, code in reversed(found)}
-    except Exception as e:
-        _odd(e, "what Option writes")
-        return {}
+def _with_option(_name: str, language: str) -> dict[str, tuple[int, ...]]:
+    """{sign: keys} of what somebody can only type with Option on this layout, which is the one in use: the letters of their language, such as the Polish n with its accent, [ or @ in many countries, and
+    the German ~, for which N waits for a space. Not what can be typed without it as well, such as an î where ^ has a key of its own, and not what hardly anybody types, such as the triangle on J.
+    Only for the main thread."""
+    def find(press) -> dict[str, tuple[int, ...]]:
+        letter, there, at_once, later = _in_alphabet(language), {""}, {}, {}
+        for code, state in ((code, state) for state in (0, 2) for code in range(51)):
+            sign, waiting = press(code, state)
+            there |= {sign.lower()} | ({press(then, s, waiting)[0].lower() for then in range(51) for s in (0, 2)} if waiting else set())
+        for code, state in ((code, state) for state in (8, 10) for code in range(51)):
+            sign, waiting = press(code, state)
+            if " " < sign < "\x7f" or sign == "€" and not language.startswith("en") or sign and state == 8 and letter(sign):  # with Shift as well, many layouts have capitals that nobody looks for there
+                at_once[sign] = at_once.get(sign, ()) + (code,)
+            elif waiting and " " < (sign := press(_SPACE, 0, waiting)[0]) < "\x7f":
+                later[sign] = later.get(sign, ()) + (code,)
+        return {sign: keys for sign, keys in (later | at_once).items() if sign not in there}
+    return _ask_layout(find, {})
 
 
 def key_for(letter: str) -> int:
@@ -390,7 +397,8 @@ class KeyWatcher(threading.Thread):
         self._sign, self._does = "", {}  # what set_ask() and set_letters() were told
         self._since = math.inf  # when the dictation key went down, if no other key was pressed after it
         self._letters: dict[int, str] = {}
-        self._theirs: dict[int, str] = {}  # what somebody needs Option for: the key, and what it writes
+        self._needed: dict[str, tuple[int, ...]] = {}  # what somebody needs Option for, and the keys that write it
+        self._theirs: dict[int, str] = {}  # and which of ours that leaves to them
         self._choosing = False  # the list of rewrites can be there: until the dictation key goes up, digits and arrows are ours
         self._follow = False
         self._mouse, self._button = -1, False  # the button that counts as the dictation key too, and whether it's down
@@ -442,7 +450,10 @@ class KeyWatcher(threading.Thread):
     def _look(self) -> None:
         """Where these are on the keyboard layout in use: ? is another key in nearly every country. Looked up with each dictation, because somebody may have switched to another layout."""
         there = _WITH | dict(reversed(_signs(0, 2)))  # the key alone counts before the one with Shift
-        self._ask, self._letters, self._theirs = there.get(self._sign), {there[k]: what for k, what in self._does.items() if k in there}, _with_option(*_layout())
+        self._ask, self._letters = there.get(self._sign), {there[k]: what for k, what in self._does.items() if k in there}
+        self._needed, ours = _with_option(*_layout()), {self._ask, *self._letters}
+        # If a sign is on another key as well, that one is enough. And if all of its keys are ours, it needs only one of them: N, where people look for the ~.
+        self._theirs = {min(keys, key=lambda k: k != 45): sign for sign, keys in self._needed.items() if ours.issuperset(keys)}
 
     def typed(self) -> tuple[dict[str, str], list[str]]:
         """If Option is the dictation key: {letter: what the two write} for those of set_letters() and set_ask() that can't do anything then, because people need that sign. And all signs that are
@@ -451,7 +462,7 @@ class KeyWatcher(threading.Thread):
             return {}, []
         by = {what: letter for letter, what in self._does.items()}
         letters = {self._ask: self._sign, **{code: by[what] for code, what in self._letters.items() if what in by}}
-        return {letters[code]: sign for code, sign in self._theirs.items() if code in letters}, sorted(set(self._theirs.values()), key=lambda c: ("@[{~#|\\".find(c) % 99, c))
+        return {letters[code]: sign for code, sign in self._theirs.items() if code in letters}, sorted(self._needed, key=lambda c: ("@[{~#|\\".find(c) % 99, c))
 
     def follow(self, on: bool) -> None:
         """Say what is pressed, for as long as somebody may be putting our own last words right: see retouch.py."""
