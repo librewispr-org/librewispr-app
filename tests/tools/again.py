@@ -44,10 +44,13 @@ if MAC:
         return next((w[0] for w in windows() if w[1] == 0 and w[4] > 200), 0) == p.pid
 
     def key(code, flags):
-        for down in (True, False):
-            e = Q.CGEventCreateKeyboardEvent(None, code, down)
-            Q.CGEventSetFlags(e, flags)
+        """With Command, that key goes down and up as well. Otherwise macOS takes it for held from then on, and LibreWispr is right not to type anything then."""
+        steps = [(code, True, flags), (code, False, flags)]
+        for code_, down, flags_ in [(55, True, flags), *steps, (55, False, 0)] if flags else steps:
+            e = Q.CGEventCreateKeyboardEvent(None, code_, down)
+            Q.CGEventSetFlags(e, flags_)
             Q.CGEventPost(Q.kCGHIDEventTap, e)
+            time.sleep(0.03)
 
     def click(x, y):
         for kind in (Q.kCGEventMouseMoved, Q.kCGEventLeftMouseDown, Q.kCGEventLeftMouseUp):

@@ -2,6 +2,7 @@
 0.9.3 took the keyboard away from the program in front as soon as its pill appeared, so no word ever arrived. All tests that ran inside LibreWispr's own process were green."""
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -67,7 +68,7 @@ def soon(what, seconds=10):
 server = HTTPServer(("127.0.0.1", 0), Listener)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 (tmp / "speech.pcm").write_bytes((here.parent / "data/speech.wav").read_bytes()[44:])
-env = {**os.environ, **{f"XDG_{v}_HOME": str(tmp) for v in ("CONFIG", "DATA", "CACHE")}}
+env = {**os.environ, "SOTTO_DEBUG": "1", **{f"XDG_{v}_HOME": str(tmp) for v in ("CONFIG", "DATA", "CACHE")}}
 settings = tmp / "librewispr/config.json"
 settings.parent.mkdir(parents=True)
 settings.write_text(json.dumps({"setup_done": True, "sound": "off", "cleanup": False, "stt_source": "server", "stt_url": f"http://127.0.0.1:{server.server_port}/v1", "stt_model": "whisper",
@@ -90,6 +91,7 @@ app.terminate()
 app.wait(20)
 subprocess.run(["killall", "TextEdit"], capture_output=True)
 if failures:
-    print((tmp / "log").read_text()[-3000:])
+    print("history:", [r[0] for r in sqlite3.connect(tmp / "librewispr/sotto.db").execute("SELECT text FROM history")] if (tmp / "librewispr/sotto.db").exists() else "none", "files:", sorted(str(p.relative_to(tmp)) for p in tmp.rglob("*"))[:30])
+    print("\n".join(x for x in (tmp / "log").read_text().splitlines() if " window: " not in x)[-6000:])
 print(f"{len(failures)} failures" if failures else "all good", flush=True)
 raise SystemExit(bool(failures))
