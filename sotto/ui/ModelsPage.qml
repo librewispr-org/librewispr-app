@@ -104,7 +104,7 @@ Page {
                 }
             }
             Progress { visible: top.it.busy; value: top.it.share; Layout.fillWidth: true; Layout.topMargin: 6 }
-            Body { visible: text !== ""; color: top.it.trouble ? Theme.bad : Theme.soft; text: top.it.trouble || (top.it.busy ? "Downloading " + Math.floor(top.it.share * 100) + "%" : "") }
+            Body { visible: text !== ""; color: top.it.trouble ? Theme.bad : Theme.soft; text: top.it.trouble || top.it.waits || (top.it.busy ? "Downloading " + Math.floor(top.it.share * 100) + "%" : "") }
         }
         AbstractButton {
             id: more

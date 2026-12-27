@@ -65,6 +65,7 @@ This version was tested by programs that dictate at random, with slow disks, bus
 - **Each dictation arrives once, in its own window,** also when a program stands still, the window changes or something is copied at that moment. If a text can't be typed, it's copied, and LibreWispr says so. What you had copied before comes back.
 - **In LibreWispr's own window, words go straight into the box,** without the clipboard. That also works on Wayland before you've allowed LibreWispr to paste. If no box has the cursor, LibreWispr says so at once.
 - **Nothing is typed twice because two copies are running.** Starting LibreWispr again, however quickly, only opens its window.
+- **A download survives a break.** If the lid is closed or the Wi-Fi drops while the models are on their way, LibreWispr says that it waits for the network, and goes on where it stopped, also after a restart. Until now the download ended there, and on smaller computers the clean-up model could be missing for good.
 - **If something fails while you talk,** the error is shown when you have finished, and what you said waits in the history. So does a dictation that was not understood. The last of the 20 minutes is announced.
 - **Damaged files no longer stop LibreWispr.** Settings come from their second copy, and of a damaged history everything that can still be read is kept. If LibreWispr can't start, it says why.
 - **Deleting for good needs a clear yes.** A shorter time to keep things first says what would go. What is deleted is also gone from the database's files.
@@ -101,6 +102,7 @@ After the update, open **Settings > Devices**. If there is something that you do
 
 - **Coding agents** show long dictations in more terminals, also on Windows and macOS. Cards always say who asks and for what. A silent program can no longer hold up the dictation key.
 - **Windows:** the dictation key works again after the computer was asleep, and keys such as Menu and F13 no longer do anything in the program in front. Commands and agents get every letter right.
+- **Windows in German, and in some other languages:** the clean-up model no longer stops working from the second start on. If a model can't start for another reason, LibreWispr says so, and the dictation goes on without it.
 - **macOS:** dictated text no longer fills the history of clipboard programs, the keys for asking and notes follow the keyboard layout, and the explanation of the permission fits macOS 27. `librewispr serve` no longer takes up to half a minute to start.
 - **Models never outlive LibreWispr.** If the program is ended by force, its models are removed from memory too.
 

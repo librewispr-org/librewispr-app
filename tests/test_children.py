@@ -58,3 +58,25 @@ def test_what_ends_by_itself_is_noticed():
     p = children.start([sys.executable, "-c", "raise SystemExit(3)"])
     assert p.wait(10) == 3
     children.end(p)
+
+
+def test_a_program_that_cannot_be_tied_to_the_app_is_not_lost(monkeypatch):
+    """It's running already. Whoever asked for it has to get it, or nobody could end it."""
+    monkeypatch.setattr(children, "WINDOWS", True)
+    for answer in (lambda process: False, lambda process: 1 / 0):
+        monkeypatch.setattr(children, "_bind", answer)
+        p = children.start(SLEEP)
+        assert p.poll() is None
+        children.end(p)
+        assert p.returncode is not None
+
+
+def test_nobody_waits_for_ever_for_a_program_to_end(monkeypatch):
+    """One that waits for a graphics driver that hangs can't be ended by anybody."""
+    monkeypatch.setattr(children, "ENDS_S", 0.1)
+    p = subprocess.Popen(SLEEP)
+    kill, p.kill = p.kill, lambda: None
+    children.end(p)
+    assert p.poll() is None
+    kill()
+    p.wait(5)

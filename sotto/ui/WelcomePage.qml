@@ -205,7 +205,7 @@ Item {
                 visible: root.busy || root.ready && root.settling; spacing: 7; Layout.fillWidth: true; Layout.rightMargin: 6
                 Detail {
                     Layout.bottomMargin: 0; font.pixelSize: 13; elide: Text.ElideRight; maximumLineCount: 2
-                    text: root.ready && root.settling ? "Getting ready, a few seconds" : !root.ready ? "Downloading. You can start" + (root.until(root.download.start) || " soon")
+                    text: root.ready && root.settling ? "Getting ready, a few seconds" : root.download.waits ? root.download.waits : !root.ready ? "Downloading. You can start" + (root.until(root.download.start) || " soon")
                         : (hub.server.clean === "none" ? "The part that tidies up comes" : "A more accurate model comes") + (root.until(hub.server.clean === "none" ? root.download.tidy : 1) || " soon")
                 }
                 Progress { visible: root.busy && (foot.width > 640 || root.step === "check"); value: root.share; Layout.fillWidth: true }

@@ -9,7 +9,7 @@ LibreWispr has no account, no analytics and no server of its own. What leaves yo
 | Your own server | Audio or text, to that address only. The connection to a [voice server](voice-server.md#is-it-private) is encrypted, and it keeps nothing |
 | An API key (OpenAI, Groq, Anthropic, OpenRouter) | Speech: your audio. Clean-up: the transcript, the kind of app you're typing in (such as "an email"), and up to 40 words from your dictionary |
 
-The built-in models, and the engine for clean-up, are downloaded once, from Hugging Face and GitHub.
+The built-in models, and the engine for clean-up, are downloaded once, from Hugging Face and GitHub. If such a download is cut off, LibreWispr goes on with it at the next start, until it's complete or you stop it.
 
 LibreWispr's own window fetches nothing from the internet. If written notes or a title contain a link to a picture, for example because it was on a slide that somebody shared, the picture isn't loaded.
 

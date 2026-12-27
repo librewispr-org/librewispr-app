@@ -300,9 +300,10 @@ class Session(threading.Thread):
                 got["words"] = words = listen(lambda: enough.is_set() or self.abandoned)
                 if words:  # else it was told to stop
                     self.client.pace.took(seconds, time.monotonic() - begun)
-            except ServerError as e:
+            except Exception as e:  # whatever it was: whoever waits has to hear about it
                 got["error"] = e
-            done.set()
+            finally:
+                done.set()
         threading.Thread(target=large, name="sotto-large", daemon=True).start()
         while not done.wait(0.01):
             if late(self.client.is_writing):
