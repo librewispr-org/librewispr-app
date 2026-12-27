@@ -113,7 +113,7 @@ func TestWhoIsBehindAProxy(t *testing.T) {
 }
 
 func TestWhoALimitCountsFor(t *testing.T) {
-	for in, want := range map[string]string{"192.0.2.1:5": "192.0.2.1", "192.0.2.1": "192.0.2.1", "[2001:db8:1:2:3::4]:5": "2001:db8:1:2::/64", "2001:db8:1:2:ffff::1": "2001:db8:1:2::/64", "[::ffff:192.0.2.1]:5": "192.0.2.1", "nonsense": "nonsense"} {
+	for in, want := range map[string]string{"192.0.2.1:5": "192.0.2.1", "192.0.2.1": "192.0.2.1", "[2001:db8:1:2:3::4]:5": "2001:db8:1::/56", "2001:db8:1:ff:ffff::1": "2001:db8:1::/56", "2001:db8:1:100::1": "2001:db8:1:100::/56", "[::ffff:192.0.2.1]:5": "192.0.2.1", "nonsense": "nonsense"} {
 		if got := caller(in); got != want {
 			t.Error(in, "counts as", got)
 		}

@@ -216,7 +216,7 @@ func caller(addr string) string {
 		return host
 	}
 	if ip = ip.Unmap().WithZone(""); ip.Is6() {
-		p, _ := ip.Prefix(64)
+		p, _ := ip.Prefix(56) // what one household gets from its provider
 		return p.String()
 	}
 	return ip.String()
