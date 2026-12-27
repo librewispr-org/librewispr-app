@@ -275,7 +275,7 @@ def test_news_takes_nobodys_undo_away(desk):  # noqa: F811
     e.act()
     assert did == ["undo"] and desk.wait(lambda: e.state == "notice" and e.notice == "Your notes are ready", 2)
     e.act()
-    assert did == ["undo", "open"] and not e._turn.isActive()
+    assert did == ["undo", "open"] and not e._saying.isActive()
 
 
 def test_news_during_a_dictation_comes_after_it(desk):  # noqa: F811

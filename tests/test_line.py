@@ -89,6 +89,15 @@ def test_one_that_hangs_holds_the_others_up_for_a_few_seconds_only(desk, monkeyp
     assert desk.wait(lambda: len(desk.desk.pasted) == 2, 2), "late, but not lost"
 
 
+def test_no_two_timers_have_the_same_name():
+    """The second one took the place of this one, which lets the others go ahead, and nothing said so."""
+    import collections
+    import inspect
+    import re
+    names = re.findall(r"self\.(\w+) = (?:self\._timer|QTimer)\(", inspect.getsource(engine))
+    assert len(names) > 10 and not [n for n, many in collections.Counter(names).items() if many > 1]
+
+
 def test_nothing_comes_between_the_beginning_and_the_end_of_a_long_one(desk, monkeypatch):
     monkeypatch.setattr(engine, "TURN_S", 0.1)
     e = desk.engine

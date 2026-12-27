@@ -790,7 +790,7 @@ class Engine(QObject):
         self._clear = self._timer(3500, self._dismiss)
         self._mentions: list[tuple] = []  # what is to be said once the pill is free
         self._mentioned = ""              # and what was said in that way last
-        self._turn = self._timer(500, self._next_mention, single=False)
+        self._saying = self._timer(500, self._next_mention, single=False)
         self._hidden = self._timer(3600_000, self.changed.emit)  # "Hide for an hour" is on while this runs
         self._watch = self._timer(500, self._watchdog, single=False)
         self.giving = self._timer(50, lambda: self.desktop.back_to(self._behind))
@@ -2490,13 +2490,13 @@ class Engine(QObject):
         place of a message with a button, because somebody may be about to press Undo or Try again."""
         later = self._mentions or self.recorder or self.working or self._state == "processing" or self._state == "notice" and (self._action or self._notice == self._mentioned)
         self._mentions.append((message, detail, button, do))
-        self._turn.start() if later else self._next_mention(True)
+        self._saying.start() if later else self._next_mention(True)
 
     def _next_mention(self, now: bool = False) -> None:
         if self._mentions and (now or self._state == "idle" and not self.recorder and not self.working):
             self._mentioned, detail, button, do = self._mentions.pop(0)
             self.offer(self._mentioned, button, do, detail) if button else self.tell(self._mentioned, detail)
-        self._turn.start() if self._mentions else self._turn.stop()
+        self._saying.start() if self._mentions else self._saying.stop()
 
     def paste_text(self, words: str) -> None:
         if self._pasting or self._typing or self.recorder and not self._free:  # not into the middle of the next dictation
