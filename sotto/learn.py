@@ -143,11 +143,11 @@ def _next(row: list[float], c: str, b: str, drop: list[float]) -> list[float]:
 
 @lru_cache(maxsize=50000)
 def alike(a: str, b: str) -> float:
-    """0 to 1: how alike two sound() strings are."""
-    if a == b:
-        return 1.0
+    """0 to 1: how alike two sound() strings are. Without a sound, such as digits and most other alphabets, nothing can be said about that."""
     if not a or not b:
         return 0.0
+    if a == b:
+        return 1.0
     drop = [_drop(c) for c in b]
     row = [0.0, *accumulate(drop)]
     for c in a:

@@ -8,7 +8,7 @@ import json
 import sqlite3
 
 from .config import DEFAULTS, Config
-from .store import NEXT_NOTE
+from .store import NEXT_NOTE, Store
 
 KINDS = {  # kind -> its table, and what tells its rows apart. Styles are in the settings, not in a table
     "device": ("devices", "{}.id"), "word": ("dictionary", "{}.id"), "heard": ("confusions", "{0}.heard || char(10) || {0}.typed"), "ignored": ("ignored", "{}.word"),
@@ -49,6 +49,7 @@ class Kept:
         self.touched: set[str] = set()  # kinds that were changed from outside since someone last looked
         self.notes_gone: list[int] = []  # recordings that were deleted elsewhere: their sound has to go too
         self.said_gone = False  # and so do the words of whatever was said, from the files of the database
+        self.unsaid: list[dict] = []  # what it was, for the words that were counted in it
 
     def _one(self, q: str, *a) -> sqlite3.Row | None:
         return self.db.execute(q, a).fetchone()
@@ -213,6 +214,9 @@ class Kept:
             if kind == "note":  # who speaks in it goes with it, by a trigger in store.py, and that counts for all devices
                 self.db.execute("UPDATE sync_items SET state='gone', local=NULL, dirty=1 WHERE kind='speakers' AND local=CAST((SELECT s.id FROM speakers s JOIN notes n USING(started) WHERE n.id=?) AS TEXT)", (local,))
                 self.notes_gone.append(int(local))
+                self.unsaid += Store.reading(self.db).said_in(int(local))
+            elif kind == "history":
+                self.unsaid += map(dict, self.db.execute("SELECT raw, plain, text, device FROM history WHERE id=?", (local,)))
             self.db.execute(f"DELETE FROM {KINDS[kind][0]} WHERE id=?", (local,))
 
     def free_name(self, trigger: str) -> str:

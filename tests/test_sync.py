@@ -580,6 +580,22 @@ def test_what_another_device_deletes_is_gone_from_the_index_at_once(three):
         m.close()
 
 
+def test_what_another_device_deletes_takes_its_words_along(three):
+    """Those that were counted on the device where it was said."""
+    laptop, desktop, _, _ = three
+    for d in (laptop, desktop):
+        d.sync.switch("history", True)
+    laptop.store.add_word("Ghostty")
+    said = "I told doctor Raghunathan that the mirtazapine and Ghostty are not working"
+    laptop.say(said)
+    laptop.store.learn_use(said)
+    settle(laptop, desktop)
+    assert laptop.store._all("SELECT * FROM seen") and "doctor" in laptop.store._all("SELECT near FROM dictionary")[0]["near"]
+    desktop.store.delete_history(desktop.store.history()[0]["id"])
+    settle(desktop, laptop)
+    assert not laptop.store.history() and not laptop.store._all("SELECT * FROM seen") and laptop.store._all("SELECT near FROM dictionary") == [{"near": "{}"}]
+
+
 def test_what_is_too_old_for_one_device_leaves_its_files_and_index(three):
     """Also when it came from another one, which still has it."""
     from sotto.memory import Memory

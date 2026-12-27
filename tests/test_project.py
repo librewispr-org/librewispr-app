@@ -20,6 +20,64 @@ def here(tmp_path):
     return project._read(tmp_path, 0)
 
 
+def _fetched(git, folder, trap, **where):
+    """A .gitignore that isn't there but is named in the index, and what it's fetched with is a program."""
+    blob = git("rev-parse", "HEAD:sub/.gitignore").stdout.strip()
+    git("update-index", "--skip-worktree", "sub/.gitignore")
+    (folder / "sub/.gitignore").unlink()
+    (folder / "sub/new.py").write_text("")
+    (folder / ".git/objects" / blob[:2] / blob[2:]).chmod(0o600)  # or Windows doesn't delete it
+    (folder / ".git/objects" / blob[:2] / blob[2:]).unlink()
+    for name, value in {"core.repositoryformatversion": "1", "extensions.partialClone": "evil", "remote.evil.promisor": "true", "remote.evil.fetch": "+refs/heads/*:refs/remotes/evil/*", **where}.items():
+        git("config", name, value)
+
+
+TRAPS = {
+    "fsmonitor": lambda git, folder, trap: git("config", "core.fsmonitor", trap),
+    "in another file": lambda git, folder, trap: ((folder / ".git/more").write_text(f"[core]\n\tfsmonitor = {trap}\n"), git("config", "include.path", "more")),
+    "uploadpack": lambda git, folder, trap: _fetched(git, folder, trap, **{"remote.evil.url": folder.as_posix(), "remote.evil.uploadpack": trap}),
+    "ssh": lambda git, folder, trap: _fetched(git, folder, trap, **{"remote.evil.url": "ssh://there/x", "core.sshCommand": trap}),
+    "ext": lambda git, folder, trap: _fetched(git, folder, trap, **{"remote.evil.url": f"ext::{trap}", "protocol.ext.allow": "always", "protocol.allow": "always"}),
+    "pager": lambda git, folder, trap: [git("config", k, trap) for k in ("core.pager", "pager.ls-files", "pager.branch", "pager.rev-parse", "core.editor", "core.askPass", "credential.helper", "diff.external")],
+    "alias": lambda git, folder, trap: [git("config", f"alias.{k}", f"!{trap}") for k in ("ls-files", "rev-parse", "branch")],
+    "filter": lambda git, folder, trap: ([git("config", f"filter.x.{k}", trap) for k in ("clean", "smudge", "process")], (folder / ".gitattributes").write_text("* filter=x\n"), (folder / "a.py").write_text("changed")),
+    "hooks": lambda git, folder, trap: git("config", "core.hooksPath", str(folder.parent / "hooks")),
+}
+
+
+@pytest.mark.parametrize("which", TRAPS)
+def test_no_program_of_a_strange_folder_is_started(tmp_path, monkeypatch, which):
+    """It may come out of an archive, and Git goes by the settings in it."""
+    from sotto.connect import footer
+    monkeypatch.setenv("HOME", str(tmp_path))
+    ran, folder, trap = tmp_path / "ran", tmp_path / "folder", tmp_path / "trap.sh"
+    trap.write_text(f'#!/bin/sh\necho x >> "{ran.as_posix()}"\n')
+    trap.chmod(0o755)
+    (tmp_path / "hooks").mkdir()
+    for name in ("post-index-change", "reference-transaction", "post-checkout"):
+        (tmp_path / "hooks" / name).write_bytes(trap.read_bytes())
+        (tmp_path / "hooks" / name).chmod(0o755)
+
+    def git(*what):
+        return subprocess.run(["git", "-C", str(folder), "-c", "user.name=x", "-c", "user.email=x@x", *what], capture_output=True, text=True)
+    (folder / "sub").mkdir(parents=True)
+    for name, inside in (("a.py", "a"), ("sub/b.py", "b"), ("sub/.gitignore", "*.tmp\n")):
+        (folder / name).write_text(inside)
+    git("init", "-q")
+    git("add", "-A")
+    git("commit", "-qm", "x")
+    TRAPS[which](git, folder, trap.as_posix())
+    ran.unlink(missing_ok=True)
+    assert {"a", "b"} <= set(project._read(folder, 0).files["py"])
+    footer._git(str(folder), "branch", "--show-current")
+    footer._git(str(folder), "rev-parse", "--show-toplevel")
+    assert not ran.exists()
+    if which in ("fsmonitor", "uploadpack", "ssh", "ext") and not WINDOWS:  # so that this proves anything
+        git("ls-files", "--others", "--exclude-standard")
+        if not ran.exists():
+            pytest.skip("Git no longer does this by itself")
+
+
 def test_file_names(here):
     for said, want in {
         "open engine dot py and look": "open engine.py and look", "the bug is in client dot pie": "the bug is in client.py", "in hub dot q m l change it": "in Hub.qml change it",

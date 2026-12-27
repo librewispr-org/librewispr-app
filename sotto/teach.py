@@ -8,19 +8,27 @@ import os
 import re
 import subprocess
 import threading
+from difflib import SequenceMatcher
 
 import numpy as np
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
 from .audio import CHUNK, RATE
-from .learn import WORD, alike, everydayness, sound
+from .learn import WORD, alike, common, everydayness, sound
+from .memory import COMMON, fold, language, plain
 from .microphones import order, pick
 from .system import LINUX, WINDOWS, microphones
+from .text import _DENSE
 
 FAINT_DB = -45  # somebody who speaks up and still isn't louder than this is hard to understand
 RARE = 0.4      # everydayness of a word that can always be replaced. More than that, and it may well be what was meant
 MOST = 40       # words at once
 _AROUND = set("a an and the um uh er so i i'm am my name names is it's that's this use also then or okay ok done".split())  # said around the words
+# The same in other languages, and what nobody should ever read in place of a name: "wenn" for Nguyen, "меня" for Анна. Without the single letters that are only spelled out.
+_LITTLE = {w for words in COMMON.values() for w in words if len(w) > 1 or w in "aeiouy" or w > "z"} | set("""heisse heise mochte benutze arbeite sowie hallo appelle suis travaille utilise bonjour llamo soy uso hola chiamo sono ciao chamo sou
+ola heet werk gebruik nazywam jestem pracuje λενε ειμαι γεια я и а но да нет не это меня мене мне мой моя мое мои мій моє имя імя зовут звать звати привет привіт здравствуйте ну вот так также тоже ты він он она вона они мы ми вы ви в на с з із у по за к от
+для как як что що работаю працюю использую казвам се съм аз името""".split())
+_RUNS = re.compile(rf"[{_DENSE}\u1100-\u11ff\uac00-\ud7af]")  # what stands in one piece with the words around it, or with their endings
 _NOBODY = set("user admin administrator owner root guest test tester default home pc desktop laptop computer office student account live session ubuntu debian fedora mint linux windows mac".split())
 
 
@@ -70,22 +78,40 @@ def _plain(t: str) -> str:
     return re.sub(r"[\W_]", "", t.lower())
 
 
+def _in_a_run(word: str, heard: str) -> str:
+    """In Chinese, Japanese and Korean, "I'm called" and the name are one piece, and learn.py only ever looks at whole pieces. So either the word is in there as it is, or it was said alone."""
+    w = _plain(word)
+    return word if w in _plain(heard) else next((t for t in WORD.findall(heard) if len(t) == len(w) and SequenceMatcher(None, _plain(t), w).ratio() >= 0.5), "")
+
+
+def _like(span: str, word: str) -> float:
+    """How alike they sound. What has no sound here is compared by its letters."""
+    a, b, x, y = _plain(span), _plain(word), sound(span), sound(word)
+    return 1.0 if a == b else alike(x, y) if x and y else SequenceMatcher(None, a, b).ratio()
+
+
+def _little(t: str) -> bool:
+    return t.lower() in _AROUND or fold(t) in _LITTLE
+
+
 def match(words: list[str], heard: str) -> list[str]:
     """For each word, what was heard in its place. They were said once, in this order, perhaps with something in between. Empty where that can't be told."""
+    if runs := {w: _in_a_run(w, heard) for w in words if _RUNS.search(w)}:
+        others = iter(match([w for w in words if w not in runs], re.sub(f"{_RUNS.pattern}+", ", ", heard)))
+        return [runs[w] if w in runs else next(others) for w in words]
     spots = list(WORD.finditer(heard))
     said = [m[0] for m in spots]
     breaks = [bool(re.search(r"[.,;:!?\n]", heard[a.end():b.start()])) for a, b in zip(spots, spots[1:])]
     extra = [0.05 if t.lower() in _AROUND else 0.35 for t in said]
 
     def like(w: str, i: int, j: int) -> float:
-        span = " ".join(said[i:j])
-        return 1.0 if _plain(span) == _plain(w) else alike(sound(span), sound(w))
+        return _like(" ".join(said[i:j]), w)
     # The best way to give each word a stretch of what was heard, in order. at[j]: value, and the stretches so far
     at: list[tuple[float, tuple]] = [(0.0, ())]
     for cost in extra:
         at.append((at[-1][0] - cost, ()))
     for w in words:
-        longest = max(3, len(WORD.findall(w)) + 2, len(w) // 3)  # "post gress Q L"
+        longest = max(4, len(WORD.findall(w)) + 2, len(w) // 3)  # "post gress Q L"
         now: list[tuple[float, tuple]] = []
         for j in range(len(said) + 1):
             options = [(at[j][0] - 0.5, (*at[j][1], None))]
@@ -106,14 +132,23 @@ def match(words: list[str], heard: str) -> list[str]:
             s = (s[0] + 1, s[1])
         while s and s[1] - s[0] > 1 and said[s[1] - 1].lower() in _AROUND:
             s = (s[0], s[1] - 1)
-        spans[n] = None if s and s[1] - s[0] == 1 and said[s[0]].lower() in _AROUND and like(words[n], *s) < 1 else s
+        while s and s[1] - s[0] > 1:  # nor "ich heiße Kira" its "ich heiße". What isn't a little word has to be clearly too much: "post gress Q L"
+            now = like(words[n], *s)
+            rest = [r for r, end in (((s[0] + 1, s[1]), s[0]), ((s[0], s[1] - 1), s[1] - 1)) if like(words[n], *r) >= now + (0 if _little(said[end]) else 0.08)]
+            if not rest:
+                break
+            s = max(rest, key=lambda r: like(words[n], *r))
+        alone = said[s[0]].lower() if s and s[1] - s[0] == 1 else ""  # everyday English words are for keep() to decide
+        spans[n] = None if alone and (alone in _AROUND or _little(alone) and alone not in common()) and like(words[n], *s) < 1 else s
     used = {n for s in spans if s for n in range(*s)}
     # What sounds quite different is only believed if most of the others are plainly there, or if there are just one or two words and nothing else was said.
-    alone = all(spans) and all(t.lower() in _AROUND for n, t in enumerate(said) if n not in used)
+    alone = all(spans) and all(_little(t) for n, t in enumerate(said) if n not in used)
     close = [like(w, *s) if s else 0.0 for w, s in zip(words, spans)]
     most = sum(c >= 0.7 for c in close) * 2 >= len(words)
     enough = (0.25 if alone else 0.5) if most else 0.25 if alone and len(words) < 3 else 0.7
-    return [" ".join(said[slice(*s)]) if s and c >= enough else "" for s, c in zip(spans, close)]
+    # Only of English it's known which words are everyday ones. In another language, what has no capital is one, unless it sounds like the word.
+    foreign = language(plain(heard)) not in ("", "en") or not re.search("[A-Za-z]", heard)
+    return [t if s and c >= (0.87 if foreign and t == t.lower() and w != w.lower() else enough) else "" for w, s, c in zip(words, spans, close) for t in [" ".join(said[slice(*s)]) if s else ""]]
 
 
 # --- into the dictionary --------------------------------------------------------------------------------
