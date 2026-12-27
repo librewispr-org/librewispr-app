@@ -258,7 +258,9 @@ def untouched(name, was, read=file.read_text, new=NEW):
 
 if p := case("typed-since"):
     typed("so")
-    was = file.read_text()
+    until = time.monotonic() + 3
+    while not (was := file.read_text()).endswith("so") and time.monotonic() < until:  # the box empties the file before it writes it anew
+        pump(0.05)
     ask(), edit(NEW), key("Return", hold=0.05)
     untouched("typed since", was)
     stop(p)
