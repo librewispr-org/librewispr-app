@@ -14,6 +14,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext, suppress
+from statistics import median
 from urllib.parse import urlsplit
 
 import httpx
@@ -32,10 +33,12 @@ PRACTICE = ("um so I think we should uh go with the first one", "yes please do t
             "the button on the left does not work when you click it twice in a row")
 SIZES = 13         # so many words at once make a difference to a graphics chip. With an AMD chip, its driver builds something new for 3, 7, 9, 10, 11 and 12 of them, one to two seconds for each, and for nothing else
 MAKE_WAY_S = 15    # what is seldom needed is practised once nobody has wanted a model for this long
-FIRST_TOKEN_S = 5  # a busy or cold model: after this long, basic clean-up is the better answer
+FIRST_TOKEN_S = 5  # a busy model: after this long, basic clean-up is the better answer. One that is still being loaded gets less, see COLD_S and BACK_S in engine.py
 PROMPT_S = 0.7     # and for a server, if a model on this computer can take over
-HEARS_S = 3        # the same for speech: so long, and as long again as somebody talked
-AWAY_S = 60        # a speech server that takes the sound and says nothing is left alone for so long, and each time for twice as long
+HEARS_S = 3        # the same for speech: so long, and as long again as somebody talked. A server that usually takes longer gets twice what it usually takes
+HEARS_MOST_S = 60  # but nobody waits longer than this, and by then it's known that it doesn't answer at all
+REACH_S = 3        # to connect to a server, counted from when somebody began to talk
+AWAY_S = 60        # one that takes the sound and says nothing is left alone for so long, and each time for twice as long
 AWAY_MOST_S = 600
 
 
@@ -48,6 +51,55 @@ class _Slow(Exception):
 
 class ServerError(Exception):
     """Message is shown to the user."""
+
+
+class _Silent(ServerError):
+    """The speech server has the sound, and nothing comes back."""
+
+
+class Far:
+    """A speech server, as far as somebody has to wait for it. One that is right but slow was chosen for a reason, and is waited for. One that hangs isn't. Which of the two it is shows
+    if it may finish what it has begun, while a model here has long since helped out."""
+
+    def __init__(self, heard=()):
+        self.heard: tuple[tuple[float, float], ...] = tuple((float(s), float(t)) for s, t in heard)  # the last answers: seconds of sound, and how long each took
+        self._open: dict[object, float] = {}  # what it's busy with, and from when on that is late
+        self._quiet_for, self._quiet_until = 0, 0.0  # it hangs
+
+    @property
+    def slow(self) -> float:
+        """How many times as long as others have the patience for. One answer that took long, such as the first after a start, doesn't count for much once there are more."""
+        return median(took / (HEARS_S + seconds) for seconds, took in self.heard) if self.heard else 0.0
+
+    @property
+    def sentence_ms(self) -> int:
+        """What somebody waits for a sentence, or 0 if that isn't known yet."""
+        short = [took for seconds, took in self.heard if seconds <= 8]
+        return round(median(short) * 1000) if len(short) > 2 else 0
+
+    @property
+    def hangs(self) -> bool:
+        now = time.monotonic()
+        return now < self._quiet_until or any(now > late for late in tuple(self._open.values()))
+
+    def patience(self, seconds: float) -> float:
+        """So long somebody waits for it. 0 if it hung the last time: it gets the sound, but only to find out whether it answers again."""
+        return 0 if self._quiet_for else min(HEARS_MOST_S, (HEARS_S + seconds) * max(1.0, 2 * self.slow))
+
+    def ask(self, question: Callable[[], str], seconds: float, patience: float = HEARS_MOST_S) -> str:
+        me, begun = object(), time.monotonic()
+        self._open[me] = begun + patience
+        try:
+            words = question()
+            self.heard = (*self.heard, (round(seconds, 1), round(time.monotonic() - begun, 1)))[-5:]
+            self._quiet_for, self._quiet_until = 0, 0.0
+            return words
+        except _Silent:
+            self._quiet_for = min(AWAY_MOST_S, max(AWAY_S, self._quiet_for * 2))
+            self._quiet_until = time.monotonic() + self._quiet_for
+            raise
+        finally:
+            del self._open[me]
 
 
 def _said(r: httpx.Response) -> str:
@@ -102,7 +154,9 @@ class Client:
         self.learned = 0.0         # how much there is of what ordinary texts need, 0 to 1
         self.practised: Callable[[], None] = lambda: None  # called when there's more of it, and when all is over
         self.away = False  # the speech server couldn't be reached at the last check
-        self._deaf_for, self._deaf_until = 0, 0.0  # it can be reached, but didn't answer in time
+        self.servers: dict[str, Far] = {}  # those for speech, by their address and model
+        self._look = threading.Event(), 0.0  # whether it can be reached is being found out for the dictation that has just begun: set as soon as it's known, and until when that is worth waiting for
+        self._look[0].set()
         self.stood_in = ""  # why a model on this computer heard the last dictation in place of the server
         self._missing: dict[tuple[str, str], float] = {}  # clean-up models that their server says it doesn't have, and until when that is believed
         self._plain: set[tuple[str, str]] = set()  # models that reject our optional settings
@@ -162,10 +216,12 @@ class Client:
         return next((m for m in dict.fromkeys((c["llm_local"], *locallm.MODELS)) if locallm.installed(m)), "")
 
     # --- status -----------------------------------------------------------------------------------------
-    def _probe(self, which: str, patience: float = 3) -> str:
-        """Empty when the server answers, else what is wrong. Also warms the connection."""
+    def _probe(self, which: str, met: Callable[[], None] = lambda: None) -> str:
+        """Empty when the server answers, else what is wrong. Also warms the connection. `met` is called as soon as there is one."""
         try:
-            r = self.http.get(self._url(which, "/models"), headers=self._headers(which), timeout=patience)
+            r = self.http.get(self._url(which, "/models"), headers=self._headers(which), timeout=httpx.Timeout(3, connect=REACH_S), extensions={"trace": lambda what, _: met() if "send_request_headers" in what else None})
+        except (httpx.ReadTimeout, httpx.WriteTimeout):  # it's there, and only slow, or busy with something else. The sound that a speech server gets has a limit of its own
+            return "" if which == "stt" else "Can't reach it"
         except (httpx.HTTPError, httpx.InvalidURL):
             return "Can't reach it"
         if r.status_code in (401, 403):
@@ -214,23 +270,52 @@ class Client:
         clean = self._find_cleaner()
         return {"ok": not speech, "message": speech, "llm": bool(self.polisher), "clean": clean}
 
-    def _find_listener(self, hurry: bool) -> str:
-        """Is the speech server there? Whoever has begun to talk doesn't wait for the answer if a model here can listen as well: a second at most, and not at all if it was away
-        the last time. Then it's looked for quietly, and the next dictation goes to it again."""
-        here, was = self._stand_in(), self.away
-        if hurry and here and was:
-            threading.Thread(target=self._find_listener, args=(False,), name="sotto-listener", daemon=True).start()
-            self._get_stand_in()
-            return "Can't reach it"
-        speech = self._probe("stt", 1 if hurry and here else 3)
-        self.away = speech == "Can't reach it"
-        if here and hurry and (self.away or time.monotonic() < self._deaf_until):
-            self._get_stand_in()
-        elif here and self.away and not was and locallm.ROOMY:  # it has just gone, so the next dictation will need this one
+    def _find_listener(self, hurry: bool, known: threading.Event | None = None) -> str:
+        """Is the speech server there? It's away only if there's no connection to it. One that is slow to say which models it has gets the sound all the same. Whoever has begun to talk
+        doesn't wait for this if a model here can listen as well. That one is made ready as soon as it looks as if it were needed, and at once where the server was away the last time."""
+        here, was = self.stand_in(), self.away
+        if hurry and here:
+            self._look = known, _ = threading.Event(), time.monotonic() + REACH_S
+            threading.Thread(target=self._find_listener, args=(False, known), name="sotto-listener", daemon=True).start()
+            if was or self.server.hangs:
+                self._get_stand_in()
+            else:
+                soon = threading.Timer(REACH_S / 3, lambda: known.is_set() or self._get_stand_in())
+                soon.daemon = True
+                soon.start()
+            return "Can't reach it" if was else ""
+
+        def met() -> None:
+            self.away = False
+            if known:
+                known.set()
+        try:
+            speech = self._probe("stt", met)
+            self.away = speech == "Can't reach it"
+        finally:
+            if known:
+                known.set()
+        if here and self.away and not was and locallm.ROOMY:  # it has just gone, so the next dictation will need this one
             threading.Thread(target=self._get_stand_in, daemon=True).start()
         return speech
 
-    def _stand_in(self) -> str:
+    @property
+    def server_name(self) -> str:
+        return f"{self.config['stt_url']} {self.config['stt_model']}"
+
+    @property
+    def server(self) -> Far:
+        """The speech server that is set."""
+        return self.servers.setdefault(self.server_name, Far())
+
+    def _reached(self) -> bool:
+        """Is there a connection? If that is still being found out, it's worth a moment."""
+        known, until = self._look
+        if not known.wait(max(0.0, until - time.monotonic())):
+            self.away = True  # until there is one after all
+        return not self.away
+
+    def stand_in(self) -> str:
         """Who listens here when the server can't: the model that was chosen for this computer, or else the best one that knows the language. "" if none does, because words in the wrong
         language are worse than a dictation that has to be tried again."""
         c = self.config
@@ -241,7 +326,7 @@ class Client:
 
     def _get_stand_in(self) -> None:
         """Into memory. Of the two that work together, the quick one is there in two seconds, and the large one follows."""
-        name = self._stand_in()
+        name = self.stand_in()
 
         def load() -> None:
             with suppress(localstt.SpeechError):
@@ -424,14 +509,17 @@ class Client:
             if not localstt.installed(c["stt_local"]):
                 raise ServerError("Download a speech model first")
             return self._tidy(self._local(c["stt_local"], pcm, talk, over))
-        here = self._stand_in()
+        here, server, seconds = self.stand_in(), self.server, len(pcm) / (audio.RATE * 2)
         try:
             if self.away and (here or c["offline_command"]):
                 raise ServerError("Can't reach the speech server")  # already known: don't wait for timeouts
-            if here and time.monotonic() < self._deaf_until:
+            if here and server.hangs:
                 raise ServerError("The speech server doesn't answer")
-            heard = self._ask_server(audio.wav_bytes(pcm), HEARS_S + len(pcm) / (audio.RATE * 2) if here else 0)
-            self.stood_in, self._deaf_for = "", 0
+            if here and not self._reached():
+                raise ServerError("Can't reach the speech server")
+            wav = audio.wav_bytes(pcm)
+            heard = self._ask_in_time(server, wav, seconds) if here else server.ask(lambda: self._ask_server(wav), seconds)
+            self.stood_in = ""
             return self._tidy(heard)
         except ServerError as e:
             if here:
@@ -542,25 +630,41 @@ class Client:
         t = " ".join(t.split())
         return "" if re.fullmatch(r"\W*(blank_audio|silence|no speech|music)?\W*", t, re.I) else t
 
-    def _ask_server(self, wav: bytes, patience: float = 0) -> str:
-        """`patience`: a model on this computer can do it as well, so nobody waits longer than this."""
+    def _ask_in_time(self, server: Far, wav: bytes, seconds: float) -> str:
+        """A model on this computer can do it as well, so nobody waits for ever. What was begun goes on, to find out whether an answer comes, and after how long."""
+        patience, over, got = server.patience(seconds), threading.Event(), {}
+
+        def ask() -> None:
+            try:
+                got["words"] = server.ask(lambda: self._ask_server(wav), seconds, patience)
+            except Exception as e:  # also that LibreWispr is closing
+                got["error"] = e
+            finally:
+                over.set()
+        threading.Thread(target=ask, name="sotto-server", daemon=True).start()
+        if patience and not over.wait(patience * 0.7):
+            threading.Thread(target=self._get_stand_in, daemon=True).start()  # it will most likely be needed
+            over.wait(patience * 0.3)
+        if not over.is_set():
+            raise ServerError("The speech server took too long" if patience else "The speech server doesn't answer")
+        if "error" in got:
+            raise got["error"]
+        return got["words"]
+
+    def _ask_server(self, wav: bytes) -> str:
         if not self.config["stt_url"]:
             raise ServerError("Set up speech recognition first")
         data = {"response_format": "json", "model": self.config["stt_model"], "language": self.config["language"]}
         data = {k: v for k, v in data.items() if v}
-        limit = {"timeout": httpx.Timeout(patience, connect=1)} if patience else {}
         for attempt in (1, 2):
             try:
                 r = self.http.post(self._url("stt", "/audio/transcriptions"), headers=self._headers("stt"), data=data,
-                                   files={"file": ("speech.wav", wav, "audio/wav")}, **limit)
+                                   files={"file": ("speech.wav", wav, "audio/wav")})
             except httpx.ConnectTimeout:
                 self.away = True
                 raise ServerError("Can't reach the speech server") from None
             except httpx.TimeoutException:
-                if patience:
-                    self._deaf_for = min(AWAY_MOST_S, max(AWAY_S, self._deaf_for * 2))
-                    self._deaf_until = time.monotonic() + self._deaf_for
-                raise ServerError("The speech server took too long") from None
+                raise _Silent("The speech server took too long") from None
             except (httpx.HTTPError, httpx.InvalidURL):
                 if attempt == 1:
                     continue  # a kept-alive connection that went stale

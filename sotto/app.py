@@ -369,10 +369,6 @@ class Hub(QObject):
             self._shown += PAGE
             self._show_history()
 
-    @Slot(result=dict)
-    def lastDictation(self) -> dict:
-        return next(iter(self.store.history(limit=1)), {})
-
     @Slot(str)
     def search(self, q: str) -> None:
         self._query, self._shown = q, PAGE

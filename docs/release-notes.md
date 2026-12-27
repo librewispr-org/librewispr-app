@@ -49,7 +49,7 @@ Install the new file over the old version. Your settings, history, words and mod
 - **Several dictations in a row come out evenly,** in the order in which you said them. Until now, the first of several quick ones could wait for ten seconds.
 - **A fan or a noisy room no longer holds you up.** LibreWispr couldn't tell the end of a sentence from the hum of a computer, and listened to nearly every dictation twice.
 - **A busy computer holds you up less.** If the large speech model wouldn't be done in time, a small one hears the end of the dictation.
-- **A server that is away costs no time.** If you use a speech server at home and dictate somewhere else, the model on your laptop listens at once. Until now, every dictation waited, and up to a minute if the server didn't answer.
+- **A server that is away costs no time.** If you use a speech server at home and dictate somewhere else, the model on your laptop listens at once. Until now, every dictation waited, and up to a minute if the server didn't answer. A server that is only slow gets the time that it needs, and LibreWispr says so once if a model on your computer would be clearly faster.
 - **The first dictations after a start are quicker.** Right after logging in, they could take five to seven seconds. Now a small model listens until the large one is loaded.
 
 ## There is less to put right

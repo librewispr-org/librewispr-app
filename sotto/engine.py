@@ -72,6 +72,7 @@ WRITES_S = 0.4       # and so much longer if its first words are there: the rest
 SLOW_S = 0.7         # if the large model takes longer than this at the moment, it would only be in the way of the quick one
 GRACE_S = 0.1        # it may be about to finish when the key goes up
 HANGS_S = 30         # a dictation that gets no further for this long and the time that it took to say it is given up. Its sound stays, and can be tried again
+PART_S = 60          # no part of a dictation is longer than this, and each one that was heard is a step on
 WRITES_ANEW_S = 900  # the same for editing and rewriting, where a large model can take minutes
 EARLY = 200           # so many characters are worth typing while the last sentence is still being heard
 BLOCK_LETTERS = 240   # the same for languages that don't put spaces between words
@@ -1380,7 +1381,15 @@ class Engine(QObject):
             session.selected.set()
         self.pending.append(session)
         session.start()
-        session.finish(b"".join(old.pcm), time.monotonic())
+        pcm, begun = b"".join(old.pcm), time.monotonic()
+
+        def once_more() -> None:
+            """In parts, as while it was being said. As a whole, ten minutes looked like one that hangs on a slow computer, because nothing was done until all of it was heard."""
+            *parts, last = audio.split(pcm)
+            for part in parts:
+                session.feed(part)
+            session.finish(last, begun)
+        threading.Thread(target=once_more, daemon=True).start() if len(pcm) > 45 * audio.RATE * 2 else once_more()  # cutting takes a moment, and shorter ones stay whole
         self._set("processing")
 
     def rewrite(self, saved: redo.Saved, last=None) -> Session | None:
@@ -1587,7 +1596,7 @@ class Engine(QObject):
             if not s.since or now - before > 10 or self.client.loading:  # the computer was asleep, or a model is being loaded, which has limits of its own
                 s.since = now
         for s in list(self.pending):
-            patience = WRITES_ANEW_S if s.editing or s.then else HANGS_S + min(60, s.seconds) + (60 if self.config["stt_source"] != "builtin" else 0)
+            patience = WRITES_ANEW_S if s.editing or s.then else HANGS_S + min(PART_S, s.seconds) + (60 if self.config["stt_source"] != "builtin" else 0)
             if now - max(s.since, s.moved, s.released) > patience:
                 self._give_up(s)
                 for other in self.pending:
@@ -1664,13 +1673,13 @@ class Engine(QObject):
                 return self._ask_for_mic(result["error"], session.fault) if result.get("mic") else show("notice", result["error"])
             self.last = session
             self._keep_failed(session, result["error"])
-            return show("notice", result["error"], "Try again", "What you said is in your history." if session.kept else "")
+            return show("notice", result["error"], "Try again", self._where_it_is(session))
         out = result["text"]
         if not out.strip():
             if session.talked and session.seconds >= LONG_S and not result["raw"].strip() and not result.get("enter"):
                 self.last = session
                 self._keep_failed(session, "Nothing was recognized")
-                return show("notice", "Didn't catch that", "Try again", "What you said is in your history." if session.kept else "")
+                return show("notice", "Didn't catch that", "Try again", self._where_it_is(session))
             self._books.append(only_sound)
             if result.get("enter"):
                 self.keys.ignore_for(0.25)
@@ -1785,6 +1794,15 @@ class Engine(QObject):
             self.delivered.emit()
         if session.kept:
             self._drop_spool(session)
+
+    def _where_it_is(self, session: Session) -> str:
+        """What was said and couldn't be typed. If it isn't in the history, it stays in memory after the message has gone, too, for the keys that also bring back a cancelled one."""
+        if session.kept:
+            return "What you said is in your history."
+        if session.editing:
+            return ""
+        self._cancelled = session
+        return f"Until you say something else, {self.keys.LAST} tries it again, too." if self.keys.LAST and self.config["paste_key"] else ""
 
     @staticmethod
     def _untranscribed() -> Path:

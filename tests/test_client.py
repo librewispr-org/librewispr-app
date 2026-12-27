@@ -3,10 +3,11 @@ import json
 import socket
 import threading
 import time
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
 from sotto import client as clients
@@ -517,24 +518,31 @@ def laptop(client, monkeypatch):
     return client
 
 
+class Nowhere(httpx.BaseTransport):
+    """There's no connection to anybody, and that takes as long to find out as somebody has the patience for: as when the laptop isn't at home."""
+
+    def handle_request(self, request):
+        time.sleep(request.extensions["timeout"]["connect"])
+        raise httpx.ConnectTimeout("")
+
+
 @pytest.fixture
-def nowhere():
-    """An address at which nobody ever answers, as when the laptop isn't at home."""
-    door = socket.create_server(("127.0.0.1", 0))
-    yield f"http://127.0.0.1:{door.getsockname()[1]}/v1"
-    door.close()
+def nowhere(laptop, monkeypatch):
+    monkeypatch.setattr(clients, "REACH_S", 1)
+    laptop._http = httpx.Client(transport=Nowhere(), timeout=1)
+    return laptop
 
 
 @pytest.mark.parametrize("here, chosen, language, who", [
     ({"parakeet-en", "ribbon"}, "ribbon", "de", "ribbon"), ({"parakeet-en", "ribbon"}, "parakeet-en", "de", "ribbon"), ({"parakeet-en", "ribbon"}, "parakeet-en", "", "parakeet-en"),
     ({"cohere-2b", "cohere-nano"}, "cohere-nano", "en", "cohere-nano"), ({"parakeet-en", "ribbon"}, "cohere", "", "ribbon"), ({"parakeet-en"}, "cohere", "", "parakeet-en"),
     ({"parakeet-en"}, "parakeet-en", "de", ""), (set(), "cohere", "", "")])
-def test_who_stands_in_for_the_server(laptop, nowhere, here, chosen, language, who):
+def test_who_stands_in_for_the_server(nowhere, here, chosen, language, who):
     """It was the first one in the list, whatever had been chosen and whatever language it knows."""
+    laptop = nowhere
     laptop.here = here
-    laptop.config.data.update(stt_url=nowhere, stt_local=chosen, language=language)
+    laptop.config.data.update(stt_local=chosen, language=language)
     laptop.away = True
-    laptop.http.timeout = 0.2
     if who:
         assert laptop.transcribe(PCM) == f"heard by {who}"
     else:
@@ -542,16 +550,16 @@ def test_who_stands_in_for_the_server(laptop, nowhere, here, chosen, language, w
             laptop.transcribe(PCM)
 
 
-def test_nobody_waits_for_a_server_that_is_away(laptop, nowhere, monkeypatch):
+def test_nobody_waits_for_a_server_that_is_away(nowhere):
     """In a cafe, every dictation waited two seconds or more until it was known once again that nobody is there."""
-    home = laptop.config["stt_url"]
-    laptop.config.data["stt_url"] = nowhere
-    for limit in (1.6, 0.4, 0.4):  # only the first one has to find it out
+    laptop = nowhere
+    for limit in (1.6, 0.3, 0.3):  # only the first one has to find it out
         begun = time.monotonic()
         laptop.check(warm=True)
-        assert laptop.away and laptop.local.name == "cohere-nano", "and it's in memory before the words are there"
+        assert time.monotonic() - begun < 0.3, "and not even that one while somebody begins to talk"
         assert laptop.transcribe(PCM) == "heard by cohere-nano" and time.monotonic() - begun < limit and laptop.stood_in == "Can't reach the speech server"
-    laptop.config.data["stt_url"] = home
+        assert laptop.away and laptop.local.name == "cohere-nano"
+    laptop._http = None  # at home again
     laptop.check(warm=True)
     end = time.monotonic() + 4
     while laptop.away and time.monotonic() < end:
@@ -559,10 +567,37 @@ def test_nobody_waits_for_a_server_that_is_away(laptop, nowhere, monkeypatch):
     assert laptop.transcribe(PCM) == "send it by friday no wait thursday" and not laptop.stood_in, "it was looked for meanwhile"
 
 
-def test_the_two_that_work_together_stand_in_together(laptop, nowhere):
+def test_a_server_that_is_slow_to_say_what_it_has_is_not_away(laptop, monkeypatch):
+    """It had a second for its list of models. A slow line is enough to need longer, or a server that is still busy with the sentence before, and then it was never used any more."""
+    listed, answer = [], Fake.do_GET
+    monkeypatch.setattr(Fake, "do_GET", lambda self: (time.sleep(1.4), listed.append(1), answer(self)))
+    for n in range(3):
+        begun = time.monotonic()
+        laptop.check(warm=True)
+        assert laptop.transcribe(PCM) == "send it by friday no wait thursday" and time.monotonic() - begun < 0.5 and not laptop.stood_in, "and nobody waits for the list"
+        if not n:
+            time.sleep(1.6)
+            assert listed and not laptop.away, "also when it has come, too late"
+    assert "load" not in " ".join(laptop.log), "nor is a model loaded here for nothing"
+
+
+def test_nor_is_one_whose_list_never_comes(laptop):
+    class Busy(httpx.BaseTransport):
+        def handle_request(self, request):
+            if request.method == "GET":
+                raise httpx.ReadTimeout("")
+            return httpx.Response(200, json={"text": "heard by the server"})
+    laptop._http = httpx.Client(transport=Busy())
+    assert laptop.check()["message"] == "" and not laptop.away and laptop.transcribe(PCM) == "heard by the server"
+    laptop.config.data.update(cleanup=True)
+    assert laptop.check()["clean"] == "Can't reach it", "the clean-up has no limit of its own that would be long enough"
+
+
+def test_the_two_that_work_together_stand_in_together(nowhere):
     """The large one was loaded for that, and the first dictation took ten seconds."""
+    laptop = nowhere
     laptop.here, laptop.away = {"cohere-2b", "cohere-nano"}, True
-    laptop.config.data.update(stt_url=nowhere, stt_local="cohere-2b")
+    laptop.config.data["stt_local"] = "cohere-2b"
     laptop.local.slow = ("cohere-2b",)
     laptop.check(warm=True)
     assert laptop.transcribe(PCM) == "heard by cohere-nano"
@@ -570,31 +605,98 @@ def test_the_two_that_work_together_stand_in_together(laptop, nowhere):
     assert laptop.transcribe(PCM) == "heard by cohere-2b", "it's more accurate, as soon as it's there"
 
 
-def test_a_server_that_takes_the_sound_and_says_nothing_is_left_alone_for_a_while(laptop, monkeypatch):
-    """It cost a minute each time."""
-    monkeypatch.setattr(clients, "HEARS_S", 0.2)
-    asked, mute = [], [True]
-    answer = Fake.do_POST
+@pytest.fixture
+def slowly(laptop, monkeypatch):
+    """A server that takes so many seconds over a sentence, or that never answers. Nobody has the patience for more than a second here, and after four seconds it's certain that it hangs."""
+    monkeypatch.setattr(clients, "HEARS_S", 0)
+    laptop._http = httpx.Client(timeout=httpx.Timeout(4))
+    answer, laptop.takes, laptop.asked = Fake.do_POST, 2, []
 
-    def silent(self):
-        asked.append(1)
-        time.sleep(2.5) if mute[0] else answer(self)
-    monkeypatch.setattr(Fake, "do_POST", silent)
-    begun = time.monotonic()
-    assert laptop.transcribe(PCM) == "heard by cohere-nano" and 1.1 < time.monotonic() - begun < 2.2, "a moment, and as long as the sound is"
-    begun = time.monotonic()
-    assert [laptop.transcribe(PCM) for _ in range(3)] == ["heard by cohere-nano"] * 3 and time.monotonic() - begun < 0.2 and len(asked) == 1
-    assert laptop.stood_in == "The speech server doesn't answer" and laptop._deaf_for == clients.AWAY_S
-    laptop._deaf_until = 0
-    laptop.transcribe(PCM)
-    assert laptop._deaf_for == 2 * clients.AWAY_S and len(asked) == 2, "each time for longer"
-    laptop._deaf_until, mute[0] = 0, False
-    assert laptop.transcribe(PCM) == "send it by friday no wait thursday" and laptop._deaf_for == 0
+    def post(self):
+        laptop.asked.append(1)
+        end = time.monotonic() + (laptop.takes or 60)
+        while time.monotonic() < end and laptop.takes != 0:
+            time.sleep(0.01)
+        with suppress(OSError):
+            answer(self)
+    monkeypatch.setattr(Fake, "do_POST", post)
+
+    def dictate():
+        begun = time.monotonic()
+        said = laptop.transcribe(PCM)
+        return {"send it by friday no wait thursday": "server", "heard by cohere-nano": "here"}[said], time.monotonic() - begun
+
+    def settled():
+        end = time.monotonic() + 10
+        while laptop.server._open and time.monotonic() < end:
+            time.sleep(0.01)
+    laptop.dictate, laptop.settled = dictate, settled
+    yield laptop
+    laptop.takes = 0
+    settled()
+
+
+def test_a_server_that_is_right_but_slow_is_waited_for(slowly):
+    """Somebody has chosen it for its accuracy. It was left alone for longer and longer, and they got the small model without having asked."""
+    who, took = slowly.dictate()
+    assert who == "here" and 0.9 < took < 1.9 and slowly.stood_in == "The speech server took too long", "nobody knows it yet"
+    who, took = slowly.dictate()
+    assert who == "here" and took < 0.8, "it hasn't answered yet, so it may hang"
+    slowly.settled()
+    for _ in range(2):
+        who, took = slowly.dictate()
+        assert who == "server" and took > 1.9 and not slowly.stood_in, "but it has, so it's only slow"
+    assert len(slowly.asked) == 3
+    fresh = Client(slowly.config)
+    fresh.servers[fresh.server_name] = clients.Far(json.loads(json.dumps(slowly.server.heard)))  # as after a restart
+    fresh.local = fresh.local_quick = slowly.local
+    assert fresh.transcribe(PCM) == "send it by friday no wait thursday"
+
+
+def test_a_server_that_hangs_costs_one_wait_and_no_more(slowly):
+    """It was a minute each time, and then some seconds every few minutes."""
+    slowly.takes = None
+    who, took = slowly.dictate()
+    assert who == "here" and 0.9 < took < 1.9
+    slowly.settled()  # it's certain now
+    assert slowly.server._quiet_for == clients.AWAY_S and all(who == "here" and took < 0.8 for who, took in (slowly.dictate() for _ in range(3))) and len(slowly.asked) == 1
+    assert slowly.stood_in == "The speech server doesn't answer"
+    slowly.server._quiet_until = 0  # a minute later
+    who, took = slowly.dictate()
+    assert who == "here" and took < 0.8, "it's asked again, but nobody waits for that"
+    slowly.settled()
+    assert len(slowly.asked) == 2 and slowly.server._quiet_for == 2 * clients.AWAY_S and slowly.server.hangs, "and each time it's left alone for longer"
+    slowly.server._quiet_until, slowly.takes = 0, 0.1
+    assert slowly.dictate()[0] == "here"
+    slowly.settled()
+    assert slowly.dictate()[0] == "server" and not slowly.server._quiet_for and not slowly.stood_in, "it's back"
+
+
+def test_one_that_answers_with_an_error_neither_hangs_nor_is_it_slow(slowly, monkeypatch):
+    monkeypatch.setattr(Fake, "do_POST", lambda self: (self.rfile.read(int(self.headers["content-length"])), self._send(500, b"{}")))
+    for _ in range(2):
+        who, took = slowly.dictate()
+        assert who == "here" and took < 0.8 and slowly.stood_in == "The speech server answered 500" and not slowly.server.hangs
+    slowly.config.data["stt_model"] = "another"
+    slowly.server._quiet_until = time.monotonic() + 99
+    slowly.config.data["stt_model"] = "m"
+    assert not slowly.server.hangs, "what is known goes for one server and one model"
+
+
+def test_how_long_a_server_is_waited_for():
+    far = clients.Far()
+    assert (far.patience(2), far.patience(10), far.sentence_ms) == (5, 13, 0)
+    far = clients.Far([(2, 0.4), (10, 0.9), (4, 0.5)])
+    assert (far.patience(2), far.patience(10), far.sentence_ms) == (5, 13, 0), "a quick one has no more than anybody else"
+    far = clients.Far([(2, 6), (2, 6.4), (3, 6.2)])
+    assert far.sentence_ms == 6200 and far.patience(2) >= 12 and far.patience(120) == clients.HEARS_MOST_S
+    far = clients.Far([(2, 0.4), (2, 28), (2, 0.5)])
+    assert far.patience(2) == 5 and far.sentence_ms == 500, "a model that had to be loaded once says little"
 
 
 def test_without_a_model_here_the_server_has_its_time(laptop, monkeypatch):
     monkeypatch.setattr(clients, "HEARS_S", 0)
-    laptop.here = set()
+    laptop.here = set()  # nobody could stand in
     answer = Fake.do_POST
     monkeypatch.setattr(Fake, "do_POST", lambda self: (time.sleep(1.5), answer(self)))
     assert laptop.transcribe(PCM) == "send it by friday no wait thursday"
