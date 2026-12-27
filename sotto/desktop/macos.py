@@ -9,6 +9,7 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 from collections.abc import Callable
 from contextlib import suppress
 
@@ -117,24 +118,32 @@ def _in_alphabet(language: str) -> Callable[[str], bool]:
     return lambda sign: letters is not None and bool(CF.CFCharacterSetIsLongCharacterMember(letters, ord(sign)))
 
 
+def _same(letter: str, plain: str) -> bool:
+    """Is it the same letter with something added, as ń and ł are to n and l?"""
+    return bool(plain) and unicodedata.name(letter, "").startswith(unicodedata.name(plain.lower(), "nothing") + " WITH ")
+
+
 @functools.lru_cache(maxsize=4)
-def _with_option(_name: str, language: str) -> dict[str, tuple[int, ...]]:
-    """{sign: keys} of what somebody can only type with Option on this layout, which is the one in use: the letters of their language, such as the Polish n with its accent, [ or @ in many countries, and
-    the German ~, for which N waits for a space. Not what can be typed without it as well, such as an î where ^ has a key of its own, and not what hardly anybody types, such as the triangle on J.
-    Only for the main thread."""
-    def find(press) -> dict[str, tuple[int, ...]]:
-        letter, there, at_once, later = _in_alphabet(language), {""}, {}, {}
+def _with_option(_name: str, language: str) -> tuple[dict[str, tuple[int, ...]], dict[int, str]]:
+    """What people need Option for on this layout, which is the one in use. First {sign: keys} of what can't be typed without it: [ or @ in many countries, or the German ~, for which N waits for a space. An
+    î can, where ^ has a key of its own. Then {key: letter} of the letters of their language that are on the key of the same letter, such as the Polish ń on N. That's where everybody looks for them, so
+    it doesn't matter that there's another way: ń is on F, too. Neither has capitals, or what hardly anybody types, such as the triangle on J. Only for the main thread."""
+    def find(press) -> tuple[dict[str, tuple[int, ...]], dict[int, str]]:
+        letter, there, at_once, later, own = _in_alphabet(language), {""}, {}, {}, {}
         for code, state in ((code, state) for state in (0, 2) for code in range(51)):
             sign, waiting = press(code, state)
             there |= {sign.lower()} | ({press(then, s, waiting)[0].lower() for then in range(51) for s in (0, 2)} if waiting else set())
         for code, state in ((code, state) for state in (8, 10) for code in range(51)):
             sign, waiting = press(code, state)
-            if " " < sign < "\x7f" or sign == "€" and not language.startswith("en") or sign and state == 8 and letter(sign):  # with Shift as well, many layouts have capitals that nobody looks for there
+            theirs = state == 8 and sign != "" and sign == sign.lower() and letter(sign)
+            if theirs and _same(sign, press(code, 0)[0]):
+                own[code] = sign
+            if " " < sign < "\x7f" or sign == "€" and not language.startswith("en") or theirs:
                 at_once[sign] = at_once.get(sign, ()) + (code,)
             elif waiting and " " < (sign := press(_SPACE, 0, waiting)[0]) < "\x7f":
                 later[sign] = later.get(sign, ()) + (code,)
-        return {sign: keys for sign, keys in (later | at_once).items() if sign not in there}
-    return _ask_layout(find, {})
+        return {sign: keys for sign, keys in (*at_once.items(), *((s, k) for s, k in later.items() if s not in at_once)) if sign.lower() not in there}, own
+    return _ask_layout(find, ({}, {}))
 
 
 def key_for(letter: str) -> int:
@@ -397,7 +406,8 @@ class KeyWatcher(threading.Thread):
         self._sign, self._does = "", {}  # what set_ask() and set_letters() were told
         self._since = math.inf  # when the dictation key went down, if no other key was pressed after it
         self._letters: dict[int, str] = {}
-        self._needed: dict[str, tuple[int, ...]] = {}  # what somebody needs Option for, and the keys that write it
+        self._needed: dict[str, tuple[int, ...]] = {}  # what somebody needs Option for, and the keys that write it: see _with_option
+        self._own: dict[int, str] = {}  # and the letters of their language that are on the key of the same letter
         self._theirs: dict[int, str] = {}  # and which of ours that leaves to them
         self._choosing = False  # the list of rewrites can be there: until the dictation key goes up, digits and arrows are ours
         self._follow = False
@@ -454,9 +464,9 @@ class KeyWatcher(threading.Thread):
         """Where these are on the keyboard layout in use: ? is another key in nearly every country. Looked up with each dictation, because somebody may have switched to another layout."""
         there = _WITH | dict(reversed(_signs(0, 2)))  # the key alone counts before the one with Shift
         self._ask, self._letters = there.get(self._sign), {there[k]: what for k, what in self._does.items() if k in there}
-        self._needed, ours = _with_option(*_layout()), {self._ask, *self._letters}
-        # If a sign is on another key as well, that one is enough. And if all of its keys are ours, it needs only one of them: N, where people look for the ~.
-        self._theirs = {min(keys, key=lambda k: k != 45): sign for sign, keys in self._needed.items() if ours.issuperset(keys)}
+        (self._needed, self._own), ours = _with_option(*_layout()), {self._ask, *self._letters}
+        # If a sign is on another key as well, that one is enough. And if all of its keys are ours, it needs only one of them: N, where people look for the ~. Of two signs on a key, the one without Shift.
+        self._theirs = {min(keys, key=lambda k: k != 45): sign for sign, keys in reversed(self._needed.items()) if ours.issuperset(keys)} | {code: sign for code, sign in self._own.items() if code in ours}
 
     def typed(self) -> tuple[dict[str, str], list[str]]:
         """If Option is the dictation key: {letter: what the two write} for those of set_letters() and set_ask() that can't do anything then, because people need that sign. And all signs that are
@@ -465,7 +475,7 @@ class KeyWatcher(threading.Thread):
             return {}, []
         by = {what: letter for letter, what in self._does.items()}
         letters = {self._ask: self._sign, **{code: by[what] for code, what in self._letters.items() if what in by}}
-        return {letters[code]: sign for code, sign in self._theirs.items() if code in letters}, sorted(self._needed, key=lambda c: ("@[{~#|\\".find(c) % 99, c))
+        return {letters[code]: sign for code, sign in self._theirs.items() if code in letters}, sorted({*self._needed, *self._own.values()}, key=lambda c: ("@[{~#|\\".find(c) % 99, c))
 
     def follow(self, on: bool) -> None:
         """Say what is pressed, for as long as somebody may be putting our own last words right: see retouch.py."""

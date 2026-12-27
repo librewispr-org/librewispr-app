@@ -97,7 +97,8 @@ class Board:
             self.writeObjects_([i])
 
 
-ALPHABETS = {"en": "", "de": "äöüß", "pl": "ąćęłńóśźż", "fr": "éèàçù", "es": "ñáéíóú", "it": "àèéìòù"}
+ALPHABETS = {"en": "", "de": "äöüß", "pl": "ąćęłńóśźż", "fr": "àâæçéèêëîïôœùûüÿ", "es": "áéíñóúü", "it": "àèéìòóù", "uk": "абвгґдеєжзиіїйклмнопрстуфхцчшщьюя", "hr": "čćđšž", "cs": "áčďéěíňóřšťúůýž", "lv": "āčēģīķļņšūž",
+             "tr": "çğıöşü", "el": "αβγδεζηθικλμνξοπρστυφχψωςάέήίόύώϊϋ"}
 
 
 class CharacterSet:
@@ -105,7 +106,7 @@ class CharacterSet:
     kept LibreWispr from starting."""
 
     def __init__(self, letters):
-        self.letters = {*"abcdefghijklmnopqrstuvwxyz", *letters}
+        self.letters = {c for small in {*"abcdefghijklmnopqrstuvwxyz", *letters} for c in (small, small.upper())}  # capitals too: a French Ï on J counted as a letter that people need
 
     def _not_here(self, *_):
         raise TypeError("Expecting instance of __NSCFCharacterSet as self, got one of CFMutableCharacterSetRef")

@@ -1,4 +1,5 @@
 """macOS: characters that people type with the right Option key, which is the dictation key as well, on the keyboard layouts of several countries. With real keys, into a real box. python option.py"""
+import json
 import os
 import sys
 import tempfile
@@ -62,12 +63,25 @@ def expect(ok, what):
     ok or failures.append(what)
 
 
+def whole(press):
+    """All that a layout writes, for the stand-in in tests/test_mac.py: {"state,key": sign}, and for each accent what becomes of it with a space and with the letters."""
+    writes, waits, letters = {}, {}, [(code, press(code, 0)[0]) for code in range(51)]
+    for state in (0, 2, 8, 10):
+        for code in range(51):
+            sign, waiting = press(code, state)
+            if waiting:
+                waits[f"{state},{code}"] = {plain: became for then, plain in letters if plain and (became := press(then, 0, waiting)[0])}
+            elif sign and sign >= " ":
+                writes[f"{state},{code}"] = sign
+    return {"writes": writes, "waits": waits}
+
+
 keys = macos.KeyWatcher("Alt_R", lambda what, at: said.append(what))
 keys.start()
 pump(2)
 print("permission:", macos.permission() or "there", "| the box has the keyboard:", box.isActiveWindow(), flush=True)
 letters, space = {"h": "hide", "j": "fix", "n": "notes", "r": "rewrite"}, 49
-known = {"US": {}, "ABC": {}, "British": {}, "PolishPro": {"n": "ń"}, "German": {"n": "~"}, "Austrian": {"n": "~"}, "SwissGerman": {"n": "~"}, "French": {"n": "~"}, "Spanish-ISO": {}, "Italian-Pro": {}, "Portuguese": {}}
+known = {"US": {}, "ABC": {}, "British": {}, "PolishPro": {"n": "ń"}, "German": {"n": "~"}, "Austrian": {"n": "~"}, "SwissGerman": {"n": "~"}, "French": {"n": "~"}, "Ukrainian": {"h": "}"}, "Croatian-PC": {"n": "}"}, "Czech": {"r": "€"}, "Spanish": {}, "Spanish-ISO": {}, "Italian-Pro": {}, "Portuguese": {}}
 for name in ("US", "British", "ABC", "ABC-QWERTZ", "USExtended", "Polish", "PolishPro", "German", "SwissGerman", "Austrian", "French", "French-PC", "SwissFrench", "Spanish", "Spanish-ISO", "Italian-Pro", "Portuguese", "Brazilian-Pro", "Swedish-Pro",
              "Norwegian", "Danish", "Finnish", "Dutch", "Czech", "Czech-QWERTY", "Slovak-QWERTY", "Hungarian", "Croatian-PC", "Slovenian", "Romanian-Standard", "Turkish-QWERTY-PC", "Lithuanian", "Latvian", "Estonian", "Russian", "Ukrainian", "Greek", "Hebrew"):
     if not choose(name):
@@ -77,7 +91,8 @@ for name in ("US", "British", "ABC", "ABC-QWERTZ", "USExtended", "Polish", "Poli
     keys.set_letters(letters)
     keys.set_ask("?")
     lost, signs = keys.typed()
-    print(f"     {name}, {macos._layout()}: only with Option, and on which keys: {dict(keys._needed) or 'nothing'}. Letters that can do nothing else: {lost or 'none'}", flush=True)
+    print(f"     {name}, {macos._layout()}: only with Option, and on which keys: {dict(keys._needed) or 'nothing'}. Letters on their own key: {dict(keys._own) or 'none'}. Letters that can do nothing else: {lost or 'none'}", flush=True)
+    print(f"     LAYOUT {json.dumps({'name': name, 'language': macos._layout()[1], **macos._ask_layout(whole, {})}, ensure_ascii=False)}", flush=True)
     if name in ("US", "ABC", "British"):
         expect(not lost and not set(signs) - {"#"}, f"{name}: Option is free for dictating")
     if name in known:
