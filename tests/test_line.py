@@ -188,6 +188,24 @@ def test_an_old_database_gets_its_columns_once(tmp_path):
     assert not wrong and not store._missing() and [t.word for t in store.personal().terms] == ["Kubernetes"]
 
 
+def test_a_database_that_is_locked_for_a_moment_is_opened_a_moment_later(tmp_path, monkeypatch):
+    tries, real = [], Store._open
+
+    def busy(self, path):
+        tries.append(self.db)
+        if len(tries) < 3:
+            raise sqlite3.OperationalError("database is locked")
+        real(self, path)
+    monkeypatch.setattr(Store, "_open", busy)
+    store = Store(tmp_path / "a.db")
+    assert len(tries) == 3 and store.personal().terms == []
+    with pytest.raises(sqlite3.ProgrammingError):  # those before it are closed
+        tries[0].execute("SELECT 1")
+    monkeypatch.setattr(Store, "_open", lambda self, path: (_ for _ in ()).throw(sqlite3.OperationalError("no such table: x")))
+    with pytest.raises(sqlite3.OperationalError, match="no such table"):
+        Store(tmp_path / "b.db")
+
+
 def test_nothing_on_the_disk_stands_before_the_microphone_or_the_keys(desk, monkeypatch, tmp_path):
     """The interface's thread may read what it has open. It opens, renames and deletes no file, and starts no program."""
     e, seen, watch = desk.engine, [], [False]

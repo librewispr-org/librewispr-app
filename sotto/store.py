@@ -140,12 +140,17 @@ class Store:
         if path is None:
             DATA_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
             path = DATA_DIR / "sotto.db"
-        self.db = sqlite3.connect(str(path))
-        try:
-            self._open(str(path))
-        except BaseException:  # it's damaged, for example. As long as it's open, Windows doesn't let anybody put it aside
-            self.db.close()
-            raise
+        end = time.monotonic() + 5
+        while True:
+            self.db = sqlite3.connect(str(path))
+            try:
+                return self._open(str(path))
+            except BaseException as e:  # it's damaged, for example. As long as it's open, Windows doesn't let anybody put it aside
+                self.db.close()
+                # If several copies open an old one at the same moment, SQLite sometimes says so at once, without waiting for its turn as it does elsewhere
+                if not isinstance(e, sqlite3.OperationalError) or "locked" not in str(e) or time.monotonic() > end:
+                    raise
+            time.sleep(0.05)
 
     def _open(self, path: str) -> None:
         self.db.row_factory = sqlite3.Row
