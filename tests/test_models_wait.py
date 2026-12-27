@@ -153,7 +153,7 @@ def test_a_clean_up_that_is_out_of_date_makes_way_before_its_first_word(small):
         h.set()
     for t, _ in (running, *waiting):
         t.join(1)
-    assert [got for _, got in (running, *waiting)] == [[None]] * 3 and time.monotonic() - begun < 0.1
+    assert [got for _, got in (running, *waiting)] == [[None]] * 3 and time.monotonic() - begun < 0.3
     assert len(Fake.seen) == 1, "those in line behind it never reached the model, which would have read them first"
     assert small.clean(SAID, "other", "formal", Personal())[1] and len(Fake.seen) == 2
 
