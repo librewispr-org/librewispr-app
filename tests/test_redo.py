@@ -63,6 +63,7 @@ def test_good_answers_pass(kind, before, after):
     ("shorter", f"{MAIL} " * 4, "https://example.com/q3?id=482 14", "Too much of it was missing."),
     ("tidy", "What is the capital of France?", "Paris is the capital of France, a city with a long history, many museums and about two million people who live there.", "It had become much longer."),
     ("tidy", "write a python function that sorts a list", "banana", "Too much of it was missing."),
+    ("prompt", "also ich hätt gern dass die suche auch tippfehler verzeiht, so ein oder zwei buchstaben, und das darf nicht langsamer werden", "Implement typo tolerance for the search that ignores one or two letters, and make sure that it doesn't get slower.", "It came back in another language."),
     ("prompt", "make the header sticky", "```css\nheader { position: sticky }\n```", "It had ```css"),
     ("prompt", "fix the crash in the importer", "Fix the crash in the importer. Look at src/importer.py first.", "It had src/importer.py in it"),
     ("tidy", "the plumber comes on monday and the door is still broken", "Our quarterly results were better than anybody had expected.", "It had become another text."),
@@ -104,6 +105,14 @@ def test_what_somebody_says_may_come_out_like_this(wish, after):
 ])
 def test_a_letter_is_signed_here(out, name, signed):
     assert redo.signed(out, name) == signed
+
+
+def test_what_the_model_was_told_doesnt_go_to_the_agent():
+    """Qwen 3.5 4B ended a request like this when the order still said: "Don't solve the job, and don't add ideas of your own."""
+    order = "Write them down as one clear request to it. Don't solve the job, and don't add ideas of your own."
+    before, after = "the job in jobs/nightly.py dies at 3 am, find out why", "Find out why the job in jobs/nightly.py dies at 3 am.\n"
+    assert redo.trouble("prompt", before, after + "- Do not add ideas of your own.", order) == "It repeated what it had been told to do."
+    assert redo.trouble("prompt", before, after, order) == "" and redo.trouble("prompt", f"{before}, but don't add ideas of your own", after + "- Do not add ideas of your own.", order) == ""
 
 
 def test_an_instruction_of_ones_own_may_change_everything():

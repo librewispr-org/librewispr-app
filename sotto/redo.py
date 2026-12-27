@@ -20,9 +20,10 @@ READY: dict[str, tuple[str, str]] = {
     "friendlier": ("Friendlier", "Make it friendlier and warmer, the way one would talk to a colleague one likes. Keep the meaning and about the length."),
     "formal": ("More formal", "Make it more formal, as for a letter to somebody one doesn't know: whole sentences, no slang and no abbreviations. Keep the meaning and about the length. "
                               "Don't add a greeting or a closing line if there is none."),
-    "prompt": ("Clear prompt", "These are loose thoughts, said out loud, about a job for a coding assistant. Write them down as one clear request to it. Begin with what is to be done, in one or two sentences. "
-                               "Then list the details, the conditions and what must not happen, one per line, each beginning with \"- \". Every wish, reason and name in the thoughts has to be in there. "
-                               "Leave out hesitation and repetition. If they changed their mind, only the last word counts. Don't solve the job, and don't add ideas of your own."),
+    "prompt": ("Clear prompt", "These are loose thoughts, said out loud, about a job for a coding assistant. Write them down as one clear request to it, in the language of the thoughts: German thoughts become a German request. "
+                               "First say in one or two sentences what is to be done and why. If that is everything, stop there. Otherwise list below it what these sentences don't say yet: the details, the conditions, and what has to stay as it is. "
+                               "One per line, each beginning with \"- \". Everything that was wished for or named is in there, once. What somebody has only noticed or guesses stays a remark or a guess, and never becomes a demand. "
+                               "Leave out hesitation. If they changed their mind, only the last word counts. You only write the request down; working on it is somebody else's job."),
 }
 WHAT = {"tidy": "Corrects mistakes and straightens out what is hard to follow. It still sounds like you.",
         "shorter": "Two thirds of the length or less, with every fact, name and date.",
@@ -209,6 +210,8 @@ def trouble(kind: str, before: str, after: str, order: str = "") -> str:
         return f"It had {some(blank)} in it, for you to fill in."
     if kind not in READY:
         return ""
+    if _runs(order) & (_runs(new) - _runs(before)):  # "Do not add ideas of your own", as a demand to the coding agent
+        return "It repeated what it had been told to do."
     if lost := gone(before, new):
         return f"It had lost {some(lost)}."
     if more := [x for x in exact(new) if x not in before and x.strip("`").lower() not in before.lower() and not (kind == "prompt" and x.startswith("`") and _loosely(x, before))]:
@@ -300,6 +303,12 @@ def _turned(kind: str, before: str, new: str, lang: str) -> str:
                                   and not get_close_matches(fold(w), known.split(), 1, 0.8)]):
         return f"It had {some(more)} in it, which isn't in your text."
     return ""
+
+
+def _runs(words: str, n: int = 4) -> set[tuple[str, ...]]:
+    """All stretches of so many words."""
+    w = re.findall(r"[^\W_]+", re.sub(r"n['’]t\b", " not", words.lower().replace("can't", "cannot")))
+    return {tuple(w[i:i + n]) for i in range(len(w) - n + 1)}
 
 
 def _loosely(code: str, before: str) -> bool:
