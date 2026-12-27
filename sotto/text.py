@@ -169,6 +169,14 @@ def edit_messages(instruction: str, selection: str, category: str, words: list[s
     return [{"role": "system", "content": EDIT_SYSTEM}, {"role": "user", "content": "\n".join(notes)}]
 
 
+NEEDS_DASH = re.compile(r"[\u0370-\u03ff\u0400-\u052f\u3040-\u9fff]")
+
+
+def no_dashes(t: str) -> str:
+    """Models like long dashes, and hardly anybody types them. In Russian, Ukrainian, Bulgarian and Greek one stands for "is", and Chinese and Japanese have them as well."""
+    return t if NEEDS_DASH.search(t) else re.sub(r"\s*\u2014\s*", ", ", t)
+
+
 def tidy_edit(out: str, selection: str) -> str:
     t = re.sub(r"</?selected_text>", "", out).strip("\n")
     if "```" not in selection and (m := re.fullmatch(r"\s*```[\w-]*\n(.*?)\n?```\s*", t, re.S)):
@@ -176,7 +184,7 @@ def tidy_edit(out: str, selection: str) -> str:
     if not selection.startswith(('"', "\u201c")) and re.fullmatch(r'"[^"]*"', t.strip()):
         t = t.strip()[1:-1]
     if "\u2014" not in selection:
-        t = re.sub(r"\s*\u2014\s*", ", ", t)
+        t = no_dashes(t)
     # The selection's own surroundings stay as they were.
     lead, trail = re.match(r"\s*", selection)[0], re.search(r"\s*$", selection)[0]
     return lead + t.strip() + trail if selection.strip() else t.strip()
@@ -1133,7 +1141,7 @@ def dropped(raw: str, clean: str) -> list[tuple[int, int]] | None:
 
 def tidy(clean: str, style: str = "formal") -> str:
     t = re.sub(r"</?transcript>", "", clean).strip()
-    t = re.sub(r"\s*\u2014\s*", ", ", t).replace("`", "")
+    t = no_dashes(t).replace("`", "")
     # Small models follow the wording of a style but forget its last full stop.
     if style == "very_casual" or style == "casual" and "\n" not in t and not re.search(r"[.!?]\s", t):
         t = re.sub(r"(?<=[^\s.])(?<!\b\w\.\w)\.$", "", t)  # the dot of "git add ." and of "5 p.m." belongs there

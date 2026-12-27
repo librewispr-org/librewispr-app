@@ -23,6 +23,18 @@ def test_history_search_count_and_delete():
     assert s.history() == [] and s.words_said() == 0
 
 
+def test_the_search_knows_the_capitals_of_every_language():
+    s = Store(":memory:")
+    for said in ("Österreich ist schön.", "Привет, как дела?", "Élan vital", "Ο Γιώργος είναι εδώ", "100% done"):
+        s.add(said, said, "", 1, 1, True, keep=True)
+    n = s.new_note()
+    s.add_part(n, 0, 0, "x", "Über Öl und Äpfel")
+    s.set_note(n, written="Нотатки про Їжака", title="x")
+    for query, found in (("österreich", 1), ("ÖSTERREICH", 1), ("привет", 1), ("ПРИВЕТ, КАК", 1), ("élan", 1), ("γιώργοσ", 1), ("0%", 1), ("done", 1), ("ü%", 0), ("öst_", 0)):
+        assert len(s.history(query)) == found, query
+    assert [s.in_recordings(q)[0] for q in ("über öl", "ÄPFEL", "їжака", "birne")] == [1, 1, 1, 0]
+
+
 def test_dictionary_and_snippet_upsert():
     s = Store(":memory:")
     s.add_word("Qwen", "")

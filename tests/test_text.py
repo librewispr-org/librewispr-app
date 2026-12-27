@@ -663,3 +663,9 @@ def test_words_that_are_gone_without_a_correction_still_count():
 ])
 def test_hums_go_in_every_language(heard, typed):
     assert text.quick_clean(heard) == typed
+
+
+def test_a_dash_stays_where_it_means_something():
+    for said in ("Москва — столица России.", "Київ — столиця України.", "Η Αθήνα — πρωτεύουσα της Ελλάδας.", "他终于来了——虽然迟到了。"):
+        assert text.tidy(said) == said and text.tidy_edit(said, "Moscow is the capital.") == said
+    assert text.tidy("The plan \u2014 as always \u2014 is late.") == "The plan, as always, is late."
