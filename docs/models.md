@@ -34,7 +34,7 @@ telling Cohere Transcribe, full size, which language it is. In so many pieces, m
 So choosing a language only helps if you always speak the same one. With English chosen, "Die Stadt ist auch der Ausgangspunkt" came out as "The Stadt is also the Ausgangspunkt". The script is [`evals/languages.py`](../evals/languages.py).
 
 **Two models for one choice.** The full-size model is the most accurate, but it takes long over long pieces. So it listens while you talk, and when you have talked for more than 8 seconds, Cohere Nano hears what is left once you let go of the key. Shorter dictations
-are heard by the large model, because it mishears less. Only if it wouldn't be done half a second after you let go, because the computer is busy, Nano takes over. On a computer where it takes more than 0.9 seconds for the sample below, that only goes for the first 3 seconds.
+are heard by the large model, because it mishears less. Only if it wouldn't be done half a second after you let go, because the computer is busy, Nano takes over. The same goes for the first seconds after a start, until the large one is loaded. On a computer where it takes more than 0.9 seconds for the sample below, that only goes for the first 3 seconds.
 Nano is downloaded first, so you can dictate after 0.5 GB while the large one is still on its way. The two use about 3 GB of memory. If you have the large model already, the page offers to add Nano.
 
 **What counts as capable:** any Apple silicon, a graphics card with 3 GB of memory or more, or a built-in graphics chip from about 2020 or later (Radeon 680M and newer, Intel Iris Xe and Arc). The driver is asked, through

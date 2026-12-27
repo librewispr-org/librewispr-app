@@ -77,6 +77,7 @@ class Client:
         self.local_quick = localstt.Recognizer()  # hears the last words, while the usual one may still be busy with those before
         self.short_s = localstt.short_s({})  # up to so many seconds of sound, the usual one hears the last words too. best.py knows how quick it is here
         self.pace = localstt.Pace()  # of the usual one, if it's the large one
+        self._swapping = threading.Lock()
         self.ear = localstt.Recognizer()  # tells speakers apart, next to the speech model
         self.local_llm = locallm.LocalServer()
         self.local_big = locallm.LocalServer(idle=300)  # the notes model takes a lot of memory: let go of it soon
@@ -184,6 +185,9 @@ class Client:
             if not localstt.installed(c["stt_local"]):
                 speech = "The speech model isn't downloaded yet"
             elif warm:
+                if self.quick:
+                    self._quick_first()
+                    self._tidy_soon(about)  # nor does that part wait for the large one
                 try:
                     self.local.load(c["stt_local"])
                 except localstt.SpeechError as e:
@@ -194,7 +198,8 @@ class Client:
             self.away = speech == "Can't reach it"
             speech = {"Can't reach it": "Can't reach the speech server", "It rejected the API key": "The speech server rejected the API key"}.get(speech, speech)
         if warm:
-            threading.Thread(target=self._warm, args=(self._asking, about), daemon=True).start()
+            if not self.quick:
+                self._tidy_soon(about)
             return {"ok": not speech, "message": speech}
         clean = self._find_cleaner()
         return {"ok": not speech, "message": speech, "llm": bool(self.polisher), "clean": clean}
@@ -221,6 +226,9 @@ class Client:
             self._newest, self.llm_ready, self.checked = number, ready, True
         return clean
 
+    def _tidy_soon(self, about: tuple[str, str, list[str]] | None) -> None:
+        threading.Thread(target=self._warm, args=(self._asking, about), daemon=True).start()
+
     def _warm(self, asking: threading.Thread, about: tuple[str, str, list[str]] | None = None) -> None:
         asking.join()
         if self.polisher == "builtin":
@@ -230,14 +238,15 @@ class Client:
 
     def get_ready(self) -> None:
         """Have everything in memory before the first dictation, and used once: the first time, graphics chips take a few seconds to get going."""
+        c, hush = self.config, (np.random.default_rng(1).normal(size=audio.RATE * 2) * 20).astype("<i2").tobytes()
+        if self.quick:
+            self._quick_first()
+            with suppress(Exception):
+                self.local_quick.transcribe(self.quick, hush, c["language"])
         self.check(warm=True)
-        c = self.config
         if c["stt_source"] == "builtin" and localstt.installed(c["stt_local"]):
             with suppress(Exception):
-                hush = (np.random.default_rng(1).normal(size=audio.RATE * 2) * 20).astype("<i2").tobytes()
                 self._local(c["stt_local"], hush)
-                if self.quick:
-                    self.transcribe_quickly(hush)
         if c["cleanup"] and c["llm_source"] == "server" and self._built_in():
             self.warm_up()  # should the server keep somebody waiting
         self.nobody_talks()  # that was only us
@@ -344,6 +353,7 @@ class Client:
 
     def _local(self, model: str, pcm: bytes, talk: str = "", over: Callable[[], bool] | None = None) -> str:
         self._talked = time.monotonic()
+        self._hand_over()
         try:
             # Cohere can leave out ums by itself. With a clean-up model on hand, let that decide instead.
             return self.local.transcribe(model, pcm, self.config["language"], clean=self.config["cleanup"] and not self.polisher, talk=talk, over=over)
@@ -359,7 +369,25 @@ class Client:
     @property
     def quick_is_ready(self) -> bool:
         """Is it in memory? Otherwise the large one is done sooner."""
+        self._hand_over()
         return self.local_quick.loaded(locallm.QUICK)
+
+    @property
+    def large_is_ready(self) -> bool:
+        return self.local.loaded(self.config["stt_local"])
+
+    def _hand_over(self) -> None:
+        """The quick one was in use by itself until now, and the large one has just been chosen, or has arrived. The quick one stays in memory, or there would be none for some seconds."""
+        if self.quick and self.local.loaded(locallm.QUICK):
+            with self._swapping:
+                if self.local.loaded(locallm.QUICK) and not self.local_quick.loaded(locallm.QUICK):
+                    self.local, self.local_quick = self.local_quick, self.local
+
+    def _quick_first(self) -> None:
+        """It's there after two seconds, and the large one after eight. In between it hears everything, so that nobody waits for the large one."""
+        self._hand_over()
+        with suppress(localstt.SpeechError):
+            self.local_quick.load(locallm.QUICK)
 
     @property
     def is_writing(self) -> bool:
@@ -398,6 +426,7 @@ class Client:
 
     def peek(self, pcm: bytes, talk: str, wanted: Callable[[], bool]) -> str | None:
         """The words so far. None if something more important came in between, or if it's no longer `wanted` once it's its turn."""
+        self._hand_over()
         try:
             heard = self.local.peek(self.config["stt_local"], pcm, self.config["language"], self.config["cleanup"] and not self.polisher, talk, wanted)
         except localstt.SpeechError:

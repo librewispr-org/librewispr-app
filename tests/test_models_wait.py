@@ -314,7 +314,7 @@ def test_nobody_waits_long_for_a_comma(client, monkeypatch):  # noqa: F811
 def test_the_last_look_is_left_to_whichever_model_will_be_done_in_time():
     from test_ahead import RATE, sound
     asked = []
-    quick = SimpleNamespace(short_s=8, quick="nano", quick_is_ready=True, pace=localstt.Pace(), thinks_ahead=False, config={"press_enter": False},
+    quick = SimpleNamespace(short_s=8, quick="nano", quick_is_ready=True, large_is_ready=True, pace=localstt.Pace(), thinks_ahead=False, config={"press_enter": False},
                             peek_quickly=lambda pcm, wanted: asked.append(("quick", len(pcm) // RATE // 2)), peek=lambda pcm, talk, wanted: asked.append(("large", len(pcm) // RATE // 2)))
     s = SimpleNamespace(client=quick, _finished=0, _ahead=None, _hearing=None, closing=False, ticket=1, _up=threading.Event(), released=0.0, abandoned=False)
     s._large = lambda *a: engine.Session._large(s, *a)

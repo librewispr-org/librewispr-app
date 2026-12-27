@@ -332,3 +332,73 @@ def test_nobody_practises_with_a_model_that_was_started_anew(practising, monkeyp
     threading.Timer(0.12, lambda: setattr(practising.local_llm, "key", "b")).start()
     practising.practise()
     assert len(practising.done) < 5, "that one does it by itself"
+
+
+# --- the first dictation after a start ------------------------------------------------------------------------------
+
+class Ear:
+    """Loads a model when it's told to, and then has it."""
+
+    def __init__(self, log, slow=()):
+        self.log, self.slow, self.name = log, slow, ""
+
+    def load(self, name):
+        if name != self.name:
+            self.log.append(f"load {name}")
+            self.name = ""
+            time.sleep(0.5 if name in self.slow else 0)
+            self.name = name
+            self.log.append(f"{name} is there")
+
+    def loaded(self, name):
+        return self.name == name
+
+    def transcribe(self, name, pcm, *a, **k):
+        self.load(name)
+        return f"heard by {name}"
+
+
+@pytest.fixture
+def two(tmp_path, monkeypatch):
+    """The large speech model and the quick one, and one for clean-up."""
+    from sotto import locallm
+    monkeypatch.setattr(locallm, "ROOMY", True)
+    for kind in (locallm, localstt):
+        monkeypatch.setattr(kind, "installed", lambda name: name in ("cohere-2b", "cohere-nano", "text-edit-2b"))
+    c = Client(Config(tmp_path / "c.json"))
+    c.config.data.update(stt_source="builtin", stt_local="cohere-2b", llm_source="builtin")
+    c.log = []
+    c.local, c.local_quick = Ear(c.log, ("cohere-2b",)), Ear(c.log)
+    c.warm_up = lambda about=None: c.log.append("clean-up")
+    return c
+
+
+def test_nothing_waits_for_the_large_model_after_a_start(two):
+    """It was loaded first, for eight seconds, and until then there was neither a quick one nor a clean-up."""
+    for begin in (two.get_ready, lambda: two.check(warm=True)):  # as LibreWispr starts, and as the key goes down after a long time without use
+        two.log.clear()
+        two.local.name = two.local_quick.name = ""
+        begin()
+        assert two.log[:2] == ["load cohere-nano", "cohere-nano is there"] and two.log.index("clean-up") < two.log.index("cohere-2b is there"), two.log
+        assert two.quick_is_ready and two.large_is_ready
+    two.log.clear()
+    two.check(warm=True)
+    assert "load" not in " ".join(two.log), "and with every dictation after that, there's nothing to do"
+
+
+def test_the_quick_model_stays_when_the_large_one_arrives(two):
+    """On the first day it's used by itself. It was thrown out for the large one and then loaded once more, so for some seconds there was none."""
+    two.config.data["stt_local"] = "cohere-nano"
+    two.check(warm=True)
+    small = two.local
+    two.config.data["stt_local"] = "cohere-2b"
+    two.log.clear()
+    assert two.quick_is_ready and not two.large_is_ready and two.local_quick is small
+    assert two.transcribe_quickly(PCM) == "heard by cohere-nano" and two.log == []
+    two.get_ready()
+    assert "load cohere-nano" not in two.log and two.large_is_ready and two.quick_is_ready
+    two.config.data["stt_local"] = "cohere-nano"
+    two.check(warm=True)
+    two.config.data["stt_local"] = "cohere-2b"
+    two.local_quick.name = ""
+    assert two.transcribe(PCM) == "heard by cohere-2b" and two.local_quick.name == "cohere-nano", "also if the large one is asked first"

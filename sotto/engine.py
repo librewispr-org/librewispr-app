@@ -251,7 +251,7 @@ class Session(threading.Thread):
         self._hearing = piece, len(look[1])
         seconds = len(look[1]) / (audio.RATE * 2)
         most = LARGE_S - TAIL_MS / 1000 if self.closing else SLOW_S  # with the key up, the last syllable may still have to be added
-        if self.client.quick and (seconds > self.client.short_s or self.client.quick_is_ready and self.client.pace.expects(seconds) > most):
+        if self.client.quick and (seconds > self.client.short_s or self.client.quick_is_ready and (not self.client.large_is_ready or self.client.pace.expects(seconds) > most)):
             words = self.client.peek_quickly(look[1], lambda: self._finished == piece)
         else:
             words = self._large(lambda over: self.client.peek(look[1], f"{self.ticket}-{piece}", lambda: self._finished == piece), LARGE_S, look[1])
@@ -288,6 +288,8 @@ class Session(threading.Thread):
         begun, seconds = time.monotonic(), len(pcm) / (audio.RATE * 2)
 
         def late(writing: bool = False) -> bool:
+            if self._up.is_set() and self.client.quick_is_ready and not self.client.large_is_ready:
+                return True  # it's still being loaded, and that takes seconds
             ready = time.monotonic() if writing else max(time.monotonic(), begun + self.client.pace.expects(seconds))  # at the earliest
             return self._up.is_set() and ready - self.released > patience + WRITES_S * writing and self.client.quick_is_ready
         if late():
