@@ -1,10 +1,14 @@
 """What is said about a microphone that gives nothing, with stand-ins for the microphone and for what Windows allows."""
 import time
+from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
-from sotto import audio, engine, microphones
+from sotto import audio, engine, faults, microphones
+
+LOOKS = faults._microphone  # conftest puts something else in its place
 
 CHUNKS = {"nothing": b"\0" * audio.CHUNK, "room": (np.random.default_rng(1).integers(-20, 20, audio.CHUNK // 2)).astype("<i2").tobytes(),
           "voice": (np.sin(np.arange(audio.CHUNK // 2) / 5) * 9000).astype("<i2").tobytes()}
@@ -39,7 +43,6 @@ class Mic:
 @pytest.fixture
 def talk(window, monkeypatch):
     w = window()
-    monkeypatch.setattr(microphones, "forbidden", lambda: False)
     monkeypatch.setattr(microphones, "shared", lambda: False)  # every plan is another microphone
 
     def begin(*plan):
@@ -131,11 +134,13 @@ def test_closing_the_warning_keeps_it_closed(talk):
 
 
 def test_windows_doesnt_allow_it(talk, monkeypatch):
-    opened = []
-    monkeypatch.setattr(microphones, "forbidden", lambda: True)
+    opened, kept = [], "Windows keeps the microphone from LibreWispr"
+    monkeypatch.setattr(faults, "_microphone", LOOKS)
+    monkeypatch.setattr(faults, "MAC", False)
+    monkeypatch.setattr(microphones, "access", lambda: "no")
     monkeypatch.setattr(microphones, "open_settings", lambda: opened.append(1))
     e = talk.begin(("nothing", 9))
-    assert talk.wait(lambda: e.quiet, 1.5) and e.trouble[0] == engine.NOT_ALLOWED and e.trouble[2] == "Open settings"
+    assert talk.wait(lambda: e.quiet, 1.5) and e.trouble[0] == kept and e.trouble[2] == "Open settings"
     e.act()
     assert opened == [1] and not e.recorder
 
@@ -143,7 +148,7 @@ def test_windows_doesnt_allow_it(talk, monkeypatch):
         raise RuntimeError
     monkeypatch.setattr(engine.audio, "open_source", refused)
     e._on_key("down", time.monotonic())
-    assert talk.wait(lambda: e.notice == engine.NOT_ALLOWED, 2), "and when it can't even be opened"
+    assert talk.wait(lambda: e.notice == kept, 2), "and when it can't even be opened"
     e.act()
     assert opened == [1, 1]
 
@@ -204,3 +209,44 @@ def test_a_question_isnt_over_before_somebody_has_asked_it(talk, monkeypatch):
         assert talk.wait(lambda: not talk.engine.recorder, 7 if ends else 2.5) == ends
         assert ends or 1 <= len(looks) <= 8, "each pause is looked at once"
         talk.engine.cancel(silent=True)
+
+
+@pytest.mark.parametrize("trouble", ["the thread has failed", "the microphone hangs"])
+def test_the_sound_on_the_disk_is_closed_whatever_happens(tmp_path, monkeypatch, trouble):
+    """Windows deletes no file that is open. The sound would stay, and at the next start it would be taken for a dictation that was interrupted."""
+    def level(_):
+        if trouble == "the thread has failed":
+            raise RuntimeError("Signal source has been deleted")
+    monkeypatch.setattr("threading.excepthook", lambda about: None)
+    mic = Mic(("room", 99))
+    rec = audio.Recorder(mic, lambda pcm: None, level, lambda why: None, spool=tmp_path / "live-1.pcm")
+    rec.start()
+    end = time.monotonic() + 3
+    while not (rec._spool and rec.total > audio.CHUNK * 2) and time.monotonic() < end:
+        time.sleep(0.005)
+    file = rec._spool
+    if trouble == "the microphone hangs":
+        monkeypatch.setattr(mic, "stop", lambda: None)
+        monkeypatch.setattr(rec._thread, "join", lambda _: None)  # three seconds are over
+    rec.stop()
+    assert file and file.closed
+    mic.over = True
+
+
+def test_a_file_that_cannot_be_deleted_yet_holds_nothing_up(tmp_path, monkeypatch):
+    """On Windows, a virus scanner may be looking at it."""
+    file, real, busy, later = tmp_path / "live-1.pcm", Path.unlink, [1, 1], []
+    file.write_bytes(b"x")
+
+    def unlink(self, missing_ok=False):
+        if busy:
+            busy.pop()
+            raise PermissionError(13, "in use")
+        real(self, missing_ok=missing_ok)
+    monkeypatch.setattr(Path, "unlink", unlink)
+    monkeypatch.setattr(engine.threading, "Timer", lambda seconds, do, args: SimpleNamespace(start=lambda: later.append((do, args))))
+    engine.Engine._drop_spool(SimpleNamespace(spool=file))
+    while later:
+        do, args = later.pop()
+        do(*args)
+    assert not file.exists() and not busy

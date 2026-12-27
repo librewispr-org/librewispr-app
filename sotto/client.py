@@ -342,6 +342,11 @@ class Client:
         """Is it in memory? Otherwise the large one is done sooner."""
         return self.local_quick.loaded(locallm.QUICK)
 
+    @property
+    def is_writing(self) -> bool:
+        """The large model has taken in the sound, which is most of the work, and the first words are there."""
+        return self.local.writing
+
     def transcribe_quickly(self, pcm: bytes) -> str:
         """With the quick model, or the usual one if that doesn't work."""
         if len(pcm) >= audio.RATE * 2 * 0.2 and (name := self.quick):

@@ -575,15 +575,57 @@ for wait, name in ((0.05, "pressed quickly, the two keys are the app's own short
 # a button of the mouse, which does the same as the key
 from PySide6.QtGui import QCursor  # noqa: E402
 
+other = QPlainTextEdit()  # another window next to it, which the pointer can be on while somebody types in the first one
+other.setWindowTitle("The other box")
 box.viewport().installEventFilter(heard)
 box.setPlainText("")
-QCursor.setPos(box.mapToGlobal(box.rect().center()))
-pump(0.5)
+room = QGuiApplication.primaryScreen().availableGeometry()
+half = room.width() // 2 - 30
+for w, x in ((other, room.x() + half + 40), (box, room.x() + 20)):
+    w.resize(half, 260)
+    w.move(x, room.y() + 50)
+    w.show()
+
+
+def to_front():
+    """In front, and not only with the keyboard: windows that an earlier test has left open can lie on top of it, and a click then puts them in front."""
+    if hasattr(a.engine.desktop, "to_front"):
+        a.engine.desktop.to_front(int(box.winId()))
+        pump(0.2)
+    box.raise_()
+    box.activateWindow()
+    box.setFocus()
+    pump(0.5)
+
+
+def point_at(window):
+    QCursor.setPos(window.mapToGlobal(window.rect().center()))
+    pump(0.3)
+
+
+def tell(when):
+    """Whose keyboard it is, what lies under the pointer, and where a text went: for whoever reads the log of a computer that isn't there."""
+    under = ""
+    if sys.platform == "win32":
+        at, name = W.w.POINT(), W.ctypes.create_unicode_buffer(100)
+        W.user32.GetCursorPos(W.ctypes.byref(at))
+        W.user32.WindowFromPoint.argtypes, W.user32.WindowFromPoint.restype = [W.w.POINT], W.ctypes.c_void_p
+        W.user32.GetWindowTextW(W.user32.WindowFromPoint(at), name, 100)
+        under = f", under the pointer {name.value!r}"
+    f = a.engine.desktop.focused() or {}
+    print(f"     {when}: in front {f.get('class')!r} {f.get('title')!r}, the box has the keyboard: {box.isActiveWindow()}{under}, clipboard {QGuiApplication.clipboard().text()!r}, "
+          f"box {box.toPlainText()!r}, other {other.toPlainText()!r}, state {a.engine.state} {a.engine.notice!r}", flush=True)
+
+
+to_front()
+point_at(box)
+tell("before")
 button(True)
 pump(0.1)
 button(False)
 reaches = pump(1, lambda: heard.backs >= 2) and a.engine.recorder is None
-print(f"     without a choice in Settings, the back button is the app's: {reaches}, {heard.backs}", flush=True)
+(expect if sys.platform != "darwin" else lambda ok, what: print(f"     {ok}: {what}", flush=True))(reaches, f"without a choice in Settings, the back button is the app's: {heard.backs}")  # what a made-up press does on a Mac isn't known yet
+to_front()
 if sys.platform == "win32":
     def crossing():
         begun = time.perf_counter()
@@ -595,15 +637,26 @@ a.hub.set("mouse", "back")
 pump(0.5)
 if sys.platform == "win32":
     print(f"     one movement of the mouse: {alone:.0f} µs, and {crossing():.0f} µs while a button of it dictates", flush=True)
-    QCursor.setPos(box.mapToGlobal(box.rect().center()))
-heard.backs = 0
-button(True)
-expect(pump(2, lambda: a.engine.state == "recording"), "holding the back button of the mouse starts recording")
-pump(5.4)
-expect(a.engine.recorder is not None, "for as long as it's held")
-button(False)
-expect(pump(10, lambda: "report" in box.toPlainText()), f"and letting go types the text: {box.toPlainText()!r}")
-expect(heard.backs == 0, f"the app in front hears nothing of the button: {heard.backs}")
+for window, where in ((box, "the pointer on it"), (other, "the pointer on another window")):  # the second is how it's used: typing here, and the mouse somewhere else. The press mustn't bring that to the front
+    box.setPlainText("")
+    other.setPlainText("")
+    to_front()
+    point_at(window)
+    heard.backs = 0
+    tell("before the button")
+    button(True)
+    expect(pump(2, lambda: a.engine.state == "recording"), f"holding the back button of the mouse starts recording, {where}")
+    pump(1)
+    tell("while it's held")
+    expect(box.isActiveWindow() and not other.isActiveWindow(), "and leaves the keyboard where it was")
+    pump(4.4)
+    expect(a.engine.recorder is not None, "for as long as it's held")
+    button(False)
+    arrived = pump(10, lambda: "report" in box.toPlainText())
+    tell("afterwards")
+    expect(arrived and not other.toPlainText(), f"and letting go types the text: {box.toPlainText()!r}")
+    expect(heard.backs == 0, f"the app in front hears nothing of the button: {heard.backs}")
+    pump(3, lambda: not a.engine.working)
 for _ in range(2):
     button(True)
     pump(0.06)
@@ -617,6 +670,8 @@ key("hot", False)
 a.engine.cancel(silent=True)
 a.hub.set("mouse", "")
 pump(9, lambda: QGuiApplication.clipboard().text() == "ORIGINAL")
+other.close()
+to_front()
 
 
 # the pill, dragged to another place with the left button
@@ -667,6 +722,18 @@ expect(room.contains(a.pill.property("hotAbove").toRect().translated(a.pill.posi
 screen(f"{sys.platform}-pill-moved")
 a.engine._dismiss()
 pump(0.4)
+clicked = Heard()
+clicked.presses = 0
+clicked.eventFilter = lambda o, e: setattr(clicked, "presses", clicked.presses + (e.type() == QEvent.Type.MouseButtonPress)) or False
+box.move(room.x() + 20, room.y() + 90)  # below the pill, inside of the window that the pill is drawn in
+to_front()
+box.viewport().installEventFilter(clicked)
+glide(px + 60, py + 60, False)
+pump(0.3)
+left(True)
+left(False)
+expect(pump(1, lambda: clicked.presses > 0) and a.engine.recorder is None, f"a click next to the pill still reaches the app below: {clicked.presses}")
+box.viewport().removeEventFilter(clicked)
 glide(px, py, False)
 pump(0.6)
 left(True)
@@ -752,6 +819,50 @@ if sys.platform == "win32":  # Windows can take the hook away without a word. No
         key("hot", False)
     else:
         print("     NOT PROVEN: the hook can't be taken away from here", flush=True)
+    front = a.engine.desktop.focused()
+    print(f"     this test runs as administrator: {W._as_administrator(os.getpid())}, so the program in front refuses its keys: {a.engine.desktop.refuses(front)!r}. Watched: {a.engine.keys.deaf()!r}", flush=True)
+    expect(a.engine.desktop.refuses(front) == "", "no program in front of us is above us here")
+if sys.platform == "darwin":  # what others can do to the dictation key, and whether it comes back
+    from sotto import faults
+    from sotto.desktop import macos as M
+    a.window.hide()
+    pump(1)
+    print(f"     in the list: {bool(M.AX.AXIsProcessTrusted())}, and really: {M._trusted()}. The microphone: {M.microphone_access()!r}. Lid closed: {M.lid_closed()}. Paste refused: {a.engine.desktop.refuses({})!r}", flush=True)
+
+    def starts(seconds=1.5):
+        key("hot", True)
+        ok = pump(seconds, lambda: a.engine.state == "recording")
+        a.engine.cancel(silent=True)
+        key("hot", False)
+        pump(0.6)
+        return ok
+    tap_, M._LOOK_S = a.engine.keys._tap, 1.0
+    Q.CGEventTapEnable(tap_, False)
+    expect(pump(6, lambda: a.engine.keys._tap is not None and Q.CGEventTapIsEnabled(a.engine.keys._tap)) and starts(), "the key works again after macOS has switched the event tap off")
+    a.engine.keys._let_go()  # as when the permission is taken away
+    expect(a.engine.keys.deaf() == "taken" and not Q.CFMachPortIsValid(tap_), "taken away, LibreWispr holds up no keys")
+    expect(pump(8, lambda: a.engine.keys.deaf() == "") and starts(), "and when it's allowed again, it goes on without a restart")
+    holds = subprocess.Popen([sys.executable, "-c", "import ctypes, time; c = ctypes.CDLL('/System/Library/Frameworks/Carbon.framework/Carbon'); print(c.EnableSecureEventInput(), flush=True); time.sleep(60)"], stdout=subprocess.PIPE, text=True)
+    print("     another program keeps the keyboard to itself:", holds.stdout.readline().strip(), flush=True)
+    pump(1)
+    if M.secure():
+        expect(starts(), "the usual dictation key works also while another program keeps the keyboard to itself")
+        usual, flags = CODES["hot"], FLAGS.pop("hot", 0)
+        a.hub.set("hotkey", "F5")
+        CODES["hot"] = 96
+        print(f"     F5 comes through: {starts()}", flush=True)
+        expect(a.engine.keys.deaf() == "secure" and pump(faults.SECURE_S + 6, lambda: a.engine.notice == "The key F5 doesn't reach LibreWispr"), f"and when an F-key is chosen, it's said: {a.engine.notice!r}, {a.engine.detail!r}")
+        a.window.hide()
+        QGuiApplication.primaryScreen().grabWindow(0).save(str(shots / f"{sys.platform}-secure.png"))
+        a.engine.act()
+        expect(a.config["hotkey"] == "Alt_R", "with a key that works all the same")
+        CODES["hot"] = usual
+        if flags:
+            FLAGS["hot"] = flags
+    else:
+        print("     NOT PROVEN: it can't be done from here", flush=True)
+    holds.kill()
+    expect(pump(3, lambda: not M.secure()), "and that ends with the program")
 a.window.show()
 pump(0.6)
 a.window.grabWindow().save(str(shots / f"{sys.platform}-window.png"))

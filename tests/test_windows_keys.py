@@ -423,3 +423,26 @@ def test_the_mouse_is_only_watched_while_a_button_is_chosen(windows):
     k.set_mouse("")
     k._renew_mouse()
     assert board.mice == [] and k._mouse_hook is None and sys.getswitchinterval() == usual
+
+
+def test_a_program_of_an_administrator_takes_no_words(windows, monkeypatch):
+    """Windows says nothing when it throws our keys away. A program that it doesn't let us look into is one of an administrator, too."""
+    module, _, _, watch = windows
+    elevated, ours = {40: 1, 41: 0}, module.os.getpid()
+    elevated[ours] = 0
+
+    def token(proc, _access, out):
+        out._obj.value = proc
+        return 0 if proc == 42 else 1
+
+    def about(t, _what, out, _size, _):
+        out._obj.value = elevated[t.value]
+        return 1
+    monkeypatch.setattr(module.ctypes, "get_last_error", lambda: 5, raising=False)
+    module.kernel32.OpenProcess = lambda _access, _inherit, pid: pid if pid != 43 else 0
+    module.advapi32.OpenProcessToken, module.advapi32.GetTokenInformation = token, about
+    refuses = lambda pid: bool(module.Desktop.refuses({"pid": pid}))  # noqa: E731
+    assert [refuses(p) for p in (40, 41, 42, 43, 0)] == [True, False, True, True, False]
+    elevated[ours] = 1
+    assert not refuses(40), "LibreWispr runs as administrator itself"
+    assert watch("Control_R").deaf() == ""

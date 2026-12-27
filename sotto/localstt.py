@@ -249,6 +249,8 @@ def _fetch(url: str, to: Path, sha256: str, step: Callable[[int], None], stopped
                             raise _Stopped
                         f.write(chunk)
                         step(len(chunk))
+    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ProxyError):
+        raise DownloadError(f"Can't reach {httpx.URL(url).host}. Is this computer online? Some company networks block it") from None
     except httpx.HTTPError:
         raise DownloadError("The download was interrupted. Try again to carry on") from None
     with open(part, "rb") as f:
@@ -329,6 +331,7 @@ class Recognizer:
         self._pipe = None
         self._idle: threading.Timer | None = None
         self._big = None  # llama.cpp's server, for the models it runs
+        self.writing = False  # one of those has taken in the sound, and the first words are there
         self._looks: set[_Look] = set()  # those it's busy with
         self._here = threading.local()   # this thread's own
         self._closed = False
@@ -457,9 +460,14 @@ class Recognizer:
             r.raise_for_status()
             return str(r.json()["text"]).strip()
         # Word by word, although only all of them count: before each one, the server notices that somebody has hung up. Otherwise it would look once a second.
-        for row in line.ask(httpx.Request("POST", f"{s.url}/audio/transcriptions", **about, data={**data, "stream": "true"}), 120, over):
-            if (row := row.removeprefix(b"data: ")).startswith(b"{") and "text" in (said := json.loads(row)):
-                return str(said["text"]).strip()
+        try:
+            for row in line.ask(httpx.Request("POST", f"{s.url}/audio/transcriptions", **about, data={**data, "stream": "true"}), 120, over):
+                if (row := row.removeprefix(b"data: ")).startswith(b"{"):
+                    if "text" in (said := json.loads(row)):
+                        return str(said["text"]).strip()
+                    self.writing = self.writing or bool(said.get("delta"))
+        finally:
+            self.writing = False
         raise ValueError("no words")
 
     def _ask(self, request: dict, pcm: bytes, wanted: Callable[[], bool] = lambda: True):

@@ -9,6 +9,7 @@ import subprocess
 import threading
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 
 _ENV = {**os.environ, "LC_ALL": "C"}  # events in English, and points in the numbers of the JSON
@@ -95,6 +96,44 @@ def mute(speakers: str, on: bool) -> None:
             raise OSError("these speakers aren't there")
     except subprocess.TimeoutExpired as e:
         raise OSError("the sound system doesn't answer") from e
+
+
+def _microphone(name: str) -> dict:
+    """What the sound system knows about a microphone, or about the default one. {} if it isn't there."""
+    if not name:
+        with suppress(OSError, subprocess.TimeoutExpired):
+            name = subprocess.run(["pactl", "get-default-source"], capture_output=True, text=True, timeout=3, env=_ENV).stdout.strip()
+    return next((s for s in _list("sources") or [] if s.get("name") == name), {})
+
+
+def microphone_off(name: str) -> bool:
+    """Is it muted, by a key of the laptop for example, or turned down to nothing?"""
+    here = _microphone(name)
+    levels = [v.get("value") for v in here.get("volume", {}).values() if isinstance(v, dict)]
+    return bool(here.get("mute")) or bool(levels) and not any(levels)
+
+
+def microphone_on(name: str) -> None:
+    if not (here := _microphone(name)):
+        return
+    with suppress(OSError, subprocess.TimeoutExpired):
+        subprocess.run(["pactl", "set-source-mute", here["name"], "0"], capture_output=True, timeout=3, env=_ENV)
+        if not any(v.get("value") for v in here.get("volume", {}).values() if isinstance(v, dict)):
+            subprocess.run(["pactl", "set-source-volume", here["name"], "100%"], capture_output=True, timeout=3, env=_ENV)
+
+
+def built_in(name: str) -> bool:
+    """Is it the laptop's own microphone, and not a headset with a plug in the same sound card?"""
+    here = _microphone(name)
+    port = next((p.get("description", "") for p in here.get("ports") or [] if p.get("name") == here.get("active_port")), "")
+    return bool(re.search(r"internal|digital mic|dmic", f"{here.get('active_port', '')} {port}", re.I))
+
+
+def lid_closed() -> bool:
+    for f in Path("/proc/acpi/button/lid").glob("*/state"):
+        with suppress(OSError):
+            return "closed" in f.read_text()
+    return False
 
 
 class _Stream(threading.Thread):

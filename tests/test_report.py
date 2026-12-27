@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QFileDialog
 from test_paste import desk  # noqa: F401
 from test_silence import Mic
 
-from sotto import config, debug, engine, microphones, report, retouch
+from sotto import config, debug, engine, microphones, redo, report, retouch
 from sotto.client import ServerError
 from sotto.habits import Habit
 
@@ -109,6 +109,18 @@ def test_nothing_personal_gets_into_a_report(desk, monkeypatch, tmp_path):
                  f"{WORD}Alone", f"That is {WORD}"):
         e.tell(tell, f"{WORD}Detail")
     e.offer(f"Too long to show here. Answer {WORD}Agent in its terminal", f"{WORD}Button", lambda: None, f"{WORD}Detail")
+    monkeypatch.setattr(type(w.client), "can_edit", property(lambda c: True))
+    w.desk.front = {**w.desk.front, "terminal": False}
+    w.desk.owns_primary, w.desk.copy = lambda: False, lambda target: w.board.setMimeData(engine.plain(f"{WORD}Marked"))
+    w.config.data["rewrites"] = [{"id": "own-1", "name": f"{WORD}Name", "order": f"{WORD}Order"}]
+    for answer in (f"{WORD}Rewritten", redo.Unsure(f"It had lost {WORD}Link.", f"{WORD}Refused")):  # typed, and refused
+        monkeypatch.setattr(w.client, "rewrite", lambda *a, answer=answer, **k: (_ for _ in ()).throw(answer) if isinstance(answer, Exception) else answer)
+        w.rewrites.command(f"{WORD}Name")
+        assert w.wait(lambda: w.rewrites.card if isinstance(answer, str) else e.notice == "Left as it was", 5)
+        w.wait(lambda: not e.working and not e.holding, 5)
+    w.rewrites.command(f"{WORD}Unknown")
+    assert WORD in e.notice
+    e.tell(f"Typed as you said it. It had lost {WORD}Link.")
     w.retouch._waiting.append(retouch.Fix(f"{WORD}Heard", f"{WORD}Typed"))
     e._set("idle")
     w.retouch._show()
@@ -193,6 +205,13 @@ def test_what_a_report_says(window, monkeypatch):
                  "Dictation key: " + ("F9" if sys.platform != "darwin" else "Right Ctrl"), "What happened last"):
         assert part in text, part
     assert "Not allowed yet" not in text or sys.platform == "darwin"
+
+
+def test_which_rewrites_there_are_but_not_what_they_say(window):
+    c = window().config
+    assert "rewrites" not in report._changed(c)
+    c.data["rewrites"] = [{"id": "prompt"}, {"id": "tidy", "order": "Say it like Anna"}, {"id": "own-1", "name": "Anna", "order": "Like Anna"}, "Anna", {"id": ["Anna"]}, {"id": "shorter"}]
+    assert "rewrites: prompt, shorter and 4 own" in report._changed(c) and "Anna" not in report._changed(c)
 
 
 def test_every_setting_that_is_shown_by_its_value_is_one_of_a_few_words():

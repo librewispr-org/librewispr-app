@@ -29,7 +29,7 @@ _COUNT = {w: n for n, row in enumerate(("one first eins erste uno", "two second 
 
 def saved(entry: dict) -> Saved:
     """An entry in the settings. A ready one that nobody has changed is only its key there, and gets better when it does here. With an order of its own, nobody knows any more what has to be true of the answer."""
-    kind = entry.get("id") if entry.get("id") in redo.READY else ""
+    kind = next((k for k in redo.READY if k == entry.get("id")), "")
     name, order = redo.READY.get(kind, ("", ""))
     mine = str(entry.get("order") or "").strip()
     return Saved(kind if not mine or mine == order else "", str(entry.get("name") or name).strip(), mine or order)

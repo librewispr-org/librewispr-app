@@ -12,6 +12,7 @@ import subprocess
 import threading
 from collections.abc import Callable
 
+from .debug import error
 from .system import LINUX, MAC, WINDOWS
 
 LOOK_S = 2  # between two looks at whether something has changed. One takes about as long as reading a small file
@@ -25,6 +26,7 @@ _ready = None              # what keeps one of them open between two dictations:
 _whole: dict[tuple, list[str]] = {}  # names in full, because asking Windows for them takes longer than opening a microphone may
 _now: str | None = None   # one that was chosen for the time being, over those in the settings
 _last: tuple[list[str], str] = ([], "")  # what was wanted the last time, and what that came to
+_refused: tuple[int, ...] = ()  # PortAudio's numbers for why the last one couldn't be opened
 
 
 def saved(config) -> list[str]:
@@ -80,13 +82,19 @@ def likely(wanted: list[str]) -> str:
 
 def begin(open_: Callable):
     """Open a microphone. If that fails, it may have gone since PortAudio looked: start that again and try once more."""
+    global _refused
     with _lock:
         try:
-            source = open_()
-        except Exception:
-            if not renew():
-                raise
-            source = open_()
+            try:
+                source = open_()
+            except Exception:
+                if not renew():
+                    raise
+                source = open_()
+        except Exception as e:
+            _refused = (*(a for a in e.args if isinstance(a, int)), *(a[1] for a in e.args if isinstance(a, tuple)))
+            raise
+        _refused = ()
         _open.append(source)
     return source
 
@@ -244,15 +252,72 @@ def wireless(mic: str) -> bool:
         return True
 
 
+def _part():
+    """What each system can do with a microphone, beyond recording with it."""
+    if LINUX:
+        from .playing import linux as part
+    elif MAC:
+        from .desktop import macos as part
+    else:
+        from .playing import windows as part
+    return part
+
+
+def access() -> str:
+    """May LibreWispr use the microphone? "yes", "no", or "" as long as macOS is still asking."""
+    if WINDOWS:
+        return "yes" if _part().microphone_allowed() else "no"
+    return _part().microphone_access() if MAC else "yes"
+
+
 def forbidden() -> bool:
-    """Do the settings of Windows keep the microphone from programs like this one?"""
-    if not WINDOWS:
-        return False
-    from .playing.windows import microphone_allowed
-    return not microphone_allowed()
+    """Do the settings of Windows or macOS keep the microphone from programs like this one?"""
+    return access() == "no"
 
 
 def open_settings() -> None:
     """The page of the system's settings where that is changed."""
     if WINDOWS:
         os.startfile(SETTINGS)
+    elif MAC:
+        _part().ask_for_microphone_page()
+
+
+def off(mic: str) -> bool:
+    """Is it muted, or turned down to nothing, in the system itself? Asked only once it's silent."""
+    try:
+        return _part().microphone_off(mic)
+    except Exception:  # an odd device, or none at all
+        return False
+
+
+def switch_on(mic: str) -> None:
+    try:
+        _part().microphone_on(mic)
+    except Exception as e:  # the warning stays, because it's still silent
+        error(e, "unmute")
+
+
+def shut_in(mic: str) -> bool:
+    """Is it the one of a laptop whose lid is closed? Windows doesn't say."""
+    try:
+        return not WINDOWS and _part().lid_closed() and _part().built_in(mic)
+    except Exception:
+        return False
+
+
+def none_there() -> bool:
+    """Is there no microphone at all? No, if that can't be found out."""
+    try:
+        if LINUX:
+            return not [s for s in _sources() if not s["name"].endswith(".monitor")]
+        with _lock:
+            import sounddevice as sd
+            return not [d for d in sd.query_devices() if d["max_input_channels"] > 0]
+    except Exception:
+        return False
+
+
+def taken() -> bool:
+    """Couldn't the last one be opened because another program has it to itself? On Windows, some for music and calls do that."""
+    return WINDOWS and (-9985 in _refused or 4 in _refused)  # paDeviceUnavailable, MMSYSERR_ALLOCATED

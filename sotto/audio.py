@@ -478,6 +478,9 @@ LOOK_MS = 80   # a pause this long is worth a look: most people let go of the ke
 OVER_MS = 100  # when it has been as quiet as the room for this long, the last syllable is over
 LOOK_S = 3     # and without a pause, look this often
 NOTHING_DB = -85  # a microphone that is off or muted. The quietest room is louder
+_GATE = 10      # so many 20 ms of digital silence are how some microphones send a pause. Fewer are a block that got lost
+_ROOM = 50      # after so many without it, there is a room to be heard after all: the microphone had only just woken up
+_DIPS_DB = 12   # if it goes up and down by this much. An even sound may be a long word, and says nothing about the room
 _CLICK = 2     # so many 20 ms of noise are a key or a chair, and not a word
 
 
@@ -541,17 +544,24 @@ class PauseDetector:
         self.quiet_ms = 0
         self.spoke = False
         self.peak = -90.0
+        self.gated = False  # the microphone sends nothing at all between the words
         self._nothing = 0
+        self._sound, self._low, self._high = 0, 0.0, 0.0  # so many 20 ms of sound since then, the quietest of them, and the loudest
 
     def feed(self, db: float) -> None:
         self.peak = max(self.peak, db)
         if db < NOTHING_DB:  # not even a room. Some microphones begin like that, or stop for a moment, and that says nothing about how loud the room is
             self.quiet_ms += 20
             self._nothing += 1
-            if self.floor is not None and self._nothing >= 10:  # one that is silent between the words
-                self.floor = -75.0
+            if self.floor is not None and self._nothing >= _GATE:  # one that is silent between the words
+                self.floor, self.gated, self._sound = -75.0, True, 0
             return
         self._nothing = 0
+        if self.gated:
+            self._low, self._high = (min(self._low, db), max(self._high, db)) if self._sound else (db, db)
+            self._sound += 1
+            if self._sound >= _ROOM and self._high - self._low > _DIPS_DB:  # it isn't. Otherwise this room would count as somebody who never stops talking
+                self.floor, self.gated = max(-75.0, self._low), False
         self.floor = db if self.floor is None else max(-75.0, min(db, self.floor + 0.05))
         if db > self.floor + 9 and db > -66:
             self.spoke = True
@@ -628,11 +638,11 @@ class Recorder:
                     self._spool = None
             x = np.frombuffer(chunk, dtype="<i2").astype(np.float32)
             near, self._past = np.concatenate([self._past, x]), x[-160:]
-            db = voice_level(near)
+            db = voice_level(near) if near[:80].any() and near[-80:].any() else -180.0  # the edge of digital silence isn't a quiet room
             self.loud.append(db)
             if self.total > RATE * 2 * 0.1:  # ignore the microphone's switch-on pop
                 self.vad.feed(db)
-                if self._room or db > NOTHING_DB:  # some microphones send nothing at first
+                if db > NOTHING_DB:  # no room is that quiet
                     self._room.append(db)
                 audible = db > self._limit()  # quieter than what counts as speech: no last word may be missed
                 self._new += audible
@@ -672,6 +682,9 @@ class Recorder:
         self.source.stop()
         if self._thread:
             self._thread.join(3)
+        spool, self._spool = self._spool, None
+        if spool:  # closed already, unless that thread has failed or still waits for a microphone that has gone. Windows deletes no file that is open
+            spool.close()
         self.source.close()
         return bytes(self._buf)
 
@@ -684,6 +697,8 @@ class Recorder:
         """What is louder than this may be a word. The quietest moment of the last ten seconds was the room, and how far the next ones are from it tells how much the room itself goes
         up and down. The numbers are from public recordings with four kinds of noise: compared with a fixed limit, the end of a last word was cut off half as often, though the
         speech model understood as much as before; and in a room with a fan the text was there 70 ms sooner."""
+        if self.vad.gated:
+            return -70.0
         room = sorted(self._room)
         low = max(-75.0, room[0]) if room else -75.0
         return max(-70.0, low + min(10.0, max(3.0, 2 + 4 * (room[len(room) // 20] - low if room else 0))))

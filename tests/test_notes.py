@@ -887,3 +887,83 @@ def test_a_video_at_twice_the_speed(qt, tmp_path):
     assert listen(50) == [15] and listen(9, 2) == [3], "from then on at once"
     assert listen(24) == [15] and listen(24) == [10], "back at normal speed"
     n.shutdown()
+
+
+@pytest.fixture
+def silent(qt, tmp_path, monkeypatch):
+    """A long recording with a microphone that does what the test says, and what is told about it. Seconds go by fifty times faster."""
+    import threading
+
+    from sotto import audio, faults, microphones
+    n, told, plan = make(tmp_path, FakeClient(), Store(":memory:"), mic_command=""), [], {"gives": b"\0" * audio.CHUNK, "why": None}
+    voice = np.random.default_rng(1).integers(-9000, 9000, audio.CHUNK // 2).astype("<i2").tobytes()
+
+    class Source:
+        name = mic = ""
+        over = threading.Event()
+
+        def read(self):
+            time.sleep(0.0004)
+            return b"" if self.over.is_set() else plan["gives"]
+
+        def stop(self):
+            self.over.set()
+        close = stop
+    Source.over = threading.Event()
+    monkeypatch.setattr(audio, "open_source", lambda *_: Source())
+    monkeypatch.setattr(faults, "_microphone", lambda *a: plan["why"])
+    monkeypatch.setattr(microphones, "shared", lambda: False)
+    monkeypatch.setattr(notes_module, "SILENT_S", 5)
+    monkeypatch.setattr(notes_module, "LONG_SILENT_S", 30)
+    n._tick.setInterval(20)
+    n.silent.connect(told.append)
+    yield n, told, plan, voice
+    n.stop()
+    n.shutdown()
+
+
+def test_a_lecture_with_a_muted_microphone_isnt_recorded_for_an_hour_for_nothing(qt, silent):
+    from sotto.faults import Fault
+    n, told, plan, voice = silent
+    plan["gives"], plan["why"] = voice, Fault("Your microphone is muted", "Headset", "Unmute", lambda: None)
+    n.start()
+    assert not spin(qt, lambda: told, 0.4)
+    plan["gives"] = bytes(len(voice))  # somebody presses the key for it in the middle
+    assert spin(qt, lambda: told, 3) and told[0].said == "Your microphone is muted" and told[0].button == "Unmute"
+    assert not spin(qt, lambda: len(told) > 1, 0.6), "once for each recording"
+
+
+def test_one_that_gives_nothing_while_nobody_talks_gets_longer(qt, silent):
+    n, told, plan, voice = silent
+    n.start()
+    assert spin(qt, lambda: n._deaf == 1, 3) and not told, "it may only filter out the noise"
+    plan["gives"] = voice
+    assert spin(qt, lambda: n._deaf == 0, 2)
+    plan["gives"] = bytes(len(voice))
+    assert spin(qt, lambda: told, 6) and told[0].said == "Nothing comes from the microphone" and told[0].button == ""
+
+
+def test_the_lid_was_closed_when_it_began(qt, silent):
+    from sotto.faults import Fault
+    n, told, plan, _ = silent
+    plan["why"] = Fault("The lid is closed, so the built-in microphone can't hear you", "Open it, or use another microphone.", "Choose a microphone")
+    n.start()
+    assert spin(qt, lambda: told, 3) and told[0].button == "" and "start the recording again" in told[0].detail, "the choice would only count for the next one"
+
+
+def test_a_recording_that_cant_begin_says_why(qt, tmp_path, monkeypatch):
+    from sotto import audio, faults
+    n, told, failed = make(tmp_path, FakeClient(), Store(":memory:"), mic_command=""), [], []
+    n.silent.connect(told.append)
+    n.failed.connect(failed.append)
+
+    def refused(*_):
+        raise RuntimeError("Can't open the microphone")
+    monkeypatch.setattr(audio, "open_source", refused)
+    monkeypatch.setattr(faults, "_microphone", lambda *a: faults.Fault("This computer has no microphone"))
+    n.start()
+    assert [f.said for f in told] == ["This computer has no microphone"] and not failed and not n.active
+    monkeypatch.setattr(faults, "_microphone", lambda *a: None)
+    n.start()
+    assert failed == ["Can't open the microphone"]
+    n.shutdown()

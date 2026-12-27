@@ -21,7 +21,7 @@ from PySide6.QtCore import Property, QObject, QStandardPaths, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import QFileDialog
 
-from . import __version__, computer, debug, locallm, localstt, microphones, providers, replace, sounds, writer
+from . import __version__, computer, debug, faults, locallm, localstt, microphones, providers, redo, replace, sounds, writer
 from .config import DATA_DIR, DEFAULTS
 from .desktop import BUTTONS, HOTKEYS
 from .system import FROZEN, LINUX, MAC, WINDOWS, memory_gb
@@ -116,6 +116,12 @@ def _sound(config, there: list[dict]) -> str:
     return ", ".join(out)
 
 
+def _rewrites(entries: list) -> str:
+    """Which of the ready ones are there. Of those that somebody has written or changed only how many: what they say is personal."""
+    ready = [r["id"] for r in entries if isinstance(r, dict) and set(r) == {"id"} and isinstance(r["id"], str) and r["id"] in redo.READY]
+    return f"rewrites: {', '.join(ready) or 'no ready one'}" + (f" and {len(entries) - len(ready)} own" if len(entries) > len(ready) else "")
+
+
 def _changed(config) -> str:
     """The settings that aren't as they were at the very beginning."""
     out = []
@@ -123,7 +129,9 @@ def _changed(config) -> str:
         value = config[key]
         if key in LEFT_OUT or value == was:
             continue
-        if isinstance(was, bool):
+        if key == "rewrites":
+            out.append(_rewrites(value))
+        elif isinstance(was, bool):
             out.append(f"{key} {'on' if value else 'off'}")
         elif isinstance(was, (int, float)) and isinstance(value, (int, float)):
             out.append(f"{key} {value}")
@@ -151,6 +159,9 @@ def put_together(hub, screens: list[str]) -> str:
              f"State: {debug.own(hub._server['message']) if not hub._server['ok'] else 'ready'}"]
     if hub._permission:
         rows.append(f"Not allowed yet: {debug.own(hub._permission)}")
+    with suppress(Exception):
+        if wrong := faults.states(engine, hub._server):
+            rows.append(f"In the way right now: {'; '.join(wrong)}")
     rows += [f"Changed settings: {_changed(config) or 'none'}", f"What happened last, in seconds since the start (now {debug.now().strip()}):", *(_safe(line) for line in debug.lately())]
     return "\n".join(rows)
 

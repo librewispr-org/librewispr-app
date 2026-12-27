@@ -194,3 +194,20 @@ def test_the_pill_stays_off_a_panel_that_kde_does_not_mention():
     assert place(whole, 54) == 768 - 54  # KDE, and it says there's nothing there
     assert place(QRect(0, 0, 1280, 722), 54) == 722  # KDE told us
     assert place(whole, 0) == 768  # other desktops
+
+
+@pytest.mark.parametrize("there, service, says, asks", [((), False, "needs `wtype` and `wl-clipboard`. Install them", False), (("wtype",), False, "needs `wl-clipboard`. Install it", False),
+                                                        (("wtype", "wl-copy"), False, "", False), ((), True, "calls it remote control", True)])
+def test_sway_without_the_programs_that_type(monkeypatch, there, service, says, asks):
+    """The pill offered "Paste for me", and then nothing happened."""
+    monkeypatch.setattr(wayland, "WLROOTS", True)
+    monkeypatch.setattr(evdev, "writable", lambda: False)
+    monkeypatch.setattr(wayland.shutil, "which", lambda name: name if name in there else None)
+    monkeypatch.setattr(wayland.portal, "remote", lambda: service)
+    d = wayland.Desktop.__new__(wayland.Desktop)
+    d.can_type, d.lacks, d._keyboard, d._remote = False, [], None, None
+    monkeypatch.setitem(wayland._now, "desktop", d)
+    monkeypatch.setitem(wayland._now, "keys", None)
+    d.prepare("", lambda t: None)
+    assert spin(lambda: says in wayland.permission() and d.may_ask == asks, 1), wayland.permission()
+    assert says or wayland.permission() == ""

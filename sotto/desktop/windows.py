@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ctypes
 import math
+import os
 import sys
 import threading
 import time
@@ -15,6 +16,7 @@ from . import ASK_S, stroke
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
 
 HOTKEYS = {
     "Control_R": "Right Ctrl", "Alt_R": "Right Alt", "Shift_R": "Right Shift", "Caps_Lock": "Caps Lock", "Control_Super": "Ctrl + Win", "Menu": "Menu", "Pause": "Pause",
@@ -87,6 +89,8 @@ kernel32.GetModuleHandleW.restype = w.HMODULE
 kernel32.OpenProcess.restype = w.HANDLE
 kernel32.QueryFullProcessImageNameW.argtypes = [w.HANDLE, w.DWORD, w.LPWSTR, ctypes.POINTER(w.DWORD)]
 kernel32.CloseHandle.argtypes = [w.HANDLE]
+advapi32.OpenProcessToken.argtypes = [w.HANDLE, w.DWORD, ctypes.POINTER(w.HANDLE)]
+advapi32.GetTokenInformation.argtypes = [w.HANDLE, ctypes.c_int, ctypes.c_void_p, w.DWORD, ctypes.POINTER(w.DWORD)]
 kernel32.CreateToolhelp32Snapshot.argtypes, kernel32.CreateToolhelp32Snapshot.restype = [w.DWORD, w.DWORD], w.HANDLE
 kernel32.Process32FirstW.argtypes = kernel32.Process32NextW.argtypes = [w.HANDLE, ctypes.c_void_p]
 
@@ -259,6 +263,10 @@ class KeyWatcher(threading.Thread):
     def set_last(self, on: bool) -> None:
         self._last = on
 
+    def deaf(self) -> str:
+        """Why the dictation key can't be heard, "" if it can."""
+        return "" if self._hook else "unwatched"
+
     def stop(self) -> None:
         if self._ready.wait(1):
             user32.PostThreadMessageW(self._thread_id, 0x0012, 0, 0)  # WM_QUIT
@@ -380,6 +388,22 @@ def _program(hwnd) -> tuple[str, int]:
             name = PureWindowsPath(buf.value).stem
         kernel32.CloseHandle(proc)
     return name, pid.value
+
+
+def _as_administrator(pid: int) -> bool:
+    """Does this program run as administrator? Windows doesn't let others look into such a program, and that is an answer as well."""
+    token, on, size = w.HANDLE(), w.DWORD(), w.DWORD()
+    proc = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not proc:
+        return ctypes.get_last_error() == 5  # ERROR_ACCESS_DENIED
+    try:
+        if not advapi32.OpenProcessToken(proc, 8, ctypes.byref(token)):  # TOKEN_QUERY
+            return ctypes.get_last_error() == 5
+        ok = advapi32.GetTokenInformation(token, 20, ctypes.byref(on), ctypes.sizeof(on), ctypes.byref(size))  # TokenElevation
+        kernel32.CloseHandle(token)
+        return bool(ok and on.value)
+    finally:
+        kernel32.CloseHandle(proc)
 
 
 class _Entry(ctypes.Structure):  # PROCESSENTRY32W
@@ -546,6 +570,12 @@ class Desktop:
 
     def paste(self, target: dict) -> None:
         self._chord([0x10, 0x2D] if target.get("mintty") else [0x11, 0x10, 0x56] if target.get("terminal") else [0x11, 0x56])
+
+    @staticmethod
+    def refuses(target: dict) -> str:
+        """Why nothing can be pasted there, "" if nothing speaks against it."""
+        above = target.get("pid") and _as_administrator(target["pid"]) and not _as_administrator(os.getpid())
+        return "That program runs as administrator, and Windows lets nobody type into it" if above else ""
 
     in_front = staticmethod(in_front)
 
