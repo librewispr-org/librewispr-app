@@ -9,6 +9,7 @@ import pytest
 from test_ahead import to_the_moment
 
 from sotto import best, computer, locallm, localstt
+from sotto.client import Far
 from sotto.config import Config
 
 
@@ -224,7 +225,7 @@ class Hub(best.QObject):
 
     def __init__(self, config):
         super().__init__()
-        self.config, self.engine, self.client, self.notes = config, Engine(), SimpleNamespace(get_ready=lambda: self.ready.append(1), pace=localstt.Pace()), SimpleNamespace(active=False)
+        self.config, self.engine, self.client, self.notes = config, Engine(), SimpleNamespace(get_ready=lambda: self.ready.append(1), pace=localstt.Pace(), servers={}, server=Far(), server_name="there m", stand_in=lambda: "cohere"), SimpleNamespace(active=False)
         self.jobs, self.loading, self.spoken, self.used, self.ready = {}, False, "en", [], []
 
     def useModel(self, name):
@@ -361,6 +362,35 @@ def test_it_says_once_that_another_model_is_faster(hub):
     assert (what, button, why) == ("Dictation takes about 2.4 seconds here", "Use it", "Cohere Nano is faster. It's a download of 0.5 GB.") and not hub.used
     do()
     assert hub.used == ["cohere-nano"] and hub.config["stt_local"] == "cohere", "nothing changes without a click"
+
+
+def test_a_slow_speech_server_is_known_again_and_a_faster_model_offered_once(hub):
+    b, slow = hub.fresh(), [(2, 6), (2, 6.4), (3, 6.2)]
+    hub.engine.delivered.emit()
+    assert "servers" not in hub.config["measured"]
+    hub.config.data.update(stt_source="server")
+    hub.engine.delivered.emit()
+    assert "servers" not in hub.config["measured"], "one that is quick needs no more time, so there's nothing to remember"
+    hub.client.server = Far(slow)
+    hub.engine.delivered.emit()
+    hub.client.servers.clear()
+    b = hub.fresh()  # the next start
+    assert hub.client.servers["there m"].heard == tuple(slow)
+    b.say()
+    assert not hub.engine.offered, "how fast this computer is isn't known yet"
+    b.look()
+    hub.settle(b)
+    assert hub.timed == ["cohere"]
+    b.say()
+    b.say()
+    hub.fresh().say()
+    (what, button, do, why), = hub.engine.offered
+    assert (what, button, why) == ("Your speech server takes about 6.2 seconds for a sentence", "Use it", "Cohere Transcribe on this computer takes 2.4 seconds, but it may mishear more.")
+    do()
+    assert hub.used == ["cohere"] and hub.config["stt_source"] == "server", "nothing changes without a click"
+    hub.client.server = Far([(2, 2.6), (2, 2.7), (3, 2.6)])
+    hub.config.data["measured"] = {**b._kept, "told": []}
+    assert hub.fresh().tip()[0] == "", "the model here isn't clearly faster"
 
 
 def test_the_choice_at_the_top_says_why_if_the_one_in_use_is_slow(hub):
