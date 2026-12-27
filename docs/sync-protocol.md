@@ -73,7 +73,7 @@ make two items, and the devices tidy that up: the one with the lower id stays, w
 | `ignored` | `word`, in lower case: deleted by the user, so don't learn it again | `word` |
 | `habit` | What this person writes instead of what they say: `said` and `typed` (`<1>` stands for any number, the same one on both sides), `kinds` (of text it belongs to, as in `style`), `fixed` (in how many corrections it was seen) | `said` and `typed` |
 | `unwanted` | `said`, `typed`: a habit that the user deleted, so don't learn it again. `(earlier dictations)` and an empty `typed`: don't show earlier corrections to the clean-up model | `said` and `typed` |
-| `snippet` | `trigger`, `text` | `trigger` |
+| `snippet` | `trigger`, `text`, and `formatted` if the text has Markdown in it and somebody was asked: 1 if mail and documents show what its signs mean, 0 if they are only letters. Without it, they are letters | `trigger` |
 | `style` | `category` (`chat`, `work`, `email`, `prompts`, `other`, or `notes` for written notes), `style` (`formal`, `casual`…), `note` (the user's own wishes). No item means that nothing was changed from the default | `category` |
 | `history` | `ts` (seconds since 1970), `raw` (as heard), `text`, `app`, `words`, `speech_s`, `latency_ms`, `polished` (0 or 1), `folder` (of the project, or empty), `device` (where it was said) | `ts` and `raw` |
 | `note` | A recording: `started`, `title`, `seconds`, `kind` (`lecture`, `meeting`, `talk`), `written` (Markdown), `private` (1: never for agents), `parts` (`[number, second, raw, text, clock]`), `slides` (`[number, second, text, clock]`), `device`. `clock` is when it was said, in seconds since 1970, or 0 | `started` |
@@ -82,7 +82,7 @@ make two items, and the devices tidy that up: the one with the lower id stays, w
 
 `ts` and `started` tell things apart, so they have to keep every digit: they are 64-bit floating point numbers, and an app writes them so that exactly the same number is read again.
 
-An app leaves kinds alone that it doesn't know. It would lose fields that it doesn't know as soon as it changes the item, so something new needs a new kind.
+An app leaves kinds alone that it doesn't know. It would lose fields that it doesn't know as soon as it changes the item, so something new needs a new kind. The one exception is `formatted`: if it's missing in a change, a device that knows the snippet keeps what it has.
 
 **What isn't sent:**
 

@@ -108,7 +108,7 @@ class Kept:
         if kind == "device":
             return {"id": d["id"], "name": d["name"]} if d["name"] else None
         if kind == "snippet":
-            return {"trigger": d["trigger"], "text": d["text"]}
+            return {"trigger": d["trigger"], "text": d["text"], **({} if d["formatted"] is None else {"formatted": d["formatted"]})}
         if kind == "history":
             if not d["text"]:  # couldn't be transcribed yet
                 return None
@@ -182,7 +182,7 @@ class Kept:
             return self._set("dictionary", local, {"word": str(d["word"]), "sounds": str(d["sounds"]), "source": str(d["source"]), "uses": int(d["uses"]), "near": json.dumps(near)})
         if kind == "snippet":
             self.db.execute("UPDATE snippets SET trigger=? WHERE trigger=? AND id IS NOT ?", (self.free_name(d["trigger"]), str(d["trigger"]), local))
-            return self._set("snippets", local, {"trigger": str(d["trigger"]), "text": str(d["text"])})
+            return self._set("snippets", local, {"trigger": str(d["trigger"]), "text": str(d["text"]), "formatted": int(bool(d["formatted"])) if "formatted" in d else None})
         origin = "" if d["device"] == self.me or self._one("SELECT 1 FROM devices WHERE id=? AND name=''", d["device"]) else str(d["device"])
         if kind == "history":
             return self._set("history", local, {"ts": float(d["ts"]), "raw": str(d["raw"]), "text": str(d["text"]), "app": str(d["app"]), "words": int(d["words"]), "speech_s": float(d["speech_s"]),

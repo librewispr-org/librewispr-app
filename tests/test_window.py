@@ -5,7 +5,7 @@ import time
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import QObject, QPointF, Qt
 from PySide6.QtGui import QAccessible
 
 from sotto import system
@@ -1189,10 +1189,19 @@ def test_for_somebody_who_wants_less_movement_the_voice_in_the_pill_stands_still
     first = go(on=True)
     assert len(first) >= 15 and max(a for *_, a in first) < 0.5 and not it.property("moving")
     heard, nothing = go(live=True, bands=[0.9] * 7), go(live=True, bands=[0.0] * 7)
-    for _ in range(40):
-        nothing = go(bands=[0.0] * 7 if it.property("bands")[0] else [0.001] * 7)
+    assert nothing[0][4] == 1, "not between two words"
+    end = time.monotonic() + 5
+    while nothing[0][4] == 1 and time.monotonic() < end:  # nobody says anything more: the engine only tells what has changed
+        nothing = go()
     assert [line[:4] for line in first] == [line[:4] for line in heard] == [line[:4] for line in nothing], "the lines stay where they are"
     assert heard[0][4] == 1 and 0.5 < nothing[0][4] < 0.7, "how bright they are says whether a voice is heard"
+    fades = next(t for t in it.findChildren(QObject) if t.property("interval") == 100)
+    end = time.monotonic() + 5
+    while fades.property("running") and time.monotonic() < end:
+        go()
+    assert not fades.property("running"), "in a long pause nothing has to be done"
+    assert go(bands=[0.9] * 7)[0][4] == 1, "and the next word is seen at once"
     go(thinking=True, live=False)
     assert it.property("gold") == 1 and not it.property("moving")
-    assert not go(on=False, thinking=False)
+    assert not go(on=False, thinking=False) and not fades.property("running"), "nor at rest, although the last sound was a loud one"
+    assert 0.5 < go(on=True, live=True)[0][4] < 0.7, "the next dictation doesn't begin with that"

@@ -60,9 +60,9 @@ def test_they_agree_in_the_end(tmp_path, monkeypatch, seed):
             h = rng.choice(s.habits().all)
             s.delete_habit(h.said, h.typed)
         elif do < 0.68:
-            t, trigger = text(), rng.choice(["sig", "link"])
+            t, trigger = f"**{text()}**", rng.choice(["sig", "link"])
             deleted.add(d.snippets().get(trigger))
-            s.add_snippet(trigger, t)
+            s.add_snippet(trigger, t, rng.choice([True, False] if trigger in d.snippets() else [True, False, None]))  # None: out of a list, where nobody was asked
             written.add(("snippet", t, step))
         elif do < 0.72 and s.snippets():
             row = rng.choice(s.snippets())
@@ -102,7 +102,7 @@ def test_they_agree_in_the_end(tmp_path, monkeypatch, seed):
     def seen(d: Device):
         words = [(w["word"], sorted(w["sounds"].split(", ")), w["source"], w["uses"]) for w in d.store.words()]
         notes = sorted((n["started"], n["title"], n["written"], [p["text"] for p in d.store.parts(n["id"])]) for n in d.store.notes())
-        return words, d.snippets(), sorted(d.said()), notes, {k: v for k, v in d.config["style_notes"].items() if v}, d.config["styles"], [dict(r) for r in d.store.db.execute("SELECT * FROM confusions ORDER BY heard, typed")], \
+        return words, [(s["trigger"], s["text"], s["formatted"]) for s in d.store.snippets()], sorted(d.said()), notes, {k: v for k, v in d.config["style_notes"].items() if v}, d.config["styles"], [dict(r) for r in d.store.db.execute("SELECT * FROM confusions ORDER BY heard, typed")], \
             [(h.said, h.typed, h.kinds, h.fixed) for h in d.store.habits().all], d.store.unwanted()
     assert seen(devices[0]) == seen(devices[1]) == seen(devices[2])
     assert devices[0].sync.items.marks() == devices[1].sync.items.marks() == devices[2].sync.items.marks()

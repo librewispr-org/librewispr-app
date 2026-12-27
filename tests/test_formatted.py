@@ -3,7 +3,7 @@ import json
 
 import pytest
 from PySide6.QtCore import QMetaObject, QMimeData, QObject, QPointF, Qt
-from PySide6.QtGui import QFont
+from PySide6.QtGui import QFont, QImage
 from PySide6.QtTest import QTest
 from test_paste import desk  # noqa: F401
 from test_paste_turns import ready
@@ -23,11 +23,12 @@ def test_what_only_looks_like_a_sign_stays_letter_by_letter(words):
 
 
 @pytest.mark.parametrize(("words", "letters", "page"), [
-    ("**b**", "b", "<b>b</b>"), ("a *slanted* word", "a slanted word", "a <i>slanted</i> word"), ("***both***", "both", "<b><i>both</i></b>"), ("**a** and **b**", "a and b", "<b>a</b> and <b>b</b>"),
-    ("**\U0001f680 Go**", "\U0001f680 Go", "<b>\U0001f680 Go</b>"), ("**Sam *the man***", "Sam the man", "<b>Sam <i>the man</i></b>"), ("**Ter**min", "Termin", "<b>Ter</b>min"), ("**日本**語", "日本語", "<b>日本</b>語"),
+    ("**b**", "b", "<b>b</b>"), ("a *slanted* word", "a *slanted* word", "a <i>slanted</i> word"), ("***both***", "both", "<b><i>both</i></b>"), ("**a** and **b**", "a and b", "<b>a</b> and <b>b</b>"),
+    ("**\U0001f680 Go**", "\U0001f680 Go", "<b>\U0001f680 Go</b>"), ("**Sam *the man***", "Sam *the man*", "<b>Sam <i>the man</i></b>"), ("**Ter**min", "Termin", "<b>Ter</b>min"), ("**日本**語", "日本語", "<b>日本</b>語"),
     ("**x** in *.py,*.js <br>", "x in *.py,*.js <br>", "<b>x</b> in *.py,*.js &lt;br&gt;"), ("[write](mailto:zoe@acme.com)", "write (zoe@acme.com)", '<a href="mailto:zoe@acme.com">write</a>'),
     ("[acme.com](https://www.acme.com/)", "acme.com", '<a href="https://www.acme.com/">acme.com</a>'), ("[**now**](https://x.y/z)", "now (https://x.y/z)", '<a href="https://x.y/z"><b>now</b></a>'),
     ("3. three\n4. four", "3. three\n4. four", '<ol start="3" style="margin-top:0;margin-bottom:0"><li>three</li><li>four</li></ol>'),
+    ("**x**\n# install\n- Sam\nor\n1. Januar", "x\n# install\n- Sam\nor\n1. Januar", "<div><b>x</b></div><div># install</div><div>- Sam</div><div>or</div><div>1. Januar</div>"),
     ("**A**\n\nB", "A\n\nB", "<div><b>A</b></div><div><br></div><div>B</div>")])
 def test_letters_and_html(words, letters, page):
     assert rich.shaped(words)
@@ -49,7 +50,7 @@ def test_browsers_on_windows_take_it():
 def test_only_the_snippet_is_formatted_and_not_what_was_said_around_it():
     said = f"Take **both** and *.py, [x](https://y.z) and <b>. {SIGNATURE}"
     plain, html, seen = rich.dressed(said, [SIGNATURE, "something **else**"])
-    assert plain == "Take **both** and *.py, [x](https://y.z) and <b>. Best,\nZoë Müller\nacme.com (https://acme.com/zoe) · Berlin\nPhone:\t555 0123"
+    assert plain == "Take **both** and *.py, [x](https://y.z) and <b>. Best,\nZoë Müller\nacme.com (https://acme.com/zoe) · *Berlin*\nPhone:\t555 0123"
     assert "<div>Take **both** and *.py, [x](https://y.z) and &lt;b&gt;. Best,</div><div><b>Zoë Müller</b></div>" in html
     assert '<a href="https://acme.com/zoe">acme.com</a> · <i>Berlin</i>' in html and "\t</span>555 0123" in html, "HTML makes one space of a tab"
     assert seen.splitlines()[2] == "acme.com · Berlin", "with a link, nobody sees its address"
@@ -61,6 +62,93 @@ def test_a_list_gets_lines_of_its_own_and_a_changed_first_letter_does_no_harm():
     assert "<li>Passport</li><li><b>Charger</b></li><li>Keys</li></ul><div>See you!</div><!--EndFragment-->" in html
     assert rich.dressed(f"This is {PACKING}.", [PACKING])[0] == "This is\n- Passport\n- Charger\n- Keys", "and no line with only a full stop"
     assert rich.dressed("so call **me** now", ["Call **me** now."])[0] == "so call me now", "in the middle of a sentence it loses its capital and its full stop"
+
+
+# --- snippets from before there was any formatting --------------------------------------------------------------
+
+# What version 0.9.3 made of these, in every program: exactly this, and nothing else on the clipboard.
+BEFORE = ["*Opening hours:* Monday to Friday, 9 to 5", "del *old* *tmp* /q", "rm -rf *tmp* *log*", "_Opening hours_ and __init__", "~~old~~ _new_", "Use `pip install x` now", "```\n**x**\n```", "# install\napt install",
+          "## Notes\n**Role:** be brief", "* one\n* two", "- one\n- two", "1. one\n2. two", "- [ ] todo\n- [x] done", "- Sam", "**Role**\nYou are *careful*.\n- one\n- two", "***both***",
+          "See [our page](https://example.com) and **more**", "> quoted\n> more", "Best,\n**Sam**\n--\n\tTel.\t555", "a  b   c", "| a | b |\n| c | d |", "Line one\n\nLine three", "\U0001f680 *Go* \U0001f680"]
+
+
+def from_before(store, words, trigger="mine"):
+    """As it is in a database of 0.9.3 that was opened with this version."""
+    with store.db:
+        store.db.execute("INSERT INTO snippets(trigger, text) VALUES(?, ?)", (trigger, words))
+
+
+@pytest.mark.parametrize("words", BEFORE)
+def test_a_snippet_from_before_arrives_letter_for_letter_everywhere(desk, words):  # noqa: F811
+    from_before(desk.store, words)
+    for said in ("mine", "Here is mine for you."):
+        out = text.expand_snippets(said, desk.store.snippets())
+        assert out == (words if said == "mine" else f"Here is {words} for you.")
+        for name, title in (("whatsapp", ""), ("Slack", ""), ("chrome", "Compose - Gmail"), ("notepad", ""), ("winword", ""), ("discord", ""), ("code", ""), ("ghostty", ""), ("", "")):
+            assert desk.engine._fit_for(out, {"class": name, "title": title, "terminal": name == "ghostty"}) == out and desk.engine._styled == ("", "")
+        by_hand = desk.engine.ready(out)
+        assert by_hand.text() == out and not by_hand.hasHtml()
+
+
+@pytest.mark.parametrize("words", [BEFORE[0], BEFORE[14]])
+def test_and_that_is_what_is_pasted(desk, words):  # noqa: F811
+    from_before(desk.store, words)
+    got = []
+    desk.desk.paste = lambda target: got.append((desk.board.text(), desk.board.mimeData().hasHtml()))
+    desk.desk.front = {**desk.desk.front, "class": "Slack"}
+    ready(desk, words)
+    assert desk.wait(lambda: got, 3) and got[0] == (words, False)
+
+
+def test_single_stars_are_never_taken_out_of_the_plain_letters(desk):  # noqa: F811
+    """In a new snippet as well: *this* is bold in WhatsApp and Slack, and in a command these are files."""
+    for words in ("*Opening hours:* Monday to Friday", "del *old* *tmp* /q", "- *a*\n- *b*"):
+        assert rich.bare(words) == words == rich.dressed(words, [words])[0]
+    assert rich.bare("**Open:** *daily*") == "Open: *daily*"
+
+
+def test_one_from_before_is_formatted_when_somebody_says_so(window):
+    w = window()
+    from_before(w.store, "**Role:** be brief", "role")
+    from_before(w.store, "Best, Sam", "sig")
+    w.page("snippets")
+    how = lambda: {s["trigger"]: (s["text"], s["formatted"]) for s in w.store.snippets()}  # noqa: E731
+    looks = lambda: {s["trigger"]: s["looks"] for s in w.hub.snippets}  # noqa: E731
+    form = next(c for c in w.items() if c.property("least") is not None)
+    area = next(c for c in w.items(form) if c.property("placeholderText") and c.property("lineCount") is not None)
+    switch = lambda: next((c for c in w.items() if c.property("label") == "Formatted"), None)  # noqa: E731
+
+    def edit(trigger):
+        w.wait()
+        next(c for c in w.items() if c.property("text") == "Edit" and c.parentItem().parentItem().property("modelData")["trigger"] == trigger).click()
+        w.wait()
+    assert looks() == {"role": "", "sig": ""} and w.find("**Role:** be brief") and not switch()
+    edit("role")
+    assert switch() and not switch().property("checked") and w.find("Not formatted. It arrives letter for letter as it stands here.")
+    area.setProperty("text", "**Role:** be very brief")
+    w.find("Save changes").click()
+    assert how()["role"] == ("**Role:** be very brief", 0) and looks()["role"] == "", "putting a word right changes nothing else"
+    edit("role")
+    switch().click()
+    w.find("Save changes").click()
+    assert how()["role"] == ("**Role:** be very brief", 1) and looks()["role"] == "<b>Role:</b> be very brief"
+    edit("sig")
+    assert not switch()
+    area.setProperty("text", "Best, **Sam**")
+    w.wait()
+    assert switch().property("checked"), "it had no signs. Whoever makes a word bold now means it"
+    w.find("Save changes").click()
+    assert how()["sig"] == ("Best, **Sam**", 1)
+    w.wait()
+    next(c for c in w.items() if str(c.property("placeholderText")).startswith("When I say")).setProperty("text", "clean")
+    area.setProperty("text", "del *old* *tmp* /q")
+    w.wait()
+    switch().click()
+    w.find("Save snippet").click()
+    assert how()["clean"] == ("del *old* *tmp* /q", 0) and w.complaints == []
+    area.setProperty("text", "**x**")
+    w.wait()
+    assert switch().property("checked"), "the next one begins anew"
 
 
 # --- what each kind of program gets -----------------------------------------------------------------------------
@@ -159,6 +247,21 @@ def test_snippets_of_other_programs_stay_formatted():
     assert dict(bring.read(bring.write([], ours)).snippets) == {s["trigger"]: s["text"] for s in ours}
 
 
+def test_which_ones_are_formatted_stays_in_a_file(window):
+    """A file of 0.9.3 knows nothing of it, and there stars were stars."""
+    w = window()
+    w.hub.bringList('"heard","typed","kind"\n"hours","*Opening hours:* 9 to 5","snippet"\n"role","**Role:** be brief","snippet"')
+    w.hub.bringList(json.dumps([{"name": "page", "text": "Best,\nSam", "html": "<div>Best,</div><div><b>Sam</b></div>"}, {"name": "flow", "text": "**as it is**"}]))
+    how = lambda store: {s["trigger"]: (s["text"], s["formatted"]) for s in store.snippets()}  # noqa: E731
+    was = how(w.store)
+    assert was == {"hours": ("*Opening hours:* 9 to 5", None), "role": ("**Role:** be brief", None), "page": ("Best,\n**Sam**", 1), "flow": ("**as it is**", None)}
+    file = bring.write(w.hub.words, w.hub.snippets)
+    for s in w.store.snippets():
+        w.store.delete_snippet(s["id"])
+    w.hub.bringList(file)
+    assert how(w.store) == was
+
+
 # --- writing one ------------------------------------------------------------------------------------------------
 
 @pytest.fixture
@@ -238,6 +341,23 @@ def test_what_is_pasted_keeps_its_formatting(form):
     paste = [o for top in w.qt.topLevelWindows() for o in top.findChildren(QObject) if o.property("text") == "Paste" and "Action" in o.metaObject().className()]
     QMetaObject.invokeMethod(paste[0], "trigger")
     assert w.area.property("text") == "see [us](https://acme.com)" and w.complaints == []
+
+
+@pytest.mark.parametrize("html", ["", '<meta charset="utf-8"><img src="https://example.com/cat.png" alt="A cat"/>'])
+def test_a_picture_on_the_clipboard_doesnt_delete_what_is_marked(form, html):
+    """A file or a screenshot, and one that was copied in a browser."""
+    w, there, picture = form, QMimeData(), QImage(8, 8, QImage.Format.Format_RGB32)
+    picture.fill(0)
+    there.setImageData(picture)
+    if html:
+        there.setHtml(html)
+    w.qt.clipboard().setMimeData(there)
+    write(w, "keep these words", 5, 10)
+    w.press(Qt.Key.Key_V, Qt.KeyboardModifier.ControlModifier)
+    assert w.area.property("text") == "keep these words" and w.area.property("selectedText") == "these"
+    w.qt.clipboard().setText("those")
+    w.press(Qt.Key.Key_V, Qt.KeyboardModifier.ControlModifier)
+    assert w.area.property("text") == "keep those words" and w.complaints == []
 
 
 def test_the_words_look_as_they_will_arrive_and_the_list_shows_them_so(form):

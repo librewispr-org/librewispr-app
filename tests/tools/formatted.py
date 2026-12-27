@@ -31,7 +31,7 @@ a.hub.poll.stop()
 e, got, times, here = a.engine, tmp / "got", tmp / "times", Path(__file__).resolve().parent
 a.store.add_snippet("my signature", "Best,\n**Zoë Müller**\n[acme.com](https://acme.com/zoe) · *Berlin*\n\nPhone:\t555 0123\n- weekdays\n- **not** at night\n\nBye")
 a.store.add_snippet("my calendar", "[my calendar](https://cal.example.com/zoe)")
-LETTERS = "See my calendar (https://cal.example.com/zoe) for a time. Best,\nZoë Müller\nacme.com (https://acme.com/zoe) · Berlin\n\nPhone:\t555 0123\n- weekdays\n- not at night\n\nBye"
+LETTERS = "See my calendar (https://cal.example.com/zoe) for a time. Best,\nZoë Müller\nacme.com (https://acme.com/zoe) · *Berlin*\n\nPhone:\t555 0123\n- weekdays\n- not at night\n\nBye"
 SEEN = {"the link in the sentence": r'See (<[^>]+>)*<a [^>]*href="https://cal\.example\.com/zoe"[^>]*>(<[^>]+>)*my calendar(<[^>]+>)*</a>', "a bold name with its umlauts": r"(?:<b>|<strong>|font-weight:\s?(?:700|bold)[^>]*>)(<[^>]+>)*(?:Zoë Müller|Zo&euml; M&uuml;ller)",
         "the second link": r'href="https://acme\.com/zoe"[^>]*>(<[^>]+>)*acme\.com', "italics": r"(?:<i>|<em>|font-style:\s?italic[^>]*>)(<[^>]+>)*Berlin", "a list": r"<li[^>]*>(<[^>]+>|\s)*weekdays"}
 

@@ -186,7 +186,8 @@ class Store:
                  "history": dict.fromkeys(("failed", "audio", "folder", "device", "about", "kind", "plain", "edited"), text),
                  # What it is, the notes written from it, the Markdown file it goes to, the last part that is in there, whether agents may never have it, the device it came
                  # from, and what was in that file before: "new" if it wasn't there, otherwise its size and a hash.
-                 "notes": {"kind": "TEXT NOT NULL DEFAULT 'lecture'", "written": text, "file": text, "filed": "INTEGER NOT NULL DEFAULT -1", "private": number, "device": text, "before": text}}
+                 "notes": {"kind": "TEXT NOT NULL DEFAULT 'lecture'", "written": text, "file": text, "filed": "INTEGER NOT NULL DEFAULT -1", "private": number, "device": text, "before": text},
+                 "snippets": {"formatted": "INTEGER"}}  # see snippets()
         have = {table: {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")} for table in later}
         return [(table, col, kind) for table, cols in later.items() for col, kind in cols.items() if col not in have[table]]
 
@@ -817,23 +818,24 @@ class Store:
         return self.learn_correction(row["text"], text) if learn else []
 
     def snippets(self) -> list[dict]:
+        """`formatted`: 1 if mail and documents show what its signs mean, 0 if they are only letters. None: nobody was asked, as before version 0.10. Then they are letters as well."""
         return self._all("SELECT * FROM snippets ORDER BY trigger COLLATE NOCASE")
 
-    def add_snippet(self, trigger: str, text: str) -> None:
+    def add_snippet(self, trigger: str, text: str, formatted: bool | None = True) -> None:
         if trigger.strip() and text.strip():
             with self.db:
-                self.db.execute("INSERT INTO snippets(trigger,text) VALUES(?,?) ON CONFLICT(trigger) DO UPDATE SET text=excluded.text",
-                                (trigger.strip(), text))
+                self.db.execute("INSERT INTO snippets(trigger, text, formatted) VALUES(?,?,?) ON CONFLICT(trigger) DO UPDATE SET text=excluded.text, formatted=excluded.formatted",
+                                (trigger.strip(), text, formatted))
 
-    def change_snippet(self, id_: int, trigger: str, text: str) -> None:
+    def change_snippet(self, id_: int, trigger: str, text: str, formatted: bool | None = True) -> None:
         trigger = trigger.strip()
         if not trigger or not text.strip():
             return
         with self.db:
             self.db.execute("DELETE FROM snippets WHERE trigger=? AND id<>?", (trigger, id_))
-            there = self.db.execute("UPDATE snippets SET trigger=?, text=? WHERE id=?", (trigger, text, id_)).rowcount
+            there = self.db.execute("UPDATE snippets SET trigger=?, text=?, formatted=? WHERE id=?", (trigger, text, formatted, id_)).rowcount
         if not there:  # deleted meanwhile, on another device
-            self.add_snippet(trigger, text)
+            self.add_snippet(trigger, text, formatted)
 
     def reread(self) -> None:
         self._personal = self._habits = self._earlier = None
@@ -851,7 +853,7 @@ class Store:
         there = {s["trigger"].lower() for s in self.snippets()}
         for trigger, value in got.snippets:
             if trigger.lower() not in there:
-                self.add_snippet(trigger, value)
+                self.add_snippet(trigger, value, True if isinstance(value, bring.Formatted) else None)
         return got
 
     def delete_snippet(self, id_: int) -> None:

@@ -8,6 +8,7 @@ Page {
     property int changing: 0  // the snippet that is in the form at the top
     function change(snippet) {
         changing = snippet ? snippet.id : 0; trigger.text = snippet ? snippet.trigger : ""; body.text = snippet ? snippet.text : ""
+        shown.checked = !snippet || snippet.formatted === 1 || !hub.isShaped(snippet.text)  // one from before there was any formatting stays as it is, unless somebody wants it now
         if (snippet) { contentY = 0; body.area.forceActiveFocus() }
     }
     function back() { if (!changing) return false; change(null); return true }
@@ -27,10 +28,18 @@ Page {
                 Btn {
                     id: save
                     text: page.changing ? "Save changes" : "Save snippet"; primary: true; enabled: trigger.text.trim() !== "" && body.text.trim() !== ""
-                    onClicked: { if (page.changing) hub.changeSnippet(page.changing, trigger.text, body.text); else hub.addSnippet(trigger.text, body.text); page.change(null) }
+                    onClicked: { if (page.changing) hub.changeSnippet(page.changing, trigger.text, body.text, shown.checked); else hub.addSnippet(trigger.text, body.text, shown.checked); page.change(null) }
                 }
             }
-            Detail { visible: hub.isShaped(body.text); font.pixelSize: 13; text: "Mail and documents show this formatted. Where only plain text goes, it arrives without the signs, and terminals and code editors get it as it stands here." }
+            RowLayout {
+                visible: hub.isShaped(body.text); spacing: 12
+                Toggle { id: shown; label: "Formatted"; checked: true; Layout.alignment: Qt.AlignTop }
+                Detail {
+                    font.pixelSize: 13
+                    text: shown.checked ? "Mail and documents show this formatted. Where only plain text goes, bold words lose their signs and a link shows its address. Terminals and code editors get it as it stands here."
+                        : "Not formatted. It arrives letter for letter as it stands here."
+                }
+            }
         }
     }
     Empty { visible: hub.snippets.length === 0; Layout.topMargin: 16; text: "What do you type every week?" }

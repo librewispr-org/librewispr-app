@@ -199,6 +199,34 @@ def test_the_command_opens_one(w):
     w.wait()
     assert len(w.store.notes()) == 2 and area(w).property("text") == ""
 
+def test_whether_a_snippet_is_formatted_goes_everywhere_and_an_earlier_version_loses_nothing(three):  # noqa: F811
+    laptop, _, phone, _ = three
+    how = lambda d: {s["trigger"]: (s["text"], s["formatted"]) for s in d.store.snippets()}  # noqa: E731
+
+    def before(d, trigger, words):
+        """Somebody writes or changes it with 0.9.3, which only knows these two."""
+        with d.store.db:
+            d.store.db.execute("INSERT INTO snippets(trigger, text) VALUES(?, ?) ON CONFLICT(trigger) DO UPDATE SET text=excluded.text", (trigger, words))
+            d.store.db.execute("UPDATE snippets SET formatted=NULL WHERE trigger=?", (trigger,))
+    before(laptop, "role", "**Role:** be brief")
+    laptop.store.add_snippet("sig", "**Sam**")
+    laptop.store.add_snippet("clean", "del *old* *tmp*", False)
+    settle(laptop, phone)
+    assert how(phone) == how(laptop) == {"role": ("**Role:** be brief", None), "sig": ("**Sam**", 1), "clean": ("del *old* *tmp*", 0)}
+    assert laptop.sync.items.kept.read("snippet", "1") == {"trigger": "role", "text": "**Role:** be brief"}, "nothing is sent again only because of an update"
+    versions = lambda d: [r[0] for r in d.sync.items.db.execute("SELECT version FROM sync_items JOIN snippets s ON s.id=local WHERE kind='snippet' AND trigger='sig'")]  # noqa: E731
+    was = versions(laptop)[0]
+    before(phone, "sig", "**Sam** Rivers")
+    phone.store.add_snippet("clean", "del *old* *tmp*", True)
+    settle(laptop, phone)
+    assert versions(laptop) == versions(phone) == [was + 1], "nobody passes on in their own name what was written on another device"
+    assert how(laptop)["sig"] == ("**Sam** Rivers", 1) and how(laptop)["clean"] == ("del *old* *tmp*", 1)
+    laptop.store.add_snippet("role", "**Role:** be brief", True)
+    before(phone, "role", "**Role:** be very brief")  # at the same time
+    settle(laptop, phone)
+    assert how(phone)["role"] == how(laptop)["role"] == ("**Role:** be very brief", 1) and not phone.notices
+
+
 def test_a_formatted_snippet_reaches_every_device_as_it_stands_and_a_draft_none(three):  # noqa: F811
     """Its signs are in its text. So an earlier version, which knows nothing of formatting, keeps all of it, also when somebody changes it there."""
     laptop, _, phone, _ = three
@@ -210,7 +238,7 @@ def test_a_formatted_snippet_reaches_every_device_as_it_stands_and_a_draft_none(
     laptop.store.add_part(recorded, 0, 0, "said", "Said.")
     laptop.store.set_note(draft, written="Nobody has read this yet", private=1)
     settle(laptop, phone)
-    assert phone.snippets() == {"signature": signature} and laptop.sync.items.kept.read("snippet", "1") == {"trigger": "signature", "text": signature}
+    assert phone.snippets() == {"signature": signature} and laptop.sync.items.kept.read("snippet", "1") == {"trigger": "signature", "text": signature, "formatted": 1}
     assert [n["kind"] for n in phone.store.notes()] == ["talk"] and len(laptop.store.notes()) == 2
     laptop.store.set_note(draft, written="Nobody has read this yet, and it grows")
     settle(laptop, phone)
