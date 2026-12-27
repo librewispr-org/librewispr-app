@@ -30,9 +30,11 @@ If you drag the pill to another place, the settings also keep where that is on e
 
 | | Settings | Database |
 | --- | --- | --- |
-| Linux | `~/.config/sotto` | `~/.local/share/sotto` |
+| Linux | `~/.config/librewispr` | `~/.local/share/librewispr` |
 | macOS | `~/Library/Application Support/LibreWispr` | the same folder |
 | Windows | `%APPDATA%\LibreWispr` | `%LOCALAPPDATA%\LibreWispr` |
+
+If you've used it when it was still called Sotto, these folders are called `sotto` or `Sotto`. Sound that is kept and the models are in the folder of the database. They stay when you [remove LibreWispr](install.md#removing-librewispr), unless you delete them too.
 
 **Coding agents.** If you add LibreWispr to an agent, that agent can read your dictations and recordings and passes what it reads to its own model. Nothing is shared until you add one. An agent connected with `librewispr connect`
 also tells LibreWispr which folder it works in, so that names from the project are spelled right. That stays in memory. Its questions come to LibreWispr on your computer, and only your answer goes back. LibreWispr never reads an agent's

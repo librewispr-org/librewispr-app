@@ -32,7 +32,7 @@ This program will not transfer any information to other networked systems unless
 
 ## Removing LibreWispr
 
-On Windows, choose **Settings > Apps > Installed apps > LibreWispr > Uninstall**. For the other systems, see the [installation guide](install.md).
+[How to remove it, and what stays behind](install.md#removing-librewispr)
 
 ## Reporting a problem
 

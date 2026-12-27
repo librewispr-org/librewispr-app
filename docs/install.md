@@ -136,7 +136,7 @@ It's **Right Ctrl** on Windows and Linux, and **Right Option** on a Mac. **Setti
   and not at all where you need the character: on a Polish keyboard, Right Option + N is always ń, and on a German or French one it's always ~. The row for that letter in Settings then says so, and you can choose another one.
   If you often type such characters, Right Command or Fn is the better dictation key. The left Option key is never touched.
 - **Fn** (Mac). It's also the globe key, which opens the emoji window, changes the input source or starts Apple's dictation. When you choose Fn, LibreWispr sets **Keyboard > Press 🌐 key to** to
-  **Do Nothing**, and says so with an **Undo** button. When you choose another dictation key, it goes back to what it was. So do that before you remove LibreWispr. If pressing Fn twice still
+  **Do Nothing**, and says so with an **Undo** button. When you choose another dictation key, it goes back to what it was. So do that before you [remove LibreWispr](#removing-librewispr). If pressing Fn twice still
   starts Apple's dictation, change its shortcut under **Keyboard > Dictation**.
 
 On Wayland, the keys are chosen in the desktop's own window, as [described above](#wayland).
@@ -213,6 +213,26 @@ You see the whole text and can change it. It never contains what you said, typed
 - **Copy** or **Save**, to send it to somebody in another way.
 
 If LibreWispr doesn't start at all, [write to us](https://github.com/librewispr-org/librewispr-app/issues/new?template=bug.yml) what you see, and which system you have.
+
+## Removing LibreWispr
+
+- **Windows:** **Settings > Apps > Installed apps > LibreWispr > Uninstall**. It asks whether your dictations and recordings, and the models, should be deleted as well, and says how large they are.
+- **macOS and GNU/Linux:** this command quits LibreWispr, takes it out of your coding agents and removes it, however you installed it. An AppImage that you've put somewhere yourself is the exception: run `librewispr disconnect` with it, quit it, and delete the file.
+
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/librewispr-org/librewispr-app/main/packaging/install.sh | sh -s -- --uninstall
+  ```
+
+  On a Mac, it may also stay in the lists under **System Settings > Privacy & Security**. Take it out there with the minus button.
+
+Your dictations, recordings, words and settings stay, and so do the models, which are several GB. On Windows, tick them in the window that asks. Elsewhere, delete these folders. This can't be undone.
+
+```sh
+rm -r ~/Library/Application\ Support/LibreWispr ~/Library/Caches/LibreWispr          # macOS
+rm -r ~/.config/librewispr ~/.local/share/librewispr ~/.cache/librewispr               # GNU/Linux
+```
+
+If you've used it when it was still called Sotto, the folders are called that. Notes that were saved as files, such as those in Documents, are never deleted.
 
 ## From source
 

@@ -54,6 +54,18 @@ def place(tmp_path, monkeypatch):
     return tmp_path / "running"
 
 
+def test_whoever_takes_it_away_waits_until_it_has_ended(tmp_path, monkeypatch):
+    """Its files are in use until then, and the uninstaller of Windows couldn't delete them."""
+    monkeypatch.setattr(start, "DATA_DIR", tmp_path / "none")
+    assert start.ended(5) and not (tmp_path / "none").exists(), "nothing is made on the way out"
+    monkeypatch.setattr(start, "DATA_DIR", tmp_path)
+    p = subprocess.Popen([sys.executable, "-c", HOLD, str(tmp_path / "running")], stdout=subprocess.PIPE, text=True)
+    assert p.stdout.readline().strip() == "True" and not start.ended(0.3)
+    p.kill()
+    p.wait()
+    assert start.ended(5) and start.ended(5)
+
+
 def test_a_second_start_waits_until_the_first_has_come_up(place):
     first, answers = start.lock(place), [None, None, b"here"]
     assert start.alone(lambda what, wait: answers.pop(0)) is None and not answers

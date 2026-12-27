@@ -317,6 +317,14 @@ jobs:
           if ((Test-Path "$links\Sotto.lnk") -or -not (Test-Path "$links\LibreWispr.lnk")) { exit 1 }
           $p = Start-Process $app[0].FullName -ArgumentList 'selftest','tests/data/speech.wav' -Wait -PassThru
           exit $p.ExitCode
+      - name: Taking it away, with everything that is ticked (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          PATH="$PWD/agents:$PATH" uv run python -u tests/tools/uninstall.py "$(dirname "$(ls "$LOCALAPPDATA"/Programs/*/LibreWispr.exe)")"
+        env: { SOTTO_SHOTS: shots }
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows' && !cancelled()
+        with: { name: shots-uninstall, path: shots, if-no-files-found: ignore }
       - uses: actions/upload-artifact@v4
         with: { name: "librewispr-${{ matrix.name }}", path: release/*, if-no-files-found: error }
 

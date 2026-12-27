@@ -40,6 +40,19 @@ def lock(path: Path):
     return f
 
 
+def ended(seconds: float = 20) -> bool:
+    """Wait until no copy is running any more, and nothing uses its files."""
+    end = time.monotonic() + seconds
+    while (DATA_DIR / "running").exists():
+        if mine := lock(DATA_DIR / "running"):
+            mine.close()
+            break
+        if time.monotonic() > end:
+            return False
+        time.sleep(0.1)
+    return True
+
+
 def alone(send, what: str = "show"):
     """The lock, once this is the only copy. None if there's another one and it has answered. TimeoutError if there is one that does neither."""
     end, mine, silent = time.monotonic() + WAIT_S, None, 0

@@ -32,7 +32,7 @@ USAGE = """usage: librewispr [command]
   transcribe FILE  print the text of any audio or video file, of any length, using the running app; --times adds when it was said
   show             open the window
   draft            the same with an empty text in it, to dictate and type into
-  quit             stop the app
+  quit             stop the app; --wait comes back once it has ended
   install          add LibreWispr to the applications menu (Linux, when running from source)
 """
 
@@ -149,6 +149,10 @@ def main() -> int:
         return words(args[1:])
     if cmd == "rewrite":
         cmd = " ".join(args)
+    if cmd == "quit" and args[1:] == ["--wait"]:  # for whoever takes LibreWispr away
+        from . import app, start
+        app.send(cmd)
+        return int(not start.ended())
     if cmd.split(" ")[0] in COMMANDS and sys.platform.startswith("linux"):
         if why := quick(cmd):
             print(why, file=sys.stderr)
