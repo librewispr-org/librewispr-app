@@ -244,7 +244,8 @@ class LocalServer:
                "--cache-ram", "256"]  # MB. By itself the engine keeps earlier prompts, up to 8 GB of them: 5 GB after 150 dictations
         big = name in NOTES_MODELS
         if name in _SPEECH:
-            cmd += ["--ctx-size", "4096", "--mmproj", str(_eyes(name))]
+            # What was heard in a pause comes again with the next one, only longer. Guessed from there, and checked, it's written in a fifth of the time. In new words a longer guess is no better
+            cmd += ["--ctx-size", "4096", "--mmproj", str(_eyes(name)), "--spec-type", "ngram-cache", "--spec-draft-n-max", "8"]
         elif big:
             cmd += ["--ctx-size", "16384", *(["--mmproj", str(_eyes(name))] if _eyes(name) else [])]
         else:

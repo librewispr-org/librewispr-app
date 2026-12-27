@@ -148,7 +148,7 @@ Window {
                 id: voice
                 anchors { centerIn: parent; horizontalCenterOffset: engine.editing || engine.asking && !engine.buttons ? 11 : 0 }
                 on: win.mode === "recording" || win.mode === "processing" || win.whole
-                kind: pillKind; bands: engine.bands; thinking: win.mode === "processing"; live: engine.live; open: (pill.height - 8) / (win.tall - 8)
+                bands: engine.bands; thinking: win.mode === "processing"; live: engine.live; open: (pill.height - 8) / (win.tall - 8)
                 color: engine.editing || engine.asking ? "#FFDB80" : "#FDFCF0"
             }
         }
@@ -163,7 +163,7 @@ Window {
             Row {
                 id: noteRow
                 x: 36; anchors.verticalCenter: parent.verticalCenter; spacing: 10
-                Voice { anchors.verticalCenter: parent.verticalCenter; wide: 40; kind: pillKind; on: win.note; bands: notes.bands; live: !notes.paused }
+                Voice { anchors.verticalCenter: parent.verticalCenter; wide: 40; on: win.note; bands: notes.bands; live: !notes.paused }
                 Text { anchors.verticalCenter: parent.verticalCenter; text: notes.elapsed; color: notes.paused ? "#9C9A8B" : "#FDFCF0"; font.family: Theme.sans; font.pixelSize: 13; font.weight: Font.Medium; font.features: ({ "tnum": 1 }) }
             }
             Round { anchors { right: parent.right; rightMargin: 4; verticalCenter: parent.verticalCenter } color: "#D8513A"; glyph: "stop"; label: "Stop and save"; onClicked: notes.stop() }

@@ -168,7 +168,7 @@ expect(not voice.property("shown") and drawn(2) < 3, "and then nothing is drawn 
 
 a.engine._set("processing")
 pump(0.7)
-expect(lines()[0] == (voice.property("count") if voice.property("kind") == 2 else 5) and voice.property("gold") > 0.98, "while the text is tidied up, the lines gather, in gold")
+expect(lines()[0] == 5 and voice.property("gold") > 0.98, "while the text is tidied up, the lines gather, in gold")
 shot("processing")
 a.engine._set("idle")
 pump(0.6)

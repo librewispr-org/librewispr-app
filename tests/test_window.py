@@ -1129,7 +1129,7 @@ def test_no_button_is_offered_where_the_app_in_front_would_get_it_too(window, mo
 
 @pytest.fixture
 def voice():
-    """The lines in the pill by themselves, as each of the three drawings. The test turns the clock."""
+    """The lines in the pill by themselves. The test turns the clock."""
     from PySide6.QtCore import QUrl
     from PySide6.QtQml import QQmlComponent
     from PySide6.QtWidgets import QApplication
@@ -1138,10 +1138,10 @@ def voice():
     app, q = QApplication.instance() or QApplication([]), interface()
     theme, made = q.singletonInstance("Sotto", "Theme"), []
 
-    def make(kind, still=False):
+    def make(still=False):
         theme.setProperty("still", still)
         c = QQmlComponent(q)
-        c.setData(f"import QtQuick; import Sotto; Item {{ width: 77; height: 30; Voice {{ x: 8; y: 5; kind: {kind}; on: false; live: false }} }}".encode(), QUrl("file:///voice.qml"))
+        c.setData(f"import QtQuick; import Sotto; Item {{ width: 77; height: 30; Voice {{ x: 8; y: 5; on: false; live: false }} }}".encode(), QUrl("file:///voice.qml"))
         root = c.create()
         assert root, c.errorString()
         made.append((c, root))
@@ -1159,9 +1159,8 @@ def voice():
     theme.setProperty("still", False)
 
 
-@pytest.mark.parametrize("kind", [1, 2, 3])
-def test_the_voice_in_the_pill(voice, kind):
-    it, go = voice(kind)
+def test_the_voice_in_the_pill(voice):
+    it, go = voice()
     quiet, whisper, loud = [0.0] * 7, [0.1, 0.15, 0.2, 0.2, 0.3, 0.3, 0.2], [0.8, 1.0, 0.7, 0.5, 0.4, 0.3, 0.2]
     high = lambda lines: max(h for _, _, _, h, _ in lines)  # noqa: E731
     assert not go() and not it.property("moving"), "at rest there is nothing, and nothing moves"
@@ -1184,7 +1183,7 @@ def test_the_voice_in_the_pill(voice, kind):
     before = go(300, wide=61, bands=loud)
     lines = go(700, on=True, thinking=True)
     assert it.property("gold") > 0.98 and max(x for x, *_ in lines) - min(x for x, *_ in lines) < 0.8 * (before[-1][0] - before[0][0]), "tidying up, they gather"
-    assert kind == 2 or len(lines) == 5
+    assert len(lines) == 5
     go(20, on=False, thinking=False, live=False)
     assert it.property("gold") > 0.98, "and go back into the pill as they are"
     assert not go(400) and not it.property("shown") and not it.property("moving"), "and then there is nothing again"
@@ -1218,7 +1217,7 @@ def test_the_pill_opens_at_once_and_closes_calmly(window):
 
 
 def test_for_somebody_who_wants_less_movement_the_voice_in_the_pill_stands_still(voice):
-    it, go = voice(1, still=True)
+    it, go = voice(still=True)
     first = go(on=True)
     assert len(first) >= 15 and max(a for *_, a in first) < 0.5 and not it.property("moving")
     heard, nothing = go(live=True, bands=[0.9] * 7), go(live=True, bands=[0.0] * 7)

@@ -3,7 +3,6 @@ file keeps Windows from deleting or replacing that file."""
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 import threading
 import time
@@ -13,11 +12,12 @@ from .debug import log
 from .system import WINDOWS
 
 # The shell starts a watcher and then becomes the program itself, so the process number is the program's. The watcher reads from a pipe that nobody writes to. It ends
-# when LibreWispr does, however that happens. By then the number may belong to something else, so the watcher looks at the name first: the one it was
-# called by, or that of the file, if the first is only a link.
-_WATCHED = """exec 3<&0; p=$$; w=${1##*/} r=${2##*/}
-{ cat <&3 >/dev/null 2>&1; n=$(cat /proc/$p/comm 2>/dev/null || ps -o comm= -p $p); case "${n##*/}" in "") ;; "$(printf %.15s "$w")"|"$w"|"$(printf %.15s "$r")"|"$r") kill -9 $p;; esac; } &
-shift 2; exec 3<&- "$@" </dev/null"""
+# when LibreWispr does, however that happens. By then the number may belong to something else, so it only counts if whoever has it began when this one did. A name wouldn't do: on a Mac, Python goes by
+# another one as soon as it runs.
+_WATCHED = """exec 3<&0; p=$$
+since() { if [ -r /proc/$p/stat ]; then sed 's/.*) //' /proc/$p/stat | cut -d' ' -f20; else TZ=UTC0 LC_ALL=C ps -o lstart= -p $p; fi 2>/dev/null; }
+{ s=$(since); cat <&3 >/dev/null 2>&1; [ -n "$s" ] && [ "$(since)" = "$s" ] && kill -9 $p; } &
+exec 3<&- "$@" </dev/null"""
 _lock, _job = threading.Lock(), None
 ENDS_S = 10  # a program that was killed is gone long before that
 
@@ -32,8 +32,7 @@ def start(command: list[str], **options) -> subprocess.Popen:
         if not bound:
             log("a program would go on without LibreWispr")
         return process
-    name = command[3] if command[0] == "nice" else command[0]
-    return subprocess.Popen(["/bin/sh", "-c", _WATCHED, "sh", name, os.path.realpath(shutil.which(name) or name), *command], stdin=subprocess.PIPE, **quiet)
+    return subprocess.Popen(["/bin/sh", "-c", _WATCHED, "sh", *command], stdin=subprocess.PIPE, **quiet)
 
 
 def end(process: subprocess.Popen) -> None:

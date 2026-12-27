@@ -1,6 +1,7 @@
 """What is particular to macOS, with stand-ins for its clipboard and its list of allowed apps. The real clipboard: tests/tools/clipboard.py, on GitHub."""
 import sys
 import time
+from types import SimpleNamespace
 
 import pytest
 from PySide6.QtCore import QMimeData
@@ -101,6 +102,18 @@ class Qt:
 
     def clear(self):
         self.board.clearContents()
+
+
+def test_only_a_window_that_asks_for_it_takes_the_keyboard(mac, monkeypatch):
+    """Qt makes the whole program active whenever it raises a window. A message at the pill then took the keyboard from the program in front, and the next words went nowhere."""
+    monkeypatch.setenv("QT_MAC_SET_RAISE_PROCESS", "1")
+    m, did = mac.start(), []
+    assert m.os.environ["QT_MAC_SET_RAISE_PROCESS"] == "0"
+    m.AppKit.NSApp = SimpleNamespace(activateIgnoringOtherApps_=lambda on: did.append("active"))
+    desktop = m.Desktop.__new__(m.Desktop)
+    desktop._window = lambda id_: SimpleNamespace(makeKeyWindow=lambda: did.append(id_))
+    desktop.to_front(7)
+    assert did == ["active", 7]
 
 
 def test_our_words_are_marked_and_what_was_copied_comes_back_as_it_was(desk):
@@ -274,18 +287,20 @@ def test_the_key_for_asking_is_where_its_sign_is(mac, monkeypatch, layout, sign,
         said.clear()
 
 
-KEYS = dict(zip("asdfhgzxcvbqweryt", (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17))) | dict(zip("ouipljknm", (31, 32, 34, 35, 37, 38, 40, 45, 46))) | dict(zip("1234567890 ^/", (18, 19, 20, 21, 23, 22, 26, 28, 25, 29, 49, 33, 44)))
+KEYS = {key: code for keys, codes in (("asdfhgzxcv", range(10)), ("bqweryt", range(11, 18)), ("123465=97-80]ou[ip", range(18, 36)), ("lj'k;\\,/nm.", range(37, 48)), (" `", (49, 50))) for key, code in zip(keys, codes)}
 
 
 class Layout:
     """A keyboard layout as macOS describes it: what each key writes, and which ones wait for the next key. `plain`: what can be typed without Option, besides letters and digits. `option` and `shifted`:
-    with Option, and with Shift as well. `waits`: {(state, key): what comes of it with a space, and then with each letter}."""
+    with Option, and with Shift as well. `waits`: {(state, key): what comes of it with a space, and then with each letter}. `letters`: what the letters are, if they aren't Latin. The keys go by what a US
+    keyboard has on them."""
 
-    def __init__(self, language, plain, option, shifted="", waits=()):
-        self.language, self.code = language, KEYS
-        self.writes = {(code, 0): key for key, code in KEYS.items() if key not in "^/"} | {(code, 2): sign for code, sign in enumerate(plain)}
+    def __init__(self, language, plain, option, shifted="", waits=(), letters=None):
+        self.language, self.code, letters = language, KEYS, letters or {}
+        self.writes = {(code, 0): letters.get(key, key) for key, code in KEYS.items() if key.isalnum() or key == " "} | {(code, 2): sign for code, sign in enumerate(plain)}
         for state, which in ((8, option), (10, shifted)):
-            self.writes |= {(KEYS[key], state): sign for key, sign in (pair.split("=") for pair in which.split())}
+            self.writes |= {(KEYS[key], state): sign for key, sign in ((pair[0], pair[2:]) for pair in which.split())}
+        self.dead = list(dict(waits))
         self.waits = {(KEYS[key], state): dict(zip([" ", *becomes[1::2]], [becomes[0], *becomes[2::2]])) for (state, key), becomes in dict(waits).items()}
 
     def press(self, code, state, waiting=0, shown=False):
@@ -329,16 +344,23 @@ class Carbon:
 
 
 SIGNS = "`~!@#$%^&*()_+-=[]{}\\|;:'\",.<>?/"
-LAYOUTS = {  # as the ones of macOS are, as far as it matters here: tests/tools/option.py says what is on them
+CYRILLIC = dict(zip("qwertyuiopasdfghjklzxcvbnm", "йцукенгшщзфівапролдячсмить"))
+# From the table that tests/tools/option.py prints on a real Mac, here with macOS 15: what only Option writes, and on which keys. It doesn't say what waits for a letter, and what the keys write that nobody
+# needs. That is filled in as far as it matters, and so is the î on the French I. Now the tool prints all of it: whoever adds a layout can take it from there.
+LAYOUTS = {
     "US": Layout("en", SIGNS, "h=˙ j=∆ r=® l=¬ 5=∞ a=å", "h=Ó j=Ô", {(8, "n"): "˜nñ", (8, "e"): "´eéoó", (8, "i"): "ˆiîoô", (8, "u"): "¨uü"}),
-    "PolishPro": Layout("pl", SIGNS, "n=ń a=ą c=ć e=ę o=ó h=˙ j=∆ r=®", "n=Ń o=Ó h=Ó j=Ô"),
-    "German": Layout("de", "!$%&/()=?_:;,.-+*#'<>ßäöü\"", "l=@ 5=[ 6=] 7=| 8={ 9=} e=€ h=ª j=º r=®", "7=\\", {(0, "^"): "^aâ", (8, "n"): "~nñ"}),
-    "SwissGerman": Layout("de", "!$%&/()=?_:;,.-+*'<>äöü\"", "g=@ 3=# 5=[ 6=] e=€ h=ª r=®", "", {(0, "^"): "^aâ", (8, "n"): "~nñ", (8, "j"): "~nñ"}),
-    "French": Layout("fr", "!$%&/()=?_:;,.-+*#'<>`@\"éèàçù", "5={ h=î j=ï r=® e=ê", "7=\\", {(0, "^"): "^iîeêaâ", (2, "^"): "¨iïeë", (8, "n"): "~nñ"}),
-    "Spanish": Layout("es", "!$%&/()=?_:;,.-+*'<>ñ\"", "2=@ 3=# e=€ r=á j=~", "", {(0, "^"): "´aáeé", (8, "n"): "~nñ"}),
-    "Italian": Layout("it", "!$%&/()=?^_:;,.-+*'<>èàòù\"", "2=@ 3=# e=€", "", {(8, "n"): "˜nñ"}),
+    "PolishPro": Layout("pl", SIGNS, "a=ą s=ś f=ń z=ż x=ź c=ć e=ę 1=Ń 3=€ o=ó l=ł k=Ż n=ń h=˙ j=∆ r=®", "n=Ń h=Ó j=Ô"),  # ń twice, and N is the one that people press
+    "German": Layout("de", "!$%&/()=?_:;,.-+*#'<>ßäöü\"", "e=€ 6=] 5=[ 9=} 7=| 8={ l=@ h=ª j=º r=®", "7=\\", {(0, "`"): "^aâ", (8, "n"): "~nñ"}),
+    "SwissGerman": Layout("de", "!$%&/()=?_:;,.-+*'<>äöü\"", "s=ß g=@ e=€ 3=# 6=] 5=[ 9=} 7=| 8={ h=ª j=˜ r=®", "7=\\", {(0, "="): "^aâ", (8, "n"): "~nñ"}),
+    "French": Layout("fr", "!$%&/()=?_:;,.-+*#'<>`@\"éèàçù", "q=æ w=Â 5={ 9=Ç -=} ]=€ o=œ i=î j=Ï '=Ù k=È h=Ì r=®", "5=[ -=] l=| .=\\ h=Î", {(0, "["): "^iîeêaâ", (2, "["): "¨iïeë", (8, "n"): "~nñ"}, letters={"q": "a", "a": "q", "w": "z", "z": "w"}),
+    "Spanish": Layout("es", "!$%&/()=?_:;,.-+*'<>ñ\"", ";=~ g=@ 6=\\ 7=| u=€ r=® j=¶", "`={ \\=}", {(0, "["): "´aáeé", (8, "i"): "^iî", (8, "n"): "˜nñ"}),
+    "Italian": Layout("it", "!$%&/()=?^_:;,.-+*'<>èàòù\"", "e=€ 5=~ ]=] [=[ '=# ;=@", "]=} [={", {(8, "n"): "˜nñ"}),
+    "Ukrainian": Layout("uk", "!%()=_+-;:'\",.<>?/", "h=} 2=@ 3=# 4=$ 6=^ 7=& 8=* `=] n=™ j=° r=®", "h={ 1=| 4=€ 0=` `=[", letters=CYRILLIC),
+    "Croatian": Layout("hr", "!$%&/()=?_:;,.-+*#'<>čćđšž\"", "1=~ 3=^ f=[ g=] v=@ b={ q=\\ w=| e=€ n=} h=ˆ j=√ r=°"),
+    "Czech": Layout("cs", "!%()=?_:;,.-+/'<>\"áéíýůú", "r=€ 2=@ 3=# 4=$ 9={ 7=& 8=* 0=} ]=] [=[ ;=; n=¬ h=˝ j=√", waits={(0, "="): "´nńaá", (8, "6"): "^aâ", (8, "5"): "~nñ"}),
+    "Latvian": Layout("lv", SIGNS[1:], "a=ā c=č e=ē g=ģ i=ī k=ķ l=ļ n=ņ s=š u=ū z=ž q=€ h=˙ j=∆ r=®", waits={(0, "'"): "'aācčeēgģiīkķlļnņsšuūzž"}),  # the letters are on ' as well, and still where people look
 }
-LOST = {("PolishPro", "n"): "ń", ("German", "n"): "~", ("SwissGerman", "n"): "~", ("French", "n"): "~", ("Spanish", "j"): "~"}  # what a letter writes, and so does nothing else
+LOST = {("PolishPro", "n"): "ń", ("German", "n"): "~", ("SwissGerman", "n"): "~", ("French", "n"): "~", ("Ukrainian", "h"): "}", ("Croatian", "n"): "}", ("Czech", "r"): "€", ("Latvian", "n"): "ņ"}
 
 
 @pytest.fixture
@@ -373,7 +395,7 @@ def option(mac, monkeypatch):
 
 @pytest.mark.parametrize("wait", [0.03, 0.2, 0.5, 3])
 @pytest.mark.parametrize("layout, keys, wanted", [("PolishPro", "n", "ń"), ("PolishPro", "n ", "ń "), ("PolishPro", "a", "ą"), ("German", "5", "["), ("German", "5 ", "[ "), ("German", "l", "@"), ("German", "8 ", "{ "),
-                                                  ("German", "e", "€"), ("German", "e ", "€ "), ("German", "n ", "~"), ("SwissGerman", "n ", "~"), ("French", "n ", "~"), ("French", "nn", "ñ"), ("Spanish", "j", "~"), ("Spanish", "2 ", "@ ")])
+                                                  ("German", "e", "€"), ("German", "e ", "€ "), ("German", "n ", "~"), ("SwissGerman", "n ", "~"), ("French", "n ", "~"), ("French", "nn", "ñ"), ("Spanish", ";", "~"), ("Spanish", "g ", "@ "), ("Ukrainian", "h", "}"), ("Croatian", "n", "}"), ("Latvian", "n", "ņ")])
 def test_a_character_that_needs_option_is_typed_and_records_nothing(option, layout, keys, wanted, wait):
     """The Polish n with its accent never arrived, and notes of the window began. After a "[", the space was gone, and a long recording ran."""
     assert option(layout, keys, wait)[:2] == (wanted, [])
@@ -383,8 +405,8 @@ def test_a_character_that_needs_option_is_typed_and_records_nothing(option, layo
 def test_what_the_letters_do_together_with_option_takes_a_moment(option, layout):
     for keys, does in (("n", "notes"), ("j", "fix"), ("h", "hide"), ("r", "rewrite")):
         assert option(layout, keys, 0.1)[1] == [], "typed at once, as a shortcut or a sign"
-        got = option(layout, keys, 0.4)
-        assert got[:2] == ((LOST[layout, keys] if layout in ("PolishPro", "Spanish") else "", []) if (layout, keys) in LOST else ("", [does]))  # the others wait for a space
+        got, waits = option(layout, keys, 0.4), (8, keys) in {(state, key) for state, key in LAYOUTS[layout].dead}  # for a letter or a space
+        assert got[:2] == (("" if waits else LOST[layout, keys], []) if (layout, keys) in LOST else ("", [does])), (layout, keys)
     assert option(layout, " ", 0.05)[:2] == ("", ["space"]), "for a long recording, nobody has to wait"
     for keys in "eiua" if layout == "US" else "":  # there, these write an accent or an å, but every sign that people need has a key of its own
         assert option(layout, keys, 0.4, does={keys: "notes"})[:2] == ("", ["notes"])
@@ -415,17 +437,27 @@ def test_nothing_that_macos_answers_keeps_a_key_from_working(mac, monkeypatch, w
     assert logged and len(logged) == len(set(logged)), "and each is written down once"
 
 
-def test_a_letter_that_cant_be_had_is_known(option):
-    assert option("German", "e", 2, does={"e": "notes"})[:2] == ("€", []) and option("German", "", 0, does={"e": "notes"})[2].typed()[0] == {"e": "€"}
-    assert option("PolishPro", "", 0)[2].typed() == ({"n": "ń"}, ["ó", "ą", "ć", "ę", "ń"]), "and H isn't lost for a capital Ó"
-    assert option("German", "", 0)[2].typed()[0] == {"n": "~"} and option("German", "", 0)[2].typed()[1][:4] == ["@", "[", "{", "~"]
-    assert option("French", "", 0)[2].typed() == ({"n": "~"}, ["{", "~", "\\"]), "î and ï are typed with ^, which has a key of its own"
-    assert option("SwissGerman", "", 0)[2].typed()[0] == {"n": "~"}, "one of its two keys is enough"
-    assert option("SwissGerman", "", 0, does={"j": "fix"})[2].typed()[0] == {}, "and the other one, if N isn't ours"
-    assert option("Italian", "", 0)[2].typed()[0] == {}, "what N writes there isn't the ~ that anybody needs"
-    assert option("Spanish", "", 0)[2].typed()[0] == {"j": "~"}, "N is free there, because another key has the sign at once"
-    assert option("US", "", 0)[2].typed() == ({}, [])
-    assert option("PolishPro", "", 0, hotkey="Super_R")[2].typed() == ({}, []), "with another dictation key, nothing is in the way"
+@pytest.mark.parametrize("layout", LAYOUTS)
+def test_a_letter_that_cant_be_had_is_known(option, layout):
+    """Too few, and people can't type. Too many, and notes, the pill and the rest have no key."""
+    assert option(layout, "", 0)[2].typed()[0] == {letter: sign for (where, letter), sign in LOST.items() if where == layout}
+    assert option(layout, "", 0, hotkey="Super_R")[2].typed() == ({}, []), "with another dictation key, nothing is in the way"
+
+
+def test_what_people_type_with_option_is_named_the_best_known_first(option):
+    for layout, signs in (("US", []), ("PolishPro", ["ó", "ą", "ć", "ę", "ł", "ń", "ś", "ź", "ż", "€"]), ("German", ["@", "[", "{", "~", "|", "\\", "]", "}", "€"]),
+                          ("French", ["[", "{", "~", "|", "\\", "]", "}", "æ", "î", "œ", "€"])):  # no capitals: nobody looks for an Ï there
+        assert option(layout, "", 0)[2].typed()[1] == signs, layout
+
+
+def test_one_key_for_a_sign_is_enough_but_a_letter_stays_where_people_look_for_it(option):
+    lost = lambda layout, **does: option(layout, "", 0, does=does)[2].typed()[0]  # noqa: E731
+    assert lost("German", e="notes") == {"e": "€"} and option("German", "e", 2, does={"e": "notes"})[:2] == ("€", [])
+    assert lost("PolishPro", f="notes") == {}, "ń is on N"
+    assert lost("PolishPro", n="notes", f="fix") == {"n": "ń"} and lost("PolishPro", l="notes", k="fix") == {"l": "ł"}
+    assert lost("French", i="notes") == {"i": "î"}, "it could be typed with ^ as well, but some type it here"
+    assert lost("French", j="notes", k="fix") == {}
+    assert lost("SwissGerman", j="notes") == {}, "what is there looks like the ~, and isn't"
 
 
 @pytest.mark.parametrize("typed, hint, settings", [(({}, []), " No such key on your keyboard? Choose another.", False),

@@ -22,13 +22,13 @@ os.environ.update({f"XDG_{v}_HOME": str(tmp) for v in ("CONFIG", "DATA", "CACHE"
 from PySide6.QtGui import QGuiApplication  # noqa: E402
 
 from forward import bring  # noqa: E402
-from sotto import app, config, text  # noqa: E402
+from sotto import app, config, debug, text  # noqa: E402
 
 config.CONFIG_DIR.mkdir(parents=True, exist_ok=True)
 (config.CONFIG_DIR / "config.json").write_text(json.dumps({"setup_done": True, "sound": "off", "cleanup": False, "stt_source": "server"}))
 a = app.App(sys.argv[:1], hidden=True)
 a.hub.poll.stop()
-e, got, here = a.engine, tmp / "got", Path(__file__).resolve().parent
+e, got, times, here = a.engine, tmp / "got", tmp / "times", Path(__file__).resolve().parent
 a.store.add_snippet("my signature", "Best,\n**Zoë Müller**\n[acme.com](https://acme.com/zoe) · *Berlin*\n\nPhone:\t555 0123\n- weekdays\n- **not** at night\n\nBye")
 a.store.add_snippet("my calendar", "[my calendar](https://cal.example.com/zoe)")
 LETTERS = "See my calendar (https://cal.example.com/zoe) for a time. Best,\nZoë Müller\nacme.com (https://acme.com/zoe) · Berlin\n\nPhone:\t555 0123\n- weekdays\n- not at night\n\nBye"
@@ -83,13 +83,33 @@ def said(words):
     return text.expand_snippets(words, a.store.snippets())
 
 
+def front(when):
+    """Whose the keyboard is, for the case that something doesn't arrive."""
+    f = e.desktop.focused() or {}
+    debug.log(f"test: {when}, in front {f.get('class')!r} {f.get('title')!r}, process {f.get('pid')}")
+
+
+def story(p, since):
+    """What happened, in LibreWispr and in the box, on one clock."""
+    ours = [(float(line[:8]), line[9:]) for line in debug.lately() if float(line[:8]) >= since]
+    late = time.time() - float(debug.now())
+    theirs = [(float(at) - late, f"     the box: {what}") for at, _, what in (line.partition(" ") for line in (times.read_text("utf-8").splitlines() if times.exists() else []))]
+    print(f"     the box is process {p.pid}, LibreWispr is {os.getpid()}. The last message: {e.notice!r}")
+    for at, what in sorted([*ours, *theirs]):
+        print(f"     {at:8.3f} {what}")
+    sys.stdout.flush()
+
+
 def dictate(words):
     """As if it had been said: from here on, everything is real."""
+    front("before a dictation")
     s = e._new_session(e.desktop.focused())
     e.pending.append(s)
     e._on_done(s, {"raw": words, "text": said(words), "polished": False})
-    pump(6, lambda: not e.working)
+    pump(9, lambda: not e.working)
+    front("typed, or given up")
     pump(1.2, lambda: not e.holding)
+    front("after it")
 
 
 def in_writer():
@@ -125,7 +145,9 @@ for name, cmd in START.items():
     if os.environ.get("ONLY") and os.environ["ONLY"] not in name or not shutil.which(cmd[0]):
         continue
     got.unlink(missing_ok=True)
-    p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **({} if WINDOWS else {"start_new_session": True}))
+    times.unlink(missing_ok=True)
+    since, before = float(debug.now()), len(failures)
+    p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env={**os.environ, "SOTTO_BOX_LOG": str(times)}, **({} if WINDOWS else {"start_new_session": True}))
     if not bring(e.desktop, p, {"Writer": "Writer", "xterm": ""}.get(name, "A box that"), pump, 40):
         expect(False, f"{name}: doesn't come to the front, there is {e.desktop.focused()}")
         end(p)
@@ -135,7 +157,6 @@ for name, cmd in START.items():
     dictate("See my calendar for a time.")
     dictate("My signature")
     pump(1)
-    front = e.desktop.focused() or {}
     there = in_writer() if name == "Writer" else got.read_text("utf-8", errors="replace") if got.exists() else ""
     if out := os.environ.get("SOTTO_SHOTS"):
         Path(out).mkdir(exist_ok=True)
@@ -148,8 +169,8 @@ for name, cmd in START.items():
     else:
         want = LETTERS if name != "xterm" else said("See my calendar for a time. my signature")
         expect(there.strip() == want, f"{name}: " + ("the signs, for programs that know them" if name == "xterm" else "clean text") + ("" if there.strip() == want else f": {there!r}"))
-    if not there:
-        print(f"     nothing arrived. In front: {front.get('class')!r} {front.get('title')!r}, process {front.get('pid')} and not {p.pid}? {e.notice!r}", flush=True)
+    if len(failures) > before:
+        story(p, since)
     end(p)
 shutil.rmtree(tmp, ignore_errors=True)
 print("all good" if not failures else f"{len(failures)} failed")

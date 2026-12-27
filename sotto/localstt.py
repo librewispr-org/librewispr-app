@@ -81,7 +81,7 @@ SPEAKERS = {"speakers": {
     "base": "https://huggingface.co/onnx-community/Nemotron-3-Diarization-ONNX/resolve/353b6f8ad2cac3580e982d7fbdf0a010786b0406/onnx/",
     "files": {"model_q4.onnx_data": "4513ed877d7cb83944bcb27c747221a7180e03f790d1c703e50af01792b7b8f4",
               "model_q4.onnx": "3e5e93dfd8289770343c402079d36034faa4a2eac260f66115f85ba9a2de41b2"}}}
-AT_ONCE_MS = 900    # for the six seconds of the sample. A large model that is this quick also hears short dictations to the end, because it mishears less
+AT_ONCE_MS = 600    # for the six seconds of the sample. A large model that is this quick also hears short dictations to the end, because it mishears less
 KEEPS_UP_MS = 3000  # a large model that takes longer still has a lot to hear when somebody stops talking
 IDLE_S = 12 * 3600 if memory_gb() >= 15.5 else 1800  # as in locallm.py: only where memory is short is it given back after half an hour of quiet
 AGAIN_S = (1, 5, 10, 20)  # after the line broke: when to try again. From the beginning once more is there than before
@@ -179,11 +179,13 @@ class Pace:
     """How quick the large model is at this moment. While other programs use the graphics chip, the same computer takes three times as long, and it's better to know that beforehand."""
 
     def __init__(self):
-        self.sample_ms = 450  # for the six seconds of the sample, while nothing else is going on. best.py has measured it
+        self.sample_ms = 275  # for the six seconds of the sample, while nothing else is going on. best.py has measured it
         self._slower, self._at = 1.0, 0.0
 
     def _usual(self, seconds: float) -> float:
-        return self.sample_ms / 1000 * (0.35 + 0.108 * seconds)
+        """The sample is timed when it has been heard before, which spares the model most of the writing. Of a dictation nothing may have been heard yet, and that is what counts here:
+        whoever expects too little waits for the large model first, and then for the quick one."""
+        return self.sample_ms / 1000 * (0.57 + 0.177 * seconds)
 
     @property
     def _now(self) -> float:

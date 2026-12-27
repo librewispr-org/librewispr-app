@@ -21,6 +21,11 @@ def this_computer() -> str:
     return f"{platform.system()} {platform.machine()}, {os.cpu_count()} threads, {memory_gb():.0f} GB"
 
 
+def by() -> str:
+    """Who has measured it, and how: 2 is with the words guessed that were heard before. Times from another way of measuring can't be compared, so it's done anew."""
+    return f"{__version__}, 2"
+
+
 def seconds(ms: int) -> str:
     return f"{max(ms, 100) / 1000:.1f}".removesuffix(".0") + (" second" if 950 <= ms < 1050 else " seconds")
 
@@ -104,12 +109,12 @@ class Best(QObject):
 
     # --- measuring ----------------------------------------------------------------------------------------
     def _due(self) -> list[str]:
-        """After a download, and after an update: whatever is used on this computer and wasn't measured by this version. The chosen ones first."""
+        """After a download, and after an update: whatever is used on this computer and wasn't measured by this version, or in another way. The chosen ones first."""
         c, known = self.config, self._kept.get("models", {})
         found = [m for m in dict.fromkeys((*localstt.together(c["stt_local"]), *localstt.available())) if localstt.installed(m)] if c["stt_source"] == "builtin" else []
         if c["cleanup"] and c["llm_source"] == "builtin":
             found += [m for m in locallm.MODELS if locallm.installed(m)]
-        return [m for m in found if known.get(m, {}).get("version") != __version__]
+        return [m for m in found if known.get(m, {}).get("version") != by()]
 
     def _busy(self) -> bool:
         return bool(self.engine.recorder or self.engine.working or self.engine.state != "idle" or self.hub.notes.active or time.monotonic() - self.engine.last_input < QUIET_S)
@@ -152,7 +157,7 @@ class Best(QObject):
                 threading.Thread(target=self.client.get_ready, daemon=True).start()
             return
         self._moved |= got["processor"] != (name in locallm.ON_PROCESSOR)
-        self._kept = {**self._kept, "models": {**self._kept.get("models", {}), name: {**got, "version": __version__}}}
+        self._kept = {**self._kept, "models": {**self._kept.get("models", {}), name: {**got, "version": by()}}}
         self.config.set("measured", self._kept)
         self._apply()
         self.hub.modelsChanged.emit()
