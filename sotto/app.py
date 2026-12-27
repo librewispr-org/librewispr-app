@@ -122,6 +122,7 @@ class Hub(QObject):
     openMoment = Signal(str, int, int)
     deleted = Signal()  # something the user said: an answer on the screen may still have it
     corrected = Signal(int)  # a dictation in the history says something else now
+    doubtful = Signal(str, str)  # what was heard, and what they made of it: only a person knows whether that holds from now on
     windowWanted = Signal()
     micsChanged = Signal()
     rivalChanged = Signal()
@@ -506,6 +507,7 @@ class Hub(QObject):
     def editEntry(self, id_: int, value: str) -> None:
         learned, problem = self.correct(id_, "", value)
         self.toast.emit(problem or ("Learned " + ", ".join(learned) if learned else "Saved"))
+        self.ask_about_words()
 
     def correct(self, id_: int, before: str, after: str) -> tuple[list[str], str]:
         """The user put a dictation right, here or on the card above the pill: keep the new text, and learn from the difference. What was
@@ -523,6 +525,12 @@ class Hub(QObject):
         self.corrected.emit(id_)
         self.dataChanged.emit()
         return learned, problem
+
+    def ask_about_words(self) -> None:
+        """At the pill, once the correction is where it belongs."""
+        pairs, self.store.doubtful = self.store.doubtful, []
+        for heard, typed in pairs:
+            self.doubtful.emit(heard, typed)
 
     # --- learning while nobody is here ------------------------------------------------------------------------
     @Slot()
@@ -1519,6 +1527,7 @@ class App:
         self.notes.silent.connect(self.faults.now)
         self.retouch = Retouch(self.engine, self.store, self.qt)
         self.engine.wordsLearned.connect(self.hub.dataChanged)
+        self.hub.doubtful.connect(self.retouch.ask)
         self.retouch.teaching.connect(self.hub.emptyBin)  # a word that was just deleted may be the one that is taught again
         self.fix.opened.connect(self._show_fix)
         self.fix.closed.connect(lambda: self.right and self.right.hide())

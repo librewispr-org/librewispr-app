@@ -41,6 +41,12 @@ MAIL = "hey, can u send Priya the numbers for q3 by fri? its 14 pages i think, s
     ("formal", "the rent is due, I'll pay on friday", "The rent is due. I will make the payment on Friday."),
     ("tidy", "ich weiß nicht ob sie kommt", "Ich weiß nicht, ob sie kommt."),
     ("tidy", "Tell me if you need anything", "Tell me if you need anything."),
+    # Short forms, greetings and times that are written in full now
+    ("formal", "Lmk if that works for you.", "Please let me know if that works for you."), ("tidy", "Tmrw is fine for me, see you at the office.", "Tomorrow is fine for me. See you at the office."),
+    ("formal", "Sry for the late answer, I was on a train.", "I apologise for the late answer. I was on a train."), ("tidy", "Omw to the office, see you there in ten.", "I am on my way to the office. See you there in ten minutes."),
+    ("formal", "Morning Bob, is the invoice paid?", "Good morning, Bob,\n\nHas the invoice been paid?"), ("formal", "Moin, kannst du mir kurz die Zahlen schicken? Danke dir!", "Guten Tag, könnten Sie mir bitte die Zahlen schicken? Vielen Dank!"),
+    ("formal", "coucou, tu peux m'envoyer le dossier ?", "Bonjour, pourriez-vous m'envoyer le dossier ?"), ("formal", "How about lunch tomorrow?", "I would like to suggest having lunch tomorrow."),
+    ("formal", "Meeting at 14:00, bring the docs.", "The meeting is at 2:00 PM. Please bring the documents."), ("tidy", "My flight lands at 1730, can you pick me up?", "My flight lands at 5:30 PM. Can you pick me up?"),
     ("tidy", "i dont think its done, isnt it due on friday", "I don't think it's done. Isn't it due on Friday?"),
     ("shorter", "We can't meet on Monday because I'm away. Tuesday or Wednesday would work for me.", "Let's meet on Tuesday or Wednesday."),
     ("formal", "we cant come before 5, dont wait for us", "We can only come after 5. Please start without us."),
@@ -89,6 +95,8 @@ def test_good_answers_pass(kind, before, after):
     ("tidy", "bitte nicht vor Freitag schicken, die zahlen stimmen noch nicht", "Bitte vor Freitag schicken, die Zahlen stimmen noch nicht.", "One sentence said the opposite of yours."),
     ("prompt", "fix the header, and the api must not change", "Fix the header.\n\n- The API must change.", "One sentence said the opposite of yours."),
     ("shorter", "Please don't merge it before Friday, because Anna is still looking at it.", "Please merge it before Friday, Anna is looking.", "One sentence said the opposite of yours."),
+    ("formal", "Meeting at 14:00, bring the docs.", "The meeting is at 3:00 PM. Please bring the documents.", "It had the number 3 in it"),
+    ("formal", "Send me the file, Lmbroso needs it.", "Please send me the file, as it is needed.", "It had lost Lmbroso."),
     ("tidy", "hello there", "", "Nothing came back."),
     ("", "hello there", "I'm sorry, but I can't help with that.", "The model didn't want to."),
     ("", "hello there", "Dear [Name], hello.", "It had [Name] in it"),
@@ -105,6 +113,32 @@ def test_bad_ones_dont(kind, before, after, why):
 def test_what_somebody_says_may_come_out_like_this(wish, after):
     """Editing by voice: whoever asks for it may refuse something, write code or send kisses."""
     assert redo.trouble("", "", after, wish) == ""
+
+
+@pytest.mark.parametrize("wish, before, after", [
+    ("Add this sentence at the end. The office is closed on Friday for maintenance.", "We meet on Monday.", "We meet on Monday. The office is closed on Friday for maintenance."),
+    ("Add at the end: Please bring your laptops with you.", "We meet on Monday.", "We meet on Monday. Please bring your laptops with you."), ("Füge am Ende hinzu: Bitte bringt eure Laptops mit.", "Wir treffen uns am Montag.", "Wir treffen uns am Montag. Bitte bringt eure Laptops mit."),
+    ("Change the last sentence to: We will let you know by Friday.", "Hi. Bye.", "Hi. We will let you know by Friday."), ("Reply: Thursday works for me, but not before two.", "Can we meet on Thursday?", "Thursday works for me, but not before two."),
+    ("Correct the mistakes, and end with this line: Don't reply to this address, nobody reads it.", "see you tomorow", "See you tomorrow.\n\nDon't reply to this address, nobody reads it."),
+    ("write an email template for new customers", "", "Hi [Name],\n\nWelcome to our shop.\n\nBest,\nThe team"), ("make a template out of this", "Hi Anna, your order 4711 is ready.", "Hi [Name], your order [Number] is ready."), ("mach daraus eine Vorlage", "Hallo Anna, bis Montag.", "Hallo [Name], bis [Datum]."),
+])
+def test_what_was_asked_for_may_be_in_it(wish, before, after):
+    assert redo.trouble("", before, after, wish) == ""
+
+
+@pytest.mark.parametrize("wish, after", [
+    ("Make this friendlier and shorter, please. Keep the date and the names in it.", "Make this friendlier and shorter, please. We meet on Monday."), ("Make this friendlier and shorter, please. Keep the date and the names in it.", "We meet on Monday. Keep the date and the names in it."),
+])
+def test_an_instruction_is_no_part_of_the_text(wish, after):
+    assert redo.trouble("", "We meet on Monday.", after, wish) == "It repeated what it had been told to do."
+
+
+@pytest.mark.parametrize("out, words, clean", [
+    ("Er sagte „Hallo“ und ging.", 'er sagte "Hallo" und ging', 'Er sagte "Hallo" und ging.'), ("Er sagte „Hallo“ und ging.", "er sagte „Hallo“ und ging", "Er sagte „Hallo“ und ging."), ("Er sagte „Hallo“ und ging.", "er sagte „Hallo\" und ging", "Er sagte „Hallo“ und ging."),
+    ("Il a dit « bonjour ».", 'il a dit "bonjour"', 'Il a dit "bonjour".'), ("Il a dit « bonjour ».", "il a dit « bonjour »", "Il a dit « bonjour »."), ("Er sagte »Hallo« und ging.", 'er sagte "Hallo" und ging', 'Er sagte "Hallo" und ging.'), ("He said \u201chi\u201d.", 'he said "hi"', 'He said "hi".'), ("He said \u201chi\u201d.", "he said \u201chi\u201d", "He said \u201chi\u201d."),
+])
+def test_two_quotation_marks_belong_together(out, words, clean):
+    assert redo.tidied(out, words) == clean
 
 
 @pytest.mark.parametrize("out, name, signed", [

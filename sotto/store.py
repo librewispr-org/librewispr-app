@@ -65,6 +65,13 @@ def _around(text: str, query: str, wide: int = 70) -> str:
     return ("\u2026 " if begin else "") + text[begin:end].strip() + (" \u2026" if end < len(text) else "")
 
 
+def _with(query: str, column: str) -> tuple[str, str]:
+    """The condition that this is in there, whatever the capitals, and its value. LIKE is quick, but it only knows the capitals of A to Z."""
+    if query.isascii():
+        return f"{column} LIKE ? ESCAPE '\\'", "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    return f"instr(folded({column}), ?)", query.casefold()
+
+
 def label(who: str) -> str:
     return {"you": "You", "call": "Call"}.get(who) or f"Speaker {who[1:]}"
 
@@ -144,6 +151,7 @@ class Store:
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.executescript(SCHEMA)
+        self.db.create_function("folded", 1, str.casefold, deterministic=True)  # for LIKE, Ä and ä are two letters, and so are Я and я
         self.by_the_clock = False  # recordings show the time of day instead of the time since they began
         if self._missing():
             self.db.execute("BEGIN IMMEDIATE")  # another copy may be adding the same at this moment
@@ -157,6 +165,7 @@ class Store:
         self._habits: Habits | None = None
         self._earlier: Earlier | None = None
         self._saves, self._no = True, set()  # is the history on? See `saves`
+        self.doubtful: list[tuple[str, str]] = []
         if str(path) != ":memory:":
             self.db.execute("PRAGMA journal_mode=WAL")
             self.db.execute("PRAGMA synchronous=NORMAL")  # no waiting for the disk at each dictation. The file is always whole; a power cut can cost the last few
@@ -190,6 +199,7 @@ class Store:
         """The same functions over another connection, for whoever only wants to read."""
         store = cls.__new__(cls)
         store.db, store.by_the_clock = db, False
+        db.create_function("folded", 1, str.casefold, deterministic=True)
         store.reread()
         return store
 
@@ -357,8 +367,8 @@ class Store:
 
     def history(self, query: str = "", limit: int = 300, around: int = 0) -> list[dict]:
         """The latest entries with these words in them, or everything from the day on which entry `around` was said."""
-        like = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-        rows = self._all("SELECT * FROM history WHERE text LIKE ? ESCAPE '\\' ORDER BY ts DESC LIMIT ?", like, limit) if not around else \
+        where, what = _with(query, "text")
+        rows = self._all(f"SELECT * FROM history WHERE {where} ORDER BY ts DESC LIMIT ?", what, limit) if not around else \
             self._all("SELECT * FROM history WHERE date(ts, 'unixepoch', 'localtime')=(SELECT date(ts, 'unixepoch', 'localtime') FROM history WHERE id=?) ORDER BY ts DESC", around)
         today, names = date.today(), self._device_names()
         prev = None
@@ -374,12 +384,12 @@ class Store:
 
     def in_recordings(self, query: str, limit: int = 20) -> tuple[int, list[dict]]:
         """In how many recordings these words were said, shown or noted, and the newest of them, each with the first place where they are."""
-        like = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        where, what = _with(query, "text")
         found: dict[int, dict] = {}
         for source, of in (("parts", "parts"), ("slides", "slides")):
-            for r in self._all(f"SELECT note, MIN(n) AS n, COUNT(*) AS times FROM {of} WHERE text LIKE ? ESCAPE '\\' GROUP BY note", like):
+            for r in self._all(f"SELECT note, MIN(n) AS n, COUNT(*) AS times FROM {of} WHERE {where} GROUP BY note", what):
                 found.setdefault(r["note"], {"source": source, "n": r["n"], "text": "", "times": 0})["times"] += r["times"]
-        for r in self._all("SELECT id, written, started FROM notes WHERE written LIKE ? ESCAPE '\\'", like):
+        for r in self._all(f"SELECT id, written, started FROM notes WHERE {_with(query, 'written')[0]}", what):
             if r["id"] not in found:
                 parts = memory.sections(r["written"], r["started"])
                 n = next((i for i, part in enumerate(parts) if query.lower() in f"{part[0]} {part[2]}".lower()), 0)
@@ -707,8 +717,8 @@ class Store:
         self._personal = None
 
     def learn_correction(self, before: str, after: str) -> list[str]:
-        """The user edited a transcript. Returns the words learned from it."""
-        learned = []
+        """The user edited a transcript. Returns the words learned from it. `doubtful` has those that are a name or a word that others may mean: somebody has to say yes to them."""
+        learned, self.doubtful = [], []
         mine = {t.word.lower(): t.word for t in self.personal().terms}
         with self.db:
             for written, typed in changes(before, after):
@@ -720,8 +730,10 @@ class Store:
                     continue
                 if re.search(r"\d", typed) and (not re.search(r"[^\W\d_]", typed) or re.sub(r"[\W_]", "", typed.lower()) == re.sub(r"[\W_]", "", heard)):
                     continue  # "14 30", or "1GB" written "1 GB": an amount, not a word of theirs
-                if all(ordinary(w) and w in (w.lower(), w.capitalize()) for w in typed.split()) and not (" " in typed and typed == typed.title()):
-                    continue  # there/their: ordinary words, nothing personal
+                if typed.lower() not in mine and all(ordinary(w) and w in (w.lower(), w.capitalize()) for w in typed.split()) and not (" " in typed and typed == typed.title()):
+                    if self.personal().confusions.get((heard, typed), 0) <= 0:  # Sarah, for Sara
+                        self.doubtful.append((written, typed))
+                    continue
                 there = mine.get(typed.lower(), typed)
                 if sum(map(str.isupper, there)) > sum(map(str.isupper, typed)):  # small letters are quickly typed, and mean nothing
                     typed = there

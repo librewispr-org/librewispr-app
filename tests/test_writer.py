@@ -92,6 +92,8 @@ def test_no_long_dashes():
     d.add("### Launch (0:10)\n- March 10 \u2014 four days before the sale\n\n```\na \u2014 b\n```", "TODO: Sam: send the quote \u2014 by Wednesday")
     out = d.finish("TITLE: x\nSUMMARY: It moves to March 10 \u2014 four days before the sale.")[1]
     assert "March 10, four days" in out and "send the quote, by Wednesday" in out and "a \u2014 b" in out
+    d.add("### Введение (0:20)\n- Москва \u2014 столица России", "")
+    assert "Москва \u2014 столица" in d.finish("TITLE: x\nSUMMARY: y")[1], "there it means something"
 
 
 def test_speakers_are_owners_and_their_names_only_guesses():

@@ -23,6 +23,18 @@ def test_history_search_count_and_delete():
     assert s.history() == [] and s.words_said() == 0
 
 
+def test_the_search_knows_the_capitals_of_every_language():
+    s = Store(":memory:")
+    for said in ("Österreich ist schön.", "Привет, как дела?", "Élan vital", "Ο Γιώργος είναι εδώ", "100% done"):
+        s.add(said, said, "", 1, 1, True, keep=True)
+    n = s.new_note()
+    s.add_part(n, 0, 0, "x", "Über Öl und Äpfel")
+    s.set_note(n, written="Нотатки про Їжака", title="x")
+    for query, found in (("österreich", 1), ("ÖSTERREICH", 1), ("привет", 1), ("ПРИВЕТ, КАК", 1), ("élan", 1), ("γιώργοσ", 1), ("0%", 1), ("done", 1), ("ü%", 0), ("öst_", 0)):
+        assert len(s.history(query)) == found, query
+    assert [s.in_recordings(q)[0] for q in ("über öl", "ÄPFEL", "їжака", "birne")] == [1, 1, 1, 0]
+
+
 def test_dictionary_and_snippet_upsert():
     s = Store(":memory:")
     s.add_word("Qwen", "")
@@ -42,6 +54,15 @@ def test_it_learns_from_corrections_and_unlearns():
     s.learn_correction("The Claude Code region", "The cloud code region")
     s.learn_correction("The Claude Code region", "The cloud code region")
     assert s.personal().fix("the cloud code region")[0] == "the cloud code region"
+
+
+def test_only_a_person_knows_whether_a_name_is_meant_from_now_on():
+    s = Store(":memory:")
+    for before, after, ask in (("Ask Sara about it", "Ask Sarah about it", ("Sara", "Sarah")), ("I talked to Jon yesterday", "I talked to John yesterday", ("Jon", "John")), ("Ruf bitte Sara an", "Ruf bitte Sarah an", ("Sara", "Sarah")),
+                               ("Send it to Bill", "Send it to Will", None), ("Tell Mark about it", "Tell Mike about it", None), ("their house is big", "there house is big", None), ("See you on Monday", "See you on Tuesday", None)):
+        assert s.learn_correction(before, after) == [] and s.doubtful == [ask] * bool(ask) and not s.words(), before
+    s.add_word("Sarah")  # it's theirs already, so only the mishearing is new
+    assert s.learn_correction("Ask Sara about it", "Ask Sarah about it") == ["Sarah"] and not s.doubtful
 
 
 def test_words_used_often_are_learned_but_not_repeated_mistakes():

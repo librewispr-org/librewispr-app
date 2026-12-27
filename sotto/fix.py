@@ -234,4 +234,5 @@ class Fix(QObject):
                 self.engine.leave(value, line, front)
             elif line:
                 self.engine.tell(line)
+            self.hub.ask_about_words()
         self._go = self.engine.correct(old, value, done)
