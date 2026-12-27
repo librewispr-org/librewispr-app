@@ -30,7 +30,7 @@ from .system import HERE
 
 TOO_SLOW_S = 60      # for one request, however slowly the answer trickles in
 ANSWER = 12_000_000  # bytes in one answer
-AT_ONCE = 16_000_000 # and about so many are worked on together
+AT_ONCE = 6_000_000  # and about so many are worked on together
 PULL_S = 900         # after this long, go on in the next round
 FETCH_S = 300        # and so long at most before starting over. Somebody may be in a hurry, and the server may be on the side of a thief
 

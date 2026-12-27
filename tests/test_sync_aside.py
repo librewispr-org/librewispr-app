@@ -84,7 +84,7 @@ def test_whatever_somebody_deletes_is_still_on_the_others(three, how, many):
     settle(stolen, laptop, tablet)
     for d in (laptop, tablet):
         assert seen(d) == seen(stolen) != before and texts(d) == had, "out of the lists, and still here"
-        assert bool(int(d.sync.items.get("lot", 0))) == (many or how != "lists"), "all recordings are a lot, however few they are"
+        assert bool(int(d.sync.items.get("lot", 0))) == (many or how != "lists") or how == "days", "all recordings are a lot, however few they are"
     laptop.bring_back()
     settle(laptop, tablet, stolen)
     assert seen(laptop) == seen(tablet) == before and laptop.aside() == tablet.aside() == {} and laptop.stands() == tablet.stands()
@@ -170,6 +170,25 @@ def test_what_is_deleted_here_is_gone_here(three):
     assert len(laptop.store.forget_aside()) == 3 and laptop.aside() == {}
     laptop.bring_back()
     assert seen(laptop)["said"] == seen(laptop)["notes"] == []
+
+
+def test_home_says_nothing_about_what_goes_by_age(three, monkeypatch):
+    """Keep for 1 day on a laptop that sleeps at night. In the morning, all of yesterday goes at once."""
+    laptop, tablet, _ = three
+    laptop.config.update({"keep_days": 1})
+    talked(laptop, 1)
+    now = time.time
+    for days in range(1, 4):
+        settle(laptop, tablet)
+        monkeypatch.setattr(time, "time", lambda: now() + days * 86400)
+        laptop.store.prune(1)
+        settle(laptop, tablet)
+        assert tablet.said() == [] and tablet.aside() == {"history": 24 * days} and not int(tablet.sync.items.get("lot", 0))
+        talked(laptop, 1, who=f"Day {days}")
+    settle(laptop, tablet)
+    laptop.store.delete_history()
+    settle(laptop, tablet)
+    assert int(tablet.sync.items.get("lot", 0)) and tablet.aside() == {"history": 96}, "but somebody has deleted this"
 
 
 def test_two_devices_answer_differently(three):

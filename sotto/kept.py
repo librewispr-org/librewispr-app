@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
 
 from nacl.utils import random
 
@@ -71,6 +72,7 @@ class Kept:
         self.touched: set[str] = set()  # kinds that were changed from outside since someone last looked
         self.notes_gone: list[int] = []  # recordings that were deleted elsewhere
         self.went: dict[str, int] = {}  # how many of each kind, since somebody last looked
+        self.fresh = False  # and whether something of it was said in the last day. "Keep for" never deletes that
         self.said_gone = False  # and so do the words of whatever was said, from the files of the database
         self.unsaid: list[dict] = []  # what it was, for the words that were counted in it
 
@@ -233,6 +235,7 @@ class Kept:
             came = self._one("SELECT rowid FROM sync_items WHERE id=?", id_)
             aside.put(self.db, id_, kind, rows[table][0][SAID[kind]] if kind in SAID else None, came[0] if came else 0, rows)
             self.went[kind] = self.went.get(kind, 0) + 1
+            self.fresh |= kind == "history" and time.time() - rows[table][0]["ts"] < 86400
         if kind == "style":
             self.styles.write(local, DEFAULTS["styles"].get(local, ""), "")
             return
