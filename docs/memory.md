@@ -12,7 +12,7 @@ Hold the dictation key for a moment and tap **?** (Right Ctrl and ?, or Right Op
 > *Pricing, second round, September 1, at 7:05*
 
 - **Click a source** and LibreWispr opens the recording at that moment, or the dictation on its day.
-- **Ask on.** "And who was going to do that?" works for ten minutes after the last question.
+- **Ask more.** "And who was going to do that?" works for ten minutes after the last question.
 - **Copy** the answer, or press **Type it here** to have it typed into the app you're in.
 - **Hands busy?** Let go of both keys right after the **?**. It listens until you pause.
 - **Your editor keeps its shortcut.** Pressed quickly, Right Ctrl and / still comment out a line, or whatever they do in the app you're in. LibreWispr takes the key only when you've held yours for a quarter of a second.

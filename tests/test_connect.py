@@ -193,7 +193,9 @@ def test_the_same_from_the_window(home, key):
     said = connect.plug([key])[key]
     there = look(home)
     changed = [name for name in there if there[name] is not None and there[name] != before.get(name)]
-    assert changed and all(any(Path(name).as_posix() in line for line in offer["changes"]) for name in changed), "nothing that it didn't say"
+    said_before = " ".join(offer["changes"])
+    assert changed and all(any(f"~/{p.as_posix()}" in said_before for p in (Path(name), *Path(name).parents) if p == Path(name) or "sotto" in p.name) for name in changed), "nothing that it didn't say"
+    assert len(offer["changes"]) <= 2
     assert SECRET not in said["text"] and set(connect.Record().agents) == {key} and next(o for o in connect.offers() if o["id"] == key)["connected"]
     assert connect.unplug(key)[key]["ok"] and look(home) == before and not connect.Record().agents
 

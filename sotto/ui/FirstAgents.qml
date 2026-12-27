@@ -6,7 +6,7 @@ import Sotto
 ColumnLayout {
     id: root
     readonly property string title: "Your coding agents"
-    readonly property string subtitle: "An agent that is connected shows its questions at the pill, can ask you something by voice, and tells LibreWispr the names in your project, so that they come out right."
+    readonly property string subtitle: "Connected, an agent shows its questions at the pill, and the names in your project come out right."
     readonly property bool settled: wanted.length === 0
     readonly property var plugs: hub.plugs
     readonly property string ids: plugs.agents.map(a => a.id).join(" ")  // as one string, or the list would be made anew with every change, and the cursor would be lost
@@ -40,7 +40,7 @@ ColumnLayout {
     RowLayout {
         visible: root.plugs.agents.some(a => !a.connected && a.changes.length > 0); Layout.topMargin: 6; spacing: 14
         Btn { primary: enabled; enabled: root.wanted.length > 0 && root.plugs.busy === ""; text: root.plugs.busy === "connecting" ? "Connecting" : "Connect"; onClicked: hub.connectAgents(root.wanted) }
-        Detail { Layout.bottomMargin: 0; font.pixelSize: 13; text: root.plugs.busy === "connecting" ? "This can take a minute, because each of them is asked whether it knows LibreWispr now." : "Nothing is changed before you press Connect. A file of yours is copied first, and Disconnect puts it back as it was." }
+        Detail { Layout.bottomMargin: 0; font.pixelSize: 13; text: root.plugs.busy === "connecting" ? "This can take a minute, because each of them is asked whether it knows LibreWispr now." : "Nothing is changed before you press Connect, and Disconnect puts everything back as it was." }
     }
-    Detail { visible: root.ids !== ""; Layout.topMargin: 8; font.pixelSize: 13; text: "An agent that is connected can read your dictations and recordings, and passes what it reads to its own model. A recording that you mark as private is left out." }
+    Detail { visible: root.ids !== ""; Layout.topMargin: 8; font.pixelSize: 13; text: "It can also read your dictations and recordings, and passes what it reads to its own model. Recordings that you mark as private are left out." }
 }

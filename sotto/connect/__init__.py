@@ -444,6 +444,19 @@ def here() -> list[Agent]:
     return [a for a in ALL if which(a.program)]
 
 
+def _in_short(steps: list[Step]) -> list[str]:
+    """What happens to which file, in two lines at most: one for those that are there already, and one for new ones. Of a folder of LibreWispr's own, only the folder."""
+    def named(path: Path) -> str:
+        own = next((p for p in path.parents if "sotto" in p.name and p != Path.home() and p.is_relative_to(Path.home())), None)
+        return f"the folder {_short(own)}" if own else _short(path)
+
+    def listed(names: list[str]) -> str:
+        names = list(dict.fromkeys(names))
+        return ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else names[0]
+    old, new = ([named(s.change.path) for s in steps if (s.old is None) == added] for added in (False, True))
+    return [*([f"Changes {listed(old)}"] if old else []), *([f"Adds {listed(new)}"] if new else [])]
+
+
 def offers() -> list[dict]:
     """Which agents there are, and what connecting each of them would change, by the names of the files. Nothing is written."""
     record, out = Record(), []
@@ -452,7 +465,7 @@ def offers() -> list[dict]:
         old = bool(version) and version < a.oldest
         p = plan(a, record, version=version) if not old and not connected else None
         out.append({"id": a.key, "name": a.name, "connected": connected,
-                    "changes": [f"{'New file' if s.old is None else 'Changes'} {_short(s.change.path)}: {s.change.says}" for s in p.needed] if p else [],
+                    "changes": _in_short(p.needed) if p else [],
                     "trouble": f"It's too old: LibreWispr needs {'.'.join(map(str, a.oldest))} or later." if old else " ".join(p.trouble) if p else ""})
     return out
 

@@ -27,7 +27,7 @@ app.microphones = lambda: [{"value": v, "label": v or "System default"} for v in
 app.connect.here = lambda: [None]
 app.connect.offers = lambda: [
     {"id": "claude", "name": "Claude Code", "connected": True, "changes": [], "trouble": ""},
-    {"id": "codex", "name": "OpenAI Codex", "connected": False, "trouble": "", "changes": ["Changes ~/.codex/config.toml: its tools, the mark", "New file ~/.codex/hooks.json: tells LibreWispr which project a session is in, and when it needs you", "New file ~/.codex/skills/sotto-recap/SKILL.md: $sotto-recap"]},
+    {"id": "codex", "name": "OpenAI Codex", "connected": False, "trouble": "", "changes": ["Changes ~/.codex/config.toml", "Adds ~/.codex/hooks.json and the folder ~/.codex/skills/sotto-recap"]},
     {"id": "gemini", "name": "Gemini CLI", "connected": False, "trouble": "It's too old: LibreWispr needs 0.26 or later.", "changes": []}]
 wrong = []
 

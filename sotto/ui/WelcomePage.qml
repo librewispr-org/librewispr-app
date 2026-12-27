@@ -31,7 +31,7 @@ Item {
     }
     readonly property string step: steps[Math.min(at, steps.length - 1)]
     // The parts of it, for the line at the top.
-    function part(step) { return ({ uses: "Start", check: "Check", hold: "Try", free: "Try", talk: "Try", words: "Yours", style: "Yours" })[step] ?? "More" }
+    function part(step) { return ({ uses: "Start", check: "Check", hold: "Try", free: "Try", talk: "Try", words: "Your words", style: "Your words" })[step] ?? "More" }
     readonly property var parts: steps.map(part).filter((p, i, all) => p !== all[i - 1])
     readonly property string where: {
         const here = part(step), pages = steps.filter(s => part(s) === here)
@@ -112,14 +112,14 @@ Item {
                   words: "Your own words", style: "How your words are written", kept: "What is kept", end: "That's all there is to it" })[root.step] ?? ""
         subtitle: root.hello ? "Hold a key, talk, and let go. Your words land where your cursor is." : extra.item ? extra.item.subtitle : ({
                      uses: root.again ? "Tick what you'd like to set up or change. What is set up stays as it is until you change it."
-                         : "Dictating is always there. If you tick something, LibreWispr asks about it after the first tries. You can leave all of it out, and set it up later." + (root.ready ? "" : " The download goes on meanwhile."),
+                         : "Dictating works in any case. Tick what else you'd like, and LibreWispr sets it up with you after the first tries." + (root.ready ? "" : " The download goes on meanwhile."),
                      check: "Both can be tried in one go." + (root.ready ? "" : " The download goes on meanwhile."),
                      hold: "Let go, and the words are typed where the cursor is. It works like this in every program.",
                      free: "For longer texts. Tap the key twice, take your hand away and talk. One more tap ends it.",
                      talk: root.untidy || hub.tidiesSoon ? "Say it as it comes. For now, only the ums go. What you take back goes too, once the part that tidies up is " + (root.untidy ? "here." : "ready.")
                          : "Say it as it comes, and change your mind on the way. LibreWispr leaves out the ums and what you take back.",
                      words: "Names are easily misheard. Type yours and a few words you use often, then say them once. LibreWispr compares what it heard with what you typed, and puts it right from then on.",
-                     style: "This is how one sentence comes out in each of three styles. Click the one you like, for each kind of program.",
+                     style: "One sentence in three styles. Click the one you like, for each kind of program.",
                      kept: "LibreWispr stores this on your computer. You can change it in Settings at any time.",
                      end: "Click where you want to write, hold " + engine.hotkeyLabel + " and talk. Or tap it twice." + (root.skipped && !root.again ? " What you've skipped is in Settings, under Set up more." : "") })[root.step] ?? ""
         // What was heard makes the page longer: bring it into view.
@@ -255,7 +255,7 @@ Item {
     Row {
         id: line
         readonly property int now: root.parts.indexOf(root.part(root.step))
-        visible: root.whole && !root.hello; x: (parent.width - Math.min(parent.width - 80, 780)) / 2; y: -34; spacing: 20
+        visible: root.whole && !root.hello; x: (parent.width - Math.min(parent.width - 80, 780)) / 2; y: -29; spacing: 20
         Accessible.role: Accessible.StaticText; Accessible.name: root.where
         Repeater {
             model: root.parts

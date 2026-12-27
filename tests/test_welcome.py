@@ -164,7 +164,7 @@ def test_the_parts_have_names_for_the_eye_and_the_ear(first):
     for step, name in (("check", "Step 2 of 5, Check"), ("free", "Step 3 of 5, Try, page 2 of 3"), ("FirstCalls", "Step 5 of 5, More, page 2 of 4")):
         w.first(step)
         assert line() == name
-    names = [w.find(n) for n in ("Start", "Check", "Try", "Yours", "More")]
+    names = [w.find(n) for n in ("Start", "Check", "Try", "Your words", "More")]
     assert [n.property("font").bold() for n in names] == [False] * 4 + [True], "not by the colour alone"
     assert [any(s.property("name") == "check" and s.isVisible() for s in n.parentItem().childItems()) for n in names] == [True] * 4 + [False] and w.complaints == []
 
@@ -229,7 +229,7 @@ def test_the_model_for_notes(first, monkeypatch, models):
     w.first("FirstNotes")
     small, best, large = (w.find(t).mapToScene(QPointF(0, 0)).y() for t in ("Smaller, 3.4 GB", "Best for this computer", "Better notes, 6.6 GB"))
     assert small == best < large, "the one that fits comes first, and the other one is offered too"
-    assert says(w, "needs nothing more for that") and says(w, "It's called Qwen 3.5 4B.") and says(w, "It's called Qwen 3.5 9B.") and w.find("Next").property("enabled")
+    assert says(w, "is written down in any case") and says(w, "It's called Qwen 3.5 4B.") and says(w, "It's called Qwen 3.5 9B.") and w.find("Next").property("enabled")
     w.find("Download").click()
     assert asked == ["qwen3.5-4b"]
     w.hub._set_progress("qwen3.5-4b", 0.25, "Downloading")
@@ -393,7 +393,7 @@ def test_from_the_settings_it_changes_nothing_by_itself(window, monkeypatch, age
     assert w.find(w.hub.greeting) and w.config.data == before and agents == [] and w.complaints == []
     w.win.practise()
     w.wait()
-    assert w.find("Hold the key and talk") and not w.find("Yours"), "the tries alone have no parts"
+    assert w.find("Hold the key and talk") and not w.find("Your words"), "the tries alone have no parts"
 
 
 def test_whoever_had_it_before_is_told_once(window, models):
