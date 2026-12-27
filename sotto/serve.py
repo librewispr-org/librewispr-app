@@ -247,12 +247,12 @@ def _fetch(name: str) -> None:
     kind = localstt if name in localstt.MODELS else locallm
     if kind.installed(name):
         return
-    shown = [-1]
+    shown = [()]
 
     def progress(share: float, stage: str) -> None:
-        if (now := int(share * 20)) != shown[0]:
+        if (now := (int(share * 20), stage)) != shown[0]:
             shown[0] = now
-            print(f"{name}: {stage.lower()}, {now * 5}%", file=sys.stderr, flush=True)
+            print(f"{name}: {stage[0].lower()}{stage[1:]}, {now[0] * 5}%", file=sys.stderr, flush=True)
     kind.download(name, progress, lambda: False)
 
 

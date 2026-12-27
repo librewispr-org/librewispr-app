@@ -228,6 +228,8 @@ def desktop_entry(args: list[str], icon: str) -> str:
             f"Exec={line}\nIcon={icon}\nCategories=Utility;AudioVideo;\nStartupWMClass=sotto\nTerminal=false\n")
 
 
+# Interactive: as if somebody had opened it. Without a word about that, macOS takes it for a job in the background, and gives it and all it starts, such as the models, less of the processor and the disk.
+_MAC_LOGIN = {"Label": "io.github.buck3y.sotto", "RunAtLoad": True, "ProcessType": "Interactive"}
 _RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 
@@ -259,7 +261,10 @@ def refresh_login() -> None:
             return
         if MAC:
             import plistlib
-            program = plistlib.loads(_login_file().read_bytes())["ProgramArguments"][0]
+            entry = plistlib.loads(_login_file().read_bytes())
+            program = entry["ProgramArguments"][0]
+            if entry | _MAC_LOGIN != entry:  # from before 0.10
+                _login_file().write_bytes(plistlib.dumps(entry | _MAC_LOGIN))
         else:
             program = shlex.split(next(line for line in _login_file().read_text().splitlines() if line.startswith("Exec="))[5:])[0]
         if not Path(program).exists() or MAC and "/Sotto.app/" in program and FROZEN:
@@ -282,6 +287,6 @@ def start_at_login(on: bool) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     if MAC:
         import plistlib
-        path.write_bytes(plistlib.dumps({"Label": "io.github.buck3y.sotto", "RunAtLoad": True, "ProgramArguments": command("run", "--hidden")}))
+        path.write_bytes(plistlib.dumps({**_MAC_LOGIN, "ProgramArguments": command("run", "--hidden")}))
     else:
         path.write_text(desktop_entry(["run", "--hidden"], "sotto"))

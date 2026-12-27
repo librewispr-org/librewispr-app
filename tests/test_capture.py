@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from sotto import capture, playing
-from sotto.capture import call_app, file_name, in_call, kind_of, label, pick, successor
+from sotto.capture import call_app, file_name, in_call, kind_of, label, pick, still, successor
 
 CALLS = [("zoom", "Zoom Meeting"), ("Zoom", "Zoom Meeting 40-Minutes"), ("zoom.us", "Zoom Meeting"), ("ms-teams", "Weekly sync | Microsoft Teams"), ("Google-chrome", "Meet - abc-defg-hij - Google Chrome"),
          ("firefox", "Meet – Stand-up — Mozilla Firefox"), ("Slack", "Huddle: #general - Acme - Slack"), ("chrome", "Weekly sync | Microsoft Teams - Google Chrome"), ("webex", "Ana's meeting"),
@@ -24,6 +24,32 @@ def test_a_call_or_only_its_app():
     for w in (("zoom", "Zoom Workplace"), ("ms-teams", "Calendar | Microsoft Teams"), ("ms-teams", "Chat | Ana | Microsoft Teams"), ("Slack", "general (Channel) - Acme - Slack"), ("firefox", "Meet — Mozilla Firefox")):
         assert not in_call(*w), w
     assert call_app("Slack", "general - Acme - Slack") == "Slack"
+
+
+LECTURE = "Lecture 7: CPU scheduling - YouTube — Mozilla Firefox"
+SAME = [(LECTURE, "(3) Lecture 7: CPU scheduling - YouTube — Mozilla Firefox"), (LECTURE, "▶ Lecture 7: CPU scheduling - YouTube — Mozilla Firefox"), (LECTURE, "🔇 (12) Lecture 7: CPU scheduling - YouTube — Mozilla Firefox"),
+        (LECTURE, "Lecture 8: Memory - YouTube — Mozilla Firefox"), (LECTURE, "Lecture 7: CPU scheduling — Mozilla Firefox"), ("(1) Lecture 7: CPU scheduling - YouTube - Google Chrome", "Lecture 7: CPU scheduling - YouTube - Google Chrome"),
+        ("Scheduling – Slide 3 of 40 - Google Chrome", "Scheduling – Slide 4 of 40 - Google Chrome"), ("Slide 3/40", "Slide 4/40"), ("3. Round robin | Operating systems - Chromium", "4. Shortest job first | Operating systems - Chromium"),
+        ("Round robin - Operating systems - Coursera - Google Chrome", "Shortest job first - Operating systems - Coursera - Google Chrome"), ("Chapter 2: Round robin", "Chapter 3: Priorities"),
+        ("Ownership - The Rust Programming Language — Mozilla Firefox", "Lifetimes - The Rust Programming Language — Mozilla Firefox"), ("Lecture 7.mp4 - VLC media player", "Lecture 8.mp4 - VLC media player"),
+        ("Lecture 7: CPU scheduling - YouTube - Personal - Microsoft​ Edge", "Lecture 7: CPU scheduling - YouTube and 3 more pages - Personal - Microsoft​ Edge"), ("第7讲：CPU调度 - 哔哩哔哩", "第8讲：内存 - 哔哩哔哩"), ("", "")]
+OTHER = [(LECTURE, t + " — Mozilla Firefox") for t in ("Inbox (8) - me@example.org - Mail", "(2) WhatsApp", "My bank", "YouTube", "Watch later - YouTube", "New Tab", "My lecture notes and other things", "")]
+OTHER += [("Round robin - Google Docs - Google Chrome", "My notice - Google Docs - Google Chrome"), ("Week 7 | Moodle - Google Chrome", "Messages | Moodle - Google Chrome"), ("YouTube - Google Chrome", "Watch later - YouTube - Google Chrome"),
+          ("Round robin - YouTube - Personal - Microsoft​ Edge", "Watch later - YouTube and 1 more page - Personal - Microsoft​ Edge"), ("Round robin - YouTube - Personal - Microsoft​ Edge", "Watch later - YouTube - Personal - Microsoft​ Edge"), ("", "My bank — Mozilla Firefox"), ("CPU scheduling.pdf", "Payslip.pdf")]
+
+
+def test_another_tab_is_another_page():
+    assert [w for w in SAME if not still("firefox", *w)] == [] and [w for w in OTHER if still("firefox", *w)] == []
+
+
+def test_a_call_stays_one_whatever_it_calls_itself():
+    meet, teams = "Meet - abc-defg-hij - Google Chrome", "Weekly sync | Microsoft Teams"
+    for app, start, now in (("chrome", meet, "(2) Meet - abc-defg-hij - Google Chrome"), ("chrome", meet, "Ana is presenting - Meet - abc-defg-hij - Google Chrome"), ("chrome", teams, "Weekly sync (External) | Microsoft Teams"),
+                            ("zoom", "Zoom Meeting", "Zoom Meeting 40-Minutes"), ("zoom", "Zoom Meeting", "Ana's screen"), ("webex", "Ana's meeting", "Webex"), ("firefox", "Room 5 - BigBlueButton", "(1) Room 5 - BigBlueButton")):
+        assert still(app, start, now), (start, now)
+    for app, start, now in (("chrome", meet, "Inbox (8) - me@example.org - Mail - Google Chrome"), ("chrome", meet, "Meet - Google Chrome"), ("ms-teams", teams, "Chat | Ana | Microsoft Teams"), ("chrome", teams, "Calendar | Microsoft Teams"),
+                            ("Slack", "Huddle: #general - Acme - Slack", "Ana (DM) - Acme - Slack"), ("firefox", "Stand-up | Jitsi Meet — Mozilla Firefox", "How to use Jitsi Meet - YouTube — Mozilla Firefox")):
+        assert not still(app, start, now), (start, now)
 
 
 def test_names():
@@ -325,6 +351,38 @@ def test_only_the_chosen_window_wherever_it_is(made):
     c.toggle()
 
 
+@pytest.mark.parametrize("app,title,page", [("firefox", LECTURE, "Lecture 8: Memory - YouTube — Mozilla Firefox"), ("chrome", "Meet - abc-defg-hij - Google Chrome", "(1) Meet - abc-defg-hij - Google Chrome")])
+def test_no_picture_of_another_tab(made, app, title, page):
+    """Somebody looks at their mail in the same window for a while. It became a slide in the notes, and was read by the model."""
+    c, engine, notes, config, tmp = made
+    taken, shown, look = [], [], c.outline.show
+    c.outline.show = lambda rect, text, paused=False: shown.append((text.split("  ")[0], paused)) or look(rect, text, paused)
+    engine.desktop.picture = lambda i: taken.append(engine.desktop.here[0]["title"])
+    engine.desktop.here = [window(1, app, title)]
+    c.toggle()
+    notes._watch()
+    assert taken == [title] and shown[-1] == ("LibreWispr is taking notes", False)
+    engine.desktop.here = [window(1, app, "Inbox (8) - me@example.org - Mail - Google Chrome")]
+    for _ in range(4):
+        notes._watch()
+    assert taken == [title] and shown[-1] == ("LibreWispr only takes in the sound", True) and notes.active and not notes.paused, "the sound goes on"
+    engine.desktop.here = [window(1, app, page)]
+    notes._watch()
+    assert taken == [title, page] and shown[-1] == ("LibreWispr is taking notes", False), "back again, or one further on"
+    engine.desktop.here = [window(1, app, "Exercises | Moodle - Google Chrome")]
+    notes._watch()
+    c.change()
+    c.go()
+    notes._watch()
+    assert len(taken) == 2, "the card was only opened"
+    c.change()
+    c.set("window", 1)
+    c.go()
+    notes._watch()
+    assert taken[2:] == ["Exercises | Moodle - Google Chrome"], "chosen there, it counts from now on"
+    notes.stop()
+
+
 def test_it_ends_with_the_window(made, monkeypatch):
     c, engine, notes, config, tmp = made
     engine.desktop.one = 2
@@ -376,6 +434,40 @@ def test_sound_and_voice(made):
     c.set("voice", False)
     c.go()
     assert Silent.made[2].stopped and not Silent.made[1].stopped and notes._take.who == ""
+    notes.stop()
+
+
+def test_nothing_is_said_about_a_microphone_that_is_off(made, monkeypatch, qt):
+    """After a minute, notes of a lecture said "Nothing comes from the microphone. Use another one, then start the recording again." """
+    from sotto import audio, faults
+    from sotto import notes as notes_module
+    c, engine, notes, config, tmp = made
+    told, asked, why = [], [], [faults.Fault("Your microphone is muted", "Headset", "Unmute", lambda: None)]
+    notes.silent.connect(told.append)
+    monkeypatch.setattr(faults, "_microphone", lambda *a: asked.append(1) or why[0])
+    monkeypatch.setattr(audio.Recorder, "loud", property(lambda self: [-180.0] * 5000, lambda self, _: None), raising=False)
+    notes._tick.setInterval(5)
+
+    def minutes():
+        end = time.monotonic() + 0.4
+        while time.monotonic() < end and not told:
+            qt.processEvents()
+            time.sleep(0.005)
+    c.toggle()
+    minutes()
+    assert c.kind == "lecture" and not told and not asked, "it's off, so its silence means nothing"
+    c.change()
+    c.set("voice", True)
+    c.go()
+    minutes()
+    assert [f.said for f in told] == ["Your microphone is muted"], "switched on, it does"
+    notes.stop()
+    engine.desktop.one, why[0] = 2, None
+    told.clear()
+    asked.clear()
+    c.toggle()
+    minutes()
+    assert c.kind == "meeting" and asked and not told, "in a call people listen for minutes, and some microphones are silent then"
     notes.stop()
 
 
@@ -456,13 +548,99 @@ def speech(seconds, seed):
     return np.array(out[:seconds * 50])
 
 
-def test_an_echo_is_not_the_user():
-    call = speech(15, 1)
-    late = np.concatenate([np.full(7, -62.0), call[:-7]]) - 14 + np.random.default_rng(2).random(750) * 3
-    assert playing.echo(late, call) and not playing.echo(speech(15, 5), call)
-    assert not playing.echo(speech(15, 5), np.full(750, -90.0)), "nobody else is talking"
-    both = np.maximum(late - 8, speech(15, 9))
-    assert not playing.echo(both, call), "the user talks over the others"
+def heard(call, own=(), echo=-6.0, late=4, room=-62.0, seed=2):
+    """How loud the microphone is for each 20 ms: the room, the call coming out of the speakers that much louder or quieter and later, and the user's own words at (when, loudness)."""
+    q = np.random.default_rng(seed)
+    mic = room + q.random(len(call)) * 3
+    if echo is not None:
+        there = np.concatenate([np.full(late, -90.0), call[:len(call) - late]])
+        mic = np.maximum(mic, there + echo + q.normal(0, 2.5, len(call)))
+    for at, loud in own:
+        mic[at:at + len(loud)] = np.maximum(mic[at:at + len(loud)], loud)
+    return mic
+
+
+def talk(*said, seconds=20):
+    """The others: words from when to when, and nothing in between."""
+    out = np.full(seconds * 50, -90.0)
+    for k, (a, b) in enumerate(said):
+        out[a:b] = speech((b - a) // 50 + 1, 20 + k)[:b - a]
+    return out
+
+
+YES = np.array([-40, -30, -24, -22, -21, -22, -24, -23, -25, -24, -26, -27, -30, -29, -31, -34, -38, -44, -50, -56.0])  # 0.4 seconds, and only as loud as somebody at arm's length
+
+
+@pytest.mark.parametrize("echo", [-14, -6, 0, 8])
+@pytest.mark.parametrize("late", [1, 4, 15])
+def test_a_short_answer_isnt_an_echo(echo, late):
+    """Notes of a call on a laptop with its own speakers: "Yes, I'll send it by Friday" was thrown away together with the call that the microphone heard before and after."""
+    call = talk((25, 400), (480, 800))
+    mine, how = playing.own(heard(call, [(425, YES)], echo, late), call)
+    assert mine[427:440].all() and not mine[:400].any() and not mine[480 + late:].any(), "only the answer is left"
+    assert how and abs(how[0] - late) <= 2
+    assert not playing.own(heard(call, [], echo, late), call)[0].any(), "nobody has answered"
+
+
+def test_with_headphones_everything_is_the_users():
+    call = talk((25, 400), (480, 800))
+    for own in ([], [(425, YES)], [(100, YES), (250, YES), (600, YES)], [(50, speech(8, 5))], [(0, speech(20, 5))]):  # also somebody who talks into the others' words all the time
+        assert playing.own(heard(call, own, None), call)[0] is None
+    assert playing.own(speech(20, 5), np.full(1000, -90.0))[0] is None, "nobody else is talking"
+
+
+def test_the_speakers_are_remembered_until_there_are_headphones():
+    call, little = talk((25, 400), (480, 800)), talk((600, 630))
+    _, how = playing.own(heard(call), call)
+    mic = heard(little, [(50, speech(8, 5))])
+    assert playing.own(mic, little)[0] is None, "too little to go by"
+    mine, how = playing.own(mic, little, how)
+    assert mine[60:400].mean() > 0.9 and not mine[560:].any(), "but the call sounded like that before"
+    assert playing.own(heard(call, [(425, YES)], None), call, how)[0] is None, "now somebody has put headphones on"
+
+
+@pytest.mark.parametrize("headphones", [False, True])
+def test_only_the_users_words_are_left_of_the_microphone(made, headphones):
+    """The same with real sound, in the notes: what is kept of the microphone is the answer, in its own place."""
+    import wave
+    from pathlib import Path
+
+    from sotto import audio
+    c, engine, notes, config, tmp = made
+    kept, notes._put, notes._add = [], lambda path, pcm: kept.append((path.stem, pcm)) or path, lambda *a: None
+
+    def sound(name):
+        with wave.open(str(Path(__file__).parent / f"data/{name}.wav")) as f:
+            return np.frombuffer(f.readframes(f.getnframes() // 320 * 320), "<i2").astype("f4")
+
+    def loud(x):
+        x = np.concatenate([np.zeros(160, "f4"), x])
+        return [audio.voice_level(audio.spectrum(x[i:i + 480])) for i in range(0, len(x) - 479, 320)]
+    others, answer, quiet = sound("speech"), sound("ask-price"), np.zeros(8000, "f4")
+    call = np.concatenate([quiet, others, quiet, 0 * answer, quiet, others, others])
+    mic = np.random.default_rng(1).normal(0, 20, len(call)).astype("f4") + (0 if headphones else 0.7) * np.concatenate([np.zeros(1600, "f4"), call[:-1600]])
+    at = len(others) + 16000
+    mic[at:at + len(answer)] += answer
+    engine.desktop.one = 2
+    c.toggle()
+    for take, x in ((notes._take, call), (notes._voice, mic)):
+        take.recorder.stop()
+        take.recorder.loud = loud(x)
+    notes._segment(notes._voice, pcm := mic.astype("<i2").tobytes())
+    (name, left), = kept
+    assert name.endswith("-you")
+    if headphones:
+        assert left == pcm, "not a single sample is different"
+    else:
+        left, mic = np.frombuffer(left, "<i2").astype("f4"), np.abs(mic)
+        assert not left[:at - 8000].any() and not left[at + len(answer) + 8000:].any() and np.abs(left).sum() > 0.95 * mic[at:at + len(answer)].sum()
+    kept.clear()
+    notes._voice.bytes = 0
+    mic = np.random.default_rng(1).normal(0, 20, len(call)) + 0.7 * np.concatenate([np.zeros(1600), call[:-1600]])
+    notes._voice.recorder.loud = loud(mic.astype("f4"))
+    notes._segment(notes._voice, mic.astype("<i2").tobytes())
+    assert not kept, "of the others' words alone, nothing is"
+    notes.stop()
 
 
 def test_silence_is_not_transcribed():

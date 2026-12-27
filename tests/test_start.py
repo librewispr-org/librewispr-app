@@ -1,8 +1,11 @@
 """There is only ever one copy, and it never fails to start without a word."""
 import os
+import socket
 import subprocess
 import sys
+import tempfile
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -49,6 +52,18 @@ def place(tmp_path, monkeypatch):
     monkeypatch.setattr(start, "DATA_DIR", tmp_path)
     monkeypatch.setattr(start, "WAIT_S", 1)
     return tmp_path / "running"
+
+
+def test_whoever_takes_it_away_waits_until_it_has_ended(tmp_path, monkeypatch):
+    """Its files are in use until then, and the uninstaller of Windows couldn't delete them."""
+    monkeypatch.setattr(start, "DATA_DIR", tmp_path / "none")
+    assert start.ended(5) and not (tmp_path / "none").exists(), "nothing is made on the way out"
+    monkeypatch.setattr(start, "DATA_DIR", tmp_path)
+    p = subprocess.Popen([sys.executable, "-c", HOLD, str(tmp_path / "running")], stdout=subprocess.PIPE, text=True)
+    assert p.stdout.readline().strip() == "True" and not start.ended(0.3)
+    p.kill()
+    p.wait()
+    assert start.ended(5) and start.ended(5)
 
 
 def test_a_second_start_waits_until_the_first_has_come_up(place):
@@ -139,6 +154,73 @@ def test_a_long_folder_for_temporary_files_doesnt_hide_the_app(running, tmp_path
     monkeypatch.setenv("TMPDIR", str(long))
     app.App._listen(running)
     assert running.sock.fullServerName() == f"/tmp/{app.SOCKET}" and running.sock.isListening()
+
+
+SECOND = """
+import sys
+from types import SimpleNamespace
+from PySide6.QtCore import QCoreApplication
+from sotto import app
+app.SOCKET, qt, a = sys.argv[1], QCoreApplication([]), SimpleNamespace(_command=lambda: None)
+app.App._listen(a)
+print(a.sock.isListening(), a.sock.fullServerName(), flush=True)
+sys.stdin.read()
+a.sock.close()
+"""
+
+
+def second(folder):
+    """Another copy with a data folder of its own, so the lock in there doesn't keep it from starting. Its socket is there until it's told to end."""
+    p = subprocess.Popen([sys.executable, "-c", SECOND, app.SOCKET], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env={**os.environ, "XDG_DATA_HOME": str(folder)})
+    listening, name = p.stdout.readline().split(" ", 1)
+    assert listening == "True"
+    return p, name.strip()
+
+
+def test_a_copy_with_other_data_leaves_the_door_of_the_running_one_alone(running, tmp_path):
+    """Qt gives a name to whoever asks last. From then on, `librewispr quit` and the agents reached the wrong copy, and once that one had ended, none."""
+    mine = running.sock.fullServerName()
+    other, name = second(tmp_path)
+    assert name != mine and name.startswith(mine)
+    for ended in (False, True):
+        if ended:
+            other.communicate("")
+        caller = asks(running, "show")
+        assert soon(lambda c=caller: running.qt.processEvents() or c.poll() is not None, 30) and caller.communicate()[0].strip() == "b'here'"
+        assert len(running.shown) == 1 + ended
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="its pipes have no path, and end with their program")
+def test_only_what_nobody_listens_to_is_taken_over(running, tmp_path):
+    place = running.sock.fullServerName()
+    running.sock.close()
+    with socket.socket(socket.AF_UNIX) as s:  # a crash leaves this behind
+        s.bind(place)
+    other, name = second(tmp_path)
+    other.communicate("")
+    assert name == place
+    with socket.socket(socket.AF_UNIX) as s:  # and this one hangs: nobody is let in any more
+        s.bind(place)
+        s.listen(0)
+        waiting = [socket.socket(socket.AF_UNIX) for _ in range(3)]
+        for w in waiting:
+            w.setblocking(False)
+            w.connect_ex(place)
+        other, name = second(tmp_path)
+        other.communicate("")
+        assert name != place and os.path.exists(place)
+        for w in waiting:
+            w.close()
+    os.unlink(place)
+
+
+def test_of_two_that_start_at_the_same_moment_only_one_takes_the_name(running, tmp_path):
+    place = running.sock.fullServerName()
+    running.sock.close()
+    with start.lock(Path(tempfile.gettempdir()) / f"{app.SOCKET}.lock"):  # another one is looking at it just now
+        other, name = second(tmp_path)
+        other.communicate("")
+    assert name != place and name.startswith(place)
 
 
 def test_only_on_linux_the_socket_is_named_after_the_screen():

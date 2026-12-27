@@ -49,9 +49,12 @@ def names() -> frozenset[str]:
     return frozenset((Path(__file__).parent / "data/names-en.txt").read_text(encoding="utf-8").split())
 
 
+OTHER = re.compile(r"[\u0370-\u03ff\u0400-\u052f]")  # Greek and Cyrillic: which words are everyday ones isn't known there, but it's known how they sound
+
+
 def ordinary(word: str) -> bool:
     w = word.lower().replace("’", "'")
-    return w in common() or w.removesuffix("'s") in common() or (w.endswith("s") and w[:-1] in common()) or not re.search(r"[a-z]", w)
+    return w in common() or w.removesuffix("'s") in common() or (w.endswith("s") and w[:-1] in common()) or not (re.search(r"[a-z]", w) or OTHER.search(w))
 
 
 def everydayness(word: str) -> float:
@@ -95,6 +98,10 @@ _SAID = dict(pair.split("=") for pair in (
     "aisling=ashling aoife=eefa caoimhe=keeva ciara=keera eoin=owen niamh=neeve saoirse=sersha siobhan=shivon tadhg=tiger sean=shawn shaun=shawn sinead=shinaid seamus=shaymus geoff=jeff geoffrey=jeffrey graham=gram graeme=gram "
     "hugh=hew huw=hew isaac=izak louis=lewis rhys=reese stephen=steven rachael=rachel gene=jean jean=jeen xavier=zavier joaquin=wakeen juan=wan jose=hosay jorge=horhay javier=havier ximena=himena jimena=himena "
     "nicholas=nicolas zoe=zoey nguyen=win nietzsche=neecha leicester=lester worcester=wooster gloucester=gloster edinburgh=edinburra").split())
+# How Cyrillic and Greek letters sound, in Latin ones. What two Greek ones are together comes first.
+_LATIN = {ord(a): b for a, b in zip("абвгґдеєжзиіїклмнопрстуўфхцчшщъыьэюяљњћђџјαβγδεζηθικλμνξοπρσςτυφχψω",
+                                    "a b v g g d e e j z i i i k l m n o p r s t u u f h ts ch sh sh _ y _ e yu ya l n ch dj dj i a v g d e z i th i k l m n x o p r s s t i f h ps o".replace("_", "\0").split())}
+_GREEK = [("ου", "ou"), ("αι", "e"), ("ει", "i"), ("οι", "i"), ("αυ", "av"), ("ευ", "ev"), ("μπ", "b"), ("ντ", "d"), ("γκ", "g"), ("γγ", "ng"), ("τζ", "dj")]
 _VOWELS = set("aeIUEO")
 _ALONE = str.maketrans({"ß": "ss", "ł": "l", "đ": "d", "ø": "o", "æ": "ae", "œ": "oe", "ı": "i", "ð": "d", "þ": "th"})  # letters that aren't another one with an accent
 _NEAR = {frozenset(p) for p in ("bp", "dt", "gk", "vf", "sS", "CS", "CJ", "mn", "0t", "0f", "wv", "lr", "0s", "Jg")}
@@ -113,6 +120,10 @@ def letters(words: str, accents: bool = False) -> str:
 def sound(words: str) -> str:
     """A rough spelling of the pronunciation: "Quen" and "Qwen" both become "kwen"."""
     s = _without_accents(words)
+    if OTHER.search(s):
+        for two, one in _GREEK:
+            s = s.replace(two, one)
+        s = s.translate(_LATIN)
     s = re.sub(r"[a-z]+", lambda m: _SAID.get(m[0], m[0]), s)
     for rx, to in _SOUNDS:
         s = rx.sub(to, s)
@@ -143,11 +154,11 @@ def _next(row: list[float], c: str, b: str, drop: list[float]) -> list[float]:
 
 @lru_cache(maxsize=50000)
 def alike(a: str, b: str) -> float:
-    """0 to 1: how alike two sound() strings are."""
-    if a == b:
-        return 1.0
+    """0 to 1: how alike two sound() strings are. Without a sound, such as digits and most other alphabets, nothing can be said about that."""
     if not a or not b:
         return 0.0
+    if a == b:
+        return 1.0
     drop = [_drop(c) for c in b]
     row = [0.0, *accumulate(drop)]
     for c in a:
@@ -268,6 +279,8 @@ class Personal:
         """What was misheard once may be right all the other times. Does it look like the name here? "Mark called" and "mark it", "ask cloud to" and "in the cloud"."""
         words = [re.sub(r"[’']s$", "", w) for w in tokens[i:i + n]]
         word, low, name = words[0], words[0].lower(), term.word == term.word.capitalize()
+        if OTHER.search(word) and "".join(words).islower():  # nobody knows whether these are everyday words
+            return misheard > 0
         if n > 1:  # "red is" and "in video" are said all the time, "engine x" isn't
             return n > 2 or not (all(map(everyday, words)) and any(common().get(w.lower(), 999) < 300 for w in words))
         if low in names():
@@ -337,6 +350,8 @@ class Personal:
                 if same and " ".join(heard) == same.word:
                     found.append((2.0, i, n, same))  # already right: also shields it from other terms
                     continue
+                if same and OTHER.search(key) and key == same.word.lower() and heard[0].islower():  # Vera and Lyubov are names, and in small letters they are faith and love
+                    continue
                 if same and same.word[-1] in ".!?" and all(map(ordinary, heard)) and (begins[i] or heard[0].islower()):  # "Go!" is a game, and "go" isn't
                     same = None
                 if same and n == 1 and ordinary(key) and key not in names() and letters(key, True) != letters(same.word, True):  # "Jose" is José, but a bar isn't Mr. Bär, and "resume" no résumé
@@ -349,7 +364,7 @@ class Personal:
                 around = set(around_all[max(0, i - 8):i] + around_all[i + n:i + n + 8])
                 options: dict[int, tuple[Term, int]] = {id(t): (t, c) for t, c in self._known.get(key) or self._known.get(bare, [])}
                 snd, digits = sound(bare), re.sub(r"\D", "", key)
-                for t in self._near(snd, self._usual(heard)):
+                for t in self._near(snd, self._usual(heard)) if len(snd) > 3 or not OTHER.search(key) else ():  # "на" and "она" are in every other sentence, and Анна isn't
                     if digits == re.sub(r"\D", "", t.word) and (passing or not t.passing) and ("." not in key or "." in t.word):  # digits have no sound here: "8 GB" isn't "1 GB". And claude.ai isn't Claude
                         options.setdefault(id(t), (t, 0))
                 best = sorted(((self._score(heard, t, around, c), t, c) for t, c in options.values()), key=lambda b: (-b[0], b[1].word.islower()))
@@ -489,6 +504,15 @@ def _slip(a: str, b: str) -> bool:
     return row[-1] <= (1 if len(a) < 9 else 2)
 
 
+_CASES = set("а у е ы и о я ю ь й ой ою ей ею ом ем ым им ых их ов ев ам ям ах ях ами ями ыми ими ого его ому ему ая яя ую юю ий ый ое ее і ї ою єю ові еві ем єм ів їв ого ому ій ою ος ου ο ε οι ων ους η ης ην α ας αν ες εσ οσ ησ ασ ουσ".split()) | {""}
+
+
+def _cases(a: str, b: str) -> bool:
+    """The same name in another case: "Щербакову", "Щербаковой"."""
+    n = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+    return any(k > 2 and {a[k:], b[k:]} <= _CASES for k in (n, n - 1))
+
+
 def would_change(personal: Personal, heard: str, typed: str) -> bool:
     """After a yes, does this put every such word right, also where it was meant? That needs saying."""
     if not all(everyday(w) or w.lower() in names() for w in heard.split()):
@@ -514,8 +538,10 @@ def worth_asking(heard: str, typed: str, said: str = "", inside: bool = True) ->
     like = alike(sound(heard), sound(typed))
     if capital and all(map(everyday, old)) and re.fullmatch(rf"{re.escape(min(a, b, key=len))}(?:a|le|ne)", max(a, b, key=len)):  # Paul and Paula, Daniel and Danielle
         return False
+    if OTHER.search(b) and _cases(a, b):
+        return False
     if not english(said, 2):  # every word may be an everyday one there, and in German most of them have a capital
-        return capital and like >= 0.87 and not (a.startswith(b) or b.startswith(a))
+        return capital and like >= 0.87 and (not (a.startswith(b) or b.startswith(a)) or bool(sound(heard)) and sound(heard) == sound(typed))  # Sarah, but not Peters
     as_words = heard == heard.lower() and all(map(everyday, old))  # not heard as a name at all
     little = as_words and all(common().get(w, 999) < 300 for w in old)  # "her" for "Harry"
     if usual and not own:

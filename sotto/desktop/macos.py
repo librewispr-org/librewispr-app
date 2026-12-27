@@ -47,6 +47,16 @@ _US |= {up: (_US[low][0], True) for low, up in zip("asdfghjkl;'zxcvbnm,./qwertyu
 _MODS = Q.kCGEventFlagMaskCommand | Q.kCGEventFlagMaskControl | Q.kCGEventFlagMaskAlternate | Q.kCGEventFlagMaskShift
 
 
+_strange: set[str] = set()
+
+
+def _odd(e: Exception, what: str) -> None:
+    """macOS has answered with something else than expected. That's written down once, and everything goes on without the answer: none of this may keep LibreWispr from starting, or a key from working."""
+    if what not in _strange:
+        _strange.add(what)
+        error(e, what)
+
+
 def _load():
     c = ctypes.CDLL("/System/Library/Frameworks/Carbon.framework/Carbon")
     p, u16, u32 = ctypes.c_void_p, ctypes.c_uint16, ctypes.c_uint32
@@ -57,27 +67,74 @@ def _load():
     return c, p.in_dll(c, "kTISPropertyUnicodeKeyLayoutData")
 
 
-def _signs(*states: int) -> list[tuple[str, int]]:
-    """What is on the keys of the keyboard layout in use, as (sign, key), or nothing if macOS doesn't say. `states`: 0 for the key alone, 1 with Command, 2 with Shift.
-    Only for the main thread."""
-    found = []
+def _ask_layout(do: Callable, otherwise):
+    """do(press) for the keyboard layout in use, and `otherwise` if macOS doesn't say. press(key, state, waiting): what this key writes, and what waits for the next one after it, as an accent does for
+    its letter. `state`: 0 for the key alone, 1 with Command, 2 with Shift, 8 with Option. `shown`: as it stands on the key, so an accent alone counts too. Only for the main thread."""
     try:
         carbon, layout_data = _load()
-        source = carbon.TISCopyCurrentKeyboardLayoutInputSource()
+        if not (source := carbon.TISCopyCurrentKeyboardLayoutInputSource()):
+            return otherwise
         try:
             data = carbon.TISGetInputSourceProperty(source, layout_data)
-            layout = carbon.CFDataGetBytePtr(data) if data else None
-            for state in states if layout else ():
-                for code in range(50):
-                    dead, n, out = ctypes.c_uint32(), ctypes.c_ulong(), (ctypes.c_uint16 * 4)()
-                    failed = carbon.UCKeyTranslate(layout, code, 3, state, carbon.LMGetKbdType(), 1, ctypes.byref(dead), 4, ctypes.byref(n), out)  # 3: as it's shown
-                    if not failed and n.value == 1:
-                        found.append((chr(out[0]).lower(), code))
+            layout, board = carbon.CFDataGetBytePtr(data) if data else None, carbon.LMGetKbdType()
+
+            def press(code: int, state: int, waiting: int = 0, shown: bool = False) -> tuple[str, int]:
+                dead, n, out = ctypes.c_uint32(waiting), ctypes.c_ulong(), (ctypes.c_uint16 * 4)()
+                failed = carbon.UCKeyTranslate(layout, code, 3 if shown else 0, state, board, shown, ctypes.byref(dead), 4, ctypes.byref(n), out)
+                return chr(out[0]) if not failed and n.value == 1 else "", dead.value
+            return do(press) if layout else otherwise
         finally:
             carbon.CFRelease(source)
-    except (OSError, AttributeError, ValueError, ctypes.ArgumentError):
-        pass
-    return found
+    except Exception as e:
+        _odd(e, "the keys of the layout")
+        return otherwise
+
+
+def _signs(*states: int) -> list[tuple[str, int]]:
+    """What is on the keys of the layout in use, as (sign, key), or nothing if macOS doesn't say. Only for the main thread."""
+    return _ask_layout(lambda press: [(sign.lower(), code) for state in states for code in range(51) if (sign := press(code, state, shown=True)[0])], [])
+
+
+def _layout() -> tuple[str, str]:
+    """The keyboard layout in use, by the name that macOS has for it, and the language that it's made for. Only for the main thread."""
+    try:
+        carbon = _load()[0]
+        if not (source := carbon.TISCopyCurrentKeyboardLayoutInputSource()):
+            return "", ""
+        try:
+            name, languages = (objc.objc_object(c_void_p=carbon.TISGetInputSourceProperty(source, ctypes.c_void_p.in_dll(carbon, f"kTISPropertyInputSource{what}"))) for what in ("ID", "Languages"))
+            return str(name), str(languages[0])
+        finally:
+            carbon.CFRelease(source)
+    except Exception as e:
+        _odd(e, "the layout")
+    return "", ""
+
+
+def _in_alphabet(language: str) -> Callable[[str], bool]:
+    """Is this a letter that the language is written with? Asked by way of CoreFoundation: the set is one of its kind, and in Python the methods of NSCharacterSet can't be called on that."""
+    letters = AppKit.NSLocale.localeWithLocaleIdentifier_(language).objectForKey_(AppKit.NSLocaleExemplarCharacterSet) if language else None
+    return lambda sign: letters is not None and bool(CF.CFCharacterSetIsLongCharacterMember(letters, ord(sign)))
+
+
+@functools.lru_cache(maxsize=4)
+def _with_option(_name: str, language: str) -> dict[str, tuple[int, ...]]:
+    """{sign: keys} of what somebody can only type with Option on this layout, which is the one in use: the letters of their language, such as the Polish n with its accent, [ or @ in many countries, and
+    the German ~, for which N waits for a space. Not what can be typed without it as well, such as an î where ^ has a key of its own, and not what hardly anybody types, such as the triangle on J.
+    Only for the main thread."""
+    def find(press) -> dict[str, tuple[int, ...]]:
+        letter, there, at_once, later = _in_alphabet(language), {""}, {}, {}
+        for code, state in ((code, state) for state in (0, 2) for code in range(51)):
+            sign, waiting = press(code, state)
+            there |= {sign.lower()} | ({press(then, s, waiting)[0].lower() for then in range(51) for s in (0, 2)} if waiting else set())
+        for code, state in ((code, state) for state in (8, 10) for code in range(51)):
+            sign, waiting = press(code, state)
+            if " " < sign < "\x7f" or sign == "€" and not language.startswith("en") or sign and state == 8 and letter(sign):  # with Shift as well, many layouts have capitals that nobody looks for there
+                at_once[sign] = at_once.get(sign, ()) + (code,)
+            elif waiting and " " < (sign := press(_SPACE, 0, waiting)[0]) < "\x7f":
+                later[sign] = later.get(sign, ()) + (code,)
+        return {sign: keys for sign, keys in (later | at_once).items() if sign not in there}
+    return _ask_layout(find, {})
 
 
 def key_for(letter: str) -> int:
@@ -333,13 +390,15 @@ class KeyWatcher(threading.Thread):
         self._escape = self._down = self._reply = self._last = False
         self._swallowed: set[int] = set()
         self._over = threading.Event()
-        self._loop = self._tap = None  # both belong to run(). Nobody else does anything with the tap
-        self._asleep = False           # macOS has said that it's switched off
-        self._off: list[float] = []    # when it was lately
+        self._loop = None            # of run(), which others may only stop. The tap itself is nowhere to be found from outside: see _watch
+        self._asleep = False         # macOS has said that the tap is switched off
+        self._off: list[float] = []  # when it was lately
         self._ask: int | None = None
         self._sign, self._does = "", {}  # what set_ask() and set_letters() were told
         self._since = math.inf  # when the dictation key went down, if no other key was pressed after it
         self._letters: dict[int, str] = {}
+        self._needed: dict[str, tuple[int, ...]] = {}  # what somebody needs Option for, and the keys that write it
+        self._theirs: dict[int, str] = {}  # and which of ours that leaves to them
         self._choosing = False  # the list of rewrites can be there: until the dictation key goes up, digits and arrows are ours
         self._follow = False
         self._mouse, self._button = -1, False  # the button that counts as the dictation key too, and whether it's down
@@ -349,7 +408,10 @@ class KeyWatcher(threading.Thread):
         self.set_hotkey(hotkey)
 
     def set_hotkey(self, name: str) -> None:
-        self.name = name if name in _CODES else "Alt_R"
+        name = name if name in _CODES else "Alt_R"
+        if name == self.name:  # another setting was saved, and the key may be held just now
+            return
+        self.name = name
         self.code = _CODES[self.name]
         self._down = self._button = False
 
@@ -392,6 +454,18 @@ class KeyWatcher(threading.Thread):
         """Where these are on the keyboard layout in use: ? is another key in nearly every country. Looked up with each dictation, because somebody may have switched to another layout."""
         there = _WITH | dict(reversed(_signs(0, 2)))  # the key alone counts before the one with Shift
         self._ask, self._letters = there.get(self._sign), {there[k]: what for k, what in self._does.items() if k in there}
+        self._needed, ours = _with_option(*_layout()), {self._ask, *self._letters}
+        # If a sign is on another key as well, that one is enough. And if all of its keys are ours, it needs only one of them: N, where people look for the ~.
+        self._theirs = {min(keys, key=lambda k: k != 45): sign for sign, keys in self._needed.items() if ours.issuperset(keys)}
+
+    def typed(self) -> tuple[dict[str, str], list[str]]:
+        """If Option is the dictation key: {letter: what the two write} for those of set_letters() and set_ask() that can't do anything then, because people need that sign. And all signs that are
+        typed with Option, the ones first that everybody knows."""
+        if self.name != "Alt_R":
+            return {}, []
+        by = {what: letter for letter, what in self._does.items()}
+        letters = {self._ask: self._sign, **{code: by[what] for code, what in self._letters.items() if what in by}}
+        return {letters[code]: sign for code, sign in self._theirs.items() if code in letters}, sorted(self._needed, key=lambda c: ("@[{~#|\\".find(c) % 99, c))
 
     def follow(self, on: bool) -> None:
         """Say what is pressed, for as long as somebody may be putting our own last words right: see retouch.py."""
@@ -427,7 +501,7 @@ class KeyWatcher(threading.Thread):
         """It gives the keyboard back first. Otherwise every key would go on waiting for an answer until LibreWispr is gone."""
         self._over.set()
         if self._loop:
-            Q.CFRunLoopStop(self._loop)
+            Q.CFRunLoopStop(self._loop)  # that may be done from any thread
         if self.is_alive():
             self.join(1)
 
@@ -457,7 +531,7 @@ class KeyWatcher(threading.Thread):
             return True
         code = Q.CGEventGetIntegerValueField(event, Q.kCGKeyboardEventKeycode)
         if self._button and code == self.code:  # the button is holding already, and the key changes nothing
-            return False
+            return self.name not in _BITS
         if kind == Q.kCGEventFlagsChanged:
             if code == self.code and self.name in _BITS:
                 self._set_down(bool(Q.CGEventGetFlags(event) & _BITS[self.name]), Q.CGEventGetFlags(event))
@@ -472,14 +546,18 @@ class KeyWatcher(threading.Thread):
         down = kind == Q.kCGEventKeyDown
         if code == self.code:
             self._set_down(down, Q.CGEventGetFlags(event))
-            return False
+            return True  # an F-key does something by itself, and says so again and again while it's held
         if not down:
             swallow = code in self._swallowed
             self._swallowed.discard(code)
             return swallow
         if code in self._swallowed:
             return True
-        ours = {**({self._ask: "ask"} if time.monotonic() - self._since >= ASK_S else {}), **(_CHOOSE if self._choosing else {}), **self._letters, _SPACE: "space"}
+        # With Option, keys write signs, and with Command they are shortcuts. Pressed quickly, or after another key, that's what is meant, and with Option also slowly where people need the sign.
+        held, flags = time.monotonic() - self._since, Q.CGEventGetFlags(event)
+        writes, theirs = flags & (Q.kCGEventFlagMaskAlternate | Q.kCGEventFlagMaskCommand), self._theirs if flags & Q.kCGEventFlagMaskAlternate else ()
+        letters = {**({self._ask: "ask"} if held >= ASK_S else {}), **(self._letters if held >= ASK_S or not writes else {})}
+        ours = {**({_SPACE: "space"} if held >= 0 or not writes else {}), **{c: what for c, what in letters.items() if c not in theirs}, **(_CHOOSE if self._choosing else {})}
         if code == _ESC and self._escape or code in ours and self._down and not self._reply or code in _WITH_REPLY and self._reply:
             self._swallowed.add(code)
             what = "escape" if code == _ESC else (_WITH_REPLY if self._reply else ours)[code]
@@ -515,16 +593,15 @@ class KeyWatcher(threading.Thread):
 
     def _watch(self, tap) -> None:
         """All that ever happens to a tap, from here to its end, in this one thread and between two turns of its loop. Never from another thread, and never from inside its own callback: macOS goes
-        on with the tap when that returns, and with one that is gone by then, or with none at all, LibreWispr crashes."""
+        on with the tap when that returns, and with one that is gone by then, or with none at all, LibreWispr crashes. So it isn't kept anywhere that others could get it from."""
         source, was, lost = Q.CFMachPortCreateRunLoopSource(None, tap, 0), bool(AX.AXIsProcessTrusted()), False
-        self._tap, self._asleep, self._off, _state["taken"] = tap, False, [], False
+        self._asleep, self._off, _state["taken"] = False, [], False
         Q.CFRunLoopAddSource(self._loop, source, Q.kCFRunLoopCommonModes)
         Q.CGEventTapEnable(tap, True)
         while not self._over.is_set() and not lost:
             with objc.autorelease_pool():
                 ended = Q.CFRunLoopRunInMode(Q.kCFRunLoopDefaultMode, _LOOK_S, False)
             lost = not self._over.is_set() and (ended == Q.kCFRunLoopRunFinished or not self._may_go_on(tap, was))  # finished: there's nothing left to wait for
-        self._tap = None
         Q.CFRunLoopRemoveSource(self._loop, source, Q.kCFRunLoopCommonModes)
         if Q.CFMachPortIsValid(tap):
             Q.CGEventTapEnable(tap, False)
@@ -582,8 +659,27 @@ class _Words(AppKit.NSObject, protocols=_protocol("NSPasteboardItemDataProvider"
         item.setString_forType_(self.words.html() if kind == HTML else self.words.fetched(), kind)
 
 
+class _Opened(AppKit.NSObject):
+    def handleReopen_withReplyEvent_(self, _event, _reply):
+        try:
+            self.do()
+        except Exception as e:  # macOS can't do anything with a mistake of ours, and would end LibreWispr
+            error(e, "opened again")
+
+
 class Desktop:
     sees_windows = True  # can other windows be looked at here?
+    _read: tuple[int, list] = (0, [])  # what is on the clipboard, and its number then
+
+    def when_opened(self, do: Callable[[], None]) -> None:
+        """Somebody opens LibreWispr while it's running: in Finder, Spotlight or the Dock, or with `open -a`. macOS then starts no second copy, it only sends an event, of which Qt says no more than
+        that LibreWispr is active. Only once the event loop runs: macOS sets its own answers when that begins, and they'd take the place of this one."""
+        try:
+            self._opened = _Opened.alloc().init()  # macOS doesn't hold on to it
+            self._opened.do = do
+            AppKit.NSAppleEventManager.sharedAppleEventManager().setEventHandler_andSelector_forEventClass_andEventID_(self._opened, "handleReopen:withReplyEvent:", 0x61657674, 0x72617070)  # "aevt", "rapp"
+        except Exception as e:
+            _odd(e, "being opened again")
 
     def focused(self) -> dict | None:
         app = AppKit.NSWorkspace.sharedWorkspace().frontmostApplication()
@@ -728,8 +824,25 @@ class Desktop:
             return bool(board.writeObjects_([item]))
         return False
 
+    def guarded(self) -> bool:
+        """Has something been copied that macOS doesn't let LibreWispr read? Since macOS 15.4 that's a choice in its settings, "Paste from Other Apps". What can't be read can't be put back, so
+        nothing may take its place. Where macOS asks somebody each time, that counts as well: nobody wants a question with every dictation."""
+        with suppress(Exception):
+            board = AppKit.NSPasteboard.generalPasteboard()
+            if not any(item.types() for item in board.pasteboardItems() or []):
+                return False
+            if hasattr(board, "accessBehavior") and (may := board.accessBehavior()):  # 0: nobody was asked yet, 1: ask, 2: always allow, 3: always deny
+                return may != 2
+            serial = self.clipboard_serial()
+            self._read = serial, self.kept(2)
+            return not self._read[1]
+        return False
+
     def kept(self, seconds: float) -> list[list[tuple]]:
         """What the user has copied, in every form there is. Qt only knows the usual ones. It would leave out, for one, the mark that says that it's a password."""
+        (serial, read), self._read = self._read, (0, [])
+        if read and serial == self.clipboard_serial():  # guarded() has just done it
+            return read
         end, out = time.monotonic() + seconds, []
         with suppress(Exception):
             for item in AppKit.NSPasteboard.generalPasteboard().pasteboardItems() or []:

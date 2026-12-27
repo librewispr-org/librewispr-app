@@ -21,6 +21,7 @@ class Server:
     def __init__(self):
         self.kept, self.sent, self.buttons = [], [], []
         self.first = {}  # what a key is by itself, where that isn't what it's called above
+        self.taken, self.repeats = False, [255] * 32  # is the whole keyboard ours just now, as it is from when a key goes down that we asked for? And which keys repeat themselves
 
     def keysym_to_keycode(self, sym):
         return next((code for name, code in CODES.items() if XK.string_to_keysym(name) == sym), 0)
@@ -35,13 +36,20 @@ class Server:
         self.kept.append((code, held))
 
     def ungrab_key(self, code, held, **_):
-        self.kept.remove((code, held))
+        if (code, held) in self.kept:  # X11 doesn't mind if it wasn't
+            self.kept.remove((code, held))
 
     def grab_button(self, button, held, *_, **__):
         self.buttons.append((button, held))
 
     def ungrab_button(self, button, held, **_):
         self.buttons.remove((button, held))
+
+    def ungrab_keyboard(self, _time):
+        self.taken = False
+
+    def change_keyboard_control(self, key, auto_repeat_mode, onerror=None):
+        self.repeats[key // 8] = self.repeats[key // 8] & ~(1 << key % 8) | (auto_repeat_mode == X.AutoRepeatModeOn) << key % 8
 
     def flush(self):
         self.sent.append(len(self.kept))
@@ -158,6 +166,7 @@ def run(monkeypatch, key, steps):
 
     def next_event():
         code, what, w.down = steps.pop(0)
+        server.taken = what.endswith("down") and ((code, 0) in server.kept or server.taken)
         if "button" in what:
             kind = {"old button down": X.ButtonPress, "old button up": X.ButtonRelease}.get(what)
             return SimpleNamespace(type=kind, detail=code) if kind else SimpleNamespace(type=35, evtype=15 if what == "button down" else 16, _data={"data": struct.pack("=HIIH", 2, 0, code, 9)})
@@ -170,7 +179,9 @@ def run(monkeypatch, key, steps):
         return [], [], []
     server.fileno, server.next_event, server.pending_events = lambda: 0, next_event, lambda: bool(steps) and not callable(steps[0])
     monkeypatch.setattr(x11, "select", SimpleNamespace(select=wait))
+    w._sync_key()
     w.run()
+    assert not w._own_key and server.repeats == [255] * 32, "when it ends, nothing is left of it"
     return said, server.kept
 
 
@@ -190,6 +201,29 @@ def test_saving_a_setting_while_the_key_is_held(monkeypatch):
     assert run(monkeypatch, "Control_R", [(105, "down", {105}), lambda w: w.set_hotkey("Control_R"), (105, "up", set())]) == (["down", "up"], [])
     both = [(37, "down", {37}), (133, "down", {37, 133})]
     assert run(monkeypatch, "Control_Super", [*both, lambda w: w.set_hotkey("F9")]) == (["down", "up"], []), "also with another key chosen"
+
+
+@pytest.mark.parametrize("key, code", [("F9", 75), ("Menu", 135), ("Insert", 118)])
+def test_a_key_that_does_something_by_itself_is_kept_from_the_app_in_front(monkeypatch, key, code):
+    """F5 loaded the page anew, and Menu opened one."""
+    monkeypatch.setitem(CODES, key, code)
+    seen = []
+
+    def look(w):
+        seen.append(((code, 0) in w.d.kept, (code, X.ShiftMask) in w.d.kept, w.d.taken, bool(w.d.repeats[code // 8] >> code % 8 & 1)))
+    said, kept = run(monkeypatch, key, [look, (code, "down", {code}), (code, "old down", {code}), look, (57, "down", {code, 57}), (57, "up", {code}), (code, "up", set()), look, lambda w: w.set_hotkey("Control_R"),
+                                        lambda w: w._sync_key(), look])
+    assert said == ["down", "notes", "up"] and not kept
+    shift = key != "Insert"  # Shift + Insert pastes, also when we do it
+    assert seen == [(True, shift, False, False)] * 3 + [(False, False, False, True)], "it's ours, and nobody else's keys are, not even while it's held"
+    assert run(monkeypatch, "Control_R", [lambda w: w._sync_key(), look])[0] == [] and not seen[-1][0], "one that does nothing by itself is watched, and that's all"
+
+
+def test_words_can_be_pasted_while_space_is_still_down(monkeypatch):
+    """The dictation key and Space end a long recording, and its text comes at once. As long as Space was down, X11 gave every key to us, also the ones that paste."""
+    seen = []
+    run(monkeypatch, "F9", [(75, "down", {75}), (65, "down", {75, 65}), lambda w: seen.append(w.d.taken), (65, "old down", {75, 65}), lambda w: seen.append(w.d.taken), (65, "up", {75}), (75, "up", set())])
+    assert seen == [True, False]
 
 
 def test_a_button_of_the_mouse_dictates_too(monkeypatch):

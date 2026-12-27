@@ -99,7 +99,11 @@ def run(args: list[str]) -> int:
     def microphone():
         from . import microphones as m
         return f"allowed: {m.access() or 'not asked yet'}, muted: {m._part().microphone_off('')}, none there: {m.none_there()}, under a closed lid: {m.shut_in('')}"
+    def key():
+        from .desktop import permission
+        return "not allowed" if permission() else "allowed"
     step("sound", sound)
+    step("the dictation key", key)
     step("microphone", microphone)
     step("what the computer plays", playing)
     step("learning", learning)

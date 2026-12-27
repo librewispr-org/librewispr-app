@@ -12,22 +12,47 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 from . import __version__
 
 
+BUSY_S = 1.0  # so long somebody waits for an app that is there and lets nobody in, because the thread that does it is held up
+
+
 class NotRunning(Exception):
-    pass
+    def __str__(self) -> str:
+        return "LibreWispr isn't running"
+
+
+class Busy(NotRunning):
+    def __str__(self) -> str:
+        return "LibreWispr is running, but too busy to answer. Try again in a moment"
 
 
 def connect(timeout: float | None):
+    """Its queue can be full, for as long as it's held up. That's no reason to say that it isn't there."""
+    end = time.monotonic() + BUSY_S
+    while True:
+        try:
+            return _connect(timeout)
+        except Busy:
+            if time.monotonic() > end:
+                raise
+            time.sleep(0.02)
+
+
+def _connect(timeout: float | None):
     name = f"sotto-{getpass.getuser()}{os.environ.get('DISPLAY', '') if sys.platform.startswith('linux') else ''}"
     if sys.platform == "win32":
         try:
             return open(rf"\\.\pipe\{name}", "r+b", buffering=0)
-        except OSError:
+        except FileNotFoundError:
             raise NotRunning from None
+        except OSError:  # "all pipe instances are busy"
+            raise Busy from None
     from . import presence
+    busy = False
     for path in (f"{tempfile.gettempdir()}/{name}", presence.door(), f"/tmp/{name}"):  # agents can start this with another temporary folder, or without DISPLAY
         s = socket.socket(socket.AF_UNIX)
         s.settimeout(timeout)
@@ -35,10 +60,14 @@ def connect(timeout: float | None):
             if os.stat(path).st_uid == os.getuid():  # /tmp is open to everyone
                 s.connect(path)
                 return s
+        except (BlockingIOError, TimeoutError):
+            busy = True
+        except ConnectionRefusedError:  # nobody listens there any more. But that's also what macOS says when the queue is full
+            busy = busy or sys.platform == "darwin" and bool(presence.now())
         except OSError:
             pass
         s.close()
-    raise NotRunning
+    raise Busy if busy else NotRunning
 
 
 def lines(c):
@@ -80,8 +109,8 @@ def listen(args: list[str]) -> int:
     def work():
         try:
             result.update(ask({"do": "listen", "category": "prompts", "folder": os.getcwd(), "raw": "--raw" in args}, None))
-        except NotRunning:
-            result["error"] = "LibreWispr isn't running"
+        except NotRunning as e:
+            result["error"] = str(e)
         done.set()
     done = threading.Event()
     threading.Thread(target=work, daemon=True).start()
@@ -130,8 +159,8 @@ def record(args: list[str]) -> int:
             return 2
     try:
         got = ask(request)
-    except NotRunning:
-        got = {"error": "LibreWispr isn't running"}
+    except NotRunning as e:
+        got = {"error": str(e)}
     print(got.get("error") or got["text"], file=sys.stderr if "error" in got else sys.stdout)
     return int("error" in got)
 
@@ -156,8 +185,8 @@ def capture(args: list[str]) -> int:
             return 2
     try:
         got = ask(request)
-    except NotRunning:
-        got = {"error": "LibreWispr isn't running"}
+    except NotRunning as e:
+        got = {"error": str(e)}
     print(got.get("error") or got["text"], file=sys.stderr if "error" in got else sys.stdout)
     return int("error" in got)
 
@@ -185,8 +214,8 @@ def transcribe(args: list[str]) -> int:
                     if got["text"]:
                         at = f"{int(start) // 3600}:{int(start) // 60 % 60:02}:{int(start) % 60:02}" if start >= 3600 else f"{int(start) // 60}:{int(start) % 60:02}"
                         print(f"[{at}] {got['text']}" if times else got["text"], flush=True)
-        except NotRunning:
-            print("LibreWispr isn't running", file=sys.stderr)
+        except NotRunning as e:
+            print(e, file=sys.stderr)
             return 1
         except RuntimeError as e:
             print(f"{file}: {e}", file=sys.stderr)
@@ -198,8 +227,8 @@ def recap(args: list[str]) -> int:
     """Print what was said in this project's last session, as a prompt for a new one."""
     try:
         got = ask({"do": "recap", "folder": os.getcwd(), "back": int(args[0]) if args and args[0].isdigit() else 1})
-    except NotRunning:
-        got = {"error": "LibreWispr isn't running"}
+    except NotRunning as e:
+        got = {"error": str(e)}
     print(got.get("text") or got["error"], file=sys.stderr if "error" in got else sys.stdout)
     return int("error" in got)
 
@@ -208,8 +237,8 @@ def handoff(args: list[str]) -> int:
     """Print what to tell an agent about the newest recording: claude "$(librewispr handoff)"."""
     try:
         got = ask({"do": "handoff", "back": int(args[0]) if args and args[0].isdigit() else 1})
-    except NotRunning:
-        got = {"error": "LibreWispr isn't running"}
+    except NotRunning as e:
+        got = {"error": str(e)}
     print(got.get("text") or got["error"], file=sys.stderr if "error" in got else sys.stdout)
     return int("error" in got)
 
@@ -296,11 +325,11 @@ def _call(name: str, a: dict, id_=None) -> tuple[str, bool]:
         if name == "ask_memory":
             request["who"] = f"agent {os.getpid()}"
         got = ask(request, {"ask_by_voice": 600, "ask_memory": 300}.get(name, 30), lambda c: _waiting.update({id_: c}))
-    except NotRunning:
+    except NotRunning as e:
         if name == "ask_memory" and str(a.get("question", "")).strip():  # this needs no app
             from .ask import for_agent
             return for_agent(str(a["question"])[:500]), False
-        return "LibreWispr isn't running. Ask the user to open it.", True
+        return f"{e}." + ("" if isinstance(e, Busy) else " Ask the user to open it."), True
     finally:
         _waiting.pop(id_, None)
     if "error" in got:

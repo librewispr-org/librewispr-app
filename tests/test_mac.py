@@ -1,5 +1,6 @@
 """What is particular to macOS, with stand-ins for its clipboard and its list of allowed apps. The real clipboard: tests/tools/clipboard.py, on GitHub."""
 import sys
+import time
 
 import pytest
 from PySide6.QtCore import QMimeData
@@ -98,6 +99,9 @@ class Qt:
     def setMimeData(self, data, *_):
         self.board.copy({"public.utf8-plain-text": data.text(), "com.trolltech.anymime": b""})
 
+    def clear(self):
+        self.board.clearContents()
+
 
 def test_our_words_are_marked_and_what_was_copied_comes_back_as_it_was(desk):
     board = desk.mac.board
@@ -127,6 +131,72 @@ def test_when_marking_fails_the_words_arrive_all_the_same(desk, monkeypatch, why
     monkeypatch.setattr(desk.module._Words, *(("alloc", None) if why == "an error" else ("protocols", ())))
     desk.engine.paste_text("Some words.")
     assert desk.wait(lambda: desk.pasted == ["Some words."], 2)
+
+
+@pytest.fixture
+def typing(desk, monkeypatch):
+    """The same with a program that takes keys, and somebody who doesn't let LibreWispr read what they have copied."""
+    desk.typed, desk.told = [], []
+
+    def type_out(words, stopped=lambda: False):
+        for letter in words:
+            if stopped():
+                break
+            desk.typed.append(letter)
+            time.sleep(0.002)
+        return True
+    d = desk.engine.desktop
+    d.type_out, d.guarded, d.press_enter = type_out, desk.module.Desktop.guarded.__get__(d), lambda: desk.typed.append("<Enter>")
+    d._read = (0, [])
+    desk.engine.guarded.connect(lambda: desk.told.append(True))
+    return desk
+
+
+@pytest.mark.parametrize("choice", [None, 0, 1, 3])
+def test_what_cant_be_read_stays_and_the_words_are_typed(typing, choice):
+    """It couldn't be put back, so after each dictation the clipboard was empty."""
+    board, copied = typing.mac.board, {"public.utf8-plain-text": "my address", "public.html": "<b>my address</b>"}
+    if choice is not None:
+        board.privacy(choice)
+    board.may_read = False
+    board.copy(copied)
+    typing.engine.paste_text("Two lines.\nAnd a second.")
+    assert typing.wait(lambda: "".join(typing.typed) == "Two lines. And a second." and not typing.engine.working, 3), typing.typed
+    assert [i.forms for i in board.items] == [copied] and not typing.pasted and typing.told == [True]
+    assert typing.engine._caret.text == "Two lines. And a second.", "and they can be put right like any others"
+    typing.engine._enter_after = True
+    typing.engine._paste("Send it.", typing.engine.desktop.front)
+    assert typing.wait(lambda: typing.typed[-1:] == ["<Enter>"] and not typing.engine.working, 3)
+
+
+def test_the_rest_isnt_typed_into_another_window(typing):
+    typing.mac.board.privacy(3)
+    typing.mac.board.copy({"public.utf8-plain-text": "my address"})
+    typing.engine.paste_text("word " * 200)
+    typing.wait(lambda: len(typing.typed) > 20, 2)
+    type(typing.engine.desktop).front = {"class": "Mail", "title": "", "terminal": False, "window": 2, "pid": 0}
+    assert typing.wait(lambda: not typing.engine.working, 3) and len(typing.typed) < 500 and typing.engine.notice.startswith("The window changed")
+
+
+@pytest.mark.parametrize("choice, copied", [(2, True), (0, True), (None, True), (3, False)])
+def test_what_can_be_read_or_isnt_there_is_no_reason_to_type(typing, choice, copied):
+    board = typing.mac.board
+    if choice is not None:
+        board.privacy(choice)
+    if copied:
+        board.copy({"public.utf8-plain-text": "my address"})
+    typing.engine.paste_text("Some words.")
+    assert typing.wait(lambda: typing.pasted == ["Some words."], 2) and not typing.typed and not typing.told
+    assert typing.wait(lambda: typing.engine._ours is None, 3) and [i.forms for i in board.items] == [{"public.utf8-plain-text": "my address"}] * copied
+
+
+def test_marked_text_isnt_copied_over_what_cant_be_put_back(typing, monkeypatch):
+    monkeypatch.setattr(engine, "LINUX", False)
+    typing.mac.board.privacy(3)
+    typing.mac.board.copy({"public.utf8-plain-text": "my address"})
+    typing.engine.desktop.copy, found = lambda target: found.append("copied"), []
+    typing.engine._look_at_marked(found.append)
+    assert typing.wait(lambda: found, 2) and found == [""] and typing.mac.board.items[0].forms == {"public.utf8-plain-text": "my address"}
 
 
 KEY = ("com.apple.HIToolbox", "AppleFnUsageType")
@@ -204,8 +274,180 @@ def test_the_key_for_asking_is_where_its_sign_is(mac, monkeypatch, layout, sign,
         said.clear()
 
 
+KEYS = dict(zip("asdfhgzxcvbqweryt", (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17))) | dict(zip("ouipljknm", (31, 32, 34, 35, 37, 38, 40, 45, 46))) | dict(zip("1234567890 ^/", (18, 19, 20, 21, 23, 22, 26, 28, 25, 29, 49, 33, 44)))
+
+
+class Layout:
+    """A keyboard layout as macOS describes it: what each key writes, and which ones wait for the next key. `plain`: what can be typed without Option, besides letters and digits. `option` and `shifted`:
+    with Option, and with Shift as well. `waits`: {(state, key): what comes of it with a space, and then with each letter}."""
+
+    def __init__(self, language, plain, option, shifted="", waits=()):
+        self.language, self.code = language, KEYS
+        self.writes = {(code, 0): key for key, code in KEYS.items() if key not in "^/"} | {(code, 2): sign for code, sign in enumerate(plain)}
+        for state, which in ((8, option), (10, shifted)):
+            self.writes |= {(KEYS[key], state): sign for key, sign in (pair.split("=") for pair in which.split())}
+        self.waits = {(KEYS[key], state): dict(zip([" ", *becomes[1::2]], [becomes[0], *becomes[2::2]])) for (state, key), becomes in dict(waits).items()}
+
+    def press(self, code, state, waiting=0, shown=False):
+        """UCKeyTranslate. An accent without its letter gives none."""
+        if waiting:
+            return list(self.waits.values())[waiting - 1].get(self.writes.get((code, 0)), ""), 0
+        if (code, state) in self.waits and not shown:
+            return "", 1 + list(self.waits).index((code, state))
+        return self.waits.get((code, state), {" ": self.writes.get((code, state), "")})[" "], 0
+
+
+class Carbon:
+    """The part of macOS that knows the layout in use, called as ctypes does it."""
+
+    def __init__(self, board):
+        self.board, self.held = board, 0
+
+    def TISCopyCurrentKeyboardLayoutInputSource(self):
+        self.held += 1
+        return 1
+
+    def TISGetInputSourceProperty(self, source, what):
+        return 2
+
+    def CFDataGetBytePtr(self, data):
+        return 3
+
+    def LMGetKbdType(self):
+        return 40
+
+    def CFRelease(self, source):
+        assert source == 1
+        self.held -= 1
+
+    def UCKeyTranslate(self, layout, code, action, state, board, options, waiting, room, long, out):
+        assert (layout, board, room) == (3, 40, 4) and (action, bool(options)) in ((0, False), (3, True))
+        sign, waiting._obj.value = self.board.press(code, state, waiting._obj.value, bool(options))
+        long._obj.value = len(sign)
+        out[0] = ord(sign or "\0")
+        return 0
+
+
+SIGNS = "`~!@#$%^&*()_+-=[]{}\\|;:'\",.<>?/"
+LAYOUTS = {  # as the ones of macOS are, as far as it matters here: tests/tools/option.py says what is on them
+    "US": Layout("en", SIGNS, "h=˙ j=∆ r=® l=¬ 5=∞ a=å", "h=Ó j=Ô", {(8, "n"): "˜nñ", (8, "e"): "´eéoó", (8, "i"): "ˆiîoô", (8, "u"): "¨uü"}),
+    "PolishPro": Layout("pl", SIGNS, "n=ń a=ą c=ć e=ę o=ó h=˙ j=∆ r=®", "n=Ń o=Ó h=Ó j=Ô"),
+    "German": Layout("de", "!$%&/()=?_:;,.-+*#'<>ßäöü\"", "l=@ 5=[ 6=] 7=| 8={ 9=} e=€ h=ª j=º r=®", "7=\\", {(0, "^"): "^aâ", (8, "n"): "~nñ"}),
+    "SwissGerman": Layout("de", "!$%&/()=?_:;,.-+*'<>äöü\"", "g=@ 3=# 5=[ 6=] e=€ h=ª r=®", "", {(0, "^"): "^aâ", (8, "n"): "~nñ", (8, "j"): "~nñ"}),
+    "French": Layout("fr", "!$%&/()=?_:;,.-+*#'<>`@\"éèàçù", "5={ h=î j=ï r=® e=ê", "7=\\", {(0, "^"): "^iîeêaâ", (2, "^"): "¨iïeë", (8, "n"): "~nñ"}),
+    "Spanish": Layout("es", "!$%&/()=?_:;,.-+*'<>ñ\"", "2=@ 3=# e=€ r=á j=~", "", {(0, "^"): "´aáeé", (8, "n"): "~nñ"}),
+    "Italian": Layout("it", "!$%&/()=?^_:;,.-+*'<>èàòù\"", "2=@ 3=# e=€", "", {(8, "n"): "˜nñ"}),
+}
+LOST = {("PolishPro", "n"): "ń", ("German", "n"): "~", ("SwissGerman", "n"): "~", ("French", "n"): "~", ("Spanish", "j"): "~"}  # what a letter writes, and so does nothing else
+
+
+@pytest.fixture
+def option(mac, monkeypatch):
+    """Somebody types with the right Option key, which is the dictation key as well. Returns what reached the program in front, and what LibreWispr did."""
+    m, q, clock = mac.start(), mac.quartz, [1000.0]
+    monkeypatch.setattr(m.time, "monotonic", lambda: clock[0])
+
+    def type_(layout, keys, wait, between=0.12, hotkey="Alt_R", does=None):
+        board, said, reached, waiting = LAYOUTS[layout], [], "", 0
+        carbon = Carbon(board)
+        monkeypatch.setattr(m, "_load", lambda: (carbon, "the data"))
+        monkeypatch.setattr(m, "_layout", lambda: (layout, board.language), raising=False)
+        k = m.KeyWatcher(hotkey, lambda what, at: said.append(what))
+        k.set_letters(does or {"h": "hide", "j": "fix", "n": "notes", "r": "rewrite"})
+        k.set_ask("?")
+        code, held = {"Alt_R": (61, 0x40 | q.kCGEventFlagMaskAlternate), "Super_R": (54, 0x10 | q.kCGEventFlagMaskCommand)}[hotkey]
+        k._handle(q.kCGEventFlagsChanged, {"flags": held, q.kCGKeyboardEventKeycode: code})
+        clock[0] += wait
+        for key in keys:
+            event = {"flags": held, q.kCGKeyboardEventKeycode: board.code[key]}
+            if not k._handle(q.kCGEventKeyDown, event):
+                sign, waiting = board.press(board.code[key], 8, waiting)
+                reached += sign or ("" if waiting else key)
+            k._handle(q.kCGEventKeyUp, event)
+            clock[0] += between
+        k._handle(q.kCGEventFlagsChanged, {"flags": 0, q.kCGKeyboardEventKeycode: code})
+        assert not carbon.held, "what macOS hands over is given back"
+        return reached, [w for w in said if w not in ("down", "up", "other")], k
+    return type_
+
+
+@pytest.mark.parametrize("wait", [0.03, 0.2, 0.5, 3])
+@pytest.mark.parametrize("layout, keys, wanted", [("PolishPro", "n", "ń"), ("PolishPro", "n ", "ń "), ("PolishPro", "a", "ą"), ("German", "5", "["), ("German", "5 ", "[ "), ("German", "l", "@"), ("German", "8 ", "{ "),
+                                                  ("German", "e", "€"), ("German", "e ", "€ "), ("German", "n ", "~"), ("SwissGerman", "n ", "~"), ("French", "n ", "~"), ("French", "nn", "ñ"), ("Spanish", "j", "~"), ("Spanish", "2 ", "@ ")])
+def test_a_character_that_needs_option_is_typed_and_records_nothing(option, layout, keys, wanted, wait):
+    """The Polish n with its accent never arrived, and notes of the window began. After a "[", the space was gone, and a long recording ran."""
+    assert option(layout, keys, wait)[:2] == (wanted, [])
+
+
+@pytest.mark.parametrize("layout", LAYOUTS)
+def test_what_the_letters_do_together_with_option_takes_a_moment(option, layout):
+    for keys, does in (("n", "notes"), ("j", "fix"), ("h", "hide"), ("r", "rewrite")):
+        assert option(layout, keys, 0.1)[1] == [], "typed at once, as a shortcut or a sign"
+        got = option(layout, keys, 0.4)
+        assert got[:2] == ((LOST[layout, keys] if layout in ("PolishPro", "Spanish") else "", []) if (layout, keys) in LOST else ("", [does]))  # the others wait for a space
+    assert option(layout, " ", 0.05)[:2] == ("", ["space"]), "for a long recording, nobody has to wait"
+    for keys in "eiua" if layout == "US" else "":  # there, these write an accent or an å, but every sign that people need has a key of its own
+        assert option(layout, keys, 0.4, does={keys: "notes"})[:2] == ("", ["notes"])
+    assert option(layout, "n", 0.1, hotkey="Super_R")[1] == [] and option(layout, "n", 0.4, hotkey="Super_R")[:2] == ("", ["notes"]), "Command with a letter is a shortcut, but writes nothing"
+
+
+@pytest.mark.parametrize("what, wrong", [("_layout", lambda: ("Klingon", "tlh")), ("_layout", lambda: ("Klingon", 7)), ("NSLocale", None), ("CFCharacterSetIsLongCharacterMember", None), ("_load", None)])
+def test_nothing_that_macos_answers_keeps_a_key_from_working(mac, monkeypatch, what, wrong):
+    """A set of letters that couldn't be asked kept LibreWispr from starting, on every real Mac."""
+    m, q, said, logged = mac.start(), mac.quartz, [], []
+
+    def fails(*_):
+        raise TypeError("Expecting instance of something else")
+    monkeypatch.setattr(m, "error", lambda e, about="": logged.append(about))
+    monkeypatch.setattr(m, "_load", lambda: (Carbon(LAYOUTS["PolishPro"]), "the data"))
+    monkeypatch.setattr(m, "_layout", lambda: ("PolishPro", "pl")) if what != "_load" else None
+    owner = {"NSLocale": m.AppKit, "CFCharacterSetIsLongCharacterMember": m.CF}.get(what, m)
+    monkeypatch.setattr(owner, what, type("Locale", (), {"localeWithLocaleIdentifier_": fails}) if what == "NSLocale" else wrong or fails)
+    for _ in range(3):
+        k = m.KeyWatcher("Alt_R", lambda what, at: said.append(what))
+        k.set_ask("?")
+        k.set_letters({"n": "notes"})
+        k.capture_escape(True)
+        assert k.typed() == ({}, []), "then no sign is protected"
+        k._handle(q.kCGEventFlagsChanged, {"flags": 0x40, q.kCGKeyboardEventKeycode: 61})
+        k._handle(q.kCGEventFlagsChanged, {"flags": 0, q.kCGKeyboardEventKeycode: 61})
+    assert said == ["down", "up"] * 3 and m.key_for("v") == 9
+    assert logged and len(logged) == len(set(logged)), "and each is written down once"
+
+
+def test_a_letter_that_cant_be_had_is_known(option):
+    assert option("German", "e", 2, does={"e": "notes"})[:2] == ("€", []) and option("German", "", 0, does={"e": "notes"})[2].typed()[0] == {"e": "€"}
+    assert option("PolishPro", "", 0)[2].typed() == ({"n": "ń"}, ["ó", "ą", "ć", "ę", "ń"]), "and H isn't lost for a capital Ó"
+    assert option("German", "", 0)[2].typed()[0] == {"n": "~"} and option("German", "", 0)[2].typed()[1][:4] == ["@", "[", "{", "~"]
+    assert option("French", "", 0)[2].typed() == ({"n": "~"}, ["{", "~", "\\"]), "î and ï are typed with ^, which has a key of its own"
+    assert option("SwissGerman", "", 0)[2].typed()[0] == {"n": "~"}, "one of its two keys is enough"
+    assert option("SwissGerman", "", 0, does={"j": "fix"})[2].typed()[0] == {}, "and the other one, if N isn't ours"
+    assert option("Italian", "", 0)[2].typed()[0] == {}, "what N writes there isn't the ~ that anybody needs"
+    assert option("Spanish", "", 0)[2].typed()[0] == {"j": "~"}, "N is free there, because another key has the sign at once"
+    assert option("US", "", 0)[2].typed() == ({}, [])
+    assert option("PolishPro", "", 0, hotkey="Super_R")[2].typed() == ({}, []), "with another dictation key, nothing is in the way"
+
+
+@pytest.mark.parametrize("typed, hint, settings", [(({}, []), " No such key on your keyboard? Choose another.", False),
+                                                   (({"n": "ń"}, ["ą", "ć", "ę", "ń"]), " If you type characters such as ą and ć with it, choose Right Command or Fn.", True)])
+def test_who_types_with_option_hears_of_a_better_key(window, monkeypatch, typed, hint, settings):
+    w = window(setup_done=False, stt_url="https://example.com/v1")
+    w.hub._set_status({"ok": True, "llm": True, "message": "", "clean": ""})
+    monkeypatch.setattr(w.engine.keys, "typed", lambda: typed, raising=False)
+    w.config.data["fix_key"] = "n"  # that row is there on every system
+    w.engine.changed.emit()
+    w.first("check")
+    assert w.find("It turns gold." + hint)
+    w.config.data["setup_done"] = True
+    w.hub.configChanged.emit()
+    w.page("settings")
+    said = f" With {w.engine.hotkeyLabel}, this key writes ń on your keyboard, so choose another one here or another dictation key."
+    assert any(str(c.property("text")).endswith(said) for c in w.items()) == settings and w.complaints == []
+
+
 def test_digits_and_arrows_are_only_ours_after_the_key_for_rewriting(mac, monkeypatch):
-    m, q, said = mac.start(), mac.quartz, []
+    m, q, said, clock = mac.start(), mac.quartz, [], [1000.0]
+    monkeypatch.setattr(m.time, "monotonic", lambda: clock[0])
     k = m.KeyWatcher("Alt_R", lambda what, at: said.append(what))
     monkeypatch.setattr(m, "_signs", lambda *states: [("r", 15)])
     k.set_letters({"r": "rewrite"})
@@ -220,6 +462,11 @@ def test_digits_and_arrows_are_only_ours_after_the_key_for_rewriting(mac, monkey
         return kept
     hot(True)
     assert not press(19) and said == ["down", "other"]
+    hot(False)
+    said.clear()
+    hot(True)
+    clock[0] += 0.3
+    said.append("held")
     assert [press(c) for c in (15, 19, 125, 126)] == [True] * 4 and said[2:] == ["rewrite", "2", "next", "previous"]
     hot(False)
     hot(True)
@@ -236,7 +483,7 @@ def watcher(mac, monkeypatch):
         k = m.KeyWatcher(hotkey, lambda what, at: said.append(what))
         mac.taps.turns = [*(lambda f=f: f() if callable(f) else mac.taps.says(*f) for f in do), k.stop]
         k.run()
-        assert not mac.taps.waiting and k._tap is None, "at the end, the keyboard belongs to everybody again"
+        assert not mac.taps.waiting, "at the end, the keyboard belongs to everybody again"
         return k
     down, up = ((mac.quartz.kCGEventFlagsChanged, {"flags": flags, mac.quartz.kCGKeyboardEventKeycode: 61}) for flags in (0x40, 0))
     yield type("Watcher", (), {"m": m, "said": said, "watch": staticmethod(watch), "taps": mac.taps, "down": down, "up": up})()
@@ -305,6 +552,24 @@ def test_a_mistake_of_ours_doesnt_reach_macos(mac, watcher, monkeypatch):
     assert passed == [watcher.down[1]], "and the key goes on to the app in front"
 
 
+def test_nobody_else_can_get_hold_of_the_tap(mac, watcher):
+    """Whoever switches it at the moment when its own thread closes it crashes. The end-to-end test did, on a real Mac."""
+    found = []
+
+    def look():
+        tap = mac.taps.all[-1]
+        found.append(any(v is tap for where in (keys, watcher.m, watcher.m._state) for v in (where if isinstance(where, dict) else vars(where)).values()))
+    make, keys = watcher.m.KeyWatcher.__init__, None
+
+    def init(self, *a):
+        nonlocal keys
+        make(self, *a)
+        keys = self
+    watcher.m.KeyWatcher.__init__ = init
+    watcher.watch(look, watcher.down, look)
+    assert found == [False, False]
+
+
 def test_with_real_threads_and_keys_coming_in_all_the_time(mac, monkeypatch):
     """The permission comes and goes, the tap is switched off from outside, and somebody types. On a real Mac, this ended LibreWispr."""
     import threading
@@ -333,8 +598,8 @@ def test_with_real_threads_and_keys_coming_in_all_the_time(mac, monkeypatch):
     typist.start()
     try:
         for n in range(40):
-            assert until(lambda: k._tap is not None and mac.taps.waiting), mac.taps.crashed
-            tap = k._tap
+            assert until(lambda: not k.deaf() and mac.taps.waiting), mac.taps.crashed
+            tap = mac.taps.all[-1]
             if n % 2:
                 mac.listed = mac.posts = False
             tap["on"] = False
@@ -408,6 +673,39 @@ def test_macos_says_what_is_on_the_keys():
     from sotto.desktop import macos
     there = macos._signs(0, 2)
     assert {("v", 9), ("m", 46), ("?", 44)} <= set(there) and macos.key_for("v") == 9, there  # CI has a US keyboard
+
+
+def test_an_f_key_is_kept_from_the_program_in_front(mac):
+    """Terminal got F5 thirty times a second while somebody talked."""
+    m, q, said = mac.start(), mac.quartz, []
+    k = m.KeyWatcher("F5", lambda what, at: said.append(what))
+    k.set_letters({"n": "notes"})
+
+    def press(code, down, tag=0):
+        return k._handle(q.kCGEventKeyDown if down else q.kCGEventKeyUp, {"flags": q.kCGEventFlagMaskSecondaryFn, q.kCGKeyboardEventKeycode: code, q.kCGEventSourceUserData: tag})
+    assert all(press(96, True) for _ in range(30)) and press(45, True) and press(45, False) and press(96, False) and said == ["down", "notes", "up"]
+    assert not press(97, True) and not press(97, False), "the others go on"
+    assert not press(96, True, m._OURS)
+    k.set_mouse("back")
+    k._handle(q.kCGEventOtherMouseDown, {"flags": 0, q.kCGMouseEventButtonNumber: 3})
+    assert press(96, True) and press(96, False) and k.mouse_held(), "also while the button of the mouse is holding"
+    k.set_hotkey("Alt_R")
+    assert not press(96, True)
+
+
+@pytest.mark.parametrize("key, code", [("Alt_R", 61), ("F5", 96)])
+def test_a_setting_that_is_saved_while_the_key_is_held_ends_nothing(mac, key, code):
+    m, q, said = mac.start(), mac.quartz, []
+    k = m.KeyWatcher(key, lambda what, at: said.append(what))
+
+    def press(down):
+        kind = q.kCGEventFlagsChanged if key == "Alt_R" else q.kCGEventKeyDown if down else q.kCGEventKeyUp
+        k._handle(kind, {"flags": 0x40 | q.kCGEventFlagMaskAlternate if key == "Alt_R" and down else 0, q.kCGKeyboardEventKeycode: code})
+    press(True)
+    k.set_hotkey(key)
+    press(True)
+    press(False)
+    assert said == ["down", "up"]
 
 
 def test_a_button_of_the_mouse_dictates_too(mac):

@@ -1,5 +1,6 @@
 """Long recordings: nothing that was said may get lost."""
 import os
+import re
 import sys
 import time
 
@@ -504,7 +505,7 @@ def test_the_last_slides_reach_the_file_when_the_next_recording_has_begun(qt, tm
     n = make(tmp_path, client, store, notes_write=False)
     picture = QImage(640, 400, QImage.Format.Format_RGB32)
     picture.fill(QColor("white"))
-    n.desktop = type("Screen", (), {"picture": lambda s, i: picture, "place": lambda s, i: {"shown": True}, "windows": lambda s: [], "focused": lambda s: None})()
+    n.desktop = type("Screen", (), {"picture": lambda s, i: picture, "place": lambda s, i: {"shown": True}, "windows": lambda s: [n._window], "focused": lambda s: None})()
     first, second = tmp_path / "first.md", tmp_path / "second.md"
     n.start(str(first))
     for _ in range(2):
@@ -539,7 +540,7 @@ def test_nothing_of_a_deleted_recording_turns_up_in_the_next(qt, tmp_path):
     n = make(tmp_path, client, store)
     picture = QImage(640, 400, QImage.Format.Format_RGB32)
     picture.fill(QColor("white"))
-    n.desktop = type("Screen", (), {"picture": lambda s, i: picture, "place": lambda s, i: {"shown": True}, "windows": lambda s: [], "focused": lambda s: None})()
+    n.desktop = type("Screen", (), {"picture": lambda s, i: picture, "place": lambda s, i: {"shown": True}, "windows": lambda s: [n._window], "focused": lambda s: None})()
     n.start()
     old = n.current
     n._window, n._watcher.look = {"id": 5, "title": "Call"}, lambda p: ("new", p)
@@ -589,6 +590,29 @@ def test_a_recording_is_handed_to_an_agent_unless_it_is_private(qt, tmp_path):
     assert n.hand_over(note) == ""
     n.delete(note)
     assert not path.exists()
+    n.shutdown()
+
+
+def test_an_agent_gets_only_the_to_dos_of_the_user_and_begins_with_a_plan(qt, tmp_path):
+    store, n, note = recording(tmp_path)
+    n.config.data["name"] = "Kira Nguyen"
+    store.add_part(note, 0, 0, "x", "Dana sends the logo by Friday.")
+    todo = "**To do**\n\n- [ ] Dana: send the logo, Friday\n- [ ] You: book the room\n- [ ] Kira: answer the shop\n- [ ] You and Tom: test the form\n- [ ] Pay the invoice\n- [x] You: done already"
+    store.set_note(note, title="Bike shop", kind="meeting", written=todo)
+    path = tmp_path / "recordings" / str(note) / "Bike shop.md"
+    said = n.hand_over(note)
+    top = path.read_text().split("# Bike shop")[0]
+    assert re.findall(r"- \[ \] (.+)", top) == ["book the room", "answer the shop", "test the form"]
+    assert '"My to-dos"' in said and "belong to other people" in said and "Begin with a plan" in said and "wait for my go" in said and "do the to-dos" not in said and "\n" not in said
+    assert "Pay the invoice" in path.read_text(), "the notes themselves are complete"
+    store.set_note(note, written="**To do**\n\n- [ ] Speaker 2: send the logo")
+    said = n.hand_over(note)
+    assert "doesn't say which of the to-dos are mine" in said and "My to-dos" not in path.read_text()
+    store.set_note(note, written="## Topics\n\nThe shop.")
+    assert "to-dos" not in n.hand_over(note)
+    store.set_note(note, kind="lecture", written="**To do**\n\n- [ ] Hand in sheet 3 by Monday\n- [ ] Exam: on March 3\n- [ ] Speaker 1: put the slides online")
+    n.hand_over(note)
+    assert re.findall(r"- \[ \] (.+)", path.read_text().split("# Bike shop")[0]) == ["Hand in sheet 3 by Monday", "Exam: on March 3"], "nobody else is meant"
     n.shutdown()
 
 
@@ -887,6 +911,129 @@ def test_a_video_at_twice_the_speed(qt, tmp_path):
     assert listen(50) == [15] and listen(9, 2) == [3], "from then on at once"
     assert listen(24) == [15] and listen(24) == [10], "back at normal speed"
     n.shutdown()
+
+
+def test_two_sides_that_are_cut_at_the_same_moment_are_both_in_the_file(qt, tmp_path):
+    """Now and then a paragraph of a call was missing from the Markdown file, though it was in LibreWispr."""
+    import threading
+    n = make(tmp_path, FakeClient(), Store(":memory:"))
+    note, path, put = n.store.new_note("meeting"), tmp_path / "call.md", n._put
+    n.save_to(note, str(path))
+    you, call = notes_module.Take(note), notes_module.Take(note)
+    call.count, first = you.count, []
+
+    def slow(file, pcm):
+        if not first:
+            first.append(file)
+            time.sleep(0.2)  # a disk that takes a moment, and only for the first of the two
+        return put(file, pcm)
+    n._put = slow
+    pcm = np.random.default_rng(1).integers(-9000, 9000, 16000).astype("<i2").tobytes()
+    a, b = (threading.Thread(target=n._segment, args=(take, pcm)) for take in (you, call))
+    a.start()
+    spin(qt, lambda: first, 2)
+    b.start()
+    assert spin(qt, lambda: len(n.store.parts(note)) == 2)
+    assert all(p["text"] in path.read_text() for p in n.store.parts(note)), path.read_text()
+    n.shutdown()
+
+
+def test_a_paragraph_that_could_not_be_saved_at_first_is_in_the_file(qt, tmp_path, monkeypatch):
+    import sqlite3
+    monkeypatch.setattr(notes_module, "RETRY_S", 0.2)
+    n = make(tmp_path, FakeClient(), Store(":memory:"))
+    note, path, add, full = n.store.new_note(), tmp_path / "call.md", n.store.add_part, [True]
+    n.save_to(note, str(path))
+
+    def add_part(*a):
+        if full and full.pop():
+            raise sqlite3.OperationalError("database or disk is full")
+        add(*a)
+    monkeypatch.setattr(n.store, "add_part", add_part)
+    take = notes_module.Take(note)
+    for k in range(3):
+        n._segment(take, bytes([k, 1]) * 16000)
+    assert spin(qt, lambda: len(n.store.parts(note)) == 3)
+    text = path.read_text()
+    assert [text.count(p["text"]) for p in n.store.parts(note)] == [1, 1, 1], text
+    n.shutdown()
+
+
+def long_file(path, minutes=2.0):
+    """Somebody talks, with a pause of a second after 13."""
+    import wave
+    q = np.random.default_rng(3)
+    with wave.open(str(path), "wb") as f:
+        f.setparams((1, 2, 16000, 0, "NONE", ""))
+        for _ in range(round(minutes * 60 / 14)):
+            f.writeframes(q.integers(-9000, 9000, 16000 * 13).astype("<i2").tobytes() + bytes(32000))
+    return str(path)
+
+
+def test_a_slow_drive_holds_nobody_up(qt, tmp_path, monkeypatch):
+    """A voice memo in a cloud folder that isn't on this computer yet. Opening it kept the pill and the dictation key waiting."""
+    from sotto import audio
+    real = audio.FileSource
+
+    def slow(*a):
+        time.sleep(0.8)
+        return real(*a)
+    monkeypatch.setattr(audio, "FileSource", slow)
+    n, told = make(tmp_path, FakeClient(), Store(":memory:")), []
+    n.failed.connect(told.append)
+    begun = time.monotonic()
+    note = n.importFile(long_file(tmp_path / "memo.wav", 0.5))
+    assert note and time.monotonic() - begun < 0.5
+    assert spin(qt, lambda: not n.unfinished() and n.store.parts(note)) and n.store.note(note)["seconds"] == pytest.approx(28, abs=0.1) and not told
+    (tmp_path / "letter.txt").write_text("nothing to hear")
+    other = n.importFile(str(tmp_path / "letter.txt"))
+    assert other and spin(qt, lambda: told) and "no sound" in told[0] and not n.store.has_note(other), "and when it turns out that it can't be read, it's gone again"
+    n.shutdown()
+
+
+@pytest.mark.parametrize("then", ["there", "gone", "unplugged"])
+def test_a_file_that_was_being_read_when_librewispr_closed_goes_on(qt, tmp_path, monkeypatch, then):
+    """It stayed cut off, and looked complete."""
+    from sotto import audio
+    drive = tmp_path / "drive"
+    drive.mkdir()
+    file, store, read, told = long_file(drive / "interview.wav"), Store(":memory:"), audio.FileSource.read, []
+    count = iter(range(2500))  # 50 seconds of it, and then the file takes its time until LibreWispr is closed
+
+    def slow(self):
+        while next(count, None) is None and not self._stopped and not n._closing.is_set():
+            time.sleep(0.01)
+        return read(self)
+    monkeypatch.setattr(audio.FileSource, "read", slow)
+    n = make(tmp_path, FakeClient(), store, keep_audio=True)
+    note = n.importFile(file)
+    assert spin(qt, lambda: len(store.parts(note)) >= 2)
+    n.shutdown()
+    spin(qt, lambda: False, 0.3)
+    assert store.parts(note)[-1]["start"] < 80, "in the middle of it"
+    if then == "gone":
+        os.unlink(file)
+    elif then == "unplugged":
+        drive.rename(tmp_path / "elsewhere")
+    m = make(tmp_path, FakeClient(), store, keep_audio=True)
+    m.failed.connect(told.append)
+    if then != "there":
+        assert spin(qt, lambda: told and not m.unfinished()) and "interview.wav was only read up to 0:" in told[0]
+        assert ("isn't there any more" in told[0]) == (then == "gone")
+    m.shutdown()
+    spin(qt, lambda: False, 0.1)
+    if then == "unplugged":
+        (tmp_path / "elsewhere").rename(drive)
+    if then != "gone":
+        m = make(tmp_path, FakeClient(), store, keep_audio=True)
+        assert spin(qt, lambda: not m.unfinished())
+        pieces, at = sorted((tmp_path / f"recordings/{note}").glob("*.wav")), 0
+        for f in pieces:
+            assert abs(int(f.stem.split("-")[1]) - at / 32) < 2, "each begins where the last one ends"
+            at += f.stat().st_size - 44
+        assert at == os.path.getsize(file) - 44 and len(pieces) == len(store.parts(note)) and store.note(note)["seconds"] == pytest.approx(9 * 14, abs=0.1), "every moment of it, and none twice"
+        m.shutdown()
+    assert not list((tmp_path / "recordings").glob("*/reading*"))
 
 
 @pytest.fixture

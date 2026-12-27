@@ -26,6 +26,8 @@ When an agent has a question or needs your permission, a card appears above the 
 (on a Mac, Command and the dictation key), say your answer and let go. It goes to that agent, and the next card appears. A normal dictation, without Alt, still goes to the app you're in, cards or not.
 The agent has to tell LibreWispr when it needs you, through [hooks in its settings](#the-hooks-behind-it).
 
+**No cards, please?** Turn off **Settings > Show what agents ask as a card**. Then questions stay in the agent's terminal, and everything else goes on working, such as names from the project.
+
 - **Later:** hold the two keys and press Esc before you've said anything, or click the ×. The question is still open in the agent's own terminal, and as long as it is, the resting pill shows a small gold bar.
 - **In the terminal:** Claude Code's own prompt stays there too. Answer it there and the card goes away by itself. Codex shows its own once you've set the card aside, or after two minutes.
 - **Choices** are numbered: hold the two keys and press 1 for the first. You can also click one, read it out loud, or answer with something else altogether.
@@ -102,7 +104,7 @@ A recorded call ends with notes, decisions and a to-do list. Give all of it to a
 claude "$(librewispr handoff)"
 ```
 
-That's the newest recording; `librewispr handoff 2` is the one before. In the window, open a recording and press **Start working on this**: it lists the agents that are running in tmux or Herdr, or copies the words for any other. The agent gets a file with the notes and the full text. It's asked to say what it would start with, to do the to-dos it can do from there, and to ask before anything that can't be undone.
+That's the newest recording; `librewispr handoff 2` is the one before. In the window, open a recording and press **Start working on this**: it lists the agents that are running in tmux or Herdr, or copies the words for any other. The agent gets a file with the notes and the full text, and your own to-dos at the top: those that the notes give to "You" or to your name, not those of the others. If nobody said whose they are, it asks you. It's told to begin with a plan, and to wait for your go before it changes anything.
 
 **What an agent reads goes to the company behind it**, unless its model runs on your own hardware. If a call has to stay with you, turn on **Private** on its page: no agent gets it through LibreWispr, by this or any other way, and a file that one got before is taken away again. That's a promise about LibreWispr, not a lock:
 a program that may read all of your files can still find it.

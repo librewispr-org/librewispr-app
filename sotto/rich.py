@@ -28,15 +28,138 @@ def _inline(text: str) -> str:
     return "".join(out)
 
 
-def html(markdown: str) -> str:
+# --- formatted snippets ---------------------------------------------------------------------------------------
+# Whoever types or pastes a snippet may never have heard of Markdown, and had snippets before it meant anything here. So only what can't be anything else counts: *.py, 2 * 3 and a lonely "- Sam" stay what they are.
+_SHAPE = re.compile(r"""(?P<code>^[ \t]*```.*?^[ \t]*```[ \t]*$|`[^`\n]+`)|(?<!!)\[(?P<link>[^\]\n]{1,500})\]\((?P<to>(?:https?://|mailto:)[^\s)"]+)\)
+    |(?<![\w*])(?P<stars>\*\*\*|\*\*|\*(?![.,/;:)\]}|&=<>-]))(?=[^\s*])(?P<words>[^\n]{1,1000}?)(?<=\S)(?P=stars)(?!\*)(?:(?![\w/])|(?<=\w\*\*))""", re.M | re.S | re.X)
+_LISTED = re.compile(r"^[ \t]*(?:[-*+]|\d{1,3}[.)])[ \t]+\S.*\n(?:[ \t]*\n|[ \t]+\S.*\n)*[ \t]*(?:[-*+]|\d{1,3}[.)])[ \t]+\S", re.M)
+_STARTS_LIST = re.compile(r"[ \t]*(?:[-*+]|\d{1,3}[.)])[ \t]+\S")
+_AS_IS = {ord(c): 0xF0000 + ord(c) for c in "*`[]#-+.)|>!"}  # signs that mean nothing here, on their way through html()
+_AS_THEY_WERE = {to: escape(chr(of)) for of, to in _AS_IS.items()} | {0xF0009: '<span style="white-space:pre;mso-tab-count:1">\t</span>', 0xF00A0: "&nbsp;", 0xF0101: "<i>", 0xF0201: "</i>", 0xF0102: "<b>", 0xF0202: "</b>", 0xF0103: "<b><i>", 0xF0203: "</i></b>"}
+
+
+def page(html: str) -> str:
+    """A piece of HTML as it goes on the clipboard. Without the charset, macOS makes Ã© of é. On Windows, Chrome and everything built like it take no HTML at all that has no <html> in it, and
+    go by the two marks, which is how Microsoft describes it (ui/base/clipboard/clipboard_win.cc in Chromium, "HTML Clipboard Format" at Microsoft)."""
+    return f'<html><head><meta charset="utf-8"></head><body><!--StartFragment-->{html}<!--EndFragment--></body></html>'
+
+
+def shapes(text: str):
+    return _SHAPE.finditer(text)
+
+
+def shaped(text: str) -> bool:
+    """Is there anything in it that a mail would show in another way: bold or slanted words, a link, a list?"""
+    return any(not m["code"] for m in _SHAPE.finditer(text)) or _has_list(text)
+
+
+def _has_list(text: str) -> bool:
+    return bool(_LISTED.search(_SHAPE.sub(lambda m: "" if m["code"] else m[0], text)))
+
+
+def bare(text: str, addresses: bool = True) -> str:
+    """The same for programs that only know letters: without the stars, and with the address behind the words of a link. Without `addresses`, it's what is seen in the others."""
+    def put(m: re.Match) -> str:
+        if m["code"]:
+            return m[0]
+        if m["link"]:
+            words, to = bare(m["link"]), m["to"].removeprefix("mailto:")
+            return words if not addresses or words.strip().rstrip("/") in (to.rstrip("/"), re.sub(r"^https?://(?:www\.)?", "", to).rstrip("/")) else f"{words} ({to})"
+        return bare(m["words"], addresses)
+    return _SHAPE.sub(put, text)
+
+
+def _certain(text: str) -> str:
+    """A snippet for html(), in which only those signs are left that shape it."""
+    out, at, signs = [], 0, {k: _AS_IS[k] for k in map(ord, "*[`")}
+    for m in _SHAPE.finditer(text):
+        n = len(m["stars"] or "")
+        out += [text[at:m.start()].translate(signs), f"{chr(0xF0100 + n)}{_certain(m['words'])}{chr(0xF0200 + n)}" if n else f"[{_certain(m['link'])}]({m['to']})" if m["link"] else m[0]]
+        at = m.end()
+    lines = "".join([*out, text[at:].translate(signs)])
+    return re.sub(r"^>", "\U000f003e", re.sub(r"^([ \t]*)\U000f002a(?=[ \t]+\S)", r"\1*", lines, flags=re.M), flags=re.M)  # "* one" is an item of a list
+
+
+def _spaced(page: str, lists: bool) -> str:
+    """Tabs and several spaces, which HTML would make one of. lists: at the beginning of a line they say how far in an item is."""
+    def keep(m: re.Match) -> str:
+        return m[0].translate({9: 0xF0009, 32: 0xF00A0})
+    page = re.sub(r"(?<=\S)(?: *\t[ \t]*| +(?= \S))", keep, page)
+    return re.sub(r"\A[ \t]+(?=\S)" if lists else r"(?m)^[ \t]+(?=\S)", keep, page)
+
+
+def dressed(words: str, snippets: list[str]) -> tuple[str, str, str] | None:
+    """A text in which some of these snippets stand, as (what programs get that only know letters, the same as HTML, what is seen where that is shown). None if none of them is formatted.
+    Whatever else was said stays letter by letter as it is, also if there are stars in it."""
+    there = sorted({s for s in snippets if s.strip()[1:-1] in words and shaped(s)}, key=len, reverse=True)
+    if not there:
+        return None
+    # Its first letter may have become a small one, and its full stop may have gone, if it stands in the middle of a sentence.
+    one = re.compile("|".join(f"(?i:{re.escape(s[0])}){re.escape(s[1:].rstrip('.'))}" + r"\.?" * s.endswith(".") for s in map(str.strip, there)))
+    pieces, at = [], 0  # what was said and a snippet, in turn
+    for m in one.finditer(words):
+        pieces += [words[at:m.start()], m[0]]
+        at = m.end()
+    if not pieces:
+        return None
+    pieces.append(words[at:])
+    for i in range(1, len(pieces), 2):  # a list needs lines of its own
+        if _STARTS_LIST.match(pieces[i]) and (before := "".join(pieces[:i])) and before[-1] != "\n":
+            pieces[i - 1] = pieces[i - 1].rstrip(" ") + "\n"
+        if _STARTS_LIST.match(pieces[i].rpartition("\n")[2]) and (after := pieces[i + 1]) and after[0] != "\n":
+            pieces[i + 1] = "\n" + after.lstrip(" ") if re.search(r"\w", after) else ""
+    signs = "".join(_certain(x) if i % 2 else x.translate(_AS_IS) for i, x in enumerate(pieces))
+    plain, seen = ("".join(bare(x, addresses) if i % 2 else x for i, x in enumerate(pieces)) for addresses in (True, False))
+    return plain, page(letter(_spaced(signs, any(map(_has_list, pieces[1::2]))))), seen
+
+
+def glimpse(text: str) -> str:
+    """The beginning of a formatted snippet, for a list in the window, which knows only a few tags."""
+    page = re.sub(r"\[([^\]\n]+)\]\(([^)\s]+)\)", lambda m: f'\U000f0104{m[2]}\U000f0105{m[1]}\U000f0204', _certain(text))
+    tags = {**_AS_THEY_WERE, 0xF0104: '<a href="', 0xF0105: '">', 0xF0204: "</a>"}
+    return escape(re.sub(r"^([ \t]*)[-*+](?=[ \t]+\S)", "\\1\u2022", page, flags=re.M) if _has_list(text) else page).translate(tags).replace("\n", "<br>")
+
+
+def from_html(page: str, words: str = "") -> str:
+    """What was copied in another program, or comes out of a file, for a snippet or a text: with bold words, links and lists, if it has any. words: the same as plain text."""
+    page = re.sub(r'(?i)(\bhref=")([^"]*)', lambda m: m[1] + m[2].replace("(", "%28").replace(")", "%29"), page)  # these would end the link
+    if not words.strip():
+        reader = _Reader()
+        reader.feed(page)
+        words = "".join(reader.said)
+        loose = re.sub(r"[ \t]+\n", "\n", "".join(reader.out)).strip()
+    else:
+        loose = words
+    found, _ = markdown(page, words)
+    if not found:
+        return loose
+    if words is loose and not re.search(r"\n\s*\n", words.strip()):  # Word and Outlook make a paragraph of every line
+        found = re.sub(r"\n{2,}", "\n", found)
+    return re.sub(r"(?m)^#{1,6} (.+)$", lambda m: m[0] if "**" in m[1] else f"**{m[1]}**", found)
+
+
+def letter(markdown: str) -> str:
+    """As somebody would write it into a mail: line by line, and a single one goes on in the line that is there."""
+    out = html(markdown, letter=True)
+    if out.startswith("<div>") and out.count("<div>") == 1 and out.endswith("</div>"):
+        out = out[5:-6]
+    return out.translate(_AS_THEY_WERE)
+
+
+def html(markdown: str, letter: bool = False, titles: bool = True) -> str:
+    """letter: every line counts, the empty ones too. titles: a line that is only bold is the title of a list, as in written notes. In a mail it's more likely a name."""
     out: list[str] = []
     lists: list[tuple[int, str]] = []  # the open ones: how far in, and "ul" or "ol"
     said: list[str] = []               # lines of a paragraph
     table: list[str] = []
+    empty = 0                          # lines after a list that may still go on
 
     def close(to: int = -1) -> None:
         """Ends the paragraph, the table, and the lists that are further in than `to`."""
-        if said:
+        if said and letter:
+            out.extend(f"<div>{_inline(x)}</div>" for x in said)
+            said.clear()
+        elif said:
             out.append(f"<p>{'<br>'.join(map(_inline, said))}</p>")
             said.clear()
         if table:
@@ -49,6 +172,11 @@ def html(markdown: str) -> str:
             out.append(f"</li></{lists.pop()[1]}>")
     lines = iter(markdown.replace("\r", "").split("\n"))
     for line in lines:
+        if empty and line.strip():
+            if not _ITEM.match(line) and not line[:1].isspace():
+                close()
+                out.extend(["<div><br></div>"] * empty)
+            empty = 0
         if line.lstrip().startswith("```"):
             close()
             code = []
@@ -68,18 +196,24 @@ def html(markdown: str) -> str:
                 out.append("</li>")
             else:
                 lists.append((deep, kind))
-                out.append(f"<{kind}>")
+                first = f' start="{int(m[2][:-1])}"' if kind == "ol" and int(m[2][:-1]) != 1 else ""
+                out.append(f"<{kind}{first}" + ' style="margin-top:0;margin-bottom:0"' * letter + ">")
             out.append("<li>" + ({" ": "\u2610 "}.get(m[3], "\u2611 ") if m[3] else "") + _inline(m[4]))
         elif not line.strip():
             close(lists[-1][0] if lists else -1)  # an empty line between two items doesn't end the list
+            if letter and lists:
+                empty += 1
+            elif letter:
+                out.append("<div><br></div>")
         elif m := re.match(r"(#{1,6})\s+(.*)", line):
             close()
             out.append(f"<h{len(m[1])}>{_inline(m[2])}</h{len(m[1])}>")
-        elif m := re.fullmatch(r"\s*\*\*([^*]+)\*\*:?\s*", line):  # the title of a list, as in "Decided"
+        elif titles and (m := re.fullmatch(r"\s*\*\*([^*]+)\*\*:?\s*", line)):  # the title of a list, as in "Decided"
             close()
             out.append(f"<h3>{_inline(m[1])}</h3>")
         elif re.fullmatch(r"\s*(-{3,}|\*{3,})\s*", line):
             close()
+            out.extend(["<hr>"] * letter)
         elif lists and line[:1].isspace():  # goes on with the item above
             out.append("<br>" + _inline(line.strip()))
         else:
@@ -251,7 +385,7 @@ def font(html: str) -> str:
 
 def styled(markdown_: str, css: str = "") -> str:
     """For the place of what was marked: a single line stays inside of the paragraph that it's in."""
-    out = html(markdown_)
+    out = html(markdown_, titles=False)
     if out.startswith("<p>") and out.count("<p>") == 1 and out.endswith("</p>"):
         out = out[3:-4]
     return f'<span style="{css}">{out}</span>' if css and not out.startswith("<") else out.replace("<p>", f'<p style="{css}">').replace("<li>", f'<li style="{css}">') if css else out

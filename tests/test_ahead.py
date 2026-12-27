@@ -211,7 +211,7 @@ class Ears:
         self.asked.append(("all", len(pcm), bool(talk)))
         return f"heard {len(pcm)}"
 
-    checked, thinks_ahead, quick, short_s, short_pieces, is_writing = True, False, "", 8, False, False
+    checked, thinks_ahead, quick, short_s, short_pieces, is_writing, large_is_ready = True, False, "", 8, False, False, True
 
     def clean(self, raw, *a):
         return raw, False
@@ -743,6 +743,19 @@ def test_one_that_is_still_being_loaded_is_no_help(pair, monkeypatch):
     assert pair.there.wait(2) and pair.got["text"] == "large2"
 
 
+def test_nobody_waits_for_a_large_one_that_is_still_being_loaded(pair):
+    pair.ears.large_is_ready = False
+    begun = time.monotonic()
+    pair.finish(sound(2), begun)
+    assert pair.there.wait(2) and pair.got["text"] == "quick2" and time.monotonic() - begun < 0.2
+
+
+def test_nor_does_a_look(pair):
+    pair.ears.large_is_ready = False
+    pair.look(sound(2))
+    assert until(lambda: pair._ahead) and pair.heard == [("quick", 2)]
+
+
 def test_a_pause_is_listened_to_by_the_quick_one(pair):
     pair.look(sound(7))
     assert until(lambda: pair._ahead)
@@ -759,3 +772,12 @@ def test_a_large_one_that_fails_is_not_passed_over_in_silence(pair):
     assert not pair.there.wait(0.3), "somebody is still talking"
     pair.finish(sound(2), time.monotonic())
     assert pair.there.wait(2) and pair.got == {"error": "The speech model stopped working"} and len(pair.pcm) == 2
+
+
+def test_whatever_goes_wrong_in_the_large_one_the_dictation_ends(pair):
+    """It never did, and each one after it waited for six seconds."""
+    def broken(pcm, talk="", over=None):
+        raise AttributeError("'NoneType' object has no attribute 'strip'")
+    pair.ears.transcribe = broken
+    pair.finish(sound(2), time.monotonic())
+    assert pair.there.wait(2) and pair.got == {"error": "Something went wrong: AttributeError"}

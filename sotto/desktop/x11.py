@@ -1,7 +1,8 @@
 """X11: watch the hotkey globally, know which app has focus, and paste into it.
 
 Keys are observed through XInput2 raw events, so nothing is grabbed and every key keeps working as
-usual. A mouse button that serves as the dictation key is the exception: that one belongs to LibreWispr, or the app in front would go back a page. Only the hotkey, Escape (while recording) and "some other key was pressed" are acted on; which
+usual. A mouse button that serves as the dictation key is the exception: that one belongs to LibreWispr, or the app in front would go back a page. The same goes for a dictation key that does something
+by itself, such as F5 or Menu. Only the hotkey, Escape (while recording) and "some other key was pressed" are acted on; which
 other key it was is never looked at, kept or logged. There are two exceptions: right after a dictation, while its own words are being put right
 (retouch.py), and Ctrl+V while a new picture is on the clipboard (picture.py).
 """
@@ -27,6 +28,7 @@ HOTKEYS = {  # keysym name -> label
     "Menu": "Menu", "Pause": "Pause", "Insert": "Insert", "Scroll_Lock": "Scroll Lock",
     **{f"F{n}": f"F{n}" for n in range(1, 21)},
 }
+_KEPT = {name for name in HOTKEYS if not name.endswith("_R")} - {"Caps_Lock", "Control_Super"}  # these do something by themselves, so as the dictation key they don't reach the app in front
 BUTTONS = {"back": 8, "forward": 9, "middle": 2}
 XK.load_keysym_group("xf86")
 XK.load_keysym_group("xkb")  # AltGr is in there
@@ -113,6 +115,7 @@ class KeyWatcher(threading.Thread):
     _caps_held = _real = False  # Caps Lock is down, and it went down with Shift
     _mouse = _wanted = 0      # the number of the mouse button that counts as the dictation key, and the one that was chosen
     _button = False           # it's down
+    _own_key = 0              # the dictation key if it's one of _KEPT
 
     def __init__(self, hotkey: str, on_key: Callable[[str, float], None]):
         super().__init__(name="sotto-keys", daemon=True)
@@ -157,6 +160,8 @@ class KeyWatcher(threading.Thread):
             self._xkb = self._xkb or self._greet()
             self._lock()
         self.key = name
+        if hasattr(self, "_wake_w"):
+            self._poke()
 
     def _greet(self) -> int:
         found = self.d.query_extension("XKEYBOARD")
@@ -252,6 +257,8 @@ class KeyWatcher(threading.Thread):
     def stop(self) -> None:
         self._running = False
         self._poke()
+        if self.is_alive():
+            self.join(0.5)  # it gives back what it has changed
 
     def _poke(self) -> None:
         os.write(self._wake_w, b"x")
@@ -301,6 +308,29 @@ class KeyWatcher(threading.Thread):
             self.root.grab_button(self._mouse, held, False, X.ButtonPressMask | X.ButtonReleaseMask, X.GrabModeAsync, X.GrabModeAsync, X.NONE, X.NONE, onerror=_ignore)
         self.d.sync()
 
+    def _sync_key(self) -> None:
+        """The same for a dictation key that would do something in the app in front: F5 loads a page anew, and Menu opens one. Shift + Insert stays what it is, because it pastes."""
+        wanted = self.code if self.key in _KEPT else 0
+        if wanted == self._own_key or self._down:
+            return
+        old, self._own_key = self._own_key, wanted
+        for held in (0, X.ShiftMask, X.Mod1Mask):
+            for lock in (0, X.LockMask, X.Mod2Mask, X.LockMask | X.Mod2Mask):
+                if old:
+                    self.root.ungrab_key(old, held | lock, onerror=_ignore)
+                if wanted and not (held == X.ShiftMask and self.key == "Insert"):
+                    self.root.grab_key(wanted, held | lock, False, X.GrabModeAsync, X.GrabModeAsync, onerror=_ignore)
+        # A held key says again and again that it was pressed, and each time the keyboard would be ours for a moment. So this one doesn't, as long as it's chosen: to do it with each press takes the server too long.
+        for key, mode in ((old, X.AutoRepeatModeOn), (wanted, X.AutoRepeatModeOff)):
+            if key:
+                self.d.change_keyboard_control(key=key, auto_repeat_mode=mode, onerror=_ignore)
+        self.d.sync()
+
+    def _share(self) -> None:
+        """With such a key, X11 gives us the whole keyboard for as long as it's down. The others go on using it, or words that are pasted meanwhile would never arrive."""
+        self.d.ungrab_keyboard(X.CurrentTime)
+        self.d.flush()
+
     def _hold(self, on: bool) -> bool:
         """Keep the whole keyboard while the reply key is held. Desktops give Ctrl+Alt+Escape a meaning of their own, such as closing a window, and the
         Enter that allows something must not reach the focused app. It fails when a menu or a lock screen has the keyboard: then there is no reply key."""
@@ -340,6 +370,7 @@ class KeyWatcher(threading.Thread):
             self._grab(_CHOOSE, False, self._listed)
         self._kept, self._listed, self._down, self._button = [], [], False, False
         self._sync_mouse()
+        self._sync_key()
         self.on_key("up", now)
 
     def _held(self, codes: set[int]) -> bool:
@@ -382,11 +413,14 @@ class KeyWatcher(threading.Thread):
                     self._sync_escape()
                     self._sync_last()
                     self._sync_mouse()
+                    self._sync_key()
                     continue
             if not self.d.pending_events():
                 continue
             ev = self.d.next_event()
             kind = getattr(ev, "evtype", None)
+            if kind is None and ev.type == X.KeyPress:  # one that is kept from the app in front
+                self._share()
             by_hand = False
             if kind in (_RAW_BUTTON, _RAW_BUTTON_UP, _RAW_PRESS, _RAW_RELEASE):
                 by_hand = bool(self._pretend) and struct.unpack("=HIIH", bytes(ev._data["data"])[:12])[3] not in self._pretend
@@ -433,6 +467,8 @@ class KeyWatcher(threading.Thread):
                     self._let_go(now)
                     continue
                 self._down = True
+                if code == self._own_key:
+                    self._share()
                 if self._pressed(alts - {self.code}):
                     if self._hold(True):
                         self.on_key("reply", now)
@@ -462,6 +498,8 @@ class KeyWatcher(threading.Thread):
                 if self._follow and not what and not self._down and (done := self._stroke(code, bool(self._mods & shifts), bool(self._mods & controls))) is not None:
                     self._pressed_last = code, done
                     self.on_edit(done)
+        self._down, self.key = False, ""  # LibreWispr ends, and the key is everybody's again
+        self._sync_key()
 
 
 class Repeats(threading.Thread):

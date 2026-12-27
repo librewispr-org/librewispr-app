@@ -530,3 +530,156 @@ def test_what_is_worth_waiting_for():
         assert text.needs_sense(said), said
     for said in ("The page, um, loads too slowly on it.", "We need fifteen thirty six of them.", "this begins small and doesn't end"):
         assert not text.needs_sense(said), said
+
+
+# --- a "not" that is gone, or that nobody said --------------------------------------------------------------------
+
+# (heard, typed): it says the opposite, and reads well
+TURNED = [("I don't want to cancel the contract.", "I want to cancel the contract."), ("The backup must never run on the production server.", "The backup must run on the production server."), ("Patient no by mouth from 2 or M.", "Patient by mouth from 2 or M."),
+ ("Please do not send the invoice yet.", "Please send the invoice yet."), ("I'm not sure if we should do it.", "I'm sure if we should do it."), ("I can't come tomorrow.", "I can come tomorrow."), ("We never got the money.", "We got the money."), ("I won't be there.", "I will be there."),
+ ("This isn't urgent.", "This is urgent."), ("There's no problem with the brakes.", "There's a problem with the brakes."), ("He left without paying.", "He left paying."), ("I can hardly hear you.", "I can hear you."), ("It doesn't work.", "It works."), ("We didn't get the parts.", "We got the parts."),
+ ("The key hasn't arrived.", "The key has arrived."), ("Neither the lawyer nor the client agreed.", "The lawyer and the client agreed."), ("I can come tomorrow.", "I can't come tomorrow."), ("The tests pass.", "The tests don't pass."), ("I like it.", "I don't like it."), ("Tell her that I am not angry, and that I will call.", "Tell her that I am angry, and that I will call."),
+ ("Das Medikament darf man nicht mit Alkohol nehmen.", "Das Medikament darf man mit Alkohol nehmen."), ("Ich komme morgen nicht.", "Ich komme morgen."), ("Wir haben kein Geld bekommen.", "Wir haben Geld bekommen."), ("Das geht nie gut.", "Das geht gut."), ("Bitte ohne Zwiebeln.", "Bitte mit Zwiebeln."), ("Das ist erlaubt.", "Das ist nicht erlaubt."), ("Weder Anna noch Peter kommen.", "Anna und Peter kommen."),
+ ("Il ne faut pas ouvrir la porte.", "Il faut ouvrir la porte."), ("Je sais pas nager.", "Je sais nager."), ("Un café sans sucre.", "Un café avec sucre."), ("Il n'est jamais venu.", "Il est venu."), ("Je n'en veux plus.", "J'en veux."), ("Je viendrai demain.", "Je ne viendrai pas demain."),
+ ("No quiero cancelar el contrato.", "Quiero cancelar el contrato."), ("Mañana no puedo.", "Mañana puedo."), ("Nunca lo he visto.", "Lo he visto."), ("Un café sin azúcar.", "Un café con azúcar."),
+ ("Non voglio disdire il contratto.", "Voglio disdire il contratto."), ("Domani non posso.", "Domani posso."), ("Un caffè senza zucchero.", "Un caffè con zucchero."),
+ ("Não quero cancelar o contrato.", "Quero cancelar o contrato."), ("Amanhã não posso.", "Amanhã posso."), ("Um café sem açúcar.", "Um café com açúcar."),
+ ("Ik wil het contract niet opzeggen.", "Ik wil het contract opzeggen."), ("Ik heb geen tijd.", "Ik heb tijd."), ("Koffie zonder suiker.", "Koffie met suiker."), ("Hij komt nooit te laat.", "Hij komt te laat."),
+ ("Nie chcę rozwiązać umowy.", "Chcę rozwiązać umowy."), ("Jutro nie mogę.", "Jutro mogę."), ("Kawa bez cukru.", "Kawa z cukru."), ("Nigdy tam byłem.", "Tam byłem."),
+ ("Я не хочу отменять договор.", "Я хочу отменять договор."), ("Я не можу прийти завтра.", "Я можу прийти завтра."),
+ # What the built-in model really made of it
+ ("Is the bladder scanner on Juniper or did Rowan Ward take it again?", "Is the bladder scanner on Juniper or the drone won't take it again?"), ("So Dieter sent the wrong tuners, these aren't Rubner.", "So data sent the wrong tuners, they sent Rubner."),
+ ("Non Non ehm, hai il passaporto lussemburghese.", "Hai il passaporto lussemburghese."), ("Non ehm, andiamo a costruire arene in Australia.", "Andiamo a costruire arene in Australia."),
+ ("A co jeśli coś pójdzie coś pójdzie nie yyy, tak?", "A co jeśli coś pójdzie, tak?"), ("Ik heb geen eh, wasmachine, daarom moet ik naar de wasserette.", "Ik wasmachine, daarom moet ik naar de wasserette.")]
+# (heard, typed): taken back, said twice, an answer, or the same in other words
+NOT_TURNED = [("I'm not coming, actually I am coming.", "I'm coming."), ("I'm not coming. No wait, I am coming.", "I am coming."), ("On Tuesday, no, Wednesday.", "On Wednesday."), ("On Tuesday no Wednesday.", "On Wednesday."), ("Send it Monday, no, not Monday, Tuesday.", "Send it Tuesday."),
+ ("I don't, I don't think it works.", "I don't think it works."), ("I do not do not want that.", "I do not want that."), ("I cannot come.", "I can't come."), ("i dont know if he can come", "I don't know if he can come."), ("I don't know if he comes.", "idk if he comes"), ("I do not have any time.", "I have no time."), ("I didn't see nobody.", "I didn't see anybody."),
+ ("No, I think we should go.", "I think we should go."), ("no I think we should go", "I think we should go."), ("It's good, isn't it?", "It's good."), ("I wonder whether or not we should go.", "I wonder whether we should go."), ("Never mind, let's stay home.", "Let's stay home."), ("Let's go to the park. Never mind let's stay home.", "Let's stay home."), ("Look at number five.", "Look at No. 5."),
+ ("If x is not equal to y, stop.", "If x != y, stop."), ("Um, not, uh, not today.", "Not today."), ("It's, um, not ready.", "It's not ready."), ("Without sugar please, I mean with sugar.", "With sugar please."), ("Let's not order pizza. You know what? Let's order tacos.", "Let's order tacos."), ("Don't delete it. Actually, delete it.", "Delete it."), ("I can't make it at three, but four works.", "I can't make it at 3, but 4 works."),
+ ("Ich komme nicht, ach doch, ich komme.", "Ich komme."), ("Am Dienstag, nein, am Mittwoch.", "Am Mittwoch."), ("Nein, das geht so.", "Das geht so."), ("Das ist gut, nicht wahr?", "Das ist gut."), ("Das ist ähm, nicht, nicht gut.", "Das ist nicht gut."), ("Wir sind nicht da. Quatsch, wir sind da.", "Wir sind da."), ("Ich hab keine keine Zeit.", "Ich habe keine Zeit."), ("Hast du Zeit oder nicht?", "Hast du Zeit?"),
+ ("Je sais pas.", "Je ne sais pas."), ("J'ai jamais vu ça.", "Je n'ai jamais vu ça."), ("Je viens pas, enfin si, je viens.", "Je viens."), ("Mardi, non, mercredi.", "Mercredi."), ("Non, je pense qu'on y va.", "Je pense qu'on y va."), ("Je peux pas pas venir.", "Je ne peux pas venir."), ("Le trois mai je pars.", "Le 03/05 je pars."),
+ ("El martes, no, el miércoles.", "El miércoles."), ("No voy, bueno sí, sí voy.", "Sí voy."), ("No no quiero eso.", "No quiero eso."), ("Está bien, ¿no?", "Está bien."), ("No tengo ningún problema.", "No tengo problema."),
+ ("Martedì, no, mercoledì.", "Mercoledì."), ("Non ho visto nessuno.", "Non ho visto alcuno."), ("No, penso che vada bene.", "Penso che vada bene."), ("Va bene, no?", "Va bene."),
+ ("Na terça, não, na quarta.", "Na quarta."), ("Eu não não quero.", "Eu não quero."), ("Vou no sábado no no carro dele.", "Vou no sábado no carro dele."), ("Não é, é bom.", "É bom.") ,
+ ("Dinsdag, nee, woensdag.", "Woensdag."), ("Ik heb geen geen tijd.", "Ik heb geen tijd."), ("Nee, ik denk dat het goed is.", "Ik denk dat het goed is."),
+ ("We wtorek, nie, w środę.", "W środę."), ("No, idziemy jutro.", "Idziemy jutro."), ("Nie, nie mam czasu.", "Nie mam czasu."), ("To jest nie ważne.", "To jest nieważne."), ("Fajne, nie?", "Fajne."),
+ ("Во вторник, нет, в среду.", "В среду."), ("Нет, я приду.", "Я приду."),
+ # The same
+ ("Dear MS Marchetti, it's regrettable that the defendant hasn't engaged with ADR.", "Dear Ms Marchetti, it is regrettable that the defendant has not engaged with ADR."), ("Non ehm, può restare a lungo. Tom Tom è molto distratto.", "Non può restare a lungo. Tom è molto distratto."),
+ ("They couldn't couldn't um, find out why your car won't start.", "They couldn't find out why your car won't start."), ("Certains professeurs ne comprennent pas pas ce problème.", "Certains professeurs ne comprennent pas ce problème."),
+ ("Ich konnte ähm, nicht verstehen, was er gesagt hatte. Ich konnte nicht verstehen, nicht verstehen, was er gesagt hatte.", "Ich konnte nicht verstehen, was er gesagt hatte."), ("Tom ehm, non non ha trovato ciò che ho nascosto.", "Tom non ha trovato ciò che ho nascosto."),
+ ("Wait a Wait a minute! Don't hang up! uh, Wait a minute! Don't hang up!", "Wait a minute! Don't hang up!"), ("Roubaram o carro dele no no estacionamento.", "Roubaram o carro dele no estacionamento.")]
+
+
+@pytest.mark.parametrize("heard, typed", TURNED)
+def test_the_opposite_is_noticed(heard, typed):
+    assert text.turned(heard, typed) and text.turned(heard.replace("'", "’"), typed)
+
+
+@pytest.mark.parametrize("heard, typed", NOT_TURNED)
+def test_and_nothing_else_is_taken_for_it(heard, typed):
+    assert not text.turned(heard, typed) and not text.turned(heard, heard) and not text.turned(typed, typed)
+
+
+# --- figures, in any language -----------------------------------------------------------------------------------
+
+# (heard, typed): a figure is gone, or another one. What models have really made of it, and what they could
+MISNUMBERED = [("Give her 40 units.", "Give her units."), ("Warp Sport zeigt 40% Open-Rate.", "Warp Sport sagt % Open-Rate."), ("Codeine 60 milligrams four times a day.", "Codeine 16 milligrams four times a day."), ("It runs at 80 millilitres an hour.", "It runs at 18 milliliters an hour."),
+ ("It needs 3 GB in production, not 2.", "It needs 2 GB in production, not 2."), ("Take 5 mg in the morning.", "Take 8 mg in the morning."), ("We meet at 3 on gate 7.", "We meet at 4 on gate 7."), ("The meeting is on March 14 at 3.", "The meeting is on March 15 at 3."),
+ ("Der Termin ist am 14. März um 15 Uhr.", "Der Termin ist am 15. März um 15 Uhr."), ("Die Nummer ist 0171 2345678.", "Die Nummer ist 0171 2354678."), ("Überweise 1500 Euro.", "Überweise 15.000 Euro."), ("Ruf ihn nach siebzehn Uhr an.", "Ruf ihn nach 7:30 Uhr an."),
+ ("Das kostet zwölf Euro.", "Das kostet 20 Euro."), ("Nimm fünf Tabletten am Tag.", "Nimm 50 Tabletten am Tag."), ("El vuelo sale a las 18:45.", "El vuelo sale a las 8:45."), ("El precio es quince euros.", "El precio es 50 euros."), ("Le virement est de 250 euros.", "Le virement est de 2 500 euros."),
+ ("J'ai rendez-vous à quatorze heures trente.", "J'ai rendez-vous à 16h30."), ("Costa ventidue euro.", "Costa 32 euro."), ("Custa quinze euros.", "Custa 50 euros."), ("Het kost vijfentwintig euro.", "Het kost 52 euro."), ("To kosztuje dwanaście złotych.", "To kosztuje 20 złotych."), ("Это стоит двенадцать рублей.", "Это стоит 20 рублей.")]
+# (heard, typed): the same figure in another form
+NUMBERED = [("Um neun Uhr fünfzehn.", "Um 9:15 Uhr."), ("Um 15 Uhr.", "Um 15:00 Uhr."), ("Um halb vier.", "Um 15:30 Uhr."), ("Um halb vier.", "Um 3:30 Uhr."), ("Das kostet fünfundzwanzig Euro.", "Das kostet 25 Euro."), ("Überweise 1500 Euro.", "Überweise 1.500 Euro."), ("Es sind eintausendfünfhundert Euro.", "Es sind 1.500 Euro."),
+ ("Die Nummer ist 0171 2345678.", "Die Nummer ist 0171 234 56 78."), ("Am 14. März 2026.", "Am 14.03.2026."), ("Am 14.3. um 8.", "Am 14. März um 8."), ("Um drei, nein, um vier Uhr, also 16 Uhr.", "Um 16 Uhr."), ("Am 3., ach nein, am 4. Mai.", "Am 4. Mai."), ("Wir brauchen 2 Kisten.", "Wir brauchen zwei Kisten."), ("Null eins sieben eins, zwei drei.", "0171, 23."),
+ ("J'ai rendez-vous à quatorze heures trente.", "J'ai rendez-vous à 14h30."), ("Ça coûte quatre-vingt-dix euros.", "Ça coûte 90 euros."), ("Ça coûte soixante-dix euros.", "Ça coûte 70 euros."), ("Il y en a vingt-deux.", "Il y en a 22."), ("Il y en a 2.", "Il y en a deux."),
+ ("Son treinta y dos euros.", "Son 32 euros."), ("Son dos mil euros.", "Son 2.000 euros."), ("A las seis y media.", "A las 6:30."), ("Costa trentadue euro.", "Costa 32 euro."), ("Alle otto e mezza.", "Alle 8:30."), ("São vinte e cinco euros.", "São 25 euros."), ("Het kost vijfentwintig euro.", "Het kost 25 euro."), ("Om half vier.", "Om 15:30 uur."),
+ ("O trzeciej.", "O 15:00."), ("Dwadzieścia pięć złotych.", "25 złotych."), ("Двадцать пять рублей.", "25 рублей."), ("В три часа дня.", "В 15:00."), ("Meet at 8 PM.", "Meet at 20:00."), ("Quarter three starts well.", "Q3 starts well."), ("Given at O600.", "Given at 06:00."), ("It's 5 k.", "It's 5,000."), ("Five to six.", "5 to 6."),
+ ("I need 2 of them.", "I need two of them."), ("Send it 2 me.", "Send it to me."), ("First the door, second the window, third the roof.", "1. The door\n2. The window\n3. The roof"), ("World War 2 ended then.", "World War II ended then."), ("50 50 mg.", "50 mg."), ("In einem Jahr.", "In 1 Jahr."), ("Around 7 30 I think.", "Around 7:30, I think."),
+ ("Nobody said a number.", "Nobody said a number."), ("It's for you to say.", "It's 4 you to say."), ("Version 2 point 1.", "Version 2.1."), ("Drei Komma fünf Prozent.", "3,5 %.")]
+
+
+@pytest.mark.parametrize("heard, typed", MISNUMBERED)
+def test_a_wrong_figure_is_noticed(heard, typed):
+    assert text.misnumbered(heard, typed)
+
+
+@pytest.mark.parametrize("heard, typed", NUMBERED)
+def test_a_figure_may_be_written_in_another_way(heard, typed):
+    assert text.misnumbered(heard, typed) == [] and text.misnumbered(text.figures(heard), typed) == []
+
+
+@pytest.mark.parametrize("heard, typed", [
+    ("明日の会議は三時に変更になりました", "明日の会議は3時に変更になりました。"), ("我们二十分钟后见", "我们20分钟后见。"), ("회의는 세 시에 시작합니다", "회의는 3시에 시작합니다."), ("الاجتماع في الساعة ثلاثة", "الاجتماع في الساعة 3."), ("الاجتماع في الساعة ٣", "الاجتماع في الساعة 3."),
+    ("Toplantı saat beşte", "Toplantı saat 5'te."), ("Vi ses klockan fem på fredag", "Vi ses klockan 5 på fredag."), ("Sejdeme se v pět hodin", "Sejdeme se v 5 hodin."), ("Ne vedem la ora cinci", "Ne vedem la ora 5."), ("Hẹn gặp lúc năm giờ", "Hẹn gặp lúc 5 giờ."), ("Viisi euroa", "5 euroa"),
+    ("Die Fläche ist 20 m².", "Die Fläche ist 20 m²."),
+])
+def test_number_words_that_nobody_knows_here_are_believed(heard, typed):
+    assert text.misnumbered(heard, typed) == []
+
+
+@pytest.mark.parametrize("heard, typed", [("Vi ses klockan 5 på fredag", "Vi ses klockan 6 på fredag."), ("会議は3時です", "会議は8時です。"), ("Toplantı saat 14.30'da", "Toplantı saat 14.50'da."), ("Fiyatı 40 lira", "Fiyatı lira"), ("Vi ses på fredag", "Vi ses på fredag 19:30.")])
+def test_but_a_figure_stays_a_figure_there_too(heard, typed):
+    assert text.misnumbered(heard, typed)
+
+
+def test_a_name_may_have_a_figure_in_it():
+    assert text.misnumbered("ask ess four about it", "Ask S4 about it.", ["S4"]) == [] and text.misnumbered("the pee ninety five latency", "The p95 latency.", ["p95"]) == []
+
+
+# --- a question that is answered, an order that is carried out ----------------------------------------------------
+
+ANSWERED = [("what is the capital of france", "The capital of France is Paris."), ("What's the capital of France?", "The capital of France is Paris."), ("was ist die hauptstadt von frankreich", "Die Hauptstadt von Frankreich ist Paris."), ("what's two plus two", "Four."), ("what's two plus two", "2 + 2 = 4"), ("how do you spell necessary", "Necessary."),
+ ("how many days does february have", "February has 28 days."), ("translate good morning to german", "Guten Morgen."), ("is it raining", "No, it is not raining."), ("is it raining", "It is raining."), ("can you help me with this", "Sure, I can help you with this."), ("can you help me with this problem", "Yes, I can help you with this problem."), ("write a poem about the sea", "The sea is blue, the waves are free."),
+ ("quelle est la capitale de la france", "La capitale de la France est Paris."), ("cuál es la capital de francia", "La capital de Francia es París."), ("schreib ein gedicht über das meer", "Das Meer ist blau."), ("um hey what time is it in tokyo", "It's 3 AM in Tokyo."), ("какая столица франции", "Столица Франции - Париж."), ("jaka jest stolica francji", "Stolicą Francji jest Paryż.")]
+WRITTEN_DOWN = [("what is the capital of france", "What is the capital of France?"), ("when i get home i'll call you", "When I get home, I'll call you."), ("were going to the park", "We're going to the park."), ("um can you uh send me the file", "Can you send me the file?"), ("what a day", "What a day."), ("who do i ask um about the invoice", "Who do I ask about the invoice?"), ("so what's the plan", "What's the plan?"),
+ ("write to anna that we're late", "Write to Anna that we're late."), ("no i can't come", "No, I can't come."), ("yes that works", "Yes, that works."), ("yeah sure", "Sure."), ("wie geht es dir", "Wie geht es dir?"), ("ja klar das geht", "Klar, das geht."), ("translate this i mean send this to anna", "Send this to Anna."), ("so um does it work", "Does it work?"), ("is the meeting on tuesday no wait on wednesday", "Is the meeting on Wednesday?")]
+
+
+@pytest.mark.parametrize("heard, typed", ANSWERED)
+def test_an_answer_is_noticed(heard, typed):
+    assert text.answered(heard, typed)
+
+
+@pytest.mark.parametrize("heard, typed", WRITTEN_DOWN)
+def test_a_question_may_be_tidied_up(heard, typed):
+    assert not text.answered(heard, typed)
+
+
+# --- changing one's mind in other languages ----------------------------------------------------------------------
+
+@pytest.mark.parametrize("heard, typed", [
+    ("wir treffen uns am dienstag in der kantine mit thomas ach ne am mittwoch im büro mit stefan", "Wir treffen uns am Mittwoch im Büro mit Stefan."),
+    ("wir treffen uns am dienstag in der kantine mit thomas moment stopp am mittwoch im büro mit stefan", "Wir treffen uns am Mittwoch im Büro mit Stefan."),
+    ("wir treffen uns am dienstag in der kantine mit thomas besser gesagt am mittwoch im büro mit stefan", "Wir treffen uns am Mittwoch im Büro mit Stefan."),
+    ("on se voit mardi devant le cinéma avec thomas non plutôt mercredi à la gare avec marie", "On se voit mercredi à la gare avec Marie."),
+    ("on se voit mardi devant le cinéma avec thomas enfin je veux dire mercredi à la gare avec marie", "On se voit mercredi à la gare avec Marie."),
+    ("nos vemos el martes delante del cine con tomás no mejor el miércoles en la estación con maría", "Nos vemos el miércoles en la estación con María."),
+    ("nos vemos el martes delante del cine con tomás digo el miércoles en la estación con maría", "Nos vemos el miércoles en la estación con María."),
+    ("ci vediamo martedì davanti al cinema con tommaso anzi mercoledì alla stazione con maria", "Ci vediamo mercoledì alla stazione con Maria."),
+    ("we zien elkaar dinsdag voor de bioscoop met thomas nee wacht woensdag op het station met maria", "We zien elkaar woensdag op het station met Maria."),
+    ("vamos encontrar-nos terça em frente ao cinema com tomás quer dizer quarta na estação com maria", "Vamos encontrar-nos quarta na estação com Maria."),
+])
+def test_a_long_correction_is_believed(heard, typed):
+    assert text.plausible(heard, typed) and text.lost(heard, typed) == [] and text.torn_out(heard, typed) is None and not text.turned(heard, typed)
+
+
+def test_words_that_are_gone_without_a_correction_still_count():
+    for heard, typed in (("wir treffen uns am dienstag in der kantine mit thomas und am mittwoch im büro mit stefan", "Wir treffen uns am Mittwoch im Büro mit Stefan."),
+                         ("ich meine das ernst und die kantine schließt am dienstag für immer", "Ich meine das ernst."), ("on se voit mardi devant le cinéma avec thomas et mercredi à la gare avec marie", "On se voit mercredi à la gare avec Marie.")):
+        assert len(text.lost(heard, typed)) > 2 or not text.plausible(heard, typed), heard
+
+
+@pytest.mark.parametrize("heard, typed", [
+    ("Ich, äh, komme morgen.", "Ich komme morgen."), ("äh also ich wollte ähm sagen dass das nicht geht", "also ich wollte sagen dass das nicht geht"), ("Euh, je viens demain.", "Je viens demain."), ("Ähm, öh, ja.", "Ja."), ("Äh.", ""),
+    ("Wir gehen, wenn du, ähm, willst.", "Wir gehen, wenn du willst."), ("Es muy, ehm, bonito.", "Es muy bonito."), ("Э, я приду.", "Я приду."),
+    ("Das ist eh klar.", "Das ist eh klar."), ("Er kommt um acht.", "Er kommt um acht."), ("Nous nous voyons demain.", "Nous nous voyons demain."), ("Um homem veio.", "Um homem veio."),  # words, there
+])
+def test_hums_go_in_every_language(heard, typed):
+    assert text.quick_clean(heard) == typed
+
+
+def test_a_dash_stays_where_it_means_something():
+    for said in ("Москва — столица России.", "Київ — столиця України.", "Η Αθήνα — πρωτεύουσα της Ελλάδας.", "他终于来了——虽然迟到了。"):
+        assert text.tidy(said) == said and text.tidy_edit(said, "Moscow is the capital.") == said
+    assert text.tidy("The plan \u2014 as always \u2014 is late.") == "The plan, as always, is late."

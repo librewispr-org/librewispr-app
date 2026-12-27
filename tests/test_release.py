@@ -3,6 +3,7 @@ import base64
 import importlib.util
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -257,6 +258,47 @@ def test_it_signs_only_what_it_has_seen(signer, tmp_path, monkeypatch):
     with pytest.raises(SystemExit, match="one version"):
         signer.sign(tmp_path, SEED)
     assert not (tmp_path / "SHA256SUMS.txt.sig").exists()
+
+
+def test_the_files_of_the_sync_server_belong_to_a_release(signer, tmp_path):
+    """They have no version in their names, and because of them every release was refused."""
+    build = (Path(__file__).parents[1] / ".github/workflows/build.yml").read_text(encoding="utf-8")
+    assert set(re.findall(r" release/(librewispr-server\S*)\n", build)) == signer.SERVER
+    files = {NAME: DATA, "librewispr_99.0_amd64.deb": b"deb"} | dict.fromkeys(signer.SERVER, b"server")
+
+    def look(files):
+        for name, data in {**files, "SHA256SUMS.txt": listing(files)}.items():
+            (tmp_path / name).write_bytes(data)
+        return signer.look(tmp_path)
+    assert look(files) == ["99.0", *sorted(files)]
+    with pytest.raises(SystemExit, match="one version"):
+        look({**files, "librewispr-server-windows.exe": b"nobody knows this one"})
+
+
+def test_what_builds_a_release_is_always_the_same():
+    """Tools and actions of others, by name only, are whatever is behind that name on the day. Whoever gets into one of those projects would get into a file that is then signed."""
+    root = Path(__file__).parents[1]
+    for file in (root / ".github/workflows").glob("*.yml"):
+        used = re.findall(r"uses: ([\w./-]+)@(\S+)", file.read_text(encoding="utf-8"))
+        assert used and all(name.startswith("actions/") or re.fullmatch("[0-9a-f]{40}", which) for name, which in used), file.name
+    linux = (root / "packaging/linux.sh").read_text(encoding="utf-8")
+    assert "continuous" not in linux and "--runtime-file" in linux and len(re.findall(r"^pinned \S+ \S+ [0-9a-f]{64}$", linux, re.M)) == 2
+
+
+def test_a_release_that_could_never_update_itself_is_stopped(signer, tmp_path, monkeypatch, capsys):
+    version = signer.__version__
+    monkeypatch.setattr(release, "KEY", "")
+    with pytest.raises(SystemExit, match="The update key is missing"):
+        signer.main(["ready", f"v{version}"])
+    monkeypatch.setattr(release, "KEY", TEST_KEY)
+    for tag in (version, "v0.0.1", f"v{version}.1", "main"):
+        with pytest.raises(SystemExit, match=f"has to be v{re.escape(version)}"):
+            signer.main(["ready", tag])
+    assert signer.main(["ready", f"v{version}"]) == 0
+    (tmp_path / NAME).write_bytes(DATA)
+    (tmp_path / "SHA256SUMS.txt").write_bytes(listing({NAME: b"something else"}))
+    with pytest.raises(SystemExit, match="Not what the list says"):
+        signer.main(["ready", f"v{version}", str(tmp_path)])
 
 
 def test_the_private_key_never_goes_into_a_repository(signer, tmp_path):

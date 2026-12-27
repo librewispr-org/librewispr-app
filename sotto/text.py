@@ -8,7 +8,7 @@ from itertools import zip_longest
 
 from . import numbers
 from .habits import _HUMS
-from .learn import common, english
+from .learn import _DAYS, common, english
 
 # Kept identical between requests so the server can reuse its prompt cache; everything that varies
 # (style, app, vocabulary) goes into the last user message.
@@ -74,15 +74,26 @@ _TITLE_RULES = [
 ]
 
 
+_BROWSER = re.compile(r"chrom|firefox|brave|vivaldi|edge|browser|\bzen\b|librewolf|opera|safari|\barc\b", re.I)
+
+
 def categorize(wm_class: str, title: str) -> str:
     for cat, rx in _CLASS_RULES:
         if re.search(rx, wm_class, re.I):
             return cat
-    if re.search(r"chrom|firefox|brave|vivaldi|edge|browser|\bzen\b|librewolf|opera|safari|\barc\b", wm_class, re.I):
+    if _BROWSER.search(wm_class):
         for cat, rx in _TITLE_RULES:
             if re.search(rx, title, re.I):
                 return cat
     return "other"
+
+
+_MARKDOWN = re.compile(r"^sotto$|librewispr|discord|vesktop|mattermost|^element|zulip|obsidian|logseq|joplin|typora|zettlr|gitlab|gitea|forgejo|codeberg|reddit|stack ?overflow|hackmd|hedgedoc|jupyter", re.I)
+
+
+def knows_markdown(wm_class: str, title: str) -> bool:
+    """Is **this** bold there, rather than a word with stars around it? In a browser, only the title tells."""
+    return categorize(wm_class, title) == "prompts" or bool(_MARKDOWN.search(wm_class) or _BROWSER.search(wm_class) and _MARKDOWN.search(title))
 
 
 def messages(raw: str, category: str, style: str, words: list[str], before: str = "", hints=(), wish: str = "") -> list[dict]:
@@ -158,6 +169,14 @@ def edit_messages(instruction: str, selection: str, category: str, words: list[s
     return [{"role": "system", "content": EDIT_SYSTEM}, {"role": "user", "content": "\n".join(notes)}]
 
 
+NEEDS_DASH = re.compile(r"[\u0370-\u03ff\u0400-\u052f\u3040-\u9fff]")
+
+
+def no_dashes(t: str) -> str:
+    """Models like long dashes, and hardly anybody types them. In Russian, Ukrainian, Bulgarian and Greek one stands for "is", and Chinese and Japanese have them as well."""
+    return t if NEEDS_DASH.search(t) else re.sub(r"\s*\u2014\s*", ", ", t)
+
+
 def tidy_edit(out: str, selection: str) -> str:
     t = re.sub(r"</?selected_text>", "", out).strip("\n")
     if "```" not in selection and (m := re.fullmatch(r"\s*```[\w-]*\n(.*?)\n?```\s*", t, re.S)):
@@ -165,7 +184,7 @@ def tidy_edit(out: str, selection: str) -> str:
     if not selection.startswith(('"', "\u201c")) and re.fullmatch(r'"[^"]*"', t.strip()):
         t = t.strip()[1:-1]
     if "\u2014" not in selection:
-        t = re.sub(r"\s*\u2014\s*", ", ", t)
+        t = no_dashes(t)
     # The selection's own surroundings stay as they were.
     lead, trail = re.match(r"\s*", selection)[0], re.search(r"\s*$", selection)[0]
     return lead + t.strip() + trail if selection.strip() else t.strip()
@@ -207,6 +226,8 @@ def split_enter(raw: str) -> tuple[str, bool]:
 # --- rules that need no model ---------------------------------------------------------------------
 
 _FILLER = re.compile(r"(?:(?<=^)|(?<=[\s,.?!]))(?:[Uu]u*(?:h*m+|h+)|[Ee]r|[Ee]e*r+m+|[Hh]h*m+|[Mm]hm)\b(?!-)[,.\u2026]*\s*")  # not the ER or an HMM, and not uh-oh
+# In other languages. No word anywhere, unlike "um", "er" and "eh".
+_HUM = re.compile(r"(?P<lead>(?<=^)|(?<=[\s,.?!])|(?:(?<=^)|(?<=[\s.?!]))[^\W\d_]{1,4}, )(?:(?:[ÄäÖö]+h+m*|[Ee]+u+h+m*|[Ee]h+m+|[Yy]{3,}|[Ээ]+м*)\b(?!-)[,.\u2026]*\s*)+")
 # Only little words that nobody says twice on purpose: "I gave her her book" is right, and so is "if we don't end war, war will end us".
 _REPEAT = re.compile(r"\b(the|a|an|i|to|of|and|we|they|she|my|your|our|if|but|or|i'm|it's|we're|with|from|could|would|should|because)(?:\s+\1\b)+(?!-)", re.I)
 # "Who do I talk to to get a refund?" and "the address it was sent to to arrive in time". Not "talk to to the manager".
@@ -516,7 +537,8 @@ _GO_ON = set("and but because so then or which who when while if although though
 def quick_clean(raw: str) -> str:
     """Fillers, stutters and signs that were said. Used when the LLM is off, unavailable or too slow."""
     if not is_english(raw) and not (_MARK.search(raw) and is_english("so this is the " + raw)):  # "um" is a word in Portuguese and German, and French says "nous nous"
-        return raw.strip()
+        t = _HUM.sub(lambda m: (m["lead"] or "").replace(",", ""), raw).strip()
+        return "" if not re.search(r"\w", t) and re.search(r"\w", raw) else t[:1].upper() + t[1:] if raw[:1].isupper() else t
     t = _drop_hums(_HESITATES.sub(lambda m: f"{m[1]} {m[2]}" if m[1].lower() in _LEADS else m[0], raw))
     if not re.search(r"\w", t):  # nothing but "hmm?"
         return ""
@@ -717,7 +739,17 @@ def _twice(words: list[str]) -> bool:
     return half > 1 and words[:half] == words[half:half * 2]
 
 
-_CHANGED_MIND = re.compile(_REVISES + r"|\b(no|nope|wait|actually|sorry|scratch|make (?:it|that)|rather|instead|correction|i mean|or (?:maybe|no)|let me|never ?mind(?! (?:the|my|your|his|her|our|their|about)\b)|nein|quatsch|pardon|perd[oó]n)\b", re.I)
+# In other languages. Only what nobody says for anything else, because around it words may be gone without anybody being asked.
+_REVISES_THERE = (r"\b(?:(?:ach|oh|äh|ähm|ne|nee|nein|doch),? (?:ne|nee|nein|nicht|warte|moment|stopp?|lieber|besser|quatsch|falsch|doch nicht)|warte mal|moment(?: mal)?(?:,| (?:stopp?|nein|nee|doch)\b)|stopp,|vielmehr|besser gesagt|(?:ich )?mein(?:e|te),? (?:ich,? )?(?:am|um|im|in|der|die|das|den|dem|ein\w*|nicht)|"
+                  r"ich wollte sagen|ich korrigiere|korrektur|(?:vergiss|streich)e? das|"
+                  r"(?:non|enfin|euh),? (?:plutôt|non|pardon|attends|attendez|je veux dire|je voulais dire)|ou plutôt|plutôt|je (?:veux|voulais) dire|attends|attendez|oublie(?:z)? ça|je corrige|"
+                  r"(?:no|bueno|ay),? (?:mejor|espera|perdón|perdona|digo)|digo,?(?= (?:el|la|los|las|a|en|con|de|un|una|que|no)\b)|mejor dicho|quiero decir|quise decir|(?:olvida|olvídalo|corrijo)|"
+                  r"anzi|(?:no|ehm),? (?:aspetta|scusa|meglio)|aspetta,|volevo dire|voglio dire|(?:lascia stare|mi correggo|correggo)|"
+                  r"quer dizer|aliás|ou melhor|(?:não|é),? (?:espera|melhor|desculpa|aliás)|esquece isso|corrigindo|"
+                  r"(?:nee|oh),? (?:wacht|sorry|toch|nee)|wacht,|of nee|ik bedoel|beter gezegd|laat maar|vergeet dat|"
+                  r"(?:nie|albo),? (?:czekaj|przepraszam|jednak|lepiej|nie)|czekaj,|to znaczy|to jest nie|raczej|chciałem powiedzieć|chciałam powiedzieć|"
+                  r"(?:нет|ой|ні),? (?:подожди|погоди|извини|прости|лучше|стой|чекай|вибач|краще)|вернее|точнее|точніше|вірніше|то есть нет)\b")
+_CHANGED_MIND = re.compile(_REVISES + "|" + _REVISES_THERE + r"|\b(no|nope|wait|actually|sorry|scratch|make (?:it|that)|rather|instead|correction|i mean|or (?:maybe|no)|let me|never ?mind(?! (?:the|my|your|his|her|our|their|about)\b)|nein|quatsch|pardon|perd[oó]n)\b", re.I)
 _EMPTY = set("about actually again alright also basically been could does doing guess have honestly just kind kinda know like literally mean maybe okay please pretty probably really right should some something "
              "sort stuff that their them then there these they thing things think this those very want well were what when where which will with would yeah your "
              "halt eben genau quasi irgendwie sozusagen eigentlich einfach naja alors enfin voilà quoi donc bref bueno pues entonces digamos allora cioè insomma então gewoon eigenlijk значит короче типа просто".split())
@@ -856,6 +888,232 @@ def as_said(raw: str, clean: str, wrong: list[str]) -> str:
     return clean
 
 
+# --- a "not" that is gone ---
+# The words that turn a sentence into its opposite. Tried with 60,000 sentences in ten languages, and with what the clean-up models have made of 1,157 dictations.
+_NOT = "¬"
+_NOTS_EN = set("not never no none nothing nobody nowhere neither nor without hardly barely scarcely".split())
+_NOTS = _NOTS_EN | set("""nicht nichts nix nie niemals kein keine keinen keinem keiner keines keins niemand niemanden niemandem nirgends nirgendwo ohne weder kaum pas jamais rien aucun aucune sans ni guère nunca jamás nada nadie ningún ninguno ninguna
+sin tampoco non mai niente nulla nessun nessuno nessuna senza né neanche nemmeno neppure não ninguém nenhum nenhuma nenhuns nenhumas sem nem tampouco niet niets niks nooit geen zonder nergens nauwelijks nie nigdy nic nikt nikogo nikomu bez ani
+żaden żadna żadne żadnego żadnej żadnych żadnym żadną ledwo inte aldrig ingen inget inga utan ikke aldri intet uden uten не нет нету никогда ничего никто никого никому ни нельзя без немає нема ніколи нічого ніхто нікого ні δεν δε μην μη
+ποτέ τίποτα κανείς κανένα χωρίς ούτε""".split())
+# In many languages, two of them say no together: "no tengo nada", "nigdy nie mam". One of the two is enough.
+_BOTH = set("""none nothing nobody nowhere neither nor weder rien personne aucun aucune ni nada nadie ningún ninguno ninguna tampoco niente nulla nessun nessuno nessuna né neanche nemmeno neppure mai nunca jamás jamais ninguém nenhum nenhuma nem
+nic nikt nikogo nikomu nigdy ani żaden żadna żadne żadnego żadnej żadnych ничего никто никого никому никогда ни нічого ніхто нікого ніколи ні τίποτα κανείς κανένα ποτέ ούτε""".split())
+_ANSWERS_NO = set("no non não nie нет ні".split())  # these are also a sentence of their own, and "no" is what people say when they correct themselves
+_AFTER_NO = set("i we you he she it they the this that these those there i'm it's that's we're they're he's she's you're i'll we'll let's let my your our no nope wait not sorry actually make scratch just and but so because".split())
+_NO_SPANISH = set("não um uma em você ao eu ele isso meu minha il che è non sono ho gli nie się to jest na że jak ale tak je est les et une dans der die das und ist ich het een ik".split())  # elsewhere it's an answer, "in the" or "well"
+_FRENCH = set("je vous nous les est et mais avec dans une des pas c'est".split())  # there, "non" is an answer, and "mai" is May, as in German
+_MAY = _FRENCH | set("en du début fin der die das und ist ich im am wir vom zum bis ab".split())
+_YOURS = set("the my your his her our their a that this what how if".split())
+_OR = set("or oder ou o of czy lub albo или або ή".split())
+_WRITTEN_OUT = {"can't": "can not", "won't": "will not", "shan't": "shall not", "ain't": "is not", "cant": "can not", "wont": "will not", "aint": "is not", "cannot": "can not", "w/o": "without", "idk": "i do not know", "dunno": "do not know", "np": "no problem",
+         **{f"{w}{end}": f"{w} not" for w in "do does did is was are were have has had would could should must need".split() for end in ("n't", "nt")}}
+_FULL = {"m": "am", "re": "are", "ll": "will", "ve": "have", "d": "would"}
+_SOMEBODY = set("it you he she they we i there".split())
+_LIGHT = _GLUE | set("have has had does did can could will would should just really very too any more longer yet all been want need going think know mind".split())
+_DENIES = set("instead rather avoid avoids avoiding stop prevent unable refuse unless except lacking missing statt anstatt vermeiden vermeide außer éviter évitez lieu sauf evitar evita evite vez lugar salvo evitare invece tranne vermijd".split())
+_UMS = _HUMS | set("uhh umm yy yyy eee э ээ эм".split())
+_BANG = re.compile(r"(?<!\w)!(?=[\w(])|!(?==)")  # "!ready", "!="
+_STEP = re.compile(r"\bw/o\b|[^\W_]+(?:['’][^\W_]+)*|[.,;:!?…\n–—()\"«»„“”¬]")
+
+
+def _steps(t: str, nots: set[str]) -> tuple[list[str], list[str], list[int]]:
+    """The words, with ¬ for each one that says no; the same as they were said; and the number of the part of the sentence that each is in."""
+    heard = _STEP.findall(_BANG.sub(_NOT, t).replace("’", "'").lower())
+    found = [x for w, was in zip(heard, ["", *heard]) if w not in _UMS and not (w == "," and was in _UMS) for x in _WRITTEN_OUT.get(w, w).split() or w]  # "it's um, not ready"
+    words, said, part, n, ne = [], [], [], 0, -9
+
+    def add(w: str, was: str = "") -> None:
+        words.append(w), said.append(was or w), part.append(n)
+    for i, w in enumerate(found):
+        before, after = found[i - 1] if i else ".", found[i + 1] if i + 1 < len(found) else "."
+        if w == _NOT or w == "never" and after == "mind" and (found[i + 2:i + 3] or ["."])[0] not in _YOURS:  # "never mind the noise", but not "never mind, let's stay here"
+            add(w)
+        elif not w[0].isalnum():
+            n += 1
+        elif w in nots:
+            alone = w in _ANSWERS_NO and (not after[0].isalnum() and not before[0].isalnum() or after == "?" or w == "no" and nots is _NOTS_EN and (not after[0].isalnum() or after in _AFTER_NO or after.isdigit()))
+            if not alone and before not in _OR and not (w == "mai" and before.isdigit()):
+                add(_NOT, w)
+        elif w == "ne":  # people leave it out, and models put it in
+            ne = len(words)
+        elif w in ("plus", "personne") and len(words) - ne < 5:
+            add(_NOT, w)
+        else:
+            *first, last = w.split("'")
+            for x in first:
+                if x == "n":
+                    ne = len(words)
+                else:
+                    add(x)
+            add(_FULL.get(last, last) if first else last)
+    return words, said, part
+
+
+def _nots(raw: str) -> set[str]:
+    if is_english(raw):
+        return _NOTS_EN
+    words = set(raw.lower().replace("’", "'").split())
+    return _NOTS - ({"no"} if words & _NO_SPANISH or re.search("[łąęńśźż]", raw, re.I) else set()) - ({"non"} if words & _FRENCH else set()) - ({"mai"} if words & _MAY else set())
+
+
+def turned(raw: str, clean: str, reworded: bool = False) -> bool:
+    """Does something say the opposite now, because a "not" is gone, or because there's one that nobody said? Not if the words around it are gone as well: then somebody took it back, or
+    another check sees it. reworded: on purpose, so it only counts if all the words around it are still the same, and nothing else says no now."""
+    nots = _nots(raw)
+    a, b = _steps(raw, nots), _steps(clean, nots)
+    if a[0].count(_NOT) == b[0].count(_NOT) or reworded and ({*a[0]} ^ {*b[0]}) & _DENIES:
+        return False
+    for t in (a, b):
+        _said_once(*t)
+    return a[0].count(_NOT) != b[0].count(_NOT) and (_lost_not(*a, b[0], reworded) or _lost_not(*b, a[0], reworded))
+
+
+def _said_once(words: list[str], said: list[str], part: list[int]) -> None:
+    """Without the first try of what was said twice: "isn't really isn't really"."""
+    i = 0
+    while i < len(said):
+        if n := next((n for n in range(1, 9) if i + 2 * n <= len(said) and said[i:i + n] == said[i + n:i + 2 * n]), 0):
+            for t in (words, said, part):
+                del t[i:i + n]
+        else:
+            i += 1
+
+
+def _lost_not(a: list[str], said: list[str], part: list[int], b: list[str], reworded: bool) -> bool:
+    to: dict[int, int] = {}  # which word of the other text it is. From the end, because what was said last is what was meant
+    for i, j, n in SequenceMatcher(None, a[::-1], b[::-1], autojunk=False).get_matching_blocks():
+        to.update((len(a) - 1 - i - k, len(b) - 1 - j - k) for k in range(n))
+    moved = {j for j, w in enumerate(b) if w == _NOT} - set(to.values())
+    for i, w in enumerate(a):
+        if w != _NOT or i in to:
+            continue
+        near = [k for k in range(max(0, i - 8), min(len(a), i + 7)) if part[k] == part[i]]
+        if any(a[k] == _NOT and k in to and (said[i] in _BOTH or said[k] in _BOTH) for k in near):
+            continue
+        if said[i] == "no" and {*a[i - 1:i], *a[i + 1:i + 2]} <= _DAYS:  # "on Tuesday no Wednesday"
+            continue
+        if a[i + 1:i + 2] and a[i + 1] in _SOMEBODY and part[i + 2:i + 3] != part[i:i + 1]:  # "isn't it?"
+            continue
+        sides = [k for k in near if k > i and a[k] != _NOT], [k for k in near[::-1] if k < i and a[k] != _NOT]
+        at = next((k for side in sides for k in side if len(a[k]) > 2 and a[k] not in _LIGHT), next(iter(sides[0] + sides[1]), None))
+        if at is None or not (at in to or at == i + 1 and _one_word(a, b, to, i)):
+            continue
+        if reworded and any(k not in to and k != at and len(a[k]) > 2 and a[k] not in _LIGHT and a[k] != _NOT for k in near):
+            continue
+        if not any(abs(j - to.get(at, j)) < 8 for j in moved):  # otherwise it only stands somewhere else
+            return True
+    return False
+
+
+def _one_word(a: list[str], b: list[str], to: dict[int, int], i: int) -> bool:
+    """"It doesn't work" has become "it works", and "we didn't get it" "we got it"."""
+    begin, end = to.get(i - 2, -1 if i == 1 else None), to.get(i + 2, len(b) if i + 2 == len(a) else None)
+    return i > 0 and a[i - 1] in ("do", "does", "did") and begin is not None and end is not None and end - begin == 2 and b[begin + 1] != _NOT
+
+
+# --- an answer, where a question should be ---
+_RUN_IN = r"^\W*(?:(?:um|uh|äh|ähm|euh|eh|ehm|so|and|okay|ok|hey|hi|well|also|und|ja|et|alors|y|bueno|e|allora|en|dus|a|no|ну|а)\W+)*(?:[^\W\d_]+, )?"
+_ASKS = re.compile(_RUN_IN + r"(?P<q>what|who|whom|whose|when|where|why|how|which|is|are|am|was|were|do|does|did|can|could|will|would|should|shall|has|have|wer|wen|wem|wessen|wann|wo|wohin|woher|warum|wieso|weshalb|wie|welche[rsnm]?|ist|sind|hat|hast|habt|haben|kann|kannst|"
+                   r"könn(?:en|t|test|ten)|soll|sollen|muss|darf|gibt|bist|que|qui|quand|où|pourquoi|comment|combien|quel(?:le)?s?|est|peux|pouvez|as|avez|qué|quién|cuándo|dónde|cómo|cuánt[oa]s?|cuál(?:es)?|puedes|hay|está|tienes|che|cosa|chi|quando|dove|perché|come|quant[oiae]|quale|quali|puoi|hai|"
+                   r"quem|onde|como|qual|quais|pode|tem|wat|wanneer|waar|waarom|hoe|welke?|zijn|kan|kun|kunt|heb|heeft|mag|co|kto|kiedy|gdzie|dlaczego|jak|ile|który|która|które|czy|jaki|jaka|jakie|что|кто|когда|где|почему|как|сколько|какой|какая|какие|можешь|ли|що|хто|коли|де|чому|скільки)\b", re.I)
+_ORDERS = re.compile(_RUN_IN + r"(?P<q>write|translate|explain|summari[sz]e|list|describe|calculate|solve|draft|compose|define|schreibe?|übersetze?|erkläre?|erkläre|fasse?|nenne|berechne|écris|écrivez|traduis|traduisez|explique|expliquez|résume|résumez|escribe|escriba|traduce|traduzca|explica|"
+                     r"resume|scrivi|traduci|spiega|riassumi|escreve|escreva|traduz|traduza|schrijf|vertaal|napisz|przetłumacz|wyjaśnij|напиши|переведи|объясни|переклади|поясни)\b", re.I)
+_REPLY = re.compile(r"^\W*(sure|of course|certainly|absolutely|yes|yeah|no|i can|i can['’]t|i['’]m sorry|here(?:['’]s| is| are)|ja|nein|klar|natürlich|gerne|selbstverständlich|oui|non|bien sûr|voici|sí|claro|por supuesto|aquí tienes|certo|certamente|ecco|sim|não|nee|natuurlijk|tak|nie|oczywiście|"
+                    r"да|нет|конечно|вот|так|ні|звичайно)\b", re.I)
+
+
+def answered(raw: str, clean: str) -> bool:
+    """Did a model answer the question, or carry out the order, instead of writing it down? "What's the capital of France" has to stay a question."""
+    from .learn import alike, sound
+    if (m := _REPLY.match(clean)) and not re.search(rf"\b{re.escape(m[1])}\b", raw, re.I) and not _REPLY.match(raw):
+        return True
+    begins = _norm(clean)[:8]
+    if (m := _ORDERS.match(raw)) and not _CHANGED_MIND.search(raw):
+        return not any(w[:4] == m["q"].lower()[:4] for w in _norm(clean))
+    if "?" in clean or not (m := _ASKS.match(raw)):
+        return False
+    q = m["q"].lower()
+    if (then := re.match(r"\W+(\w+)", raw[m.end():])) and {q, then[1].lower()} <= {*begins} and begins.index(then[1].lower()) < begins.index(q):  # "is it raining": "It is raining."
+        return True
+    return not any(w == q or w.split("'")[0] == q for w in begins) and not any(alike(sound(w), sound(q)) > 0.7 for w in begins[:2]) and not _CHANGED_MIND.search(raw)
+
+
+# --- a figure that is gone, or another one ---
+_NUMBER = re.compile(r"\d+(?:[.,:]\d+)*")
+_ITEM = re.compile(r"^\s*\d{1,2}[.)]\s", re.M)
+_CLOCK = re.compile(r"\d ?[ap]\.? ?m\b|\buhr\b|\d:\d\d|\d ?h\b|\bheures?\b|\bo'?clock\b|\bhoras?\b|\bore\b|\buur\b|\bgodz|\bчас|\bгодин", re.I)
+_MONTH = re.compile(r"\b(?:jan|feb|mar|mär|apr|avr|abr|ma[iyjg]|jun|juin|juil|jul|giu|lug|aug|ao[uû]t|ago|sep|set|okt|oct|ott|out|nov|dez|dec|déc|dic|sty|lut|kwi|cze|lip|sie|wrz|paź|lis|gru|янв|фев|мар|апр|ма[йя]|июн|июл|авг|сен|окт|ноя|дек)\w*", re.I)
+_ROMAN = {n: w for n, w in enumerate("i ii iii iv v vi vii viii ix x xi xii xiii xiv xv xvi xvii xviii xix xx".split(), 1)}
+
+
+def _bare(n: str) -> str:
+    """15:00 is 15, 06 is 6, and 1.500 is 1500."""
+    return re.sub(r"\D", "", re.sub(r"[.,:]0{1,2}$", "", n)).lstrip("0") or "0"
+
+
+def _forms(t: str) -> set[str]:
+    """Every number in it, however it may be cut: "0171 23 45" is also 0171 and 2345, and "2 500" is 2500."""
+    row = [(m[0], m.start(), m.end()) for m in re.finditer(r"\d+", t)]
+    out = {_bare(n) for n in _NUMBER.findall(t)}
+    for i in range(len(row)):
+        whole, end = "", row[i][1]
+        for n, a, b in row[i:i + 8]:
+            if a - end > 2 or re.search(r"\w", t[end:a]):
+                break
+            whole, end = whole + n, b
+            out.add(whole.lstrip("0") or "0")
+    return out
+
+
+def _judged(a: list[str], b: list[str], n: str) -> bool:
+    """A number that is in the words b and not in a: can it be told that it's wrong? What stands in its place in a may be a number word of a language that isn't known here, such as
+    "beş" or 三. Not if nothing is there, or a figure, or a number that is known."""
+    parts = set(re.findall(r"\d+", n))
+    for op, i, j, k, m in SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if op != "equal" and parts & {d for w in b[k:m] for d in re.findall(r"\d+", w)}:
+            return j - i <= sum(not re.search(r"\d", w) for w in b[k:m]) or any(re.search(r"\d", w) or numbers.value(w) is not None for w in a[i:j])
+    return True
+
+
+def misnumbered(raw: str, clean: str, known=()) -> list[str]:
+    """Figures that were heard and are gone, and those that nobody said, in any language. Numbers in words aren't always worked out, and then nothing is said about them."""
+    raw, clean = (t if t.isascii() else "".join(str(d) if (d := unicodedata.decimal(c, None)) is not None else c for c in t) for t in (raw, clean))  # Arabic and Hindi have figures of their own
+    items = {n for t in (raw, clean) for m in _ITEM.findall(t) for n in re.findall(r"\d+", m)}  # of a list
+    raw, clean = (_ITEM.sub("", t) for t in (raw, clean))
+    if not re.search(r"\d", raw + clean) or re.sub(r"\D", "", raw) == re.sub(r"\D", "", clean):
+        return []
+    for k in known:  # "S4" is a name
+        if re.search(r"\d", k):
+            clean = re.sub(rf"(?<!\w){re.escape(k)}(?!\w)", " ", clean, flags=re.I)
+    (said, unsure), (wrote, more) = numbers.worth(raw), numbers.worth(clean)
+    if speaks_english := is_english(raw):
+        said |= {*numbers.said(numbers.write(raw)), *numbers.days(raw)}
+    heard, typed, clock, month = _forms(raw), _forms(clean), _CLOCK.search(raw + " " + clean), _MONTH.search(raw + " " + clean)
+    names = items | {n for k in known for n in re.findall(r"\d+", k)}
+
+    def there(n: str, forms: set[str]) -> bool:
+        bare, whole, parts = _bare(n), re.sub(r"\D", "", n).lstrip("0"), [p.lstrip("0") or "0" for p in re.findall(r"\d+", n)]
+        if bare in forms or whole in forms or month and len(bare) < 3 and int(bare) < 13 or len(parts) > 1 and all(p in forms or p == "0" and i < 2 or month and int(p) < 13 for i, p in enumerate(parts)):
+            return True
+        return bool(clock) and len(bare) < 5 and any(f"{int(hour) + d}{bare[len(hour):]}" in forms for hour in (bare[:-2], bare) if hour for d in (12, -12))  # 3 pm, 15:00
+
+    def alike(t: str) -> set[str]:
+        return {n for n, w in (("2", r"\bt(?:oo?|wo)\b"), ("4", r"\bfor\b"), ("1", r"\bwon\b"), ("8", r"\bate\b")) if re.search(w, t, re.I)}
+    turns = [m.start() for m in _CHANGED_MIND.finditer(raw)]
+    out = []
+    for m in _NUMBER.finditer(raw):
+        bare = _bare(m[0])
+        if not (there(m[0], typed | wrote) or more and not unsure or unsure and any(f.startswith(bare) for f in typed) or bare in names | alike(clean) or any(-60 < m.start() - t < 25 for t in turns)
+                or int(bare) in _ROMAN and re.search(rf"\b{_ROMAN[int(bare)]}\b", clean, re.I)):
+            out.append(m[0])
+    if not unsure:
+        out += [n for n in _NUMBER.findall(clean) if not there(n, heard | said) and _bare(n) not in names | alike(raw)]
+    a, b = _norm(raw), _norm(clean)
+    speaks_english = speaks_english and any(w in common() for w in a)  # two words can be anything
+    return [n for n in out if speaks_english or _judged(*((b, a) if n in raw else (a, b)), n)]
+
+
 _TURN = re.compile(r"\b(?:you know what|on second thoughts?|(?:i(?: ha)?ve |i )?changed my mind|forget (?:that|it)|or better|better yet|nah|nope|no wait|wait no|no|scratch that|strike that|delete that|never ?mind|i mean|actually|sorry|or rather|make that)\b")
 _SPOKEN_MARKS = re.compile(r"\b(?:comma|full stop|period|question mark|exclamation (?:mark|point)|colon|semicolon|new (?:line|paragraph)|(?:open|close) quotes?|bullet point)\b", re.I)
 
@@ -896,7 +1154,7 @@ def dropped(raw: str, clean: str) -> list[tuple[int, int]] | None:
 
 def tidy(clean: str, style: str = "formal") -> str:
     t = re.sub(r"</?transcript>", "", clean).strip()
-    t = re.sub(r"\s*\u2014\s*", ", ", t).replace("`", "")
+    t = no_dashes(t).replace("`", "")
     # Small models follow the wording of a style but forget its last full stop.
     if style == "very_casual" or style == "casual" and "\n" not in t and not re.search(r"[.!?]\s", t):
         t = re.sub(r"(?<=[^\s.])(?<!\b\w\.\w)\.$", "", t)  # the dot of "git add ." and of "5 p.m." belongs there

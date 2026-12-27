@@ -37,6 +37,56 @@ def test_what_was_heard_is_found_for_each_word(words, heard, found):
     assert teach.match(words.split(), heard) == found
 
 
+# How people say who they are, and a sentence of a later day that begins the same
+LEADS = [("Ich heiße {} {}.", "Hallo, ich heiße {} und rufe wegen der Rechnung an."), ("Mein Name ist {} {}, guten Tag.", "Mein Name ist {}, guten Tag."), ("Also, {} {}.", "Also, {} kommt morgen."),
+         ("Je m'appelle {} {}.", "Bonjour, je m'appelle {} et je viens de Lyon."), ("Je suis {} {}.", "Je suis {}, la collègue de Paul."), ("Me llamo {} {}.", "Hola, me llamo {} y vivo en Madrid."),
+         ("Soy {} {}.", "Hola, soy {} y vivo aquí."), ("Mi chiamo {} {}.", "Ciao, mi chiamo {} e vivo a Roma."), ("Ik ben {} {}.", "Hallo, ik ben {} en ik woon in Utrecht."), ("Eu sou a {} {}.", "Eu sou a {} e moro aqui."),
+         ("Nazywam się {} {}.", "Dzień dobry, nazywam się {} i jestem z Krakowa."), ("Hi, I'm {} {}.", "Hi, I'm {} and I'd like a table."), ("My name is {} {}.", "My name is {}, and I'm late.")]
+
+
+@pytest.mark.parametrize("lead, later", LEADS)
+def test_what_is_said_before_a_name_stays_what_it_is(lead, later):
+    for said, typed in ((("Kira", "Nguyen"), ("Kyra", "Nguyen")), (("Thomas", "Müler"), ("Thomas", "Müller"))):
+        s = Store(":memory:")
+        got = teach.match(list(typed), lead.format(*said))
+        assert got == list(said), lead
+        for w, h in zip(typed, got):
+            teach.keep(s, w, h)
+        assert s.personal().fix(later.format(said[0]))[0] == later.format(typed[0])
+
+
+@pytest.mark.parametrize("words, heard, found, later", [
+    ("Анна Щербакова", "Меня зовут Анна Щербакова.", ["Анна", "Щербакова"], "У меня есть вопрос, а завтра я приду."),
+    ("Анна Щербакова", "Я Анна Щербакова.", ["Анна", "Щербакова"], "Я завтра приду."),
+    ("Анна Щербакова", "Привет, Анна и Шербакова.", ["Анна", "Шербакова"], "Привет, как дела и что нового?"),
+    ("Анна Щербакова", "Меня.", ["", ""], "У меня есть вопрос."),
+    ("Олена Ковальчук", "Мене звати Олена Ковалчук.", ["Олена", "Ковалчук"], "Мене звати Ігор."),
+    ("Γιώργος Παπαδόπουλος", "Με λένε Γιώργος Παπαδόπουλος.", ["Γιώργος", "Παπαδόπουλος"], "Με λένε Γιώργος και μένω εδώ."),
+    ("王伟", "我叫王伟。", ["王伟"], "我叫王伟。"),
+    ("王伟", "我叫王维。", [""], "我叫王维。"),       # what learn.py puts right is always a whole piece, and this one would lose its "I'm called"
+    ("王伟", "王维。", ["王维"], "我叫王维。"),
+    ("王伟 Kubernetes", "王伟，Cooper Netties。", ["王伟", "Cooper Netties"], "我叫王伟。"),
+    ("田中", "私の名前は田中です。", ["田中"], "私の名前は田中です。"),
+    ("김민수", "저는 김민수입니다.", ["김민수"], "저는 학생입니다."),
+    ("Kyra Nguyen", "Kira, wenn.", ["Kira", ""], "Und wenn du kommst, ist es gut."),
+    ("Thomas Vattenfall Hetzner", "Thomas, Wattenfall und Hetzner.", ["Thomas", "Wattenfall", "Hetzner"], "Der Strom und die Milch sind teuer."),
+    ("Kyra Ghostty", "I'm Kira and I work with Ghosty.", ["Kira", "Ghosty"], "I work with it every day."),
+    ("Marek", "Mam na imię Mark i pracuję.", ["Mark"], "Mam pytanie i czekam."),
+])
+def test_everyday_words_never_stand_for_a_name(words, heard, found, later):
+    s, words = Store(":memory:"), words.split()
+    assert teach.match(words, heard) == found
+    for w, h in zip(words, found):
+        teach.keep(s, w, h)
+    assert s.personal().fix(later)[0] == later
+
+
+def test_all_of_what_was_spelled_out_is_heard():
+    s = Store(":memory:")
+    assert teach.keep(s, "PostgreSQL", teach.match(["PostgreSQL"], "post gress Q L")[0]) == "sure"
+    assert s.personal().fix("We use post gress Q L here.")[0] == "We use PostgreSQL here."
+
+
 def test_what_was_misheard_comes_out_right_from_then_on():
     s = Store(":memory:")
     assert teach.keep(s, "Kyra", "Kira") == "sure" and teach.keep(s, "Kubernetes", "Kubernetes") == "right" and teach.keep(s, "Siobhan", "Chevonne") == "sure"
@@ -105,7 +155,7 @@ def step(window, monkeypatch):
 
 def test_the_first_run_teaches_a_name(step, monkeypatch, tmp_path):
     w = step
-    assert w.find("Now your own words") and fields(w)[0].property("text") == "Kyra Nguyen" and w.find("Skip the rest")
+    assert w.find("Your own words") and fields(w)[0].property("text") == "Kyra Nguyen" and w.find("Skip the rest")
     w.type("Kubernetes, Priya")
     assert w.find("Kyra, Nguyen, Kubernetes, Priya") and w.find("Add them without saying them")
     pasted = []

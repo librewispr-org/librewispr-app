@@ -211,9 +211,7 @@ def command(args: list[str]) -> int:
             print(USAGE, file=sys.stdout if cmd in ("help", "--help", "-h") else sys.stderr)
             return 0 if cmd in ("help", "--help", "-h") else 2
         return 0
-    except NotRunning:
-        print("LibreWispr isn't running", file=sys.stderr)
-    except Failed as e:
+    except (NotRunning, Failed) as e:
         print(e, file=sys.stderr)
     except (KeyboardInterrupt, EOFError):
         print("Stopped", file=sys.stderr)

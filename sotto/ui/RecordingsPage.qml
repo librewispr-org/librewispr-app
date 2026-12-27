@@ -10,7 +10,7 @@ Page {
     readonly property int openId: Window.window ? Window.window.recording : 0  // kept by the window, so it survives changing pages
     function show(id) { forceActiveFocus(); Window.window.moment = null; Window.window.recording = id; contentY = 0; tab = "notes" }
     function back() {
-        if (name.activeFocus && open && name.text !== open.name) { name.text = Qt.binding(() => page.open ? page.open.name : ""); forceActiveFocus() }
+        if (name.activeFocus && open && name.text !== called) { name.text = Qt.binding(() => page.called); forceActiveFocus() }
         else if (open) show(0)
         else return false
         return true
@@ -20,10 +20,12 @@ Page {
     function bring(item, y) { contentY = Math.max(0, Math.min(contentHeight - height, item.mapToItem(contentItem, 0, y).y - 90)) }
     property string tab: "notes"
     property bool options: hub.recordings.length === 0
-    readonly property bool reading: open !== null && open.written !== "" && tab === "notes"  // the written notes are showing, not the transcript
+    readonly property bool draft: open !== null && open.kind === "draft"  // a text without a recording
+    readonly property bool reading: open !== null && open.written !== "" && tab === "notes" && !draft  // the written notes are showing, not the transcript
     readonly property bool busy: open !== null && notes.writing.includes(open.id)
     readonly property var s: hub.settings
     readonly property var open: hub.recordings.find(r => r.id === openId) ?? null
+    readonly property string called: !open ? "" : draft && !open.title ? "Draft" : open.name
     title: open ? "" : "Recordings"
     subtitle: open ? "" : "For lectures, meetings and long thoughts. Talk for hours; the text is saved as you go."
 
@@ -33,14 +35,14 @@ Page {
         Btn { text: "All recordings"; onClicked: page.show(0) }
         TextEdit {
             id: name
-            Layout.fillWidth: true; Layout.topMargin: 18; text: page.open ? page.open.name : ""; font.family: Theme.serif; font.pixelSize: 40; color: Theme.ink; wrapMode: TextEdit.Wrap; textFormat: TextEdit.PlainText
+            Layout.fillWidth: true; Layout.topMargin: 18; text: page.called; font.family: Theme.serif; font.pixelSize: page.draft ? 30 : 40; color: Theme.ink; wrapMode: TextEdit.Wrap; textFormat: TextEdit.PlainText
             Keys.onReturnPressed: page.forceActiveFocus()
             selectByMouse: true; selectionColor: Theme.accent; selectedTextColor: Theme.accentInk; Accessible.name: "Title"
             onActiveFocusChanged: {
                 if (activeFocus) { text = text; return }  // while somebody types, the list may change behind it
                 const mine = text
-                text = Qt.binding(() => page.open ? page.open.name : "")
-                if (page.open && mine !== page.open.name) hub.renameRecording(page.open.id, mine)
+                text = Qt.binding(() => page.called)
+                if (page.open && mine !== page.called) hub.renameRecording(page.open.id, mine)
             }
             HoverHandler { cursorShape: Qt.IBeamCursor }
         }
@@ -48,16 +50,19 @@ Page {
         GridLayout {
             Layout.fillWidth: true; Layout.topMargin: 8; Layout.bottomMargin: 22; columnSpacing: 8; rowSpacing: 10
             columns: when.implicitWidth + doing.implicitWidth + 8 > width ? 1 : 2
-            Text { textFormat: Text.PlainText; id: when; Layout.fillWidth: true; text: page.open ? page.open.when + ", " + (notes.active && notes.currentId === page.openId ? "recording now" : page.open.length) : ""; font.family: Theme.sans; font.pixelSize: 14; color: Theme.soft }
+            Text { textFormat: Text.PlainText; id: when; visible: !page.draft || page.width > 700; Layout.fillWidth: true; text: page.draft ? "Last changed: " + page.open.when : page.open ? page.open.when + ", " + (notes.active && notes.currentId === page.openId ? "recording now" : page.open.length) : ""; font.family: Theme.sans; font.pixelSize: 14; color: Theme.soft }
             Row {
                 id: doing
                 spacing: 8
                 Btn { visible: page.open !== null && page.open.file !== ""; text: "Open file"; onClicked: hub.openFile(page.openId) }
-                Btn { text: page.reading ? "Copy notes" : "Copy text"; onClicked: page.reading ? hub.copyNotes(page.open.written) : hub.copyRecording(page.openId) }
-                Btn { text: "Export"; onClicked: hub.exportRecording(page.openId) }
-                SureBtn { danger: true; what: "Delete"; ask: "Really delete"; about: page.openId; onConfirmed: { const id = page.openId; page.show(0); notes.delete(id) } }
+                Btn { text: page.draft ? "Copy" : page.reading ? "Copy notes" : "Copy text"; onClicked: page.draft ? hub.copyDraft(writing.text, true) : page.reading ? hub.copyNotes(page.open.written) : hub.copyRecording(page.openId) }
+                Btn { visible: page.draft && hub.isShaped(writing.text); text: "Copy without formatting"; onClicked: hub.copyDraft(writing.text, false) }
+                Btn { text: "Export"; onClicked: { writing.save(); hub.exportRecording(page.openId) } }
+                Btn { visible: page.draft; danger: true; text: "Delete"; onClicked: { const id = page.openId; page.show(0); hub.deleteDraft(id) } }
+                SureBtn { visible: !page.draft; danger: true; what: "Delete"; ask: "Really delete"; about: page.openId; onConfirmed: { const id = page.openId; page.show(0); notes.delete(id) } }
             }
         }
+        DraftView { id: writing; visible: page.draft; draft: page.draft ? page.openId : 0; tall: Math.max(170, page.height - y - 110); Layout.fillWidth: true }
         RowLayout {
             visible: page.open !== null && page.open.parts > 0; Layout.fillWidth: true; Layout.bottomMargin: 20; spacing: 12
             Segments { visible: page.open !== null && page.open.written !== ""; value: page.tab; options: [{ value: "notes", label: "Notes" }, { value: "text", label: "Transcript" }]; onPicked: v => page.tab = v }
@@ -146,7 +151,7 @@ Page {
                 }
             }
         }
-        Text { visible: page.open !== null && page.open.parts === 0; text: notes.waiting > 0 || notes.active ? "The text will appear here a few seconds after you say it." : "No speech was found in this recording."; font.family: Theme.sans; font.pixelSize: 15; color: Theme.soft }
+        Text { visible: page.open !== null && page.open.parts === 0 && !page.draft; text: notes.waiting > 0 || notes.active ? "The text will appear here a few seconds after you say it." : "No speech was found in this recording."; font.family: Theme.sans; font.pixelSize: 15; color: Theme.soft }
     }
 
     // --- the list
@@ -184,6 +189,7 @@ Page {
         Row {
             id: more
             Layout.fillWidth: true; layoutDirection: parent.columns === 1 ? Qt.LeftToRight : Qt.RightToLeft; spacing: 8
+            Btn { text: "New draft"; onClicked: hub.startDraft() }
             Btn { text: "Transcribe a file"; enabled: hub.server.ok; onClicked: { const id = hub.importRecording(); if (id) page.show(id) } }
             Btn { text: page.options ? "Hide options" : "Options"; onClicked: page.options = !page.options }
         }

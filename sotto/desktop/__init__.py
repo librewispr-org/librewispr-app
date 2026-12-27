@@ -9,7 +9,8 @@ Every backend provides the same names:
         "space"                 Space while the dictation key is held (swallowed, so apps don't see it)
         "ask"                   the key that set_ask() names ("?" or a letter), once the dictation key has been held for ASK_S without another key (swallowed too): the user asks
                                 about what was said. Pressed faster, the two are a shortcut of the app in front, such as Ctrl+/, and stay its own
-        "notes"                 the letter for taking notes of a window, while the dictation key is held (swallowed too). set_letters() says which
+        "notes"                 the letter for taking notes of a window, while the dictation key is held (swallowed too). set_letters() says which. With Option or Command on a Mac only after ASK_S, and
+                                not where Option and this letter write something that people need: typed() says so
         "choose"                the same with Shift: choose a window first
         "fix"                   the letter for putting the last text right, the same way
         "rewrite"               the letter for rewriting. From then on until the dictation key goes up, these are swallowed as well, for the list at the pill:

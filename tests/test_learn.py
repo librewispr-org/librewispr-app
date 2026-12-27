@@ -3,6 +3,7 @@ import pytest
 
 from sotto import learn
 from sotto.learn import Personal, Term
+from sotto.store import Store
 
 
 def person(**kw):
@@ -298,6 +299,30 @@ def test_names_from_the_title_are_put_right_and_everyday_words_arent():
 def session(window, title, app="Slack", **settings):
     w = window(**settings)
     return w, w.engine._new_session({"class": app, "title": title, "window": 1})
+
+
+@pytest.mark.parametrize("before, after, word", [
+    ("Позвони Щербокову завтра", "Позвони Щербакову завтра", "Щербакову"), ("Открой Битрекс и проверь", "Открой Битрикс и проверь", "Битрикс"), ("Напиши Ковалчук про договор", "Напиши Ковальчук про договор", "Ковальчук"), ("открой гитхаб", "открой GitHub", "GitHub"),
+    ("Подзвони Соломіі завтра", "Подзвони Соломії завтра", ""), ("Обади се на Георгеев утре", "Обади се на Георгиев утре", "Георгиев"), ("Κάλεσε τον Παπαδόπολο αύριο", "Κάλεσε τον Παπαδόπουλο αύριο", "Παπαδόπουλο"),
+    # they changed their mind, or the case, or put an everyday word right
+    ("Встретимся в офисе с Анной", "Встретимся в офисе с Марией", ""), ("Я еду завтра в Москву", "Я еду завтра в Париж", ""), ("Позвони Щербаковой завтра", "Позвони Щербакову завтра", ""), ("Θα πάω αύριο στην Αθήνα", "Θα πάω αύριο στην Πάτρα", ""),
+    ("Мы пошли домой", "Мы пришли домой", ""), ("это моё слово", "это моя слава", ""),
+])
+def test_names_in_other_alphabets_are_learned(before, after, word):
+    s = Store(":memory:")
+    assert s.learn_correction(before, after) == [word] * bool(word)
+    assert not word or s.personal().fix(before)[0] == after
+
+
+def test_what_sounds_like_a_name_in_another_alphabet():
+    p = Personal([Term(w, uses=5) for w in ("Анна", "Щербакова", "Вера", "Слава", "Лев", "Παπαδόπουλος")])
+    assert p.fix("Позвони Шербакова, пожалуйста")[0] == "Позвони Щербакова, пожалуйста" and p.fix("Ο κύριος Παπαδόπολος είναι εδώ")[0] == "Ο κύριος Παπαδόπουλος είναι εδώ"
+    for said in ("Она на работе, а на улице дождь", "У меня есть вера в людей", "Это дело славы и слова", "В зоопарке спит лев", "Я завтра приду"):  # those names are words as well, and nobody knows here which words are everyday ones
+        assert p.fix(said) == (said, []) or p.fix(said)[0] == said, said
+
+
+def test_what_has_no_sound_isnt_alike():
+    assert learn.alike("", "") == 0 and learn.alike("kIra", "") == 0 and learn.alike("kIra", "kIra") == 1
 
 
 def test_names_are_only_for_this_dictation_and_never_kept(window):

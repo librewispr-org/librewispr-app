@@ -4,14 +4,15 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import threading
 import time
 import unicodedata
 from collections import Counter
-from contextlib import contextmanager
+from contextlib import closing, contextmanager, suppress
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from . import bring, memory
+from . import bring, memory, rich
 from .config import DATA_DIR
 from .habits import Earlier, Example, Habit, Habits
 from .learn import WORD, Personal, Term, alike, changes, common, english, ordinary, sound, unusual, worth_asking
@@ -62,6 +63,13 @@ def _around(text: str, query: str, wide: int = 70) -> str:
     begin, end = max(0, at - wide), at + len(query) + wide
     begin = begin and text.find(" ", begin, at) + 1 or begin
     return ("\u2026 " if begin else "") + text[begin:end].strip() + (" \u2026" if end < len(text) else "")
+
+
+def _with(query: str, column: str) -> tuple[str, str]:
+    """The condition that this is in there, whatever the capitals, and its value. LIKE is quick, but it only knows the capitals of A to Z."""
+    if query.isascii():
+        return f"{column} LIKE ? ESCAPE '\\'", "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    return f"instr(folded({column}), ?)", query.casefold()
 
 
 def label(who: str) -> str:
@@ -132,17 +140,23 @@ class Store:
         if path is None:
             DATA_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
             path = DATA_DIR / "sotto.db"
-        self.db = sqlite3.connect(str(path))
-        try:
-            self._open(str(path))
-        except BaseException:  # it's damaged, for example. As long as it's open, Windows doesn't let anybody put it aside
-            self.db.close()
-            raise
+        end = time.monotonic() + 5
+        while True:
+            self.db = sqlite3.connect(str(path))
+            try:
+                return self._open(str(path))
+            except BaseException as e:  # it's damaged, for example. As long as it's open, Windows doesn't let anybody put it aside
+                self.db.close()
+                # If several copies open an old one at the same moment, SQLite sometimes says so at once, without waiting for its turn as it does elsewhere
+                if not isinstance(e, sqlite3.OperationalError) or "locked" not in str(e) or time.monotonic() > end:
+                    raise
+            time.sleep(0.05)
 
     def _open(self, path: str) -> None:
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.executescript(SCHEMA)
+        self.db.create_function("folded", 1, str.casefold, deterministic=True)  # for LIKE, Ä and ä are two letters, and so are Я and я
         self.by_the_clock = False  # recordings show the time of day instead of the time since they began
         if self._missing():
             self.db.execute("BEGIN IMMEDIATE")  # another copy may be adding the same at this moment
@@ -155,6 +169,8 @@ class Store:
         self._personal: Personal | None = None
         self._habits: Habits | None = None
         self._earlier: Earlier | None = None
+        self._saves, self._no = True, set()  # is the history on? See `saves`
+        self.doubtful: list[tuple[str, str]] = []
         if str(path) != ":memory:":
             self.db.execute("PRAGMA journal_mode=WAL")
             self.db.execute("PRAGMA synchronous=NORMAL")  # no waiting for the disk at each dictation. The file is always whole; a power cut can cost the last few
@@ -189,6 +205,8 @@ class Store:
         """The same functions over another connection, for whoever only wants to read."""
         store = cls.__new__(cls)
         store.db, store.by_the_clock = db, False
+        db.create_function("folded", 1, str.casefold, deterministic=True)
+        store.reread()
         return store
 
     def _all(self, q: str, *a) -> list[dict]:
@@ -198,6 +216,80 @@ class Store:
         return {r["id"]: r["name"] for r in self._all("SELECT * FROM devices")}
 
     # history -----------------------------------------------------------------
+    def saves(self, on: bool) -> None:
+        """Is the history on? Without it, no word that was said is written down anywhere, only how often those in the dictionary were used, and what is left of earlier ones goes when it's
+        switched off. To be called at each start and each change. user_version is what it was last: 1 on, 2 off, and 0 not known, because up to 0.9.3 words were written down either way."""
+        self._saves, was = on, self.db.execute("PRAGMA user_version").fetchone()[0]
+        if was == 2 - on:
+            return
+        if on and not was and self.db.execute("SELECT 1 FROM seen UNION ALL SELECT 1 FROM dictionary WHERE near<>'{}' LIMIT 1").fetchone():  # it can take seconds, and somebody may be about to talk
+            threading.Thread(target=self._tidy_older, args=[self.db.execute("PRAGMA database_list").fetchone()["file"]], daemon=True).start()
+            return
+        with self.db:
+            memory.alone(self.db)
+            if not on:
+                self._forget_said()
+            self.db.execute(f"PRAGMA user_version={2 - on}")
+        memory.wipe(self.db)
+
+    def _tidy_older(self, path: str) -> None:
+        """Once, in a thread: up to 0.9.3, dictations that were deleted left their words behind."""
+        with suppress(sqlite3.Error), closing(sqlite3.connect(path)) as db:
+            db.row_factory = sqlite3.Row
+            db.execute("PRAGMA secure_delete=ON")
+            there = Store.reading(db)
+            kept = there._words_kept(pause=0.01)
+            with db:
+                memory.alone(db)
+                if not db.execute("PRAGMA user_version").fetchone()[0]:  # it may have been switched off meanwhile
+                    there._only_said(kept)
+                    db.execute("PRAGMA user_version=1")
+            memory.wipe(db)
+        self._personal = None
+
+    def _forget_said(self) -> None:
+        """The words that dictations have left outside of the history: those on their way to being learned, those next to a word of the dictionary, and those that weren't wanted for it."""
+        self.db.execute("DELETE FROM seen")
+        self.db.execute("DELETE FROM refused")
+        self.db.execute("UPDATE dictionary SET near='{}' WHERE near<>'{}'")
+        self._personal, self._no = None, set()
+
+    def _words_kept(self, pause: float = 0) -> set[str]:
+        """Every word in the history and in recordings."""
+        kept: set[str] = set()
+        for n, r in enumerate(self.db.execute("SELECT raw, text FROM history UNION ALL SELECT raw, text FROM parts")):
+            kept.update(w.lower() for w in WORD.findall(f"{r['raw']} {r['text']}"))
+            if pause and n % 1000 == 999:
+                time.sleep(pause)
+        return kept
+
+    def _only_said(self, kept: set[str]) -> None:
+        """The same, but only words that aren't among these."""
+        self.db.executemany("DELETE FROM seen WHERE word=?", [(r["word"],) for r in self._all("SELECT word FROM seen") if r["word"].lower() not in kept])
+        for r in self._all("SELECT id, near FROM dictionary WHERE near<>'{}'"):
+            near = json.loads(r["near"])
+            if left := near.keys() - kept:
+                self.db.execute("UPDATE dictionary SET near=? WHERE id=?", (json.dumps({w: n for w, n in near.items() if w not in left}), r["id"]))
+        self._personal = None
+
+    def unsay(self, said: list[dict]) -> None:
+        """These dictations or parts of recordings were deleted just now, inside `with db`. What was counted when they were said goes with them, as far as that can be known. Words in the
+        dictionary stay until they are deleted there."""
+        said = [r for r in said if not r.get("device")]  # another device has counted its own
+        if len(said) > 300:
+            self._only_said(self._words_kept())
+            return
+        near: dict[str, Counter] = {}
+        for r in said:
+            whole = " ".join((r["raw"], r.get("plain", ""), r["text"]))
+            self.db.executemany("UPDATE seen SET n=n-1 WHERE word=?", {(w,) for w in WORD.findall(whole)})
+            self.db.execute("DELETE FROM refused WHERE instr(?, heard)", (whole.lower(),))
+            for t, _, around in self._used(r["text"]):
+                near[t.word] = near.get(t.word, Counter(t.near)) - around
+        self.db.execute("DELETE FROM seen WHERE n<1")
+        self.db.executemany("UPDATE dictionary SET near=? WHERE word=?", [(json.dumps(dict(n)), w) for w, n in near.items()])
+        self._personal = None
+
     def add(self, raw: str, text: str, app: str, speech_s: float, latency_ms: int, polished: bool, keep: bool, folder: str = "", kind: str = "", plain: str = "", about: str = "") -> int:
         """With `keep`, it goes into the history. Without, nothing is written down, also not how many words it was. Its number there, or 0."""
         if not keep:
@@ -260,8 +352,10 @@ class Store:
 
     def recognized_again(self, id_: int, raw: str, text: str) -> None:
         """Other words for the same sound, which somebody has looked at and wants. Nobody has corrected those yet."""
+        said = self._all("SELECT raw, plain, text, device FROM history WHERE id=?", id_)
         with self.db:
             self.db.execute("UPDATE history SET raw=?, text=?, words=?, plain='', edited='' WHERE id=?", (raw, text, spoken(raw, text), id_))
+            self.unsay(said)
         self._earlier = None
 
     def kept_audio(self) -> set[str]:
@@ -279,8 +373,8 @@ class Store:
 
     def history(self, query: str = "", limit: int = 300, around: int = 0) -> list[dict]:
         """The latest entries with these words in them, or everything from the day on which entry `around` was said."""
-        like = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-        rows = self._all("SELECT * FROM history WHERE text LIKE ? ESCAPE '\\' ORDER BY ts DESC LIMIT ?", like, limit) if not around else \
+        where, what = _with(query, "text")
+        rows = self._all(f"SELECT * FROM history WHERE {where} ORDER BY ts DESC LIMIT ?", what, limit) if not around else \
             self._all("SELECT * FROM history WHERE date(ts, 'unixepoch', 'localtime')=(SELECT date(ts, 'unixepoch', 'localtime') FROM history WHERE id=?) ORDER BY ts DESC", around)
         today, names = date.today(), self._device_names()
         prev = None
@@ -296,12 +390,12 @@ class Store:
 
     def in_recordings(self, query: str, limit: int = 20) -> tuple[int, list[dict]]:
         """In how many recordings these words were said, shown or noted, and the newest of them, each with the first place where they are."""
-        like = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        where, what = _with(query, "text")
         found: dict[int, dict] = {}
         for source, of in (("parts", "parts"), ("slides", "slides")):
-            for r in self._all(f"SELECT note, MIN(n) AS n, COUNT(*) AS times FROM {of} WHERE text LIKE ? ESCAPE '\\' GROUP BY note", like):
+            for r in self._all(f"SELECT note, MIN(n) AS n, COUNT(*) AS times FROM {of} WHERE {where} GROUP BY note", what):
                 found.setdefault(r["note"], {"source": source, "n": r["n"], "text": "", "times": 0})["times"] += r["times"]
-        for r in self._all("SELECT id, written, started FROM notes WHERE written LIKE ? ESCAPE '\\'", like):
+        for r in self._all(f"SELECT id, written, started FROM notes WHERE {_with(query, 'written')[0]}", what):
             if r["id"] not in found:
                 parts = memory.sections(r["written"], r["started"])
                 n = next((i for i, part in enumerate(parts) if query.lower() in f"{part[0]} {part[2]}".lower()), 0)
@@ -311,7 +405,7 @@ class Store:
         for r in newest[:limit]:
             hit = found[r["id"]]
             text = hit["text"] or next((x["text"] for x in self._all(f"SELECT text FROM {hit['source']} WHERE note=? AND n=?", r["id"], hit["n"])), "")
-            out.append({"note": r["id"], "source": hit["source"], "n": hit["n"], "times": hit["times"], "title": r["title"], "when": r["when"], "private": bool(r["private"]), "text": _around(text, query)})
+            out.append({"note": r["id"], "source": hit["source"], "n": hit["n"], "times": hit["times"], "title": r["title"] or r["name"], "when": r["when"], "private": bool(r["private"]), "text": _around(text, query)})
         return len(newest), out
 
     def _everywhere(self, kind: str, table: str, which: str, *a) -> None:
@@ -325,9 +419,11 @@ class Store:
             self._everywhere("history", "history", "1" if id_ is None else "id=?", *([] if id_ is None else [id_]))
             if id_ is None:
                 memory.delete(self.db, "DELETE FROM history")
-                self.db.execute("DELETE FROM seen")  # names from it, on their way to being learned
+                self._forget_said()
             else:
+                said = self._all("SELECT raw, plain, text, device FROM history WHERE id=?", id_)
                 memory.delete(self.db, "DELETE FROM history WHERE id=?", id_)
+                self.unsay(said)
         memory.wipe(self.db)
         self._earlier = None
 
@@ -403,7 +499,7 @@ class Store:
     def set_note(self, note: int, **values) -> None:
         with self.db:
             for k, v in values.items():
-                assert k in ("title", "seconds", "kind", "written", "file", "filed", "private", "before")
+                assert k in ("started", "title", "seconds", "kind", "written", "file", "filed", "private", "before")
                 self.db.execute(f"UPDATE notes SET {k}=? WHERE id=?", (v, note))
 
     def notes(self) -> list[dict]:
@@ -416,8 +512,10 @@ class Store:
             r["length"] = clock(r["seconds"])
             topic = re.search(r"^#+ (.+?)(?: \([\d:]+\))?$", r["written"], re.M)  # the notes' first heading, without its time
             begins = (r["preview"] or "")[:400]
+            if r["kind"] == "draft":  # a text of the user's own, without any sound
+                begins, topic, r["length"] = " ".join(rich.bare(r["written"][:600]).split())[:400], None, "Draft"
             name, rest = opening(begins)
-            r["name"] = r["title"] or topic and topic[1] or name or "Recording"
+            r["name"] = r["title"] or topic and topic[1] or name or ("Draft" if r["kind"] == "draft" else "Recording")
             r["preview"] = (rest if r["name"] == name else begins)[:200]
         return rows
 
@@ -461,8 +559,14 @@ class Store:
             memory.alone(self.db)
             self._everywhere("note", "notes", "id=?", note)
             self._everywhere("speakers", "speakers", "started=(SELECT started FROM notes WHERE id=?)", note)
+            said = self.said_in(note)
             memory.delete(self.db, "DELETE FROM notes WHERE id=?", note)
+            self.unsay(said)
         memory.wipe(self.db)
+
+    def said_in(self, note: int) -> list[dict]:
+        """The parts of a recording that words were learned from."""
+        return self._all("SELECT p.raw, p.text, n.device FROM parts p JOIN notes n ON n.id=p.note WHERE n.id=? AND NOT n.private", note)
 
     def prune(self, days: int, skip: int = 0) -> list[int]:
         """Delete everything older than `days` (0 = keep forever). Returns the recordings that went."""
@@ -471,8 +575,10 @@ class Store:
         before = time.time() - days * 86400
         gone = [r["id"] for r in self._all("SELECT id FROM notes WHERE started<? AND id<>?", before, skip)]
         with self.db:  # what came from another device is only too old for this one: that device has its own rule
+            said = [*self._all("SELECT raw, plain, text, device FROM history WHERE ts<?", before), *(r for g in gone for r in self.said_in(g))]
             old = memory.delete(self.db, "DELETE FROM history WHERE ts<?", before)
             self.db.executemany("DELETE FROM notes WHERE id=?", [(g,) for g in gone])
+            self.unsay(said)
         if old or gone:
             memory.wipe(self.db)
         return gone
@@ -586,25 +692,29 @@ class Store:
         self.db.execute("INSERT INTO dictionary(word,source,uses) VALUES(?,?,?)", (word, source, uses))
         return True
 
-    def learn_use(self, text: str) -> None:
-        """After a dictation: which of their words did they use, near what, and is there a new one?"""
+    def _used(self, text: str) -> list[tuple[Term, int, Counter]]:
+        """Which of their words are in it, how often, and near what."""
         words = WORD.findall(text)
         low = [w.lower() for w in words]
         spots: dict[str, list[int]] = {}
         for i in range(len(words)):
             for n in range(1, 7):
                 spots.setdefault(" ".join(words[i:i + n]), []).append(i)
+        out = []
+        for t in self.personal().terms:
+            if at := sorted(set(spots.get(t.word, ()))):
+                n = len(t.word.split())
+                out.append((t, len(at), Counter(w for i in at for w in {w for w in low[max(0, i - 8):i] + low[i + n:i + n + 8] if 100 < common().get(w, 0)})))
+        return out
+
+    def learn_use(self, text: str) -> None:
+        """After a dictation: which of their words did they use, near what, and is there a new one? Without a history, only how often is written down."""
         with self.db:
-            for t in self.personal().terms:
-                n, at = len(t.word.split()), sorted(set(spots.get(t.word, ())))
-                if not at:
-                    continue
-                near = Counter(t.near)
-                for i in at:
-                    near.update({w for w in low[max(0, i - 8):i] + low[i + n:i + n + 8] if 100 < common().get(w, 0)})
-                self.db.execute("UPDATE dictionary SET uses=uses+?, near=? WHERE word=?", (len(at), json.dumps(dict(near.most_common(30))), t.word))
+            for t, n, around in self._used(text):
+                near = Counter(t.near) + around if self._saves else Counter(t.near)
+                self.db.execute("UPDATE dictionary SET uses=uses+?, near=? WHERE word=?", (n, json.dumps(dict(near.most_common(30))), t.word))
             known = [t.sound for t in self.personal().terms]
-            for w in set(unusual(text)) if english(text) else ():  # elsewhere, "Bitte" would be one
+            for w in set(unusual(text)) if self._saves and english(text) else ():  # elsewhere, "Bitte" would be one
                 self.db.execute("INSERT INTO seen VALUES(?,1) ON CONFLICT(word) DO UPDATE SET n=n+1", (w,))
                 n = self.db.execute("SELECT n FROM seen WHERE word=?", (w,)).fetchone()[0]
                 # Something that sounds like a word we know is more likely that word, misheard again.
@@ -613,8 +723,8 @@ class Store:
         self._personal = None
 
     def learn_correction(self, before: str, after: str) -> list[str]:
-        """The user edited a transcript. Returns the words learned from it."""
-        learned = []
+        """The user edited a transcript. Returns the words learned from it. `doubtful` has those that are a name or a word that others may mean: somebody has to say yes to them."""
+        learned, self.doubtful = [], []
         mine = {t.word.lower(): t.word for t in self.personal().terms}
         with self.db:
             for written, typed in changes(before, after):
@@ -626,8 +736,10 @@ class Store:
                     continue
                 if re.search(r"\d", typed) and (not re.search(r"[^\W\d_]", typed) or re.sub(r"[\W_]", "", typed.lower()) == re.sub(r"[\W_]", "", heard)):
                     continue  # "14 30", or "1GB" written "1 GB": an amount, not a word of theirs
-                if all(ordinary(w) and w in (w.lower(), w.capitalize()) for w in typed.split()) and not (" " in typed and typed == typed.title()):
-                    continue  # there/their: ordinary words, nothing personal
+                if typed.lower() not in mine and all(ordinary(w) and w in (w.lower(), w.capitalize()) for w in typed.split()) and not (" " in typed and typed == typed.title()):
+                    if self.personal().confusions.get((heard, typed), 0) <= 0:  # Sarah, for Sara
+                        self.doubtful.append((written, typed))
+                    continue
                 there = mine.get(typed.lower(), typed)
                 if sum(map(str.isupper, there)) > sum(map(str.isupper, typed)):  # small letters are quickly typed, and mean nothing
                     typed = there
@@ -657,12 +769,15 @@ class Store:
         self.db.execute("INSERT INTO confusions VALUES(?,?,-1) ON CONFLICT(heard,typed) DO UPDATE SET n=min(n,0)-1", (heard.lower(), typed))
 
     def refuse(self, heard: str, typed: str) -> None:
-        """They don't want this word for what was heard, so don't ask again."""
+        """They don't want this word for what was heard, so don't ask again. Without a history, that only holds until LibreWispr ends."""
+        if not self._saves:
+            self._no.add((heard.lower(), typed))
+            return
         with self.db:
             self.db.execute("INSERT OR IGNORE INTO refused VALUES(?,?)", (heard.lower(), typed))
 
     def refused(self, heard: str, typed: str) -> bool:
-        return bool(self.db.execute("SELECT 1 FROM refused WHERE heard=? AND typed=?", (heard.lower(), typed)).fetchone())
+        return (heard.lower(), typed) in self._no or bool(self.db.execute("SELECT 1 FROM refused WHERE heard=? AND typed=?", (heard.lower(), typed)).fetchone())
 
     def _put_right(self, heard: str, typed: str) -> None:
         self.db.execute("INSERT INTO confusions VALUES(?,?,1) ON CONFLICT(heard,typed) DO UPDATE SET n=max(n,0)+1", (heard, typed))
@@ -681,7 +796,8 @@ class Store:
     def forget_learned(self) -> None:
         with self.db:
             self.db.execute("DELETE FROM dictionary WHERE source<>'you'")
-            for t in ("confusions", "seen", "ignored", "refused", "habits", "unwanted", "nights"):
+            self._forget_said()
+            for t in ("confusions", "ignored", "habits", "unwanted", "nights"):
                 self.db.execute(f"DELETE FROM {t}")
         memory.wipe(self.db)
         self._personal = self._habits = self._earlier = None

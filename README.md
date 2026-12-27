@@ -161,7 +161,7 @@ If a dictation fails, the microphone is disconnected or the computer crashes, th
 - **Putting the indicator away.** Hold the key and press H, and it drops out of sight until you dictate. One tap on the key gets it back.
 - **Editing by voice.** Select text, hold Shift and the key, and say what should be changed. This requires a general language model, which can be downloaded in the application. [Editing](docs/editing.md)
 - **Rewriting.** Select text, hold the key and press R, and it is tidied up without changing how it sounds. A small list has other ways: shorter, friendlier, more formal, a clear prompt for a coding agent, or your own. Talk first and then press R, and only the rewritten text is typed. This requires the same model. [Rewrites](docs/editing.md#rewrites)
-- **Snippets.** A short phrase such as "my calendar link" is replaced by a text of your choice.
+- **[Snippets.](docs/snippets.md)** A short phrase such as "my calendar link" is replaced by a text of your choice, also with bold words, links and lists.
 - **Light and dark themes** that follow the system setting.
 - **Command line.** `librewispr toggle`, `record`, `paste`, `transcribe FILE` and others. `librewispr help` lists all commands.
 - **Sounds.** Optional sounds mark the start and the end of a dictation.

@@ -17,6 +17,7 @@ import httpx
 from . import __version__, computer
 from .sealed import Broken, unb64
 
+PUBLISHED = False  # nobody can download the server yet: no workflow puts it into a release or on ghcr.io. Until one does, the Models page doesn't mention it, except to those who are connected to one
 READY_S = 20  # a server that has just been started doesn't know for a moment what it will use
 
 

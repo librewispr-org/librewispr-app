@@ -26,10 +26,10 @@ This downloads the right file, checks it against `SHA256SUMS.txt`, and installs 
 
 ## The first minutes
 
-1. Choose the language you speak and press **Download**. How much that is depends on your computer. You can start once the first part is here, after 0.5 to 1 GB. If you have a [server](voice-server.md) or an API key, choose **Choose something else** instead.
+1. Choose the language you speak and press **Download**. How much that is depends on your computer. You can start once the first part is here, after 0.5 to 1 GB. If you have a [server](models.md#my-own-server) or an API key, choose **Choose something else** instead.
 2. **The key and the microphone.** While it downloads, hold the dictation key and say something. The window shows whether the key arrives and whether the microphone hears you. If one of them doesn't, it says [why](#something-doesnt-work), if that can be known, and you can choose another one right there. Nothing you say on this page is written down.
 3. **Three short tries:** hold the key and talk, tap it twice for hands-free, and just talk and let LibreWispr tidy up. Say what you like.
-4. **Your name and a few words you use often,** typed and said once, so that they come out right from the first day. You can type them while you wait for the download.
+4. **Your name and a few words you use often,** typed and said once, so that they come out right from the first day. You can type them while you wait for the download. If the part that tidies up isn't here yet by then, this comes before the tries, because it doesn't need it.
 5. At the end you see how fast you talked, in words a minute. One click brings a program to the front that is open, so that you can go on there.
 
 Apart from the download, this takes a few minutes. **Skip the rest** ends it at any time. **Settings > Practise** has the three tries again.
@@ -132,8 +132,11 @@ It's **Right Ctrl** on Windows and Linux, and **Right Option** on a Mac. **Setti
   In Windows programs that run as administrator, LibreWispr doesn't get the key, so there Caps Lock does what it always did.
 - **Ctrl + Win**, on Linux **Ctrl + Super** (Windows, and Linux with X11). Hold both, on either side, in any order. The Start menu stays closed. If you press another key within a second, such
   as D for a new desktop, that shortcut works as usual and nothing is dictated.
+- **Right Option** (Mac). What you type with it arrives as usual, such as ń, ~, [ or @. So the letters that do something together with the dictation key, such as N for notes, only count once you've held it for a quarter of a second,
+  and not at all where you need the character: on a Polish keyboard, Right Option + N is always ń, and on a German or French one it's always ~. The row for that letter in Settings then says so, and you can choose another one.
+  If you often type such characters, Right Command or Fn is the better dictation key. The left Option key is never touched.
 - **Fn** (Mac). It's also the globe key, which opens the emoji window, changes the input source or starts Apple's dictation. When you choose Fn, LibreWispr sets **Keyboard > Press 🌐 key to** to
-  **Do Nothing**, and says so with an **Undo** button. When you choose another dictation key, it goes back to what it was. So do that before you remove LibreWispr. If pressing Fn twice still
+  **Do Nothing**, and says so with an **Undo** button. When you choose another dictation key, it goes back to what it was. So do that before you [remove LibreWispr](#removing-librewispr). If pressing Fn twice still
   starts Apple's dictation, change its shortcut under **Keyboard > Dictation**.
 
 On Wayland, the keys are chosen in the desktop's own window, as [described above](#wayland).
@@ -169,6 +172,10 @@ Most of the time it's a permission, the microphone or another program. Where Lib
 
 - Choose another key in one of the two. VirtualBox, for one, has Right Ctrl as its own key, and other dictation programs that start with the computer may go on listening too.
 
+**On a Mac, the words appear letter by letter**
+
+- macOS doesn't let LibreWispr read what you've copied. It couldn't put that back after a dictation, so it leaves the clipboard alone and types instead. That is slower, and puts everything in one line. Allow it under **System Settings > Privacy & Security > Paste from Other Apps**.
+
 **The microphone is silent, or nobody is heard**
 
 - It's muted, often with a key of the laptop or a switch on the headset. If the system knows about it, the message has a button **Unmute**.
@@ -179,7 +186,7 @@ Most of the time it's a permission, the microphone or another program. Where Lib
 
 **The words don't arrive**
 
-- LibreWispr says **Copied** if the cursor wasn't in a text box. Click into one and paste.
+- LibreWispr says **Copied** if the cursor wasn't in a text box. Click into one and paste, or press **Start a draft** and [go on writing there](recordings.md#drafts).
 - The last dictation can be pasted again: press Alt + Shift + Z, on a Mac Control + Command + V, or right-click the pill. If it was cancelled or failed, that brings it back too.
 - Remote desktops and virtual machines often take no paste. Right-click the pill and choose **Type it out, key by key**.
 
@@ -191,6 +198,7 @@ Most of the time it's a permission, the microphone or another program. Where Lib
 **It can't be installed, or the download stops**
 
 - "Smart App Control blocked an app that may be unsafe": this part of Windows 11 only lets signed programs run, and has no **Run anyway**. LibreWispr [isn't signed yet](code-signing.md). Don't switch it off just for LibreWispr. It protects you from other programs as well.
+- If the network goes away in the middle, the download waits and goes on where it stopped, also after a restart. **Stop**, or **Cancel** on the Models page, ends it.
 - The models come from huggingface.co and github.com. Some company networks block them.
 - A virus scanner may take away `llama-server`, the program that runs the models. LibreWispr then offers to download it again. Allow it in the scanner first.
 
@@ -205,6 +213,26 @@ You see the whole text and can change it. It never contains what you said, typed
 - **Copy** or **Save**, to send it to somebody in another way.
 
 If LibreWispr doesn't start at all, [write to us](https://github.com/librewispr-org/librewispr-app/issues/new?template=bug.yml) what you see, and which system you have.
+
+## Removing LibreWispr
+
+- **Windows:** **Settings > Apps > Installed apps > LibreWispr > Uninstall**. It asks whether your dictations and recordings, and the models, should be deleted as well, and says how large they are.
+- **macOS and GNU/Linux:** this command quits LibreWispr, takes it out of your coding agents and removes it, however you installed it. An AppImage that you've put somewhere yourself is the exception: run `librewispr disconnect` with it, quit it, and delete the file.
+
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/librewispr-org/librewispr-app/main/packaging/install.sh | sh -s -- --uninstall
+  ```
+
+  On a Mac, it may also stay in the lists under **System Settings > Privacy & Security**. Take it out there with the minus button.
+
+Your dictations, recordings, words and settings stay, and so do the models, which are several GB. On Windows, tick them in the window that asks. Elsewhere, delete these folders. This can't be undone.
+
+```sh
+rm -r ~/Library/Application\ Support/LibreWispr ~/Library/Caches/LibreWispr          # macOS
+rm -r ~/.config/librewispr ~/.local/share/librewispr ~/.cache/librewispr               # GNU/Linux
+```
+
+If you've used it when it was still called Sotto, the folders are called that. Notes that were saved as files, such as those in Documents, are never deleted.
 
 ## From source
 

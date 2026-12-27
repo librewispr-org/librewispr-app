@@ -169,6 +169,13 @@ starter() {
   old_name
 }
 
+leave() {  # as long as it's there: afterwards, what it wrote into coding agents would call a program that is gone
+  if "$1" --help </dev/null | grep -q disconnect; then
+    "$1" disconnect </dev/null || say "Some of your coding agents may still be connected, see above."
+  fi
+  "$1" quit >/dev/null 2>&1 </dev/null || true
+}
+
 uninstall() {
   found=
   for app in "$BIN/librewispr" "$BIN/sotto" /usr/bin/librewispr /usr/bin/sotto; do
@@ -177,10 +184,7 @@ uninstall() {
     if [ "${app%/*}" = /usr/bin ] && ! with_apt; then continue; fi
     if [ "${app%/*}" = "$BIN" ] && ! ours "$app"; then say "$app isn't from this installer, so it stays."; continue; fi
     found=1
-    if "$app" --help </dev/null | grep -q disconnect; then
-      "$app" disconnect </dev/null || say "Some of your coding agents may still be connected, see above."
-    fi
-    "$app" quit >/dev/null 2>&1 </dev/null || true
+    leave "$app"
     if [ "${app%/*}" = /usr/bin ]; then
       can_ask || stop "LibreWispr was installed with apt. Take it away with: sudo apt remove $package"
       # shellcheck disable=SC2024
@@ -192,7 +196,9 @@ uninstall() {
   config=${XDG_CONFIG_HOME:-$HOME/.config} data=${XDG_DATA_HOME:-$HOME/.local/share}
   if [ "$(uname -s)" = Darwin ]; then
     for bundle in /Applications/LibreWispr.app "$HOME/Applications/LibreWispr.app"; do
-      if [ -d "$bundle" ]; then found=1; rm -rf "$bundle"; fi
+      [ -d "$bundle" ] || continue
+      [ -n "$found" ] || leave "$bundle/Contents/MacOS/LibreWispr"  # it came from the disk image, without a command of its own
+      found=1; rm -rf "$bundle"
     done
     rm -f "$HOME/Library/LaunchAgents/io.github.buck3y.sotto.plist"
     rest="$HOME/Library/Application Support/LibreWispr"

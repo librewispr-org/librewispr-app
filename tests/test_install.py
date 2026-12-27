@@ -106,6 +106,24 @@ def test_an_update_on_a_mac_that_was_cut_off(run):
     assert len([p for p in apps.rglob("*") if p.is_file()]) == 2, "and nothing else is left there"
 
 
+def test_an_app_from_the_disk_image_is_taken_away_on_a_mac(run):
+    """It has no command of its own. Until now it was only deleted: it went on running, and coding agents went on calling it."""
+    if run.shell == "busybox":
+        pytest.skip("it brings a uname of its own, and no Mac has it")
+    app, bin_, entry = run.home / "Applications/LibreWispr.app/Contents/MacOS/LibreWispr", run.release.parent / "bin", run.home / "Library/LaunchAgents/io.github.buck3y.sotto.plist"
+    for f in (app, entry):
+        f.parent.mkdir(parents=True)
+    app.write_text(APP)
+    app.chmod(0o755)
+    entry.touch()
+    (run.home / "running").write_text("yes\n")
+    (bin_ / "uname").write_text("#!/bin/sh\necho Darwin\n")
+    (bin_ / "uname").chmod(0o755)
+    r = run("--uninstall")
+    assert r.returncode == 0 and "Library/Application Support/LibreWispr" in r.stdout, r.stderr
+    assert (run.home / "ran").read_text() == "disconnect\nquit\n" and not (run.home / "Applications/LibreWispr.app").exists() and not entry.exists()
+
+
 def test_a_wrong_checksum_is_refused(run):
     (run.release / "LibreWispr-9.9.9-x86_64.AppImage").write_text(APP + "echo something else\n")
     r = run("--appimage")

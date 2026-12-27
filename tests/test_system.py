@@ -59,7 +59,7 @@ def test_starting_at_login_survives_the_new_name(tmp_path, monkeypatch):
     monkeypatch.setattr(system, "_login_file", lambda: entry)
 
     def write(program):
-        entry.write_bytes(plistlib.dumps({"Label": "x", "RunAtLoad": True, "ProgramArguments": [str(program), "run", "--hidden"]}) if system.MAC
+        entry.write_bytes(plistlib.dumps({**system._MAC_LOGIN, "ProgramArguments": [str(program), "run", "--hidden"]}) if system.MAC
                           else f'[Desktop Entry]\nExec="{program}" run --hidden\n'.encode())
         return entry.read_bytes()
 
@@ -84,6 +84,26 @@ def test_starting_at_login_survives_the_new_name(tmp_path, monkeypatch):
         write(old)
         system.refresh_login()
         assert starts() == system.command()[0]
+
+
+def test_a_mac_doesnt_slow_down_what_it_starts_at_login(tmp_path, monkeypatch):
+    """launchd.plist(5): a job that says nothing about its kind gets less of the processor and the disk than an app. Dictating took longer from the second day on."""
+    entry = tmp_path / "entry.plist"
+    for name, on in (("MAC", True), ("WINDOWS", False)):
+        monkeypatch.setattr(system, name, on)
+    monkeypatch.setattr(system, "_login_file", lambda: entry)
+    system.start_at_login(True)
+    now = plistlib.loads(entry.read_bytes())
+    assert now["ProcessType"] == "Interactive" and now["RunAtLoad"] and now["ProgramArguments"] == system.command("run", "--hidden")
+    other = tmp_path / "LibreWispr"  # as 0.9 wrote it, for a copy that lies somewhere else
+    other.touch()
+    was = {"Label": now["Label"], "RunAtLoad": True, "ProgramArguments": [str(other), "run", "--hidden"]}
+    entry.write_bytes(plistlib.dumps(was))
+    system.refresh_login()
+    assert plistlib.loads(entry.read_bytes()) == {**was, "ProcessType": "Interactive"}, "and nothing else changes"
+    entry.unlink()
+    system.refresh_login()
+    assert not entry.exists(), "nobody asked for it"
 
 
 @pytest.mark.parametrize("names, said", [

@@ -187,7 +187,7 @@ class Shelf:
             agent = r["folder"] or asked or categorize(r["app"], "") == "prompts" or r["app"] == "agent"
             return [Moment("history", ref, 0, r["ts"], "agent" if agent else "dictation", r["text"], re.split(r"[\\/]", r["folder"].rstrip("\\/"))[-1] or r["app"], title=asked, device=self._device(r["device"]))]
         note = self.store.note(ref)
-        if not note:
+        if not note or note["kind"] == "draft":  # nobody has said it like that yet, and what was dictated into it is in the history
             return []
         known, out = {} if known is None else known, []
         if source != "slides" and ref not in known:

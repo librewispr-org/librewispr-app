@@ -23,6 +23,18 @@ def test_history_search_count_and_delete():
     assert s.history() == [] and s.words_said() == 0
 
 
+def test_the_search_knows_the_capitals_of_every_language():
+    s = Store(":memory:")
+    for said in ("Österreich ist schön.", "Привет, как дела?", "Élan vital", "Ο Γιώργος είναι εδώ", "100% done"):
+        s.add(said, said, "", 1, 1, True, keep=True)
+    n = s.new_note()
+    s.add_part(n, 0, 0, "x", "Über Öl und Äpfel")
+    s.set_note(n, written="Нотатки про Їжака", title="x")
+    for query, found in (("österreich", 1), ("ÖSTERREICH", 1), ("привет", 1), ("ПРИВЕТ, КАК", 1), ("élan", 1), ("γιώργοσ", 1), ("0%", 1), ("done", 1), ("ü%", 0), ("öst_", 0)):
+        assert len(s.history(query)) == found, query
+    assert [s.in_recordings(q)[0] for q in ("über öl", "ÄPFEL", "їжака", "birne")] == [1, 1, 1, 0]
+
+
 def test_dictionary_and_snippet_upsert():
     s = Store(":memory:")
     s.add_word("Qwen", "")
@@ -42,6 +54,15 @@ def test_it_learns_from_corrections_and_unlearns():
     s.learn_correction("The Claude Code region", "The cloud code region")
     s.learn_correction("The Claude Code region", "The cloud code region")
     assert s.personal().fix("the cloud code region")[0] == "the cloud code region"
+
+
+def test_only_a_person_knows_whether_a_name_is_meant_from_now_on():
+    s = Store(":memory:")
+    for before, after, ask in (("Ask Sara about it", "Ask Sarah about it", ("Sara", "Sarah")), ("I talked to Jon yesterday", "I talked to John yesterday", ("Jon", "John")), ("Ruf bitte Sara an", "Ruf bitte Sarah an", ("Sara", "Sarah")),
+                               ("Send it to Bill", "Send it to Will", None), ("Tell Mark about it", "Tell Mike about it", None), ("their house is big", "there house is big", None), ("See you on Monday", "See you on Tuesday", None)):
+        assert s.learn_correction(before, after) == [] and s.doubtful == [ask] * bool(ask) and not s.words(), before
+    s.add_word("Sarah")  # it's theirs already, so only the mishearing is new
+    assert s.learn_correction("Ask Sara about it", "Ask Sarah about it") == ["Sarah"] and not s.doubtful
 
 
 def test_words_used_often_are_learned_but_not_repeated_mistakes():
@@ -259,6 +280,136 @@ def test_what_was_deleted_is_in_no_file(tmp_path):
     s.learn_use("The Zebulonic parts are here.")
     s.delete_history()
     assert anywhere("Zebulonic") == 0
+
+
+CLIENT = "I told doctor Raghunathan that the mirtazapine for my depression and Ghostty is not working"
+
+
+def left(s) -> str:
+    """Every word that the database has, apart from the dictionary's own."""
+    return str([tuple(r) for (t,) in s.db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'said%'").fetchall() for r in s.db.execute(f"SELECT * FROM {t}")])
+
+
+def test_with_the_history_off_no_word_is_written_down(tmp_path):
+    s = Store(tmp_path / "sotto.db")
+    s.saves(False)
+    s.add_word("Ghostty")
+    for _ in range(4):
+        assert s.add(CLIENT, CLIENT, "Slack", 9, 300, True, keep=False) == 0
+        s.learn_use(CLIENT)
+    s.refuse("raghu", "Raghunathan")
+    assert s.refused("Raghu", "Raghunathan"), "it isn't asked again until LibreWispr ends"
+    assert [(w["word"], w["uses"]) for w in s.words()] == [("Ghostty", 4)], "how often their own words are used helps to spell them right, and tells nothing"
+    assert not any(w in left(s) for w in ("aghu", "irtazapine", "depression", "doctor"))
+    assert not any(b"mirtazapine" in f.read_bytes() or b"depression" in f.read_bytes() for f in tmp_path.iterdir())
+    s.saves(True)
+    s.learn_use(CLIENT)
+    assert "Raghunathan" in left(s) and "depression" in left(s)
+
+
+def test_words_go_with_the_history(tmp_path):
+    """When it's switched off or deleted, and when the learned words are."""
+    for gone in (lambda s: s.saves(False), lambda s: s.delete_history(), lambda s: s.forget_learned() or s.delete_history()):
+        s = Store(tmp_path / f"{time.monotonic_ns()}.db")
+        s.saves(True)
+        s.add_word("Ghostty")
+        s.add(CLIENT, CLIENT, "Slack", 9, 300, True, keep=True)
+        s.learn_use(CLIENT)
+        s.refuse("raghu", "Raghunathan")
+        assert "irtazapine" in str(s._all("SELECT * FROM seen")) and "depression" in s._all("SELECT near FROM dictionary")[0]["near"] and s.refused("raghu", "Raghunathan")
+        gone(s)
+        assert not s._all("SELECT * FROM seen") and not s._all("SELECT * FROM refused") and s._all("SELECT word, near FROM dictionary") == [{"word": "Ghostty", "near": "{}"}]
+        assert not s.personal().terms[0].near
+    s = Store(tmp_path / "learned.db")
+    s.add_word("Ghostty")
+    s.learn_use(CLIENT)
+    s.forget_learned()
+    assert "depression" not in left(s), "what was next to a word of their own was learned, too"
+
+
+def test_a_deleted_dictation_takes_its_words_along():
+    s = Store(":memory:")
+    s.add_word("Ghostty")
+    other = "Doctor Wojciechowski says that Ghostty is a program"
+
+    def say(said, times=1):
+        ids = []
+        for _ in range(times):
+            ids.append(s.add(said, said, "", 5, 300, True, keep=True))
+            s.learn_use(said)
+        return ids
+    first, again, last = *say(CLIENT, 2), *say(other)
+    s.delete_history(first)
+    assert s._all("SELECT n FROM seen WHERE word='mirtazapine'") == [{"n": 1}] and "depression" in left(s), "it was said twice"
+    s.refuse("raghunathan", "Raghu Nathan")
+    s.delete_history(again)
+    assert not any(w in left(s) for w in ("aghu", "irtazapine", "depression")) and "Wojciechowski" in left(s) and "program" in s._all("SELECT near FROM dictionary")[0]["near"]
+    # so do those that are too old, and those of a recording
+    note = s.new_note()
+    s.add_part(note, 0, 0, "Mister Kowalczyk explains Ghostty and the embezzlement", "Mister Kowalczyk explains Ghostty and the embezzlement")
+    s.learn_use("Mister Kowalczyk explains Ghostty and the embezzlement")
+    s.db.execute("UPDATE history SET ts=1")
+    s.prune(1)
+    assert "Wojciechowski" not in left(s) and "program" not in left(s) and "Kowalczyk" in left(s)
+    s.delete_note(note)
+    assert "Kowalczyk" not in left(s) and s._all("SELECT near FROM dictionary") == [{"near": "{}"}]
+    # many at once: then it's quicker to see what is still there
+    say(CLIENT, 310)
+    s.db.execute("UPDATE history SET ts=1")
+    say(other)
+    s.prune(1)
+    assert {r["word"] for r in s._all("SELECT word FROM seen")} == {"Ghostty", "Wojciechowski"} and "depression" not in left(s) and "program" in left(s)
+    assert "mirtazapine" in {w["word"] for w in s.words()}, "it was said so often that it's in the dictionary, and can be seen and deleted there"
+
+
+def test_what_older_versions_wrote_down_with_the_history_off_is_cleaned_up_once(tmp_path):
+    def older(name, kept):
+        s = Store(tmp_path / name)
+        for word, source in (("Ghostty", "you"), ("Kyra", "fixed"), ("SilverBullet", "notes"), ("Raghunathan", "used"), ("Przybylski", "used")):
+            s.db.execute("INSERT INTO dictionary(word, source, near) VALUES(?,?,?)", (word, source, '{"depression": 3, "ketamine": 1}'))
+        s.db.executemany("INSERT INTO seen VALUES(?,?)", [("Raghunathan", 3), ("mirtazapine", 1)])
+        if kept:
+            s.add("Raghunathan has a depression", "Raghunathan has a depression", "", 5, 300, True, keep=True)
+        s.db.commit()
+        assert s.db.execute("PRAGMA user_version").fetchone()[0] == 0
+        return s
+    everything = ["Ghostty", "Kyra", "Przybylski", "Raghunathan", "SilverBullet"]
+    s = older("off.db", False)
+    s.saves(False)
+    assert not s._all("SELECT * FROM seen") and "depression" not in left(s)
+    assert not any(b"mirtazapine" in f.read_bytes() or b"ketamine" in f.read_bytes() for f in tmp_path.iterdir())
+    assert [w["word"] for w in s.words()] == everything, "words in the dictionary can be seen there, and somebody may rely on them, also on those that were picked up"
+    s = older("on.db", True)
+    s.saves(True)  # in the background
+    end = time.monotonic() + 10
+    while not s.db.execute("PRAGMA user_version").fetchone()[0] and time.monotonic() < end:
+        time.sleep(0.01)
+    assert [w["word"] for w in s.words()] == everything and s._all("SELECT word FROM seen") == [{"word": "Raghunathan"}] and "ketamine" not in left(s) and "depression" in left(s), "only what was deleted since then is gone"
+    for on in (True, False, False, True):
+        s.saves(on)
+    assert [w["word"] for w in s.words()] == everything
+
+
+def test_tidying_up_doesnt_undo_a_switch(tmp_path, monkeypatch):
+    """The history is switched off while the words of the older version are still being looked through."""
+    s = Store(tmp_path / "sotto.db")
+    s.learn_use(CLIENT)
+    later = []
+    monkeypatch.setattr("sotto.store.threading.Thread", lambda target, args, daemon: later.append(lambda: target(*args)) or type("T", (), {"start": lambda self: None})())
+    s.saves(True)
+    s.saves(False)
+    later[0]()
+    assert s.db.execute("PRAGMA user_version").fetchone()[0] == 2
+
+def test_the_window_tells_the_database_when_the_history_is_switched_off(window):
+    w = window(history=False)
+    w.store.learn_use(CLIENT)
+    assert not w.store._all("SELECT * FROM seen")
+    w.hub.set("history", True)
+    w.store.learn_use(CLIENT)
+    assert w.store._all("SELECT * FROM seen")
+    w.hub.set("history", False)
+    assert not w.store._all("SELECT * FROM seen")
 
 
 def test_somebody_who_reads_doesnt_hold_up_deleting(tmp_path):

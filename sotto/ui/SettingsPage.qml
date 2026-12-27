@@ -28,9 +28,9 @@ Page {
     SettingRow { title: "Practise"; detail: "Holding the key, two taps for hands-free, and just talking: three short tries in this window."; Btn { text: "Start"; enabled: hub.server.ok; onClicked: page.Window.window.practise() } }
     SettingRow { visible: hub.buttons.length > 0; title: "Mouse button"; detail: "Does the same as the dictation key: hold it and talk, or press it twice for hands-free. The app in front no longer gets it."; Dropdown { width: 200; model: hub.buttons; value: page.s.mouse; onPicked: v => hub.set("mouse", v) } }
     component Letter: Dropdown { property var taken; width: 120; model: "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map(l => ({ value: l.toLowerCase(), label: l })).filter(l => !taken.includes(l.value)) }  // two things can't share a letter
-    SettingRow { visible: engine.lastLabel !== ""; title: "Key for fixing the last one"; detail: "Hold the dictation key and press this one. What you said last opens on a small card: put a word right, press Enter, and LibreWispr remembers it."; Letter { taken: [page.s.notes_key, page.s.ask_key, page.s.hide_key, page.rewriting]; value: page.s.fix_key; onPicked: v => hub.set("fix_key", v) } }
-    SettingRow { visible: capture.canSee; title: "Key for taking notes"; detail: "Hold the dictation key and press this one to take notes of the window in front, with Shift to choose one. The same again to stop."; Letter { taken: [page.s.fix_key, page.s.ask_key, page.s.hide_key, page.rewriting]; value: page.s.notes_key; onPicked: v => hub.set("notes_key", v) } }
-    SettingRow { visible: engine.lastLabel !== ""; title: "Key for putting the pill away"; detail: "Hold the dictation key and press this one, and the pill drops out of sight. The same again, or one tap on the dictation key, gets it back."; Letter { taken: [page.s.fix_key, page.s.notes_key, page.s.ask_key, page.rewriting]; value: page.s.hide_key; onPicked: v => hub.set("hide_key", v) } }
+    SettingRow { visible: engine.lastLabel !== ""; title: "Key for fixing the last one"; detail: "Hold the dictation key and press this one. What you said last opens on a small card: put a word right, press Enter, and LibreWispr remembers it." + (engine.typedInstead[page.s.fix_key] || ""); Letter { taken: [page.s.notes_key, page.s.ask_key, page.s.hide_key, page.rewriting]; value: page.s.fix_key; onPicked: v => hub.set("fix_key", v) } }
+    SettingRow { visible: capture.canSee; title: "Key for taking notes"; detail: "Hold the dictation key and press this one to take notes of the window in front, with Shift to choose one. The same again to stop." + (engine.typedInstead[page.s.notes_key] || ""); Letter { taken: [page.s.fix_key, page.s.ask_key, page.s.hide_key, page.rewriting]; value: page.s.notes_key; onPicked: v => hub.set("notes_key", v) } }
+    SettingRow { visible: engine.lastLabel !== ""; title: "Key for putting the pill away"; detail: "Hold the dictation key and press this one, and the pill drops out of sight. The same again, or one tap on the dictation key, gets it back." + (engine.typedInstead[page.s.hide_key] || ""); Letter { taken: [page.s.fix_key, page.s.notes_key, page.s.ask_key, page.rewriting]; value: page.s.hide_key; onPicked: v => hub.set("hide_key", v) } }
     // Whoever chooses a particular one can say which comes next. It ends with the system's default, because that is always there.
     component Mic: SettingRow {
         id: mic
@@ -60,7 +60,7 @@ Page {
 
     Heading { text: "Memory" }
     SettingRow {
-        title: "Ask about what you've said"; detail: (engine.askLabel ? "Hold " + engine.askLabel.split(" + ").slice(0, -1).join(" + ") + " for a moment and tap " + engine.askLabel.split(" + ").pop() + ", ask, and let go. " : "") + "Or type a question into the search box on Home. " + asking.searched
+        title: "Ask about what you've said"; detail: (engine.askLabel ? "Hold " + engine.askLabel.split(" + ").slice(0, -1).join(" + ") + " for a moment and tap " + engine.askLabel.split(" + ").pop() + ", ask, and let go. " : "") + "Or type a question into the search box on Home. " + asking.searched + (engine.typedInstead[page.s.ask_key] || "")
         Dropdown { width: 200; model: [{ value: "?", label: "With the ? key" }, { value: "m", label: "With M" }, { value: "a", label: "With A" }, { value: "", label: "No key" }].filter(k => ![page.s.notes_key, page.s.fix_key, page.s.hide_key, page.rewriting].includes(k.value)); value: page.s.ask_key; onPicked: v => hub.set("ask_key", v) }
     }
     SettingRow { title: "Search my dictations"; detail: "What is off isn't in the index at all. Your history stays as it is."; Toggle { checked: page.s.memory_dictations; onClicked: hub.set("memory_dictations", checked) } }
@@ -69,13 +69,16 @@ Page {
     SettingRow { title: "Write an answer"; detail: asking.writer; last: !asking.canSpeak; Toggle { checked: page.s.memory_write; onClicked: hub.set("memory_write", checked) } }
     SettingRow { visible: asking.canSpeak; title: "Read answers aloud"; detail: "When you asked out loud. Uses the voice that came with your system."; last: true; Toggle { checked: page.s.read_aloud; onClicked: hub.set("read_aloud", checked) } }
 
+    Heading { text: "Coding agents"; visible: cards.visible }
+    SettingRow { id: cards; visible: hub.hasAgents(); last: true; title: "Show what agents ask as a card"; detail: "At the pill, when a connected agent has a question or needs your permission. Off leaves that to the agent's own terminal."; Toggle { checked: page.s.agent_cards; onClicked: hub.set("agent_cards", checked) } }
+
     Heading { text: "App" }
     SettingRow { title: "Appearance"; Segments { value: page.s.theme; options: [{ value: "system", label: "Match my system" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" }]; onPicked: v => hub.set("theme", v) } }
     SettingRow { title: "Start when I log in"; Toggle { checked: page.s.autostart; onClicked: hub.set("autostart", checked) } }
     SettingRow { last: true; title: "Look for a new version once a day"; detail: "Asks GitHub which version is the newest, and shows it on Home. Nothing is installed without your click."; Toggle { checked: page.s.updates === "yes"; onClicked: hub.set("updates", checked ? "yes" : "no") } }
 
     Heading { text: "History" }
-    SettingRow { title: "Save what I dictate"; detail: "The text, stored on this computer."; Toggle { checked: page.s.history; onClicked: hub.set("history", checked) } }
+    SettingRow { title: "Save what I dictate"; detail: "The text, stored on this computer. When this is off, no word of it is kept, and LibreWispr picks up no new words by itself."; Toggle { checked: page.s.history; onClicked: hub.set("history", checked) } }
     SettingRow {
         title: "Keep the sound of dictations"; detail: "To hear in the history what you said, for example if a word is wrong. It stays on this computer, 10 MB for an hour of talking, and is deleted with the dictation or after this time."; opacity: page.s.history ? 1 : 0.4
         Dropdown { width: 200; enabled: page.s.history; model: [{ value: 0, label: "Don't keep it" }, { value: 1, label: "For 1 day" }, { value: 7, label: "For 1 week" }, { value: 30, label: "For 30 days" }]; value: page.s.keep_said; onPicked: v => hub.set("keep_said", v) }

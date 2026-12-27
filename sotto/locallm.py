@@ -4,12 +4,11 @@ Both are downloaded when the user asks for them, checked against the checksums b
 models. The server listens on this computer only, behind a random key, and ends after a while without use."""
 from __future__ import annotations
 
-import json
+import math
 import os
 import platform
 import secrets
 import shutil
-import signal
 import socket
 import subprocess
 import tarfile
@@ -17,14 +16,14 @@ import threading
 import time
 import zipfile
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 import httpx
 
 from . import children, computer
-from .debug import log
-from .localstt import DownloadError, _fetch, _Stopped, root
+from .debug import error, log
+from .localstt import DownloadError, _fetch, _patiently, _put, _Stopped, root
 from .system import LINUX, MAC, WINDOWS, memory_gb
 
 _HF = "https://huggingface.co/OpenWhispr/"
@@ -77,6 +76,7 @@ SILENT_S = 60  # as long as the engine says at least this often that it's still 
 AGAIN_S = 300  # after the graphics chip had no room, or its driver wasn't back yet: when to try it again
 BLOCKED = (225, 226, 1260, 4551)  # what Windows says when a virus scanner, a rule of the company or Smart App Control keeps a program from running
 TRIES = 3      # a driver that crashes each time isn't tried more often than this
+ANSWERS_S = 15  # one word takes no longer than this, however busy the computer is
 
 
 def _runtime() -> tuple[int, str, str, int] | None:
@@ -152,20 +152,23 @@ def remove(name: str) -> None:
 _unpacking = threading.Lock()
 
 
-def _fetch_engine(build: int, asset: str, sha: str, step: Callable[[int], None], stopped: Callable[[], bool]) -> None:
+def _fetch_engine(build: int, asset: str, sha: str, step: Callable[..., None], stopped: Callable[[], bool]) -> None:
     packed = root() / f"llama-b{build}-bin-{asset}"
     _fetch(f"https://github.com/ggml-org/llama.cpp/releases/download/b{build}/{packed.name}", packed, sha, step, stopped)
     tmp = root() / f"llama-b{build}.new"
-    shutil.rmtree(tmp, ignore_errors=True)
-    if asset.endswith(".zip"):
-        with zipfile.ZipFile(packed) as z:
-            z.extractall(tmp)
-    else:
-        with tarfile.open(packed) as t:
-            t.extractall(tmp, filter="data")
-    shutil.rmtree(root() / f"llama-b{build}", ignore_errors=True)
-    tmp.rename(root() / f"llama-b{build}")
-    packed.unlink()
+
+    def unpack() -> None:
+        shutil.rmtree(tmp, ignore_errors=True)
+        if asset.endswith(".zip"):
+            with zipfile.ZipFile(packed) as z:
+                z.extractall(tmp)
+        else:
+            with tarfile.open(packed) as t:
+                t.extractall(tmp, filter="data")
+    _patiently(unpack, stopped)
+    _put(tmp, root() / f"llama-b{build}", stopped)
+    with suppress(OSError):  # it's in the way of nobody
+        packed.unlink()
 
 
 def download(name: str, progress: Callable[[float, str], None], stopped: Callable[[], bool] = lambda: False) -> None:
@@ -178,10 +181,10 @@ def download(name: str, progress: Callable[[float, str], None], stopped: Callabl
         raise DownloadError(f"Not enough disk space. This needs about {(m['mb'] + mb) * 3 // 2000 + 1} GB free")
     done = 0
 
-    def step(n: int) -> None:
+    def step(n: int, stage: str = "Downloading") -> None:
         nonlocal done
         done += n
-        progress(min(0.99, done / ((m["mb"] + mb) * 1_000_000)), "Downloading")
+        progress(min(0.99, done / ((m["mb"] + mb) * 1_000_000)), stage)
 
     try:
         while not _engine(build):
@@ -203,37 +206,6 @@ def download(name: str, progress: Callable[[float, str], None], stopped: Callabl
     progress(1.0, "Ready")
 
 
-def _alive(pid: int, name: str = "") -> bool:
-    """Is this process running, and is it called that?"""
-    try:
-        if WINDOWS:
-            out = subprocess.run(["tasklist", "/fi", f"PID eq {pid}", "/fo", "csv", "/nh"], capture_output=True, text=True, timeout=5, creationflags=0x08000000).stdout
-        else:
-            out = subprocess.run(["ps", "-p", str(pid), "-o", "args="], capture_output=True, text=True, timeout=5).stdout
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return bool(out.strip()) and (f'"{pid}"' in out if WINDOWS else True) and name in out
-
-
-def _started(pid: int = 0) -> None:
-    """Keep a list of our servers with the LibreWispr that started them. A crash leaves its server behind, holding gigabytes: end those."""
-    path = root() / "running.json"
-    try:
-        known = [(int(a), int(b)) for a, b in json.loads(path.read_text())]
-    except (OSError, ValueError, TypeError):
-        known = []
-    keep = []
-    for server, owner in known:
-        if owner == os.getpid() or _alive(owner):
-            keep.append((server, owner))
-        elif _alive(server, "llama-server"):
-            os.kill(server, signal.SIGTERM)
-    try:
-        path.write_text(json.dumps([*keep, *([(pid, os.getpid())] if pid else [])][-20:]))
-    except OSError:
-        pass
-
-
 class LocalServer:
     """llama-server, started when it's needed. Safe to call from several threads."""
 
@@ -250,7 +222,10 @@ class LocalServer:
         self.on_processor = False  # the one that is running
         self.fresh = False         # it has just been started, and hasn't been given anything yet
         self._closed = False
-        self.stuck = ""  # it doesn't start at all, also not on the processor: "blocked" by the system, or "broken"
+        self.stuck = ""  # it doesn't start at all, also not on the processor: "blocked" by the system, or "broken". Or it's "silent": it starts, but answers nothing
+        self._bad, self._looking = 0, False  # how many questions in a row came to nothing, and whether that is being looked into
+        self._useless = 0  # how often the graphics chip gave nothing but errors
+        self._off, self._rounds = 0.0, 0  # until when it's left alone, because starting it anew didn't help, and how often it didn't
         self._ready = threading.Event()
         self.first: Callable[[], None] | None = None  # what a model does once it's loaded, before anybody needs it
         self.name = ""
@@ -284,13 +259,13 @@ class LocalServer:
         if big and not WINDOWS:
             cmd = ["nice", "-n", "10", *cmd]  # it may be writing while the lecture is still being transcribed
         self._proc = children.start(cmd, env=env, cwd=engine.parent, **quiet)
-        _started(self._proc.pid)
         begun = heard = time.monotonic()
         while time.monotonic() < min(heard + SILENT_S, begun + LOAD_S) and self._proc.poll() is None and not self._closed:
             try:
                 if httpx.get(f"http://127.0.0.1:{port}/health", timeout=1, trust_env=False).is_success:
                     if self.first and not self._asked:
-                        self.first()
+                        with suppress(Exception):  # it's there, whatever comes of its first try
+                            self.first()
                     if self._proc.poll() is None:
                         self._ready.set()
                         self.fresh = True
@@ -304,9 +279,58 @@ class LocalServer:
         return False
 
     def _without_graphics(self, name: str) -> bool:
-        if self._failures and (self._failures >= TRIES or time.monotonic() < self._failed + AGAIN_S):
+        if self._useless >= TRIES or self._failures and (self._failures >= TRIES or time.monotonic() < self._failed + AGAIN_S):
             return True
         return name in ON_PROCESSOR if self._processor is None else self._processor
+
+    def _chip_failed(self) -> None:
+        """On the processor, then, and later once more."""
+        self._failed, self._failures = time.monotonic(), self._failures + 1
+        if self._failures < TRIES:
+            later = threading.Timer(AGAIN_S + 1, self._try_again)
+            later.daemon = True
+            later.start()
+
+    def answered(self) -> None:
+        self._bad = 0
+
+    def unanswered(self, error: bool = False) -> None:
+        """A question had an error for an answer, or none in time. After a graphics driver was reset, an engine can go on like that for ever: it's running, but it's no good."""
+        self._bad += 2 if error else 1
+        if self._bad > 1 and not self._looking:
+            self._looking = True
+            threading.Thread(target=self._look_into_it, name="sotto-anew", daemon=True).start()
+
+    def _look_into_it(self) -> None:
+        """Is it only busy? Otherwise it's started anew, then once without the graphics chip, and after that it's left alone for a while and people are told."""
+        try:
+            name, key = self.name, self.key
+            if self._answers() or not self._bad or key != self.key:
+                return
+            for on_processor in (False, True):
+                log("only errors or nothing from:", name, "so it starts anew")
+                self.stop()
+                if on_processor:
+                    self._useless += 1
+                    self._chip_failed()
+                if not self.ensure(name):  # and `stuck` says why
+                    return
+                if self._answers():
+                    self._rounds = 0
+                    return
+            self._rounds += 1
+            self._off = time.monotonic() + AGAIN_S if self._rounds < TRIES else math.inf
+            self.stop()
+            self.stuck = "silent"
+        finally:
+            self._bad, self._looking = 0, False
+
+    def _answers(self) -> bool:
+        """One word, whatever it is."""
+        with suppress(httpx.HTTPError):
+            return httpx.post(self.url.removesuffix("/v1") + "/completion", headers={"Authorization": f"Bearer {self.key}"}, json={"prompt": [1000], "n_predict": 1},
+                              timeout=httpx.Timeout(ANSWERS_S, connect=2), trust_env=False).is_success
+        return False
 
     def _end(self) -> None:
         if self._proc:
@@ -347,10 +371,18 @@ class LocalServer:
 
     def ready(self, name: str, wait: float) -> bool:
         """Like ensure(), but gives up waiting after a while. The start-up carries on, so the next try finds it ready."""
+        if self._looking:  # it had no answer twice in a row
+            return False
         if self._ready.is_set() and self.name == name and self.running:
             return self.ensure(name)
-        threading.Thread(target=self.ensure, args=(name,), daemon=True).start()
-        return self._ready.wait(wait) and self.name == name
+        over = threading.Event()
+
+        def start() -> None:
+            self.ensure(name)
+            over.set()  # also if it didn't start: waiting any longer is no use then
+        threading.Thread(target=start, daemon=True).start()
+        over.wait(wait)
+        return self._ready.is_set() and self.name == name
 
     def ensure(self, name: str) -> bool:
         """Have `name` running and ready. False if it can't be."""
@@ -359,7 +391,7 @@ class LocalServer:
                 if self._proc and self._proc.poll() is None and self.name == name and (self._asked or self.on_processor == self._without_graphics(name)):
                     return True
                 self._end()
-                if self._closed or not installed(name):
+                if self._closed or not installed(name) or name == self.name and time.monotonic() < self._off:
                     return False
                 if self._launch(name):
                     self._failures, self.stuck = self._failures if self.on_processor else 0, ""
@@ -367,16 +399,14 @@ class LocalServer:
                 if self.on_processor or self._closed:
                     self.stuck = "" if self._closed else "broken"
                     return False
-                self._failed, self._failures = time.monotonic(), self._failures + 1  # some graphics drivers crash it
-                if self._failures < TRIES:
-                    later = threading.Timer(AGAIN_S + 1, self._try_again)
-                    later.daemon = True
-                    later.start()
+                self._chip_failed()  # some graphics drivers crash it
                 self.stuck = "" if self._launch(name, on_processor=True) else "broken"
                 return not self.stuck
-            except OSError as e:
+            except Exception as e:  # whatever it was: nothing may stay behind that is running, but that nobody can use
+                self._end()
                 self.stuck = "blocked" if getattr(e, "winerror", 0) in BLOCKED or isinstance(e, PermissionError) else "broken"
-                log("didn't start:", name, self.stuck, getattr(e, "winerror", 0) or e.errno)
+                log("didn't start:", name, self.stuck, getattr(e, "winerror", 0) or getattr(e, "errno", None) or "")
+                error(e)
                 return False
             finally:
                 self._rest()

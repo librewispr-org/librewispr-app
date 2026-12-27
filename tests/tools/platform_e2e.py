@@ -2,7 +2,7 @@
 Runs on CI for macOS, Windows and Linux. Takes over the keyboard for about 20 seconds.
 
 usage: platform_e2e.py [model folder]   with a folder, speech recognition is the real built-in model
-SOTTO_TEST_KEY: another dictation key than the usual one: Caps_Lock or Control_Super (not on macOS), F13 (only on Windows), or Fn (only on macOS)"""
+SOTTO_TEST_KEY: another dictation key than the usual one: Caps_Lock or Control_Super (not on macOS), F13 (only on Windows), F5, Menu or Insert (only on Linux), or Fn (only on macOS)"""
 import faulthandler
 import json
 import os
@@ -21,7 +21,7 @@ for v in ("CONFIG", "DATA", "CACHE"):
 os.environ["SOTTO_DEBUG"] = "1"
 if len(sys.argv) > 1:
     os.environ["SOTTO_MODELS"] = sys.argv[1]
-sys.path.insert(0, str(here.parents[1]))
+sys.path[:0] = [str(here.parents[1]), str(here)]
 
 KEY = os.environ.get("SOTTO_TEST_KEY", "")
 SAID = "um can you send me the report by friday no wait thursday end of day"
@@ -71,6 +71,7 @@ mic = f"{sys.executable} {here / 'fake_mic.py'} {pcm}"
 from PySide6.QtGui import QGuiApplication, QTextCursor  # noqa: E402
 from PySide6.QtWidgets import QPlainTextEdit  # noqa: E402
 
+from forward import bring  # noqa: E402
 from sotto import app, desktop  # noqa: E402
 
 if sys.platform == "win32":
@@ -117,7 +118,7 @@ else:
     _d = display.Display()
     CODES = {"hot": "Control_R", "space": "space", "escape": "Escape", "shift": "Shift_L", "reply": "Alt_L", "enter": "Return", "two": "2", "z": "z", "n": "n", "j": "j", "r": "r", "tab": "Tab", "ask": "question"}
     LAST = ("reply", "shift", "z")
-    HOT = {"Caps_Lock": ["Caps_Lock"], "Control_Super": ["Control_L", "Super_L"]}.get(KEY, [CODES["hot"]])
+    HOT = {"": [CODES["hot"]], "Control_Super": ["Control_L", "Super_L"]}.get(KEY, [KEY])
 
     def key(name, down):
         for k in HOT if name == "hot" else [CODES[name]]:
@@ -145,6 +146,8 @@ box.show()
 box.raise_()
 box.activateWindow()
 failures = []
+reached = []  # what comes through to the app in front of a dictation key that does something by itself
+box.keyPressEvent = lambda e, usual=box.keyPressEvent: (reached.append(e.key()), usual(e))
 
 
 def pump(seconds, until=lambda: False):
@@ -304,7 +307,7 @@ box.activateWindow()
 pump(0.5)
 before = box.toPlainText()
 key("hot", True)
-pump(0.15)
+pump(0.35)  # quicker than a quarter of a second, Option and N are a sign on a Mac
 tap("n")
 pump(0.05)
 key("hot", False)
@@ -340,7 +343,7 @@ if other:
     expect(not a.capture.outline.visible, "and it's gone at the end")
 pump(1)
 key("hot", True)
-pump(0.1)
+pump(0.25)
 key("shift", True)
 pump(0.1)
 tap("n")
@@ -372,7 +375,7 @@ a.engine._done.emit(session, {"raw": "ask kowalsky about it", "text": "Ask Kowal
 expect(pump(4, lambda: "Kowalsky" in box.toPlainText()), "a text with a wrong name in it")
 pump(1)
 key("hot", True)
-pump(0.15)
+pump(0.35)
 tap("j")
 pump(0.05)
 key("hot", False)
@@ -409,6 +412,24 @@ if a.right:
         expect(pump(3, lambda: not a.fix.isOpen) and pump(3, lambda: front() == there), "Escape closes it, and that program has the keyboard again")
     else:
         print("     another program didn't come to the front here", flush=True)
+    if sys.platform == "win32" and there == found:  # what the menu of the tray does: a window that nobody sees takes the keyboard, and keeps it
+        unseen = []
+
+        @W.ctypes.WINFUNCTYPE(W.ctypes.c_bool, W.ctypes.c_void_p, W.ctypes.c_void_p)
+        def each(hwnd, _):
+            name = W.ctypes.create_unicode_buffer(200)
+            W.user32.GetClassNameW(W.ctypes.c_void_p(hwnd), name, 200)
+            unseen.extend([hwnd] if "Tray" in name.value and W._program(W.ctypes.c_void_p(hwnd))[1] == os.getpid() else [])
+            return True
+        W.user32.EnumWindows(each, None)
+        if unseen:
+            a.engine.desktop.to_front(unseen[0])
+            pump(0.5)
+            print("     after the menu, in front:", a.engine.desktop.focused(), flush=True)
+            next(x for x in a.menu.actions() if x.text().startswith("Paste my last")).trigger()
+            expect(pump(5, lambda: mirror.exists() and "Kowalski" in mirror.read_text(encoding="utf-8")), f"what is chosen in the menu of the tray is about the program used before it: {mirror.exists() and mirror.read_text(encoding='utf-8')!r}")
+        else:
+            print("     NOT PROVEN: the tray's own window isn't to be found", flush=True)
     program.kill()
     box.raise_()
     box.activateWindow()
@@ -574,10 +595,76 @@ for wait, name in ((0.05, "pressed quickly, the two keys are the app's own short
     tap("ask")
     key("hot", False)
     pump(0.6)
-    alone = KEY == "F13"  # no program has shortcuts with that one held, so the dictation goes on
+    alone = KEY in ("F13", "F5", "Menu", "Insert")  # no program has shortcuts with that one held, so the dictation goes on
     expect(len(SLASH & set(heard.keys)) == 1 and sum(k in SLASH for k in heard.keys) == 2 and a.asking.card["stage"] == "" and (alone or a.engine.state == "idle"), f"{name}: {[hex(k) for k in heard.keys]}, {a.engine.state}")
     pump(3 if alone else 0)  # until it has said that it heard nothing
     heard.keys.clear()
+# a formatted snippet, into programs of their own: Qt hands a paste within this one to itself
+a.store.add_snippet("my signature", "Best,\n**Zoë Müller**\n[our page](https://example.com/zoe)\n- weekdays\n- mornings")
+for kind in ("formats", "plain"):
+    mirror = tmp / f"{kind}.txt"
+    program = subprocess.Popen([sys.executable, here / "boxes.py", kind, mirror])
+    expect(front := bring(a.engine.desktop, program, f"A box that {kind}", pump), f"another program is in front, with a box that {kind}")
+    if front:
+        pump(1)
+        a.engine._moved(False)
+        session = a.engine._new_session(a.engine.desktop.focused())
+        a.engine.pending.append(session)
+        a.engine._done.emit(session, {"raw": "my signature", "text": a.store.snippets()[0]["text"], "polished": False, "plain": "", "enter": False})
+        pump(5, lambda: mirror.exists() and "mornings" in mirror.read_text("utf-8"))
+        got = mirror.read_text("utf-8") if mirror.exists() else ""
+        if kind == "plain":
+            expect(got == "Best,\nZoë Müller\nour page (https://example.com/zoe)\n- weekdays\n- mornings", f"a formatted snippet arrives without its signs where only letters go: {got!r}")
+        else:
+            expect('href="https://example.com/zoe"' in got and "<li" in got and "Zoë Müller" in got and "font-weight:700" in got.partition("Zoë")[0][-60:] and "**" not in got, f"and with a bold name, a link and a list where they can be shown: {got[-900:]!r}")
+        pump(2, lambda: not a.engine.holding)
+    program.kill()
+    box.raise_()
+    box.activateWindow()
+    pump(1)
+
+
+# a draft in LibreWispr's own window: dictated into twice, and changed by voice
+def inside(at):
+    for c in at.childItems():
+        if c.isVisible():
+            yield c
+            yield from inside(c)
+
+
+def draft():
+    return next((n["written"] for n in a.store.notes() if n["kind"] == "draft"), "")
+
+
+a.hub.startDraft()
+expect(pump(6, a.window.isActive), "a new draft opens in the window, which has the keyboard")
+pump(1)
+page = next((c for c in inside(a.window.contentItem()) if c.property("placeholderText") and c.property("lineCount") is not None), None)
+tap("n")
+expect(page and pump(2, lambda: page.property("text") == "n"), f"somebody can type in it: {page and page.property('text')!r}")
+if page:
+    page.setProperty("text", "")
+for n in (1, 2):
+    key("hot", True)
+    pump(5.4)
+    key("hot", False)
+    expect(pump(12, lambda n=n: draft().count(CLEAN) == n), f"dictation {n} goes into the draft and is saved: {draft()!r}")
+    pump(1.5)
+expect(draft() == f"{CLEAN} {CLEAN}", "one after the other, with a space between them")
+if page:
+    page.select(len(CLEAN) + 1, len(draft()))
+    pump(0.3)
+    key("hot", True)  # this one first: Shift and then Caps Lock is for capitals
+    pump(0.1)
+    key("shift", True)
+    pump(1.8)
+    key("shift", False)
+    key("hot", False)
+    expect(pump(12, lambda: draft() == f"{CLEAN} EDITED {CLEAN.upper()}"), f"what is marked in it can be changed by voice: {draft()!r}")
+    screen(f"{sys.platform}-draft")
+    pump(2, lambda: not a.engine.holding)
+a.window.close()
+pump(1)
 # a button of the mouse, which does the same as the key
 from PySide6.QtGui import QCursor  # noqa: E402
 
@@ -796,6 +883,29 @@ if KEY == "Fn":
     pump(0.5)
     expect((macos.globe(), kept()) == (2, "2"), f"and what it did before when it isn't: {macos.globe()}, {kept()!r}")
     macos.globe(globe_before)
+if alone:
+    own = {"F13": Qt.Key.Key_F13, "F5": Qt.Key.Key_F5, "Menu": Qt.Key.Key_Menu, "Insert": Qt.Key.Key_Insert}[KEY]
+    expect(own not in reached and reached, f"the app in front never heard of {KEY}, and of {len(reached)} other keys")
+    if sys.platform == "linux":
+        key("hot", True)
+        pump(1.2)
+        expect(a.engine.state == "recording" and own not in reached, "also when it's held long enough to repeat itself")
+        box.setPlainText("")
+        a.engine._free = True  # hands-free, so that the next text doesn't wait for this one
+        a.engine.paste_text("Meanwhile.")
+        expect(pump(2, lambda: box.toPlainText() == "Meanwhile."), f"and a text that is pasted while it's down arrives: {box.toPlainText()!r}")
+        a.engine.cancel(silent=True)
+        key("hot", False)
+        pump(0.5)
+        a.hub.set("hotkey", "Control_R")
+        pump(0.5)
+        again, code = _d.get_keyboard_control().auto_repeats, _d.keysym_to_keycode(XK.string_to_keysym(KEY))
+        expect(again[code // 8] >> code % 8 & 1, "when another key is chosen, this one repeats itself as before")
+        key("hot", True)
+        key("hot", False)
+        expect(pump(1, lambda: own in reached) and a.engine.recorder is None, "and it's the app's again")
+        a.hub.set("hotkey", KEY)
+        pump(0.5)
 if KEY in ("Caps_Lock", "Control_Super"):
     expect(not capitals(), "capitals are off after all of this")
     for n in range(30):  # quick presses in a row. Two of them together are a double tap, so some start a dictation, and some end one
@@ -839,6 +949,8 @@ if sys.platform == "darwin":  # what others can do to the dictation key, and whe
         CODES["hot"], FLAGS["hot"] = 61, Q.kCGEventFlagMaskAlternate | 0x40
     pump(1)
     print(f"     in the list: {bool(M.AX.AXIsProcessTrusted())}, and really: {M._trusted()}. Lid closed: {M.lid_closed()}. Paste refused: {a.engine.desktop.refuses({})!r}", flush=True)
+    pasteboard = M.AppKit.NSPasteboard.generalPasteboard()
+    print(f"     reading the clipboard: {pasteboard.accessBehavior() if hasattr(pasteboard, 'accessBehavior') else 'nobody can forbid it here'} (0: nobody was asked yet, 1: ask, 2: allowed, 3: not). Guarded: {a.engine.desktop.guarded()}", flush=True)
     M.microphone_access()
     print(f"     the microphone: {M.microphone_access()!r}, which macOS says as {objc.lookUpClass('AVCaptureDevice').authorizationStatusForMediaType_('soun')}", flush=True)
     keys, trusted, M._PAUSE_S, M._LOOK_S = a.engine.keys, M._trusted, 0.2, 1.0
@@ -851,17 +963,30 @@ if sys.platform == "darwin":  # what others can do to the dictation key, and whe
         pump(0.6)
         return ok
 
-    def switch_off():
-        """As macOS does it when an answer took too long. The test holds the tap for that long, so that it can't go in between."""
-        if tap := keys._tap:
+    decide, taps = keys._may_go_on, {"now": None, "off": False, "on": 0.0}
+
+    def between(tap, was):
+        """Between two turns, in the watcher's own thread, which alone may do anything with its tap."""
+        taps["now"] = tap
+        if taps["off"]:  # as macOS does it when an answer took too long. It says so in the next turn
+            taps["off"], taps["on"] = False, 0.0
             Q.CGEventTapEnable(tap, False)
-        return tap
+            return True
+        ok = decide(tap, was)
+        taps["on"] = time.monotonic() if ok and Q.CGEventTapIsEnabled(tap) else 0.0
+        return ok
+    keys._may_go_on = between
+
+    def switch_off():
+        """Ask for it, and don't wait: what comes in meanwhile is part of the test."""
+        taps["off"] = True
+        Q.CFRunLoopStop(keys._loop)
     expect(starts(), "the key works")
     switch_off()
-    expect(pump(6, lambda: keys._tap and Q.CGEventTapIsEnabled(keys._tap)) and starts(), "and again after macOS has switched the event tap off")
+    expect(pump(4, lambda: not taps["off"]) and pump(4, lambda: taps["on"]) and starts(), "and again after macOS has switched the event tap off")
     M._trusted = lambda: False  # from here on, it's as if somebody had taken LibreWispr out of the list
-    old = switch_off()
-    expect(pump(4, lambda: keys.deaf() == "taken") and not Q.CFMachPortIsValid(old) and keys._tap is None, "without the permission, LibreWispr holds up no keys")
+    switch_off()
+    expect(pump(4, lambda: keys.deaf() == "taken") and not Q.CFMachPortIsValid(taps["now"]), "without the permission, LibreWispr holds up no keys")
     box.raise_()
     box.activateWindow()
     box.setFocus()
@@ -870,7 +995,7 @@ if sys.platform == "darwin":  # what others can do to the dictation key, and whe
     tap("n")
     expect(pump(2, lambda: box.toPlainText() == "n"), f"and they reach the app in front: {box.toPlainText()!r}")
     M._trusted = trusted
-    expect(pump(4, lambda: keys.deaf() == "" and keys._tap) and starts(), "and when it's allowed again, it goes on without a restart")
+    expect(pump(4, lambda: keys.deaf() == "") and starts(), "and when it's allowed again, it goes on without a restart")
     made = 0
     for n in range(12):  # over and over, with keys coming in at that very moment
         M._trusted = lambda: False
@@ -881,7 +1006,7 @@ if sys.platform == "darwin":  # what others can do to the dictation key, and whe
             tap("shift")
         gone = pump(4, lambda: keys.deaf() == "taken")
         M._trusted = trusted
-        made += bool(gone and pump(4, lambda: keys.deaf() == "" and keys._tap))
+        made += gone and pump(4, lambda: keys.deaf() == "")
     a.engine.cancel(silent=True)
     pump(1)
     expect(made == 12 and starts(), f"also after {made} of 12 times")
@@ -940,6 +1065,55 @@ def shown(text, at=None, whole=True):
                 return got
 
 
+def keyboard():
+    """Whose it is, as the system sees it and as Qt does."""
+    f, item = a.engine.desktop.focused() or {}, a.window.activeFocusItem()
+    said = f"in front {f.get('class')!r} {f.get('title')!r}, ours: {f.get('pid') == os.getpid()}, window {f.get('window')} of {int(a.window.winId())}, active: {a.window.isActive()}, a box: {bool(item) and item.property('selectionStart') is not None}"
+    if sys.platform == "win32":
+        class Info(W.ctypes.Structure):
+            _fields_ = [("size", W.w.DWORD), ("flags", W.w.DWORD), *((n, W.ctypes.c_void_p) for n in ("active", "focus", "capture", "menu", "moving", "caret")), ("box", W.w.RECT)]
+        info = Info(W.ctypes.sizeof(Info))
+        W.user32.GetGUIThreadInfo(0, W.ctypes.byref(info))
+        said += f", Windows: active {info.active}, focus {info.focus}, flags {info.flags}"
+    return said
+
+
+class Everywhere(QObject):
+    """Which of our objects gets a key."""
+    def __init__(self):
+        super().__init__()
+        self.got = []
+
+    def eventFilter(self, to, e):
+        if e.type() == QEvent.Type.KeyPress or e.type() == QEvent.Type.ShortcutOverride and to.isWindowType():
+            self.got.append(f"{to.objectName() or type(to).__name__} {hex(e.key())}{'' if e.type() == QEvent.Type.KeyPress else ' (a shortcut?)'}")
+        return False
+
+
+def by_keys():
+    """Dictated words go into our own window without a key. On Windows they don't arrive there with keys, and nobody knows why. So: what happens to which keys, and can somebody type there?"""
+    item, seen = a.window.activeFocusItem(), Everywhere()
+    before = item.property("text")
+    QGuiApplication.clipboard().setText("KEYS")
+    pump(0.1)
+    print("    ", keyboard(), "windows:", [(w.title() or type(w).__name__, w.type().name) for w in QGuiApplication.topLevelWindows() if w.isVisible()], flush=True)
+    a.qt.installEventFilter(seen)
+    ways = [("a letter", "n", lambda: tap("n")), ("the paste keys", "KEYS", lambda: a.engine.desktop.paste(a.engine.desktop.focused() or {}))]
+    if sys.platform == "win32":
+        ways += [("a letter with our mark", "n", lambda: W.send_keys([(0x4E, True), (0x4E, False)])), ("the paste keys without it", "KEYS", lambda: W.send_keys([(0x11, True), (0x56, True), (0x56, False), (0x11, False)], tag=0))]
+    for name, want, go in ways:
+        item.setProperty("text", "")
+        seen.got.clear()
+        a.engine.keys.ignore_for(0.25)
+        go()
+        there = pump(1.5, lambda w=want: w in item.property("text"))
+        pump(0.2)
+        print(f"     {name}: {'arrives' if there else 'DOES NOT ARRIVE'}: {seen.got}, {keyboard() if not there else ''}", flush=True)
+    a.qt.removeEventFilter(seen)
+    item.setProperty("text", before)
+    QGuiApplication.clipboard().setText("ORIGINAL")
+
+
 def to_us():
     a.show()
     if hasattr(a.engine.desktop, "to_front"):
@@ -947,6 +1121,30 @@ def to_us():
     return pump(4, a.window.isActive)
 
 
+# somebody closes the window, goes on in another program, and opens LibreWispr once more. With the installed app: again.py
+def opened():
+    """What the Start menu does: another copy. macOS starts none and sends an event, here to ourselves, because only an app can be opened."""
+    if sys.platform != "darwin":
+        return subprocess.Popen([sys.executable, "-m", "sotto"], cwd=here.parents[1])
+    from AppKit import NSAppleEventDescriptor as D
+    D.appleEventWithEventClass_eventID_targetDescriptor_returnID_transactionID_(0x61657674, 0x72617070, D.currentProcessDescriptor(), -1, 0).sendEventWithOptions_timeout_error_(1, 5, None)  # 1: no answer needed
+
+
+a.window.show()
+for closed, large in ((True, False), (False, False), (True, True)):
+    if large:
+        a.window.showMaximized()
+        pump(1)
+    size = a.window.size()
+    a.window.close() if closed else None
+    to_front()
+    expect(pump(2, lambda: a.window.isVisible() != closed and not a.window.isActive()), f"LibreWispr's window is {'closed' if closed else 'behind another one'}")
+    opened()
+    expect(pump(15, lambda: a.window.isVisible() and a.window.isActive()), f"opening it shows the window: {a.window.isVisible()}, with the keyboard: {a.window.isActive()}, in front: {(a.engine.desktop.focused() or {}).get('title')!r}")
+    pump(0.5)
+    expect((a.window.size() - size).width() == 0 and bool(a.window.windowStates() & Qt.WindowState.WindowMaximized) == large, f"as {'large' if large else 'small'} as it was: {size.toTuple()}, now {a.window.size().toTuple()}")
+a.window.showNormal()
+pump(0.5)
 app.start_at_login, app.rival = lambda on: None, lambda: ""
 if KEY == "Fn":
     a.hub.set("hotkey", "Fn")
@@ -971,10 +1169,15 @@ key("hot", False)
 expect(pump(3, lambda: shown("It works.") and shown("It hears you.")), "one movement ticks off both")
 shown("Next").click()
 expect(pump(2, lambda: shown("Hold the key and talk")), "then the first try")
+print("    ", keyboard(), flush=True)
+QGuiApplication.clipboard().setText("ORIGINAL")
+pump(0.3)
 key("hot", True)
 pump(5.4)
 key("hot", False)
 expect(pump(15, lambda: shown("seconds after you", whole=False)) and "report" in a.window.activeFocusItem().property("text"), f"the words land in LibreWispr's own window: {a.window.activeFocusItem().property('text')!r}")
+expect(QGuiApplication.clipboard().text() == "ORIGINAL" and not a.engine.holding, "and the clipboard wasn't needed for that")
+by_keys()
 pump(2)
 a.window.grabWindow().save(str(shots / f"{sys.platform}-first-try.png"))
 expect(pump(5, lambda: shown("Next").property("enabled")), "and it goes on")
@@ -1012,7 +1215,7 @@ QGuiApplication.primaryScreen().grabWindow(0).save(str(shots / f"{sys.platform}-
 a.notes.shutdown()
 a.engine.shutdown()
 if sys.platform == "darwin":
-    expect(not a.engine.keys.is_alive() and a.engine.keys._tap is None, "LibreWispr has given the keyboard back before it ends")
+    expect(not a.engine.keys.is_alive() and not Q.CFMachPortIsValid(taps["now"]), "LibreWispr has given the keyboard back before it ends")
 print(f"{len(failures)} failures" if failures else "all good", flush=True)
 sys.stdout.flush()
 os._exit(bool(failures))

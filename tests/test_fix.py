@@ -171,6 +171,37 @@ def test_the_line_comes_once_for_each_word(card):
     assert card.engine._notice == "" and len(card.desk.swapped) == 2
 
 
+def test_a_name_that_others_have_as_well_is_asked_about(card):
+    """Sarah, for Sara: until now, putting that right in the history taught nothing, and nothing said so."""
+    e, words = card.engine, lambda: [x["word"] for x in card.store.words()]
+    said = "Please ask Sara about it."
+    for by_card in (False, True):
+        card.dictated(said, said)
+        if by_card:
+            card.fix.open()
+            card.fix.save(said.replace("Sara", "Sarah")), card.fix.close()
+        else:
+            card.hub.editEntry(e._last_id, said.replace("Sara", "Sarah"))
+        assert card.wait(lambda: e._notice == "Add “Sarah” to your dictionary?", 3), by_card
+        assert e._detail == "From then on, every “Sara” becomes “Sarah”." and "Sarah" not in words(), "nothing without a yes"
+        if by_card:
+            e.act()
+        else:
+            e._dismiss()  # it went by itself: that's no answer, so it may be asked again
+            card.wait()
+    assert "Sarah" in words() and card.store.personal().fix("Sara is coming tomorrow")[0] == "Sarah is coming tomorrow"
+    e._dismiss()  # "Got it"
+    card.wait()
+    card.dictated("Tell Jon to call me", "Tell Jon to call me")
+    card.hub.editEntry(e._last_id, "Tell John to call me")
+    assert card.wait(lambda: "John" in e._notice, 3)
+    e.dismiss()  # closed by hand: that's a no
+    card.wait()
+    card.dictated("Tell Jon to call me", "Tell Jon to call me")
+    card.hub.editEntry(e._last_id, "Tell John to call me")
+    assert not card.wait(lambda: "John" in e._notice, 0.5) and "John" not in words()
+
+
 def test_the_same_code_learns_from_the_pen_on_home(card):
     card.hub.editEntry(card.engine._last_id, NEW)
     by_pen = (card.store.words(), card.store.db.execute("SELECT * FROM confusions").fetchall(), card.store.entry(1)["edited"])

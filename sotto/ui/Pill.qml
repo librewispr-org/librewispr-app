@@ -84,8 +84,9 @@ Window {
         border.width: 1
         border.color: win.resting && !win.open && !win.note ? "#77FDFCF0" : "#3DFDFCF0"
         opacity: win.hidden && !leave.running ? 0 : win.resting && !win.note && !win.open && !win.whole ? 0.72 : 1
-        Behavior on width { NumberAnimation { duration: Theme.ms(110); easing.type: Easing.OutCubic } }
-        Behavior on height { NumberAnimation { duration: Theme.ms(110); easing.type: Easing.OutCubic } }
+        // It opens at once, and closes calmly. That goes by where it is going: anything else that has changed may be known here only after the movement has begun.
+        Behavior on width { id: across; NumberAnimation { duration: Theme.ms(across.targetValue > 41 ? 110 : 180); easing.type: Easing.OutCubic } }
+        Behavior on height { id: upwards; NumberAnimation { duration: Theme.ms(upwards.targetValue > 8 ? 110 : 180); easing.type: Easing.OutCubic } }
         Behavior on opacity { NumberAnimation { duration: Theme.ms(110) } }
 
         component Face: Item {
@@ -141,13 +142,18 @@ Window {
             Round { x: opened.turned ? 4 : opened.width - 26; anchors.verticalCenter: parent.verticalCenter; color: "#3A3A35"; glyph: "more"; label: "More"; onClicked: menu.toggle() }
             Round { x: opened.turned ? 30 : opened.width - 52; anchors.verticalCenter: parent.verticalCenter; color: "#3A3A35"; glyph: "notes"; label: "Take notes of a window"; onClicked: capture.choose() }
         }
+        Item {  // the voice has no fade of its own: it's there with the first frame, and goes back into the pill as that closes
+            anchors.fill: parent; clip: true; visible: voice.shown || voice.first
+            Voice {
+                id: voice
+                anchors { centerIn: parent; horizontalCenterOffset: engine.editing || engine.asking && !engine.buttons ? 11 : 0 }
+                on: win.mode === "recording" || win.mode === "processing" || win.whole
+                kind: pillKind; bands: engine.bands; thinking: win.mode === "processing"; live: engine.live; open: (pill.height - 8) / (win.tall - 8)
+                color: engine.editing || engine.asking ? "#FFDB80" : "#FDFCF0"
+            }
+        }
         Face {
             on: win.mode === "recording" || win.mode === "processing" || win.whole
-            Bars {
-                anchors { centerIn: parent; horizontalCenterOffset: engine.editing || engine.asking && !engine.buttons ? 11 : 0 }
-                count: 9; maxHeight: 18; bands: engine.bands; thinking: win.mode === "processing"; live: engine.live
-                color: thinking || engine.editing || engine.asking ? "#FFDB80" : "#FDFCF0"
-            }
             Icon { visible: engine.editing || engine.asking && !engine.buttons; name: engine.editing ? "pen" : "search"; size: 14; stroke: 2; color: "#FFDB80"; x: 14; anchors.verticalCenter: parent.verticalCenter }
         }
         Face {
@@ -157,7 +163,7 @@ Window {
             Row {
                 id: noteRow
                 x: 36; anchors.verticalCenter: parent.verticalCenter; spacing: 10
-                Bars { anchors.verticalCenter: parent.verticalCenter; count: 7; maxHeight: 18; bands: notes.bands; live: !notes.paused }
+                Voice { anchors.verticalCenter: parent.verticalCenter; wide: 40; kind: pillKind; on: win.note; bands: notes.bands; live: !notes.paused }
                 Text { anchors.verticalCenter: parent.verticalCenter; text: notes.elapsed; color: notes.paused ? "#9C9A8B" : "#FDFCF0"; font.family: Theme.sans; font.pixelSize: 13; font.weight: Font.Medium; font.features: ({ "tnum": 1 }) }
             }
             Round { anchors { right: parent.right; rightMargin: 4; verticalCenter: parent.verticalCenter } color: "#D8513A"; glyph: "stop"; label: "Stop and save"; onClicked: notes.stop() }

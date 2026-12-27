@@ -1,5 +1,7 @@
 # Your own voice server
 
+**It can't be downloaded yet.** It comes with a later version of LibreWispr, and so does the field for its link. Until then, the commands below find nothing, and [`librewispr serve`](serve.md) does much the same on a computer where LibreWispr runs.
+
 A computer with a strong graphics card can do the work for all your others: speech, clean-up and written notes. Your laptop sends it the sound and gets the text back. Nothing leaves your network.
 
 This is for a computer without a window, such as a server or a machine for local AI. If LibreWispr itself runs on the strong computer, [`librewispr serve`](serve.md) does the same.

@@ -143,6 +143,7 @@ def recognize(client: Client, pcm: bytes, model: str, language: str, row: dict, 
         raw = other.transcribe(pcm)
     finally:
         own.close()
+        other.local_quick.close()  # it may have stood in for a server
         if other._http:
             other._http.close()
     kind = row.get("kind") or text.categorize(row["app"], "")

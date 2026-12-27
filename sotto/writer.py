@@ -8,6 +8,8 @@ import re
 from collections import Counter
 from collections.abc import Callable
 
+from .text import NEEDS_DASH
+
 KINDS = {
     "lecture": ("Lecture", "a lecture or class. The reader will study from your notes, so keep every definition, example, comparison, step, formula and "
                            "piece of code, and mark whatever the speaker calls important or says will be tested"),
@@ -274,7 +276,7 @@ class Draft:
         if self.terms:
             tops.append("**Key terms**\n\n" + "\n".join(f"- {t}" for t in self.terms.values()))
         out = "\n\n".join([*tops, self.body()]).strip()
-        out = "".join(part if i % 2 else re.sub(r"(?<=\S) ?\u2014 ?(?=\S)", ", ", part) for i, part in enumerate(re.split(r"(```.*?```)", out, flags=re.S)))  # plain writing has no long dashes
+        out = "".join(part if i % 2 or NEEDS_DASH.search(part) else re.sub(r"(?<=\S) ?\u2014 ?(?=\S)", ", ", part) for i, part in enumerate(re.split(r"(```.*?```)", out, flags=re.S)))  # plain writing has no long dashes
         return title[1].strip(' *".')[:80] if title else "", out
 
 

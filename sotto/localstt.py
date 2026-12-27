@@ -1,6 +1,7 @@
 """Speech-to-text on this computer's processor: Cohere Transcribe or NVIDIA Parakeet."""
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -83,6 +84,10 @@ SPEAKERS = {"speakers": {
 AT_ONCE_MS = 900    # for the six seconds of the sample. A large model that is this quick also hears short dictations to the end, because it mishears less
 KEEPS_UP_MS = 3000  # a large model that takes longer still has a lot to hear when somebody stops talking
 IDLE_S = 12 * 3600 if memory_gb() >= 15.5 else 1800  # as in locallm.py: only where memory is short is it given back after half an hour of quiet
+AGAIN_S = (1, 5, 10, 20)  # after the line broke: when to try again. From the beginning once more is there than before
+BLOCKED_S = 60  # without a network for so long, it may be more than a moment
+HELD_S = 30     # a virus scanner is done with a new file by then
+BY_ITSELF = "It goes on by itself"  # whatever a download is waiting for, this is said with it
 
 
 class DownloadError(Exception):
@@ -232,33 +237,106 @@ class _Stopped(Exception):
     pass
 
 
-def _fetch(url: str, to: Path, sha256: str, step: Callable[[int], None], stopped: Callable[[], bool]) -> None:
-    """Download one file, carrying on where an earlier attempt stopped, and check it."""
-    part = to.with_name(to.name + ".part")
+def _checked(file: Path, sha256: str) -> bool:
+    with open(file, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest() == sha256
+
+
+def _patiently(do: Callable, stopped: Callable[[], bool]):
+    """On Windows, a virus scanner that looks at new files keeps everybody else from moving them for a moment."""
+    end = time.monotonic() + HELD_S
+    while True:
+        try:
+            return do()
+        except (PermissionError, FileExistsError):
+            if not WINDOWS:
+                raise
+            if time.monotonic() > end:
+                raise DownloadError("Windows or a virus scanner doesn't let go of the new files. Try again in a few minutes") from None
+        if stopped():
+            raise _Stopped
+        time.sleep(0.2)
+
+
+def _put(new: Path, to: Path, stopped: Callable[[], bool]) -> None:
+    """A folder in the place of an older one."""
+    def move() -> None:
+        shutil.rmtree(to, ignore_errors=True)
+        new.rename(to)
+    _patiently(move, stopped)
+
+
+def _fetch(url: str, to: Path, sha256: str, step: Callable[..., None], stopped: Callable[[], bool]) -> None:
+    """Download one file and check it. While only the network is the problem, it waits and goes on where it stopped, also after a restart. `step` is told how many bytes
+    came, and with them or instead what is going on."""
+    if to.exists() and _patiently(lambda: _checked(to, sha256), stopped):  # it was here already, and what came after that went wrong
+        return step(to.stat().st_size)
+    part, host = to.with_name(to.name + ".part"), httpx.URL(url).host
+    seen, most, tries, gone, damaged = 0, 0, 0, 0.0, False
+
+    def so_far(size: int) -> None:
+        nonlocal seen
+        seen, new = size, size - seen
+        step(new)
+    while True:
+        try:
+            _go_on(url, part, so_far, stopped)
+            if _patiently(lambda: _checked(part, sha256), stopped):
+                return _patiently(lambda: part.replace(to), stopped)
+            _patiently(part.unlink, stopped)
+            if damaged:  # twice
+                raise DownloadError("The download was damaged. Please try again")
+            damaged, most = True, 0
+            continue
+        except httpx.HTTPStatusError as e:
+            if (code := e.response.status_code) < 500 and code not in (408, 425, 429):
+                raise DownloadError(f"{host} refused the download ({code}). Try again later") from None
+            why = f"{host} is busy. {BY_ITSELF}"
+        except httpx.TransportError:
+            why = f"Waiting for the network. {BY_ITSELF}"
+            if gone and time.monotonic() - gone > BLOCKED_S:
+                why += f". If other pages open, a company network may be blocking {host}"
+        except httpx.HTTPError:
+            raise DownloadError("The download was interrupted. Try again to carry on") from None
+        except OSError as e:
+            if e.errno in (errno.ENOSPC, errno.EDQUOT):
+                raise DownloadError("The disk is full. Make some room, then try again to carry on") from None
+            raise
+        if seen > most:
+            most, tries, gone = seen, 0, 0.0
+        gone = gone or time.monotonic()
+        step(0, why)
+        again = time.monotonic() + AGAIN_S[min(tries, len(AGAIN_S) - 1)]
+        tries += 1
+        while time.monotonic() < again:
+            if stopped():
+                raise _Stopped
+            time.sleep(0.1)
+
+
+def _go_on(url: str, part: Path, so_far: Callable[[int], None], stopped: Callable[[], bool]) -> None:
+    """What is missing of a file, in one go. An error of httpx if not all of it came."""
     have = part.stat().st_size if part.exists() else 0
-    try:
-        with httpx.stream("GET", url, headers={"Range": f"bytes={have}-"} if have else {}, follow_redirects=True, timeout=30) as r:
-            if r.status_code != 416:  # 416: nothing left to fetch
-                r.raise_for_status()
-                if r.status_code != 206:
-                    have = 0
-                step(have)
-                with open(part, "ab" if have else "wb") as f:
-                    for chunk in r.iter_bytes(1 << 18):
-                        if stopped():
-                            raise _Stopped
-                        f.write(chunk)
-                        step(len(chunk))
-    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ProxyError):
-        raise DownloadError(f"Can't reach {httpx.URL(url).host}. Is this computer online? Some company networks block it") from None
-    except httpx.HTTPError:
-        raise DownloadError("The download was interrupted. Try again to carry on") from None
-    with open(part, "rb") as f:
-        good = hashlib.file_digest(f, "sha256").hexdigest() == sha256
-    if not good:
-        part.unlink()
-        raise DownloadError("The download was damaged. Please try again")
-    part.replace(to)
+    with httpx.stream("GET", url, headers={"Accept-Encoding": "identity", **({"Range": f"bytes={have}-"} if have else {})}, follow_redirects=True, timeout=httpx.Timeout(20, connect=10)) as r:
+        if r.status_code == 416:  # nothing left to fetch
+            return so_far(have)
+        r.raise_for_status()
+        have = have if r.status_code == 206 else 0
+        whole = r.headers.get("content-range", "").rpartition("/")[2] or r.headers.get("content-length", "")
+        so_far(told := have)
+        with _patiently(lambda: open(part, "ab" if have else "wb"), stopped) as f:
+            for chunk in r.iter_bytes():  # as it comes, or on a bad line there would never be a whole piece
+                if stopped():
+                    raise _Stopped
+                f.write(chunk)
+                have += len(chunk)
+                if have - told >= 1 << 18:
+                    so_far(told := have)
+            so_far(have)
+            f.flush()
+            os.fsync(f.fileno())  # or after a power cut there can be a file of the right size with nothing in it
+        if whole.isdecimal() and have < int(whole):
+            raise httpx.RemoteProtocolError("the line broke")
 
 
 def download(name: str, progress: Callable[[float, str], None], stopped: Callable[[], bool] = lambda: False) -> None:
@@ -272,10 +350,10 @@ def download(name: str, progress: Callable[[float, str], None], stopped: Callabl
         raise DownloadError(f"Not enough disk space. This needs about {m['mb'] * 3 // 1000 + 1} GB free")
     done = 0
 
-    def step(n: int) -> None:
+    def step(n: int, stage: str = "Downloading") -> None:
         nonlocal done
         done += n
-        progress(min(0.99, done / (m["mb"] * 1_000_000)), "Downloading")
+        progress(min(0.99, done / (m["mb"] * 1_000_000)), stage)
 
     tmp = root() / (m["folder"] + ".new")
     try:
@@ -286,7 +364,6 @@ def download(name: str, progress: Callable[[float, str], None], stopped: Callabl
             shutil.rmtree(tmp, ignore_errors=True)
             with tarfile.open(packed, "r:bz2") as t:
                 t.extractall(tmp, filter="data")
-            packed.unlink()
             ready = tmp / m["folder"]
         else:
             tmp.mkdir(exist_ok=True)
@@ -296,11 +373,13 @@ def download(name: str, progress: Callable[[float, str], None], stopped: Callabl
                 else:
                     _fetch(m["base"] + f, tmp / f, sha, step, stopped)
             ready = tmp
+        _put(ready, folder(name), stopped)
     except _Stopped:
         return
-    remove(name)
-    ready.rename(folder(name))
     shutil.rmtree(tmp, ignore_errors=True)
+    if "archive" in m:
+        with suppress(OSError):
+            packed.unlink()
     progress(1.0, "Ready")
 
 
@@ -336,6 +415,7 @@ class Recognizer:
         self._here = threading.local()   # this thread's own
         self._closed = False
         self._door = None  # where the helper knocks while it's starting
+        self._new = False  # it's there, and hasn't answered yet: it may still be loading the model
 
     def _start(self) -> None:
         if self._closed:
@@ -353,6 +433,7 @@ class Recognizer:
             watch.start()
             try:
                 self._pipe = door.accept()
+                self._new = True
             except (OSError, EOFError, AuthenticationError):
                 log("the speech helper didn't start, ended with", self._proc.poll())
                 self._end()
@@ -396,6 +477,17 @@ class Recognizer:
         if self._big:
             self._big.close()
         self.stop()
+
+    @property
+    def loading(self) -> bool:
+        return bool(self._door or self._new and self._proc or self._big and self._big.running and not self._big.loaded)
+
+    def kill(self) -> None:
+        """It doesn't answer any more. This waits for no lock, because whoever has it waits for the model. The next one who needs it starts it anew."""
+        for process in (self._proc, self._big and self._big._proc):
+            if process:
+                with suppress(OSError):
+                    process.kill()
 
     def has(self, name: str) -> bool:
         """Is this model in memory?"""
@@ -493,6 +585,7 @@ class Recognizer:
                             if not self._pipe.poll(120):
                                 raise EOFError
                             answer = json.loads(self._pipe.recv_bytes())
+                            self._new = False
                         finally:
                             with self._sending:
                                 self._peeking = False

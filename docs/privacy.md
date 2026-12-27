@@ -6,26 +6,35 @@ LibreWispr has no account, no analytics and no server of its own. What leaves yo
 | --- | --- |
 | Built-in speech and clean-up models | Nothing |
 | Ollama or LM Studio | Nothing |
-| Your own server | Audio or text, to that address only. The connection to a [voice server](voice-server.md#is-it-private) is encrypted, and it keeps nothing |
+| Your own server | Audio or text, to that address only |
 | An API key (OpenAI, Groq, Anthropic, OpenRouter) | Speech: your audio. Clean-up: the transcript, the kind of app you're typing in (such as "an email"), and up to 40 words from your dictionary |
 
-The built-in models, and the engine for clean-up, are downloaded once, from Hugging Face and GitHub.
+The built-in models, and the engine for clean-up, are downloaded once, from Hugging Face and GitHub. If such a download is cut off, LibreWispr goes on with it at the next start, until it's complete or you stop it.
 
 LibreWispr's own window fetches nothing from the internet. If written notes or a title contain a link to a picture, for example because it was on a slide that somebody shared, the picture isn't loaded.
 
-**On your computer** LibreWispr keeps your settings (with any API keys) and one database with your history, recordings, dictionary and snippets.
+**On your computer** LibreWispr keeps your settings (with any API keys) and one database with your history, recordings, [drafts](recordings.md#drafts), dictionary and snippets. Drafts are never sent to your other devices, and agents never get them.
 The number of words on Home, and [the page behind it](history.md#your-numbers), are worked out from this history each time you look. They aren't stored, and with the history off, nothing is counted.
 If that database was ever damaged, the old file is kept beside the new one until you delete your history.
 With **Learn overnight** on, that database also holds the replacements learned from your corrections, and with each dictation the clean-up model may see how you corrected three earlier ones. That only happens with a model on this computer or in your home network, never with an API key. Both can be read only by your user account. They aren't encrypted, so use disk encryption if others can get at the computer. API
 keys can be kept elsewhere: enter `$VARIABLE` or `!command` instead of the key.
 
+**What learning keeps.** To [learn your words](learning.md), LibreWispr notes in the same database which unusual words you have said, and how often. After three times such a word goes into your dictionary. For each word in the dictionary it also keeps how often you use it, which everyday words you say near it, and
+what it was heard as when it was misheard. If you've said no to a word, that is kept as well, so that you aren't asked again.
+
+- **With the history off,** none of this is written down. LibreWispr only counts how often the words that are in your dictionary were used, and picks up no new ones. What you add or correct yourself still goes into the dictionary. Switching the history off also deletes what was noted until then.
+- **When you delete a dictation or a recording,** or it's deleted because of its age, the words noted from it go too. Deleting the whole history deletes all of them.
+- **What is in your dictionary stays** until you delete it there. A word that you've deleted there is remembered in a list of its own, so that it isn't learned again. **Settings > Forget what you've learned** empties that list too, and leaves only the words that you've added yourself.
+
 If you drag the pill to another place, the settings also keep where that is on each screen. In place of the screen's name there is a short code, which is made from its model and serial number and tells neither.
 
 | | Settings | Database |
 | --- | --- | --- |
-| Linux | `~/.config/sotto` | `~/.local/share/sotto` |
+| Linux | `~/.config/librewispr` | `~/.local/share/librewispr` |
 | macOS | `~/Library/Application Support/LibreWispr` | the same folder |
 | Windows | `%APPDATA%\LibreWispr` | `%LOCALAPPDATA%\LibreWispr` |
+
+If you've used it when it was still called Sotto, these folders are called `sotto` or `Sotto`. Sound that is kept and the models are in the folder of the database. They stay when you [remove LibreWispr](install.md#removing-librewispr), unless you delete them too.
 
 **Coding agents.** If you add LibreWispr to an agent, that agent can read your dictations and recordings and passes what it reads to its own model. Nothing is shared until you add one. An agent connected with `librewispr connect`
 also tells LibreWispr which folder it works in, so that names from the project are spelled right. That stays in memory. Its questions come to LibreWispr on your computer, and only your answer goes back. LibreWispr never reads an agent's
@@ -52,7 +61,7 @@ dictionary. It begins only with a key that moves in that text or deletes, and en
 **Settings > Notice words I put right** switches it off.
 
 **Sound.** While you talk, a copy of the sound is kept next to the database, and deleted the moment it has become text. If a dictation fails, or the computer
-stops halfway, that copy stays so you can try again from the history, until you do or delete it. With history off, dictations are never written to disk. Long recordings are saved piece by piece and each piece is deleted once it's text, unless you choose to keep them.
+stops halfway, that copy stays so you can try again from the history, until you do or delete it. With history off, dictations are never written to disk. Long recordings are saved piece by piece and each piece is deleted once it's text, unless you choose to keep them. While a file of yours is being transcribed, LibreWispr remembers where the file is and how far it has got, so that it can go on after a restart.
 
 **The sound of dictations, if you want it.** With **Settings > Keep the sound of dictations**, which is off unless you turn it on, you can [hear in the history](history.md#hear-it-again) what you said. Each dictation is then a small file in the folder `said` next to the database, which only your user account can read. It isn't
 encrypted, like the database itself. It's deleted together with the dictation, and at the latest after the time that you chose: 1, 7 or 30 days. LibreWispr looks for that once an hour while it runs, and when it starts. If you choose a shorter time, or none, what is older is deleted at once. The sound never syncs, no agent gets it, and it isn't in a report.
@@ -79,7 +88,7 @@ to anybody, not even to a clean-up server that you have set up. It looks once mo
 
 **The text it typed.** When you [put the last one right](editing.md#put-the-last-one-right), LibreWispr highlights its own words again, compares them with what it typed, and replaces them. It reads nothing else there: if the last character isn't its own, it stops.
 
-**Other windows.** LibreWispr looks at another window only while you take notes of it or keep its slides, and only at that one. A gold outline is around it for that time, on every system, and the pill shows that notes are being taken, also while you're on another workspace. Pictures of slides are kept with the recording and
+**Other windows.** LibreWispr looks at another window only while you take notes of it or keep its slides, and only at that one. A gold outline is around it for that time, on every system, and the pill shows that notes are being taken, also while you're on another workspace. Before each picture, LibreWispr reads the window's title. If that is no longer the page you chose, but your mail in another tab for example, it takes no picture, and the title isn't kept. Pictures of slides are kept with the recording and
 go only to the model that writes your notes. Nothing starts by itself. If you turn on the offer for calls, LibreWispr checks the titles of your windows every few seconds for a call; it doesn't keep them or look inside.
 When you dictate into a chat or an email, unusual names in the title of that window are used to spell them right in this one dictation. They are neither kept nor sent, see [names in the title of a chat](learning.md#names-in-the-title-of-a-chat).
 
@@ -87,7 +96,7 @@ When you dictate into a chat or an email, unusual names in the title of that win
 It never stores a voice print and never recognises anyone from one recording to the next: that would be biometric data about people who didn't ask for it. What is kept is only the text, "Speaker 1", and the names you type in. They belong to that recording and are deleted with it. If you sync recordings, they go along to your other devices, encrypted like everything else.
 
 **The clipboard.** LibreWispr pastes your text through the clipboard, then puts back what you had there. The entry is marked so that clipboard
-managers skip it.
+managers skip it. In its own window, LibreWispr puts the words into the box directly, without the clipboard. A [formatted snippet](snippets.md) also goes there as HTML, for programs that can show it. In the box for a snippet, the button for a link looks whether an address is on the clipboard when you press it, and what you paste there keeps its formatting. Nothing of that is stored unless you save the snippet.
 
 If you turn on **Paste a new screenshot before my words**, a picture that you have just copied is pasted before your words when you dictate to a coding agent in a terminal. It goes nowhere else, nothing is sent until you press Enter, and it happens only once for each picture. For as long as a new picture is on the clipboard, LibreWispr notices when you press Ctrl+V, so that it doesn't paste the picture a second time. This is off unless you turn it on.
 

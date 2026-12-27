@@ -62,16 +62,23 @@ def _microphone(mic: str, name: str, silent: bool) -> Fault | None:
 def cleaner(client, clean: str) -> Fault | None:
     """Why texts come as they were said although there is a clean-up. `clean`: what Client.check() said about it."""
     c = client.config
-    if not c["cleanup"] or client.polisher == "server":
+    if not c["cleanup"] or client.polisher == "server" and not client.lacks_model:
         return None
+    if c["llm_source"] == "server" and client.lacks_model:
+        return Fault("Your clean-up server doesn't have this model any more", f"Choose another one. {'Until then, this computer tidies up.' if client.polisher == 'builtin' else BASIC}")
     if c["llm_source"] == "server" and not client.polisher:
         if not client.has_server_llm or clean in ("", "none", "off"):
             return None
         return Fault({"Can't reach it": "The clean-up server can't be reached", "It rejected the API key": "The clean-up service doesn't accept your API key",
                       "unloaded": "The clean-up model isn't loaded on your server"}.get(clean, "The clean-up server isn't ready"), BASIC)
     if client.polisher == "builtin" and client.local_llm.stuck:
-        return Fault("The clean-up model doesn't start", f"{'Windows or a virus scanner keeps it from running. ' if client.local_llm.stuck == 'blocked' else ''}{BASIC}")
+        return Fault(f"The clean-up model doesn't {'answer' if client.local_llm.stuck == 'silent' else 'start'}", f"{'Windows or a virus scanner keeps it from running. ' if client.local_llm.stuck == 'blocked' else ''}{BASIC}")
     return None
+
+
+def listener(client) -> Fault | None:
+    """Why this computer has listened although a server was chosen for that."""
+    return Fault(client.stood_in, "This computer listens by itself until your server does.") if client.config["stt_source"] == "server" and client.stood_in else None
 
 
 def foreign(words: str, wanted: str) -> str:
@@ -107,6 +114,8 @@ class Faults(QObject):
         engine._key.connect(self._pressed)
         engine.tapped.connect(self._tapped)
         engine.wrote.connect(self._wrote)
+        engine.guarded.connect(lambda: self.tell("the clipboard can't be read", Fault("macOS doesn't let LibreWispr read what you've copied", "So it leaves that alone and types key by key, which is slower. Allow it under "
+                                                 "System Settings > Privacy & Security > Paste from Other Apps.", "Open settings", ask_for_clipboard_page)))
         hub.statusChanged.connect(self._permission)
         QTimer.singleShot(FIRST_S * 1000, self._at_first)
 
@@ -187,7 +196,11 @@ class Faults(QObject):
         """It's typed and written down, so nobody waits for this."""
         if result.get("edit") or session.as_heard or not result["raw"].strip():
             return
-        if not result["polished"] and (fault := cleaner(self.engine.client, self.hub.server.get("clean", ""))):
+        if fault := listener(self.engine.client):
+            self.tell("the speech server", fault._replace(button="Open Models", do=self.engine.wantsModels.emit))
+        else:
+            self._told.discard("the speech server")  # should it go away once more
+        if (not result["polished"] or self.engine.client.lacks_model) and (fault := cleaner(self.engine.client, self.hub.server.get("clean", ""))):
             self.tell(fault.said, fault._replace(button="Open Models", do=self.engine.wantsModels.emit))
         c = self.config
         if c["language"] and (c["stt_source"] == "server" or c["stt_local"].startswith("cohere")):
@@ -198,6 +211,10 @@ class Faults(QObject):
             if other and other == before:
                 self.tell("another language", Fault(f"That sounded like {names[other]}, and LibreWispr is set to {names[c['language']]}", "Some words can come out wrong that way.", "Listen for both",
                                                     lambda: self.hub.set("language", "")))
+
+
+def ask_for_clipboard_page() -> None:
+    subprocess.Popen(["open", "x-apple.systempreferences:com.apple.preference.security"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def misplaced() -> bool:

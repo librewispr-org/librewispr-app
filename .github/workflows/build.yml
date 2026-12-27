@@ -28,7 +28,7 @@ jobs:
     timeout-minutes: 50  # on Windows the tests alone take 18
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
       - uses: actions/setup-go@v5  # the tests of sync talk to the real server
         with: { go-version-file: server/go.mod, cache-dependency-path: server/go.sum }
       - uses: actions/cache@v4
@@ -52,6 +52,10 @@ jobs:
       - name: Quick dictations into real browsers and other programs (Linux)
         if: runner.os == 'Linux' && !cancelled()
         run: xvfb-run -a -s "-screen 0 1400x900x24" bash -c 'openbox & sleep 1; uv run python tests/tools/programs.py google-chrome firefox'
+        env: { SOTTO_SHOTS: shots }
+      - name: A formatted snippet in browsers and other programs (Linux)
+        if: runner.os == 'Linux' && !cancelled()
+        run: xvfb-run -a -s "-screen 0 1400x900x24" bash -c 'openbox & sleep 1; uv run python -u tests/tools/formatted.py google-chrome firefox'
         env: { SOTTO_SHOTS: shots }
       - name: Caps Lock and Ctrl + Super as the dictation key, hundreds of times (Linux)
         if: runner.os == 'Linux' && !cancelled()
@@ -86,6 +90,16 @@ jobs:
         if: runner.os == 'macOS' && !cancelled()
         run: uv run python -u tests/tools/words.py
         env: { SOTTO_SHOTS: shots }
+      - name: A formatted snippet in browsers and other programs
+        if: runner.os != 'Linux' && !cancelled()
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then b=("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"); else b=("C:/Program Files/Google/Chrome/Application/chrome.exe" "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"); fi
+          uv run python -u tests/tools/formatted.py "${b[@]}"
+        env: { SOTTO_SHOTS: shots }
+      - name: Characters that need the dictation key, on the keyboards of several countries (macOS)
+        if: runner.os == 'macOS' && !cancelled()
+        run: uv run python -u tests/tools/option.py
       - name: The words fit into a text that is there already
         if: runner.os != 'Linux' && !cancelled()
         run: uv run python -u tests/tools/around.py
@@ -174,7 +188,7 @@ jobs:
     env: { SOTTO_SELFTEST_OUT: selftest.json }
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
       - uses: actions/cache@v4
         with: { path: models, key: parakeet-small-1, enableCrossOsArchive: true }
       - if: runner.os == 'Linux'
@@ -199,6 +213,9 @@ jobs:
       - name: DMG
         if: runner.os == 'macOS'
         run: packaging/macos.sh
+        env:  # only here, because every other step would have them too, and what is in it. Without them, as in a pull request or a fork, the signature is "ad hoc"
+          MACOS_CERT: "${{ github.event_name != 'pull_request' && secrets.MACOS_CERT || '' }}"
+          MACOS_CERT_PASSWORD: "${{ github.event_name != 'pull_request' && secrets.MACOS_CERT_PASSWORD || '' }}"
       - name: Mount the DMG and test the app inside
         if: runner.os == 'macOS'
         run: |
@@ -206,6 +223,10 @@ jobs:
           cp -R /tmp/sotto-dmg/LibreWispr.app /Applications/
           /Applications/LibreWispr.app/Contents/MacOS/LibreWispr selftest tests/data/speech.wav
           echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' | /Applications/LibreWispr.app/Contents/MacOS/LibreWispr mcp | tee /dev/stderr | grep -q '"name": "sotto"'
+
+      - name: Opened while it runs, its window is there (macOS)
+        if: runner.os == 'macOS'
+        run: uv run python -u tests/tools/again.py /Applications/LibreWispr.app
 
       - name: The installer script with these files, and the packaged app connecting an agent
         if: runner.os != 'Windows'
@@ -277,6 +298,9 @@ jobs:
           if ($LASTEXITCODE -or -not (Test-Path "$env:USERPROFILE\.pi\agent\extensions\sotto\index.ts")) { exit 1 }
           & "$env:LOCALAPPDATA\Programs\LibreWispr\sotto-cli.exe" disconnect
           if (Test-Path "$env:USERPROFILE\.pi") { exit 1 }
+      - name: Opened while it runs, its window is there (Windows)
+        if: runner.os == 'Windows'
+        run: uv run python -u tests/tools/again.py "$LOCALAPPDATA/Programs/LibreWispr/LibreWispr.exe"
       - name: Update from Sotto, as it was called until 0.9
         if: runner.os == 'Windows'
         shell: pwsh
@@ -295,6 +319,14 @@ jobs:
           if ((Test-Path "$links\Sotto.lnk") -or -not (Test-Path "$links\LibreWispr.lnk")) { exit 1 }
           $p = Start-Process $app[0].FullName -ArgumentList 'selftest','tests/data/speech.wav' -Wait -PassThru
           exit $p.ExitCode
+      - name: Taking it away, with everything that is ticked (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          PATH="$PWD/agents:$PATH" uv run python -u tests/tools/uninstall.py "$(dirname "$(ls "$LOCALAPPDATA"/Programs/*/LibreWispr.exe)")"
+        env: { SOTTO_SHOTS: shots }
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows' && !cancelled()
+        with: { name: shots-uninstall, path: shots, if-no-files-found: ignore }
       - uses: actions/upload-artifact@v4
         with: { name: "librewispr-${{ matrix.name }}", path: release/*, if-no-files-found: error }
 
@@ -309,12 +341,16 @@ jobs:
     defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb openbox policykit-1 dbus libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0 libxcb-randr0 libxcb-render-util0 libxcb-image0 libxcb-xkb1
       - run: uv sync --group build
+      - name: A certificate for this run only (macOS)
+        if: runner.os == 'macOS'
+        run: packaging/certificate.sh "$RUNNER_TEMP/certificate" > /dev/null
       - name: Build the three versions
         run: uv run python -u tests/tools/update.py build "$RUNNER_TEMP/update"
+        env: { MACOS_CERT_FOLDER: "${{ runner.os == 'macOS' && format('{0}/certificate', runner.temp) || '' }}" }  # where it is, and never the thing itself: this stands in the log
       - name: The AppImage
         if: runner.os == 'Linux'
         env: { APPIMAGE_EXTRACT_AND_RUN: "1" }
@@ -332,6 +368,9 @@ jobs:
       - name: The setup on Windows, the app on macOS
         if: runner.os != 'Linux'
         run: uv run python -u tests/tools/update.py run "$RUNNER_TEMP/update"
+      - name: Two versions are the same app to macOS, so what somebody has allowed stays
+        if: runner.os == 'macOS' && !cancelled()
+        run: uv run python -u tests/tools/signature.py "$RUNNER_TEMP/update"
       - uses: actions/upload-artifact@v4
         if: failure()
         with: { name: "update-${{ matrix.os }}", path: "${{ runner.temp }}/update/own", if-no-files-found: ignore }
@@ -355,7 +394,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f  # v3.12.0
       - name: The sync server, as one file for each processor
         run: |
           version=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' sotto/__init__.py); mkdir release
@@ -366,15 +405,25 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: librewispr-server, path: release/*, if-no-files-found: error }
 
+  ready:  # is the update key there, and is the tag the version? Said at once, and not after an hour
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
+      - run: uv run python packaging/sign.py ready "$GITHUB_REF_NAME"
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test, build, update, distros, server]
+    needs: [ready, test, build, update, distros, server]
     runs-on: ubuntu-latest
     permissions: { contents: write }
     steps:
       - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
       - uses: actions/download-artifact@v4
         with: { pattern: librewispr-*, path: release, merge-multiple: true }
       - run: cd release && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt  # signed by hand, and never here: see CONTRIBUTING.md
+      - run: uv run python packaging/sign.py ready "$GITHUB_REF_NAME" release  # signing it won't be refused
       - run: gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" || gh release create "$GITHUB_REF_NAME" release/* --draft --title "LibreWispr ${GITHUB_REF_NAME#v}" --notes-file docs/release-notes.md
         env: { GH_TOKEN: "${{ github.token }}" }

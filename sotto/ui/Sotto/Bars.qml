@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 
 // Mirrored spectrum: low voices in the middle, consonants at the edges.
 Row {
@@ -10,6 +11,7 @@ Row {
     property int count: 13
     property real maxHeight: 22
     property real clock: 0
+    readonly property bool seen: !Window.window || Window.window.visible  // in a closed window, nothing has to move
     spacing: 3
     height: maxHeight
     NumberAnimation on clock { running: root.thinking && root.visible && !Theme.still; from: 0; to: Math.PI * 2; duration: 1100; loops: Animation.Infinite }
@@ -19,7 +21,7 @@ Row {
             id: slot
             required property int index
             readonly property int band: Math.abs(index - (root.count - 1) / 2)
-            readonly property real level: root.thinking || !root.live ? 0 : (root.bands[band] ?? 0) * (1 - band * 0.055)
+            readonly property real level: root.thinking || !root.live || !root.seen ? 0 : (root.bands[band] ?? 0) * (1 - band * 0.055)
             property real lit: root.live ? 1 : 0.34
             Behavior on lit { SequentialAnimation { PauseAnimation { duration: root.live ? Theme.ms(slot.band * 16) : 0 } NumberAnimation { duration: Theme.ms(80) } } }  // from the middle outwards
             width: 3; height: root.maxHeight

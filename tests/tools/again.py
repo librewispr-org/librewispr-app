@@ -1,0 +1,146 @@
+"""LibreWispr is running, as after a login, and somebody opens it: its window has to be there, in front of the others, each time. With the installed program, because only that one is an app to macOS.
+
+usage: again.py /Applications/LibreWispr.app      or, on Windows: again.py ...\\LibreWispr.exe"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+MAC, program = sys.platform == "darwin", Path(sys.argv[1])
+tmp, failures = Path(tempfile.mkdtemp(prefix="sotto-again-")), []
+env = os.environ | {f"XDG_{v}_HOME": str(tmp) for v in ("CONFIG", "DATA", "CACHE")}
+(tmp / "librewispr").mkdir()
+(tmp / "librewispr/config.json").write_text(json.dumps({"setup_done": True, "sound": "off", "stt_source": "server", "stt_url": "http://127.0.0.1:9/v1", "cleanup": False}))
+
+
+def soon(what, seconds=10):
+    end = time.monotonic() + seconds
+    while not (got := what()) and time.monotonic() < end:
+        time.sleep(0.1)
+    return got
+
+
+def expect(ok, what):
+    print(("ok   " if ok else "FAIL ") + what, flush=True)
+    ok or failures.append(what)
+
+
+if MAC:
+    import Quartz as Q
+
+    def windows():
+        """All that can be seen, from front to back: (program, layer, x, y, width, height)."""
+        found = Q.CGWindowListCopyWindowInfo(Q.kCGWindowListOptionOnScreenOnly | Q.kCGWindowListExcludeDesktopElements, Q.kCGNullWindowID) or []
+        return [(int(w["kCGWindowOwnerPID"]), int(w["kCGWindowLayer"]), *(round(w["kCGWindowBounds"][k]) for k in ("X", "Y", "Width", "Height"))) for w in found]
+
+    def there():
+        return any(w[0] == p.pid and w[1] == 0 and w[4] > 700 for w in windows())
+
+    def in_front():
+        return next((w[0] for w in windows() if w[1] == 0 and w[4] > 200), 0) == p.pid
+
+    def key(code, flags):
+        for down in (True, False):
+            e = Q.CGEventCreateKeyboardEvent(None, code, down)
+            Q.CGEventSetFlags(e, flags)
+            Q.CGEventPost(Q.kCGHIDEventTap, e)
+
+    def click(x, y):
+        for kind in (Q.kCGEventMouseMoved, Q.kCGEventLeftMouseDown, Q.kCGEventLeftMouseUp):
+            Q.CGEventPost(Q.kCGHIDEventTap, Q.CGEventCreateMouseEvent(None, kind, (x, y), 0))
+            time.sleep(0.1)
+    start = [str(program / "Contents/MacOS/LibreWispr"), "run", "--hidden"]  # as launchd does it
+
+    def open_it():
+        subprocess.run(["open", "-a", str(program)], check=True)
+
+    def close_it():
+        key(13, Q.kCGEventFlagMaskCommand)  # Command + W reaches only the window that has the keyboard
+    other = ["open", "-a", "TextEdit", str(tmp / "letter.txt")]
+    (tmp / "letter.txt").write_text("")
+else:
+    import ctypes
+
+    from sotto.desktop import windows as W
+    desk = W.Desktop()
+
+    def ours():
+        """The number of LibreWispr's window, if it can be seen."""
+        found = []
+
+        @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+        def each(hwnd, _):
+            box = W.w.RECT()
+            W.user32.GetWindowRect(ctypes.c_void_p(hwnd), ctypes.byref(box))
+            if W._program(ctypes.c_void_p(hwnd))[1] == p.pid and W.user32.IsWindowVisible(ctypes.c_void_p(hwnd)) and not W.user32.GetWindowLongW(ctypes.c_void_p(hwnd), -20) & 0x80 and box.right - box.left > 700:
+                found.append(hwnd)
+            return True
+        W.user32.EnumWindows(each, None)
+        return found
+
+    def there():
+        return bool(ours())
+
+    def in_front():
+        return (desk.focused() or {}).get("pid") == p.pid
+    start = [str(program), "run", "--hidden"]
+
+    def open_it():
+        os.startfile(program)
+
+    def close_it():
+        W.send_keys([(0x11, True), (0x57, True), (0x57, False), (0x11, False)], tag=0)  # Ctrl + W reaches only the window that has the keyboard
+    other = ["notepad.exe"]
+    wait = W.w.DWORD()
+    W.user32.SystemParametersInfoW(0x2000, 0, ctypes.byref(wait), 0)  # SPI_GETFOREGROUNDLOCKTIMEOUT
+    print(f"     Windows keeps others from coming to the front for {wait.value} ms", flush=True)
+
+
+def another_program():
+    """Somebody works in it, and so it's in front."""
+    subprocess.Popen(other)
+    time.sleep(3)
+    if not MAC and (found := next((w["id"] for w in desk.windows() if "notepad" in w["app"].lower()), 0)):
+        desk.to_front(found)
+        time.sleep(1)
+
+
+p = subprocess.Popen(start, env=env)
+time.sleep(12)
+expect(p.poll() is None and not there(), "after a login, LibreWispr runs without a window")
+another_program()
+if MAC:
+    icon = next((w for w in windows() if w[0] == p.pid and w[1] == 25 and w[3] < 5 and w[5] < 45 and w[4] < 80), None)  # the pill is on the same layer, but not up there
+    if icon:
+        click(icon[2] + icon[4] / 2, icon[3] + icon[5] / 2)
+        time.sleep(1.5)
+        expect(any(w[0] == p.pid and w[1] > 25 for w in windows()), "a click on the icon in the menu bar opens its menu")
+        expect(not there() and not in_front(), "and no window along with it")
+        key(53, 0)  # Escape
+        time.sleep(1)
+    else:
+        print("     NOT PROVEN: the icon in the menu bar isn't to be found from here", [w for w in windows() if w[1] == 25], flush=True)
+for time_ in ("the first time", "again, after it was closed", "and once more"):
+    begun = time.monotonic()
+    open_it()
+    expect(soon(there) and soon(in_front, 3), f"opening LibreWispr shows its window, in front: {time_}, after {time.monotonic() - begun:.1f} s")
+    time.sleep(1)
+    close_it()
+    expect(soon(lambda: not there(), 5), "it has the keyboard, and the keys for closing close it")
+    time.sleep(1)
+open_it()
+expect(soon(there), "it's there")
+another_program()
+print(f"     behind another program now: {not in_front()}", flush=True)
+open_it()
+expect(soon(in_front), "and opening it brings it back to the front")
+expect(p.poll() is None, "all of that was one and the same copy")
+p.terminate()
+p.wait(30)
+subprocess.run(["killall", "TextEdit"] if MAC else ["taskkill", "/IM", "notepad.exe", "/F"], capture_output=True)
+print(f"{len(failures)} failures" if failures else "all good", flush=True)
+sys.exit(bool(failures))
