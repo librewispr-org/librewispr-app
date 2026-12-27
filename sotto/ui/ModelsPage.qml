@@ -145,7 +145,7 @@ Page {
     }
     Card { visible: page.speechTab === "server"; Strong { visible: hub.voiceServer.offered; text: "Any other server" } Body { text: "With an OpenAI-style /v1/audio/transcriptions address: llama-swap, LocalAI, speaches, vLLM and others." } ProviderForm { id: hears; which: "stt"; providers: hub.speechProviders } }
     Card { visible: page.speechTab === "api"; Body { text: "Your recordings are sent to the service you choose." } ProviderForm { id: hearsAway; which: "stt"; cloud: true; providers: hub.speechProviders.filter(p => p.key) } }
-    Text { visible: !hub.server.ok && page.speechTab !== "local"; text: hub.server.message; font.family: Theme.sans; font.pixelSize: 14; color: Theme.bad; Layout.topMargin: 10 }
+    Detail { visible: !hub.server.ok && page.speechTab !== "local"; text: hub.server.message; color: Theme.bad; Layout.topMargin: 10 }
 
     Heading { Layout.topMargin: 38; text: "2. Clean-up"; note: "A language model that drops the ums, applies your corrections and adds punctuation. Optional, but it's what makes dictation feel effortless." }
     Segments {

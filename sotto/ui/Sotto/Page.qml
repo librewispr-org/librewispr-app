@@ -10,6 +10,7 @@ Flickable {
     property string subtitle
     property string unsaved  // what somebody has typed here and not saved, as in "You haven't saved your snippet". Such a page stays when they look at another one, and no update closes LibreWispr
     default property alias body: column.data
+    readonly property alias room: column.width  // for what goes below when there's no place next to it. A row itself grows with what is in it, so its own width doesn't say
     contentHeight: column.implicitHeight + 72
     clip: true
     boundsBehavior: Flickable.StopAtBounds

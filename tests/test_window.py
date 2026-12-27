@@ -600,6 +600,53 @@ def test_nothing_sticks_out_in_the_smallest_window(window):
                 assert right <= 820 - 12 - 40 + 1, f"{n}: {c.property('text') or c.property('label')!r} ends at {right:.0f}"
 
 
+def test_nothing_long_pushes_a_page_out_of_the_window(window):
+    """One line that doesn't wrap makes the whole page as wide as itself, with every button on it."""
+    name, long = "Bartholomew-Maximilian von Hohenstein-Fitzgerald the Younger", "You exceeded your current quota, please check your plan and billing details. For more information on this error, read the docs: https://platform.openai.com/docs/guides/error-codes/api-errors."
+    w = window()
+    w.win.setWidth(820)
+    w.win.setHeight(560)
+
+    def fits(what):
+        w.wait(seconds=0.2)
+        page = next(c for c in w.items() if c.property("contentY") is not None and c.property("subtitle") is not None)
+        column = page.property("contentItem").childItems()[0]
+        for c in column.childItems():
+            assert not c.isVisible() or c.x() + c.width() <= column.width() + 14, f"{what}: {c.metaObject().className()} is {c.width():.0f} wide, and there are {column.width():.0f}"  # rows light up a little beyond it
+        for c in w.items(page):
+            assert not c.property("text") or (c.property("contentWidth") or 0) <= c.width() + 1, f"{what}: {c.property('text')!r}"
+        side = w.find("Ready") or w.find("Not ready")
+        box = side.parentItem().parentItem().parentItem()
+        assert box.mapToScene(QPointF(0, box.height())).y() <= 560, f"{what}: {box.height()}"
+    w.store.add("x", "The plywood is here.", "", 3, 500, True, True, "/home/sam/code/importer")
+    n = w.store.new_note("meeting")
+    for at, who in enumerate(("call", "you")):
+        w.store.add_part(n, at, 9.0 * at, "x", "It costs twelve dollars.", who=who)
+    w.store.set_note(n, title="Pricing", written="Twelve.\n\n**Decided**\n\n- Twelve")
+    w.store._set_speakers(n, maybe={"call": name})
+    w.hub.dataChanged.emit()
+    next(c for c in w.items() if c.objectName() == "search").setProperty("text", "What did we decide about the price?")
+    assert any(str(c.property("text")).startswith("Press Enter to ask") for c in w.items())
+    fits("a question")
+    type(w.client).writer, had = property(lambda c: "builtin"), type(w.client).writer
+    try:
+        w.win.setProperty("recording", n)
+        w.page("recordings")
+        assert w.find("Write again") and w.find(f"Is Call {name}?") and w.find("Private")
+        fits("a recording")
+        w.hub.setPrivate(n, True)
+        fits("a private one")
+    finally:
+        type(w.client).writer = had
+    w.hub._set_status({"ok": False, "message": long, "llm": False, "clean": "", "permission": ""})
+    w.devices._state = {**w.devices._state, "on": True, "devices": [{"id": "a", "name": f"{name}'s ThinkPad X1 Carbon in the office", "here": False, "seen": ""}]}
+    w.devices.changed.emit()
+    for place in ("models", "settings/devices"):
+        w.page(place)
+        fits(place)
+    assert w.complaints == []
+
+
 def click(w, item, times=1):
     """With the mouse, in the middle of it."""
     from PySide6.QtTest import QTest

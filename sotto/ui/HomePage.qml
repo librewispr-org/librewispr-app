@@ -22,7 +22,7 @@ Page {
     onContentYChanged: if (contentY + height > contentHeight - 400) hub.moreHistory()
     GridLayout {
         Layout.fillWidth: true; Layout.bottomMargin: 22; columnSpacing: 16; rowSpacing: 4
-        columns: page.Window.width < 900 || hello.implicitWidth + count.implicitWidth + 16 > width ? 1 : 2
+        columns: page.Window.width < 900 || hello.implicitWidth + count.implicitWidth + 16 > page.room ? 1 : 2
         Text { textFormat: Text.PlainText; id: hello; text: hub.greeting; font.family: Theme.serif; font.pixelSize: 40; color: Theme.ink; elide: Text.ElideRight; Layout.fillWidth: true; Layout.alignment: Qt.AlignBaseline }
         AbstractButton {
             id: count
@@ -205,7 +205,7 @@ Page {
         }
     }
     Text {
-        visible: search.question && asking.home.stage === ""; text: "Press Enter to ask. " + asking.searched; Layout.leftMargin: 4; Layout.topMargin: 2; Layout.bottomMargin: 8
+        visible: search.question && asking.home.stage === ""; text: "Press Enter to ask. " + asking.searched; wrapMode: Text.Wrap; Layout.fillWidth: true; Layout.leftMargin: 4; Layout.topMargin: 2; Layout.bottomMargin: 8
         font.family: Theme.sans; font.pixelSize: 13; color: Theme.faint
     }
     Answer { visible: v.stage !== ""; v: asking.home; Layout.fillWidth: true; Layout.topMargin: 6; Layout.bottomMargin: 16 }

@@ -23,8 +23,8 @@ ColumnLayout {
             id: ask
             required property var modelData
             required property int index
-            Layout.bottomMargin: index === root.asks.length - 1 ? 22 : 0; spacing: 8
-            Text { text: "Is " + ask.modelData.name + " " + ask.modelData.maybe + "?"; textFormat: Text.PlainText; font.family: Theme.sans; font.pixelSize: 15; color: Theme.ink; Layout.rightMargin: 6 }
+            Layout.fillWidth: true; Layout.bottomMargin: index === root.asks.length - 1 ? 22 : 0; spacing: 8
+            Text { text: "Is " + ask.modelData.name + " " + ask.modelData.maybe + "?"; textFormat: Text.PlainText; wrapMode: Text.Wrap; Layout.fillWidth: true; Layout.maximumWidth: Math.ceil(implicitWidth); font.family: Theme.sans; font.pixelSize: 15; color: Theme.ink; Layout.rightMargin: 6 }
             Btn { text: "Yes"; Accessible.name: "Yes, it's " + ask.modelData.maybe; onClicked: notes.nameSpeaker(root.note, ask.modelData.voice, ask.modelData.maybe) }
             Btn { text: "No"; Accessible.name: "No, it isn't " + ask.modelData.maybe; onClicked: notes.nameSpeaker(root.note, ask.modelData.voice, "") }
         }

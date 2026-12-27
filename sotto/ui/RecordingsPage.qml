@@ -50,7 +50,7 @@ Page {
         Text { visible: page.reading && text !== ""; text: names.all; textFormat: Text.PlainText; Layout.fillWidth: true; Layout.topMargin: 6; wrapMode: Text.Wrap; font.family: Theme.sans; font.pixelSize: 15; color: Theme.soft }
         GridLayout {
             Layout.fillWidth: true; Layout.topMargin: 8; Layout.bottomMargin: 22; columnSpacing: 8; rowSpacing: 10
-            columns: when.implicitWidth + doing.implicitWidth + 8 > width ? 1 : 2
+            columns: when.implicitWidth + doing.implicitWidth + 8 > page.room ? 1 : 2
             Text { textFormat: Text.PlainText; id: when; visible: !page.draft || page.width > 700; Layout.fillWidth: true; text: page.draft ? "Last changed: " + page.open.when : page.open ? page.open.when + ", " + (notes.active && notes.currentId === page.openId ? "recording now" : page.open.length) : ""; font.family: Theme.sans; font.pixelSize: 14; color: Theme.soft }
             Row {
                 id: doing
@@ -64,50 +64,59 @@ Page {
             }
         }
         DraftView { id: writing; visible: page.draft; draft: page.draft ? page.openId : 0; tall: Math.max(170, page.height - y - 110); Layout.fillWidth: true }
-        RowLayout {
-            visible: page.open !== null && page.open.parts > 0; Layout.fillWidth: true; Layout.bottomMargin: 20; spacing: 12
-            Segments { visible: page.open !== null && page.open.written !== ""; value: page.tab; options: [{ value: "notes", label: "Notes" }, { value: "text", label: "Transcript" }]; onPicked: v => page.tab = v }
-            Btn {
-                readonly property bool live: notes.active && notes.currentId === page.openId
-                visible: notes.canWrite && !live && !page.busy; primary: page.open !== null && page.open.written === ""
-                text: page.open && page.open.written ? "Write again" : "Write notes"; onClicked: notes.write(page.openId)
-            }
-            Btn {
-                id: start
-                visible: page.open !== null && !page.open.private && !page.busy && !(notes.active && notes.currentId === page.openId)
-                primary: page.reading; text: "Start working on this"; onClicked: { hub.findAgents(); who.open() }
-                Popup {
-                    id: who
-                    y: start.height + 8; width: 320; padding: 8; focus: true
-                    background: Rectangle { radius: 16; color: Theme.raised; border.color: Theme.line }
-                    contentItem: ColumnLayout {
-                        spacing: 2
-                        Text { Layout.leftMargin: 12; Layout.topMargin: 6; Layout.bottomMargin: 4; text: hub.agents.length ? "Give it to" : "No agent is running right now"; font.family: Theme.sans; font.pixelSize: 13; font.weight: Font.DemiBold; color: Theme.soft }
-                        Repeater {
-                            model: [...hub.agents, { id: "", label: "Copy it for another agent", kind: "" }]
-                            RowBtn {
-                                id: one
-                                required property var modelData
-                                Layout.fillWidth: true; Layout.leftMargin: 0; Layout.rightMargin: 0; implicitHeight: 38; Accessible.name: modelData.label
-                                onClicked: { who.close(); hub.handOver(page.openId, modelData.id) }
-                                Row {
-                                    x: 12; anchors.verticalCenter: parent.verticalCenter; spacing: 10
-                                    Icon { anchors.verticalCenter: parent.verticalCenter; name: one.modelData.id ? "send" : "copy"; size: 15; color: Theme.soft }
-                                    Text { text: one.modelData.label; textFormat: Text.PlainText; font.family: Theme.sans; font.pixelSize: 15; color: Theme.ink }
+        GridLayout {
+            visible: page.open !== null && page.open.parts > 0; Layout.fillWidth: true; Layout.bottomMargin: 20; columnSpacing: 12; rowSpacing: 10
+            columns: does.implicitWidth + kept.implicitWidth + 12 > page.room ? 1 : 2
+            RowLayout {
+                id: does
+                Layout.fillWidth: true; spacing: 12
+                Segments { visible: page.open !== null && page.open.written !== ""; value: page.tab; options: [{ value: "notes", label: "Notes" }, { value: "text", label: "Transcript" }]; onPicked: v => page.tab = v }
+                Btn {
+                    readonly property bool live: notes.active && notes.currentId === page.openId
+                    visible: notes.canWrite && !live && !page.busy; primary: page.open !== null && page.open.written === ""
+                    text: page.open && page.open.written ? "Write again" : "Write notes"; onClicked: notes.write(page.openId)
+                }
+                Btn {
+                    id: start
+                    visible: page.open !== null && !page.open.private && !page.busy && !(notes.active && notes.currentId === page.openId)
+                    primary: page.reading; text: "Start working on this"; onClicked: { hub.findAgents(); who.open() }
+                    Popup {
+                        id: who
+                        y: start.height + 8; width: 320; padding: 8; focus: true
+                        background: Rectangle { radius: 16; color: Theme.raised; border.color: Theme.line }
+                        contentItem: ColumnLayout {
+                            spacing: 2
+                            Text { Layout.leftMargin: 12; Layout.topMargin: 6; Layout.bottomMargin: 4; text: hub.agents.length ? "Give it to" : "No agent is running right now"; font.family: Theme.sans; font.pixelSize: 13; font.weight: Font.DemiBold; color: Theme.soft }
+                            Repeater {
+                                model: [...hub.agents, { id: "", label: "Copy it for another agent", kind: "" }]
+                                RowBtn {
+                                    id: one
+                                    required property var modelData
+                                    Layout.fillWidth: true; Layout.leftMargin: 0; Layout.rightMargin: 0; implicitHeight: 38; Accessible.name: modelData.label
+                                    onClicked: { who.close(); hub.handOver(page.openId, modelData.id) }
+                                    Row {
+                                        x: 12; anchors.verticalCenter: parent.verticalCenter; spacing: 10
+                                        Icon { anchors.verticalCenter: parent.verticalCenter; name: one.modelData.id ? "send" : "copy"; size: 15; color: Theme.soft }
+                                        Text { width: Math.min(implicitWidth, one.width - 49); elide: Text.ElideRight; text: one.modelData.label; textFormat: Text.PlainText; font.family: Theme.sans; font.pixelSize: 15; color: Theme.ink }
+                                    }
                                 }
                             }
-                        }
-                        Text {
-                            Layout.fillWidth: true; Layout.margins: 12; Layout.topMargin: 6; wrapMode: Text.Wrap; lineHeight: 1.3; font.family: Theme.sans; font.pixelSize: 13; color: Theme.faint
-                            text: "It gets the notes and the full text. What an agent reads goes to the company behind it, unless its model runs at your place."
+                            Text {
+                                Layout.fillWidth: true; Layout.margins: 12; Layout.topMargin: 6; wrapMode: Text.Wrap; lineHeight: 1.3; font.family: Theme.sans; font.pixelSize: 13; color: Theme.faint
+                                text: "It gets the notes and the full text. What an agent reads goes to the company behind it, unless its model runs at your place."
+                            }
                         }
                     }
                 }
+                Text { visible: page.busy; text: notes.active && notes.currentId === page.openId ? "Notes are being written as you go" : "Writing notes. This can take a few minutes"; font.family: Theme.sans; font.pixelSize: 14; color: Theme.soft }
+                Item { Layout.fillWidth: true }
             }
-            Text { visible: page.busy; text: notes.active && notes.currentId === page.openId ? "Notes are being written as you go" : "Writing notes. This can take a few minutes"; font.family: Theme.sans; font.pixelSize: 14; color: Theme.soft }
-            Item { Layout.fillWidth: true }
-            Text { visible: closed.visible; text: closed.checked ? "Private: LibreWispr gives this to no agent" : "Private"; font.family: Theme.sans; font.pixelSize: 14; color: Theme.soft }
-            Toggle { id: closed; visible: page.open !== null; Accessible.name: "Private: LibreWispr gives this to no agent"; checked: page.open !== null && !!page.open.private; onClicked: hub.setPrivate(page.openId, checked) }
+            RowLayout {
+                id: kept
+                spacing: 12
+                Text { visible: closed.visible; text: closed.checked ? "Private: LibreWispr gives this to no agent" : "Private"; font.family: Theme.sans; font.pixelSize: 14; color: Theme.soft }
+                Toggle { id: closed; visible: page.open !== null; Accessible.name: "Private: LibreWispr gives this to no agent"; checked: page.open !== null && !!page.open.private; onClicked: hub.setPrivate(page.openId, checked) }
+            }
         }
         LinkText {
             readonly property int many: page.open && !page.draft ? (hub.recordings, hub.pictures(page.openId)) : 0
@@ -144,11 +153,11 @@ Page {
                     visible: part.modelData.picture === ""; spacing: 2
                     AbstractButton {
                         id: speaks
-                        visible: text !== ""; text: part.modelData.speaks; Layout.topMargin: 5; Accessible.name: "Rename " + text
+                        visible: text !== ""; text: part.modelData.speaks; Layout.maximumWidth: parent.width; Layout.topMargin: 5; Accessible.name: "Rename " + text
                         focusPolicy: part.modelData.first ? Qt.TabFocus : Qt.NoFocus  // one stop for each person, not one for each paragraph
                         Keys.onReturnPressed: click()
                         onClicked: names.change(part.modelData.voice, speaks)
-                        contentItem: Text { text: speaks.text; textFormat: Text.PlainText; font.family: Theme.sans; font.pixelSize: 14; font.weight: Font.DemiBold; font.underline: speaks.hovered || speaks.visualFocus; color: Theme.ink }
+                        contentItem: Text { text: speaks.text; textFormat: Text.PlainText; elide: Text.ElideRight; font.family: Theme.sans; font.pixelSize: 14; font.weight: Font.DemiBold; font.underline: speaks.hovered || speaks.visualFocus; color: Theme.ink }
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                     }
                     Said {
@@ -158,7 +167,7 @@ Page {
                 }
             }
         }
-        Text { visible: page.open !== null && page.open.parts === 0 && !page.draft; text: notes.waiting > 0 || notes.active ? "The text will appear here a few seconds after you say it." : "No speech was found in this recording."; font.family: Theme.sans; font.pixelSize: 15; color: Theme.soft }
+        Text { visible: page.open !== null && page.open.parts === 0 && !page.draft; text: notes.waiting > 0 || notes.active ? "The text will appear here a few seconds after you say it." : "No speech was found in this recording."; wrapMode: Text.Wrap; Layout.fillWidth: true; font.family: Theme.sans; font.pixelSize: 15; color: Theme.soft }
     }
 
     // --- the list
@@ -191,7 +200,7 @@ Page {
     }
     GridLayout {
         visible: page.open === null; Layout.fillWidth: true; Layout.bottomMargin: 8; columnSpacing: 14; rowSpacing: 10
-        columns: kinds.implicitWidth + more.implicitWidth + 28 > width ? 1 : 2
+        columns: kinds.implicitWidth + more.implicitWidth + 28 > page.room ? 1 : 2
         Segments { id: kinds; value: page.s.notes_kind; options: [{ value: "lecture", label: "Lecture" }, { value: "meeting", label: "Meeting" }, { value: "talk", label: "Voice memo" }]; onPicked: v => hub.set("notes_kind", v) }
         Row {
             id: more
