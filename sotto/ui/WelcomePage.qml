@@ -4,190 +4,234 @@ import QtQuick.Layouts
 import QtQuick.Window
 import Sotto
 
-// The first run, in place of Home: one download, a box to try it in, and then the user's own words.
-Page {
-    id: page
-    property bool words: false    // the second step
-    title: words ? "Now your own words" : "Welcome to LibreWispr"
-    subtitle: words ? "Names are easily misheard. Type yours and a few words you use often, then say them once. LibreWispr compares what it heard with what you typed, and puts it right from then on."
-        : "Hold a key, talk, and let go. Your words land where your cursor is."
-    onWordsChanged: contentY = 0
-    // What was heard makes the page longer: keep the button in view, as far as the words to say stay there too.
-    property bool follow: false
-    onContentHeightChanged: if (follow) contentY = Math.max(0, Math.min(contentHeight - height, lesson.y + (lesson.item ? lesson.item.below : 0)))
-    onMovementStarted: follow = false
-
+// The first run, in place of Home. While the models are downloaded: the key and the microphone. Then three short tries, the user's own words, and out into other programs.
+// Opened again from the settings, it's only the tries. The buttons stay at the bottom of the window, however long a page is.
+Item {
+    id: root
+    property bool again: false
+    property int at: 0
+    property bool wordsFirst: false  // the part that tidies up is still on its way. Their own words don't need it, and the tries do
+    readonly property var steps: again ? ["hold", "free", "talk", "end"] : wordsFirst ? ["check", "words", "hold", "free", "talk", "end"] : ["check", "hold", "free", "talk", "words", "end"]
+    readonly property string step: steps[at]
+    readonly property bool trying: ["hold", "free", "talk"].includes(step)
     readonly property bool ready: hub.server.ok
     readonly property bool front: Window.active
     readonly property var download: hub.setup
     readonly property bool busy: download.busy
+    property bool asked: false          // they came by the step with their own words
+    readonly property bool more: ready && !again && hub.server.clean === "none" && download.gb > 0  // LibreWispr was closed before the part that tidies up was here, or that failed
+    readonly property bool untidy: busy && hub.server.clean === "none"
+    // The first sentence should come out as quickly as the tenth. A graphics chip is slow at everything that it does for the first time, so that has to be over: a few seconds, and never for long.
+    readonly property bool settling: hub.gettingReady && steps[at + 1] === "hold" && !impatient
+    property bool impatient: false
+    Timer { interval: 25000; running: root.ready && root.settling; onTriggered: root.impatient = true }
+    property bool pressed: false
+    readonly property bool begun: ready || busy || pressed  // before that, there's one thing to do: Download
+    onBusyChanged: { since = busy ? Date.now() : 0; before = download.share }  // share may still be the old one
+
     readonly property real share: download.share
     property real since: 0        // when the download began, and how far along it was then
     property real before: 0
-    onBusyChanged: { since = busy ? Date.now() : 0; before = share }
-    readonly property string toGo: {
+    function until(target) {
         const passed = (Date.now() - since) / 1000, done = share - before
         if (!since || passed < 4 || done <= 0) return ""
-        const minutes = Math.ceil(passed * (1 - share) / done / 60)
-        return minutes < 2 ? ", about a minute left" : ", about " + minutes + " minutes left"
+        const minutes = Math.ceil(passed * (target - share) / done / 60)
+        return minutes < 2 ? " in about a minute" : " in about " + minutes + " minutes"
     }
 
-    property bool heard: false    // the microphone and key work
-    property bool deaf: false     // they tried, and there was only silence
-    property var result: null     // the first dictation that arrived
-    // Before there's a model, the key only checks the microphone.
-    Binding { target: engine; property: "rehearsing"; value: page.front && !page.ready; restoreMode: Binding.RestoreNone }
-    Component.onCompleted: box.forceActiveFocus()
-    Component.onDestruction: engine.rehearsing = false
-    Connections {
-        target: engine
-        function onChanged() { if (engine.state === "recording" && page.front && !page.words) box.forceActiveFocus() }
-        function onRehearsed(heard) { page.heard = heard; page.deaf = !heard }
-        function onDelivered() { if (page.front) { page.result = hub.lastDictation(); said.done = 0; landing.restart() } }
+    function turn(n) {
+        page.follow = false; at = Math.max(0, Math.min(steps.length - 1, n)); page.contentY = 0
+        if (!again) Window.window.reached = at
+        if (step === "end") { hub.tries.look(); next.forceActiveFocus() } else if (step === "check") check.forceActiveFocus(); else if (step === "words") asked = true
+        root.Accessible.announce(page.title + ". " + page.subtitle)
     }
-    Timer { id: landing; interval: 1500; onTriggered: said.draw() }  // or when the text lands in the box
-
-    Rectangle {
-        visible: hub.permission !== "" && (page.busy || page.ready); Layout.fillWidth: true; Layout.bottomMargin: 14; implicitHeight: ask.implicitHeight + 32; radius: 16; color: Theme.accent
-        RowLayout {
-            id: ask
-            anchors { left: parent.left; right: parent.right; margins: 20; verticalCenter: parent.verticalCenter } spacing: 16
-            Text { text: hub.permission; Layout.fillWidth: true; wrapMode: Text.Wrap; lineHeight: 1.3; font.family: Theme.sans; font.pixelSize: 14; color: Theme.accentInk }
-            Btn { visible: hub.canAsk; text: Qt.platform.os === "osx" ? "Open settings" : "Allow"; onClicked: hub.askPermission() }
-        }
+    onFrontChanged: if (front && step === "end") hub.tries.look()  // something may have been opened meanwhile
+    function back() { if (at > 0) { turn(at - 1); return true } if (again) { Window.window.practising = false; return true } return false }
+    function find() { return false }
+    function finish() {
+        if (again) { Window.window.practising = false; return }
+        if (early.typed && !asked) { hub.teach.prepare(early.name, early.others); hub.teach.save() }  // typed while they waited, and then they skipped the step
+        hub.set("updates", news.on ? "yes" : "no")
+        hub.finishSetUp(autostart.on)
     }
-
-    Timer { running: page.visible; interval: 3000; repeat: true; triggeredOnStart: true; onTriggered: hub.lookForRival() }
-    Card {
-        visible: hub.rivalProgram !== ""; Layout.bottomMargin: 14
-        ColumnLayout {
-            spacing: 5
-            Text { text: "Quit " + hub.rivalProgram + " while you try this"; font.family: Theme.sans; font.pixelSize: 15; font.weight: Font.DemiBold; color: Theme.ink }
-            Detail { text: "It's running, and two programs that listen to the same key get in each other's way. Your words could be typed twice. This message goes when it has ended." }
-        }
+    Component.onCompleted: {
+        again = hub.settings.setup_done; hub.findMicrophones()
+        if (!again && ready && Window.window.reached > 0) { wordsFirst = Window.window.wordsFirst; return turn(Window.window.reached) }
+        if (ready) hub.prepare()
+        hub.tries.begin(); if (!again) check.forceActiveFocus()
     }
+    Component.onDestruction: hub.tries.page = ""
+    // On the first page the key only tries itself and the microphone, also if the model came meanwhile.
+    Binding { target: hub.tries; property: "page"; value: !root.front ? "" : root.step === "check" ? "check" : root.trying ? "try" : ""; restoreMode: Binding.RestoreNone }
+    Timer { running: root.visible && !root.again; interval: 3000; repeat: true; triggeredOnStart: true; onTriggered: hub.lookForRival() }
+    Timer { running: root.visible && hub.permission !== ""; interval: 1500; repeat: true; onTriggered: hub.lookAtPermission() }
 
-    Card {
-        visible: !page.ready || page.busy || page.download.trouble !== "" || hub.server.clean === "none" && page.download.gb > 0; Layout.bottomMargin: 14
-        RowLayout {
-            spacing: 14
-            ColumnLayout {
-                spacing: 5
-                Text {
-                    font.family: Theme.sans; font.pixelSize: 15; font.weight: Font.DemiBold; color: Theme.ink
-                    text: !page.busy ? (page.ready ? "One more download, " : "One download first, ") + page.download.gb.toFixed(1) + " GB"
-                        : !page.ready ? "Downloading" : "Ready to try. " + (hub.server.clean === "none" ? "The part that tidies up is still coming" : "A more accurate model is still coming")
-                }
-                Detail {
-                    readonly property string early: page.download.first ? "You can start after the first " + page.download.first.toFixed(1) + " GB." : ""
-                    color: page.download.trouble ? Theme.bad : Theme.soft
-                    text: page.download.trouble || (page.busy ? Math.floor(page.share * 100) + "%" + page.toGo + (early && !page.ready ? ". " + early : "") : page.ready ? "It takes out the ums and applies your corrections, on this computer."
-                        : (early ? early + " " : "") + "It runs on this computer, so nothing you say leaves it.")
-                }
-            }
-            Btn {
-                primary: !page.busy; text: page.busy ? "Stop" : page.download.trouble ? "Try again" : "Download"
-                onClicked: { if (page.busy) hub.stopSetUp(); else hub.setUp(); box.forceActiveFocus() }
-            }
-        }
-        Progress { visible: page.busy; value: page.share; Layout.fillWidth: true }
-        RowLayout {
-            visible: !page.busy && !page.ready; spacing: 12
-            Text { text: "I speak"; font.family: Theme.sans; font.pixelSize: 15; color: Theme.ink }
-            Dropdown { implicitWidth: 180; label: "The language I speak"; model: hub.languages; value: hub.spoken; onPicked: v => hub.speak(v) }
-            Detail { Layout.bottomMargin: 0; font.pixelSize: 13; text: hub.spoken === "more" ? "Each sentence is written in the language that you say it in." : hub.spoken ? "" : "LibreWispr can't understand it on this computer yet. A server or an API key may know it." }
-        }
-        Text {
-            visible: !page.busy && !page.ready; textFormat: Text.StyledText; linkColor: Theme.ink; font.family: Theme.sans; font.pixelSize: 14; color: Theme.soft
-            text: "Have a server or an API key? <a href='models'>Choose something else</a>"
-            onLinkActivated: hub.openPage("models")
-            HoverHandler { cursorShape: Qt.PointingHandCursor }
-        }
-    }
+    Page {
+        id: page
+        anchors { left: parent.left; right: parent.right; top: parent.top; bottom: foot.top }
+        title: ({ check: root.begun ? "The key and the microphone" : "Welcome to LibreWispr", hold: "Hold the key and talk", free: "Two taps for hands-free", talk: "Just talk",
+                  words: "Your own words", end: "That's all there is to it" })[root.step]
+        subtitle: ({ check: root.begun ? "Both can be tried in one go." + (root.ready ? "" : " The download goes on meanwhile.") : "Hold a key, talk, and let go. Your words land where your cursor is.",
+                     hold: "Let go, and the words are typed where the cursor is. It works like this in every program.",
+                     free: "For longer texts. Tap the key twice, take your hand away and talk. One more tap ends it.",
+                     talk: root.untidy ? "Say it as it comes. For now, only the ums go. What you take back goes too, once the part that tidies up is here."
+                         : "Say it as it comes, and change your mind on the way. LibreWispr leaves out the ums and what you take back.",
+                     words: "Names are easily misheard. Type yours and a few words you use often, then say them once. LibreWispr compares what it heard with what you typed, and puts it right from then on.",
+                     end: "Click where you want to write, hold " + engine.hotkeyLabel + " and talk. Or tap it twice." })[root.step]
+        // What was heard makes the page longer: bring it into view.
+        property bool follow: false
+        property real reach: 0
+        onContentHeightChanged: if (follow) contentY = Math.max(0, Math.min(contentHeight - height, reach))
+        onMovementStarted: follow = false
+        component Strong: Text { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.Wrap; font.family: Theme.sans; font.pixelSize: 15; font.weight: Font.DemiBold; color: Theme.ink }
 
-    Rectangle {
-        visible: !page.words; Layout.fillWidth: true; Layout.bottomMargin: 22; implicitHeight: inside.implicitHeight + 60; radius: 20; color: Theme.green
-        ColumnLayout {
-            id: inside
-            anchors { left: parent.left; right: parent.right; margins: 32; verticalCenter: parent.verticalCenter } spacing: 18
+        Rectangle {
+            visible: hub.permission !== "" && root.begun && root.step !== "end"; Layout.fillWidth: true; Layout.bottomMargin: 14; implicitHeight: ask.implicitHeight + 32; radius: 16; color: Theme.accent
             RowLayout {
-                spacing: 12
-                component Big: Text { font.family: Theme.serif; font.pixelSize: 34; color: "#FDFCF0" }
-                Big { text: "Hold" }
-                KeyCap { held: engine.state === "recording" }
-                Big { text: "and talk"; Layout.fillWidth: true }
-                Bars { visible: inside.width > 400; Layout.rightMargin: 6; count: 9; maxHeight: 30; bands: engine.bands; live: engine.live; color: "#FFDB80" }
-            }
-            Rectangle {
-                Layout.fillWidth: true; implicitHeight: Math.max(108, box.implicitHeight); radius: 14; color: Theme.raised
-                border.width: 2; border.color: box.activeFocus ? "#F2B93B" : "transparent"
-                TextArea {
-                    id: box
-                    anchors.fill: parent; padding: 16; wrapMode: TextArea.Wrap; textFormat: TextArea.PlainText; background: null
-                    font.family: Theme.sans; font.pixelSize: 17; color: Theme.ink; placeholderTextColor: Theme.soft
-                    selectionColor: Theme.accent; selectedTextColor: Theme.accentInk; Accessible.name: "A place to try it"
-                    onTextChanged: if (landing.running) { landing.stop(); said.draw() }
-                    placeholderText: page.ready ? (hub.server.llm ? "Say: \"Um, let's meet on Tuesday, no wait, Wednesday at three.\"" : "Say: \"Um, this is me talking instead of typing.\"")
-                        : page.heard ? (page.busy ? "I can hear you. Your words will land here after the download." : "I can hear you. Now press Download above.")
-                        : page.deaf ? "I couldn't hear anything. Is this the right microphone?"
-                        : page.busy ? "Try the key while you wait." : "Press Download first. Then your words will land here."
-                }
-            }
-            ColumnLayout {
-                visible: !!(page.result && page.result.raw); spacing: 8
-                Heard {
-                    id: said
-                    visible: comparable; Layout.fillWidth: true; pen: 2; color: "#FDFCF0"; faded: "#A9C4BC"
-                    heard: page.result ? page.result.raw : ""; wrote: page.result ? page.result.text : ""
-                }
-                Text {
-                    Layout.fillWidth: true; wrapMode: Text.Wrap; lineHeight: 1.35; textFormat: Text.PlainText; font.family: Theme.sans; font.pixelSize: 14; color: "#C9DDD6"
-                    text: parent.visible ? (said.comparable ? "" : "Heard: " + page.result.raw + "\n") + "Typed " + (page.result.latency_ms / 1000).toFixed(1) + " seconds after you let go." : ""
-                }
-            }
-            GridLayout {
-                columns: 2; columnSpacing: 14; rowSpacing: 5; Layout.fillWidth: true
-                component Label: Text { font.family: Theme.sans; font.pixelSize: 13; color: "#C9DDD6" }
-                Label { text: "Key"; visible: keys.visible }
-                Label { text: "Microphone" }
-                Dropdown { id: keys; visible: hub.hotkeys.some(k => k.label === engine.hotkeyLabel); Layout.preferredWidth: 144; model: hub.hotkeys; value: hub.settings.hotkey; onPicked: v => { hub.set("hotkey", v); box.forceActiveFocus() } }
-                Dropdown { Layout.fillWidth: true; model: hub.mics; value: hub.settings.mic; onPicked: v => { hub.set("mic", v); page.deaf = false; box.forceActiveFocus() } }
+                id: ask
+                anchors { left: parent.left; right: parent.right; margins: 20; verticalCenter: parent.verticalCenter } spacing: 16
+                Text { text: hub.permission; Layout.fillWidth: true; wrapMode: Text.Wrap; lineHeight: 1.3; font.family: Theme.sans; font.pixelSize: 14; color: Theme.accentInk }
+                Btn { visible: hub.canAsk; text: Qt.platform.os === "osx" ? "Open settings" : "Allow"; onClicked: hub.askPermission() }
             }
         }
-    }
-
-    Loader { id: lesson; active: page.words; visible: active; Layout.fillWidth: true; Layout.bottomMargin: 22; sourceComponent: SayWords { onAnswered: page.follow = true } }
-
-    ColumnLayout {  // at the last step, which is this one for those who don't want to practise
-        visible: page.ready && (page.words || page.result === null); Layout.fillWidth: true; Layout.bottomMargin: 18; spacing: 16
-        component Choice: RowLayout {
-            property alias label: title.text
-            property alias detail: detail.text
-            property alias on: toggle.checked
-            Layout.fillWidth: true; spacing: 16
+        Card {
+            visible: hub.rivalProgram !== "" && root.step !== "end"; Layout.bottomMargin: 14
             ColumnLayout {
                 spacing: 5
-                Text { id: title; font.family: Theme.sans; font.pixelSize: 15; font.weight: Font.Medium; color: Theme.ink }
-                Detail { id: detail; font.pixelSize: 13 }
+                Strong { text: "Quit " + hub.rivalProgram + " while you try this" }
+                Detail { text: "Two programs that listen to the same key get in each other's way. This message goes when it has ended." }
             }
-            Toggle { id: toggle; label: title.text; checked: true }
         }
-        Choice { id: autostart; label: "Start LibreWispr when I log in"; detail: "So that the key still works after a restart" }
-        Choice { id: news; label: "Tell me about new versions"; detail: "Once a day, LibreWispr asks GitHub which version is the newest. Nothing but that question is sent." }
+
+        Card {
+            visible: !root.busy && (root.step === "check" && !root.ready || root.more && (root.step === "check" || root.trying)); Layout.bottomMargin: 14
+            RowLayout {
+                spacing: 14
+                ColumnLayout {
+                    spacing: 5
+                    Strong { text: (root.more ? "One more download, " : "One download first, ") + root.download.gb.toFixed(1) + " GB" }
+                    Detail {
+                        color: root.download.trouble ? Theme.bad : Theme.soft
+                        text: root.download.trouble || (root.more ? "It takes out the ums and applies your corrections, on this computer." : (root.download.first ? "You can start after the first " + root.download.first.toFixed(1) + " GB. " : "") + "It runs on this computer, so nothing you say leaves it.")
+                    }
+                }
+                Btn { primary: true; text: root.download.trouble ? "Try again" : "Download"; onClicked: { root.pressed = true; hub.setUp(); if (root.step === "check") check.forceActiveFocus() } }
+            }
+            RowLayout {
+                visible: !root.ready; spacing: 12
+                Text { text: "I speak"; font.family: Theme.sans; font.pixelSize: 15; color: Theme.ink }
+                Dropdown { implicitWidth: 180; label: "The language I speak"; model: hub.languages; value: hub.spoken; onPicked: v => hub.speak(v) }
+                Detail { Layout.bottomMargin: 0; font.pixelSize: 13; text: hub.spoken === "more" ? "Each sentence is written in the language that you say it in." : hub.spoken ? "" : "LibreWispr can't understand it on this computer yet. A server or an API key may know it." }
+            }
+            LinkText { visible: !root.ready; text: "Have a server or an API key? <a href='models'>Choose something else</a>"; label: "Use a server or an API key"; onFollowed: hub.openPage("models") }
+        }
+
+        CheckKeys { id: check; visible: root.step === "check" && root.begun; Layout.bottomMargin: 14 }
+        Card {
+            property bool offered: false  // and then it stays, whatever comes meanwhile
+            readonly property bool now: check.done && !root.ready
+            onNowChanged: if (now) offered = true
+            visible: root.step === "check" && offered; Layout.bottomMargin: 14
+            ColumnLayout {
+                spacing: 5
+                Strong { text: "While you wait" }
+                Detail { text: "Names are easily misheard. Type yours and a few words you use often. Or do something else: LibreWispr tells you when it's ready." }
+            }
+            WordFields { id: early; Layout.topMargin: 2 }
+        }
+
+        Loader { id: attempt; active: root.trying; visible: active; Layout.fillWidth: true; Layout.bottomMargin: 14; sourceComponent: Try { how: root.trying ? root.step : "talk"; untidy: root.untidy; onAnswered: { page.reach = attempt.y + below; page.follow = true } } }
+        Loader { id: lesson; active: root.step === "words"; visible: active; Layout.fillWidth: true; Layout.bottomMargin: 14; sourceComponent: SayWords { before: early; onAnswered: { page.reach = lesson.y + below; page.follow = true } } }
+
+        ColumnLayout {
+            visible: root.step === "end"; Layout.fillWidth: true; Layout.bottomMargin: 18; spacing: page.height < 460 ? 14 : 22
+            Card {
+                visible: hub.tries.speed > 0
+                component Number: ColumnLayout {
+                    property int of
+                    property alias shade: number.color
+                    property alias what: what.text
+                    Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop; spacing: 3
+                    Text { id: number; text: parent.of; font.family: Theme.serif; font.pixelSize: page.height < 460 ? 40 : 48; lineHeight: 0.9; color: Theme.ink }
+                    Text { id: what; font.family: Theme.sans; font.pixelSize: 15; font.weight: Font.Medium; color: Theme.ink }
+                }
+                RowLayout {
+                    spacing: 24
+                    Number { of: hub.tries.speed; what: "words a minute, just now"; Detail { font.pixelSize: 13; text: hub.tries.words + " words in " + hub.tries.seconds + " seconds" } }
+                    Number {
+                        of: 52; shade: Theme.faint; what: "words a minute, typing"
+                        LinkText {
+                            Layout.fillWidth: true; font.pixelSize: 13; linkColor: Theme.soft; text: "The average of <a href='study'>168,000 people</a>"; label: "The study with 168,000 people"
+                            onFollowed: Qt.openUrlExternally("https://userinterfaces.aalto.fi/136Mkeystrokes/")
+                        }
+                    }
+                }
+            }
+            // Before the way out, so that nobody leaves without having seen them, in a small window either.
+            component Choice: RowLayout {
+                property alias label: title.text
+                property alias detail: detail.text
+                property alias on: toggle.checked
+                Layout.fillWidth: true; spacing: 16
+                ColumnLayout {
+                    spacing: 5
+                    Text { id: title; font.family: Theme.sans; font.pixelSize: 15; font.weight: Font.Medium; color: Theme.ink }
+                    Detail { id: detail; font.pixelSize: 13 }
+                }
+                Toggle { id: toggle; label: title.text; checked: true }
+            }
+            Choice { id: autostart; visible: !root.again; label: "Start LibreWispr when I log in"; detail: "So that the key still works after a restart" }
+            Choice { id: news; visible: !root.again; label: "Tell me about new versions"; detail: "Once a day, LibreWispr asks GitHub which version is the newest. Nothing but that question is sent." }
+            ColumnLayout {
+                visible: hub.tries.places.length > 0; spacing: 10
+                Strong { text: "Try it now in a program that is open" }
+                Flow {
+                    Layout.fillWidth: true; spacing: 10
+                    Repeater { model: hub.tries.places; Btn { required property var modelData; text: modelData.label; onClicked: { const w = root.Window.window; hub.tries.go(modelData.id); root.finish(); w.close() } } }
+                }
+            }
+        }
     }
-    RowLayout {
-        visible: page.ready; spacing: 14
-        Btn {
-            readonly property var own: page.words ? lesson.item : null
-            primary: page.words ? own !== null && own.said : page.result !== null
-            text: !page.words ? (page.result ? "Next" : "Skip the practice") : !own || own.said ? "Start using LibreWispr" : own.typed ? "Add them without saying them" : "Skip this"
-            onClicked: {
-                if (!page.words && page.result) { page.words = true; return }
-                if (page.words && own.typed) hub.teach.save()
-                hub.set("updates", news.on ? "yes" : "no")
-                hub.finishSetUp(autostart.on)
+
+    Item {
+        id: foot
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: visible ? 66 : 0
+        visible: root.begun
+        Rectangle { height: 1; color: Theme.line; anchors { left: parent.left; right: parent.right; top: parent.top } }
+        RowLayout {
+            width: Math.min(parent.width - 80, 780); anchors.centerIn: parent; spacing: 10
+            Btn { visible: root.at > 0; text: "Back"; onClicked: root.back() }
+            ColumnLayout {  // what is still coming
+                visible: root.busy || root.ready && root.settling; spacing: 7; Layout.fillWidth: true; Layout.rightMargin: 6
+                Detail {
+                    Layout.bottomMargin: 0; font.pixelSize: 13; elide: Text.ElideRight; maximumLineCount: 2
+                    text: root.ready && root.settling ? "Getting ready, a few seconds" : !root.ready ? "Downloading. You can start" + (root.until(root.download.start) || " soon")
+                        : (hub.server.clean === "none" ? "The part that tidies up comes" : "A more accurate model comes") + (root.until(hub.server.clean === "none" ? root.download.tidy : 1) || " soon")
+                }
+                Progress { visible: root.busy && (foot.width > 640 || root.step === "check"); value: root.share; Layout.fillWidth: true }
+            }
+            Btn { visible: root.busy && !root.ready; text: "Stop"; onClicked: { root.pressed = false; hub.stopSetUp() } }
+            Item { visible: !root.busy && !root.settling; Layout.fillWidth: true; implicitHeight: 1 }
+            Row {  // how far they are
+                visible: !root.busy && !root.settling; spacing: 6; Layout.rightMargin: 8
+                Accessible.role: Accessible.StaticText; Accessible.name: "Step " + (root.at + 1) + " of " + root.steps.length
+                Repeater { model: root.steps.length; Rectangle { required property int index; width: 6; height: 6; radius: 3; color: index === root.at ? Theme.ink : Theme.line } }
+            }
+            Btn { visible: root.ready && root.step !== "end"; text: "Skip the rest"; onClicked: root.turn(root.steps.length - 1) }
+            Btn {
+                id: next
+                readonly property var own: root.step === "words" ? lesson.item : null
+                readonly property bool waits: root.trying && ["recording", "processing"].includes(engine.state)  // or the words would land on the next page
+                enabled: root.ready && !waits && !root.settling
+                primary: root.step === "end" || (own ? own.said : root.step === "check" ? check.done : attempt.item !== null && attempt.item.done)
+                text: root.step === "end" ? (root.again ? "Done" : "Start using LibreWispr") : own && !own.said && own.typed ? "Add them without saying them" : "Next"
+                onClicked: {
+                    if (root.step === "end") return root.finish()
+                    if (own && own.typed && !own.said) hub.teach.save()
+                    if (root.at === 0) root.wordsFirst = Window.window.wordsFirst = root.untidy
+                    root.turn(root.at + 1)
+                }
             }
         }
-        Detail { visible: text !== ""; Layout.bottomMargin: 0; text: !page.words && page.result ? "That's it. It works the same in every app. One more minute, and it knows your name too." : "" }
     }
 }

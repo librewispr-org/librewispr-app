@@ -6,9 +6,7 @@ from test_paste_turns import ready
 from syncing import settle
 from test_sync import server, three  # noqa: F401
 
-from sotto import app, engine
-
-RECORDINGS = 1
+from sotto import app, engine, memory, tally
 
 
 @pytest.fixture
@@ -31,14 +29,14 @@ def click(w, text):
 
 
 def test_a_draft_is_saved_while_it_is_written(w):
-    assert w.win.property("page") == RECORDINGS and w.area.hasActiveFocus() and w.find("Draft")
+    assert w.on_page() == "recordings" and w.area.hasActiveFocus() and w.find("Draft")
     w.type("two sheets of plywood")
     assert w.wait(lambda: w.store.note(w.id)["written"] == "two sheets of plywood", 2)
     w.type(" and a hinge")
-    w.win.setProperty("page", 0)
+    w.page("home")
     w.wait()
     assert w.store.note(w.id)["written"] == "two sheets of plywood and a hinge", "also right after the last letter"
-    w.page(RECORDINGS)
+    w.page("recordings")
     assert area(w).property("text") == "two sheets of plywood and a hinge" and w.complaints == []
 
 
@@ -48,7 +46,7 @@ def test_an_empty_one_leaves_nothing_behind(w):
     w.hub.startDraft()
     w.wait()
     w.type("x")
-    w.page(0)
+    w.page("home")
     assert len(w.store.notes()) == 1
 
 
@@ -98,7 +96,7 @@ def test_agents_never_get_one_and_it_is_not_sent_anywhere(w, tmp_path):
     from sotto.items import Items
     from sotto.kept import Styles
     w.type("Sam's secret plan")
-    w.page(0)
+    w.page("home")
     note = w.store.note(w.id)
     assert note["private"] == 1 and w.notes.hand_over(w.id) == ""
     items = Items(tmp_path / "sotto.db", Styles(Config(tmp_path / "other.json")))
@@ -108,12 +106,26 @@ def test_agents_never_get_one_and_it_is_not_sent_anywhere(w, tmp_path):
 
 def test_the_search_finds_it(w):
     w.type("Ask Halloran about the spare key")
-    w.page(0)
+    w.page("home")
     n, found = w.store.in_recordings("halloran")
     assert n == 1 and found[0]["title"].startswith("Ask Halloran") and "spare key" in found[0]["text"]
     w.hub.showMoment(found[0]["source"], found[0]["note"], found[0]["n"])
     w.wait()
     assert area(w).property("text") == "Ask Halloran about the spare key" and w.complaints == []
+
+
+def test_only_what_was_dictated_into_it_counts_as_said(w, tmp_path):
+    """Typed or pasted words aren't said, and those that were are in the history already: an answer would lean on them twice."""
+    w.store.add("ask halloran about the hinge", "Ask Halloran about the hinge.", "librewispr", 3.0, 500, True, True)
+    w.type("Ask Halloran about the hinge. Ask Pemberton about the plywood.")
+    w.page("home")
+    assert "Pemberton" in w.store.note(w.id)["written"]
+    m = memory.Memory(tmp_path / "sotto.db")
+    m.refresh()
+    assert [r[0] for r in m.db.execute("SELECT source FROM moments")] == ["history"] and not m.db.execute("SELECT 1 FROM said WHERE said MATCH 'pemberton'").fetchone()
+    m.close() if hasattr(m, "close") else m.db.close()
+    numbers = tally.work_out(str(tmp_path / "sotto.db"))
+    assert (numbers["dictations"], numbers["words"], numbers["places"]) == (1, 5, [{"name": "LibreWispr", "words": 5}])
 
 
 def test_it_is_as_old_as_its_last_change(w):
@@ -143,7 +155,7 @@ def test_words_without_a_text_box_become_one(desk):  # noqa: F811
     e.act()
     w.wait()
     assert area(w).property("text") == "Two sheets of plywood. And a hinge." and len(w.store.notes()) == 1
-    w.page(0)
+    w.page("home")
     ready(w, "Something else.")
     assert w.wait(lambda: e.notice == engine.LEFT, 2) and e.action == "Start a draft"
 

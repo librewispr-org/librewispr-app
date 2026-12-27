@@ -164,6 +164,9 @@ class Desktop(x11.Desktop):
 
     swap = None  # nor say which window is in front, so nothing that was typed is ever changed afterwards
 
+    def programs(self) -> list[dict]:
+        return []  # nor which others there are
+
     def __init__(self):
         super().__init__()
         self._lock = threading.Lock()

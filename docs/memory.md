@@ -80,6 +80,7 @@ The closest passages come up after half a second. On a laptop the 4B then takes 
 Dictations, recordings with their transcripts, slides and notes, and what you said to coding agents, including the question you were answering. Each of the three has its own switch under **Settings > Memory**. What is off is taken out of the index, not only hidden.
 
 - **Your other devices.** What [sync](sync.md) has brought from them is found too, and the source says which device it was.
+- **[Drafts](recordings.md#drafts)** aren't asked. What you dictated into one is in your history.
 - **Private recordings** are found for you, with "private" next to them. Agents get nothing from them, not even whether a word is in there. LibreWispr doesn't type an answer from one into a terminal, and reads nothing aloud while something is being recorded.
 - **Deleting deletes.** Remove a dictation or a recording, or let LibreWispr delete things after some days, and it's gone from the index in the same moment. The words are overwritten in the file.
 - **Your questions aren't kept.**

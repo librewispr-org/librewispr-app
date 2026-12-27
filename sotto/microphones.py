@@ -16,7 +16,7 @@ from .debug import error
 from .system import LINUX, MAC, WINDOWS
 
 LOOK_S = 2  # between two looks at whether something has changed. One takes about as long as reading a small file
-SETTINGS = "ms-settings:privacy-microphone"
+SETTINGS = "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone" if MAC else "ms-settings:privacy-microphone"
 CUT = 31    # Windows hands PortAudio no more of a name than this
 DEFAULT = {"value": "", "label": "System default"}
 

@@ -141,8 +141,8 @@ def letter(markdown: str) -> str:
     return out.translate(_AS_THEY_WERE)
 
 
-def html(markdown: str, letter: bool = False) -> str:
-    """letter: every line counts, the empty ones too."""
+def html(markdown: str, letter: bool = False, titles: bool = True) -> str:
+    """letter: every line counts, the empty ones too. titles: a line that is only bold is the title of a list, as in written notes. In a mail it's more likely a name."""
     out: list[str] = []
     lists: list[tuple[int, str]] = []  # the open ones: how far in, and "ul" or "ol"
     said: list[str] = []               # lines of a paragraph
@@ -203,7 +203,7 @@ def html(markdown: str, letter: bool = False) -> str:
         elif m := re.match(r"(#{1,6})\s+(.*)", line):
             close()
             out.append(f"<h{len(m[1])}>{_inline(m[2])}</h{len(m[1])}>")
-        elif m := re.fullmatch(r"\s*\*\*([^*]+)\*\*:?\s*", line):  # the title of a list, as in "Decided"
+        elif titles and (m := re.fullmatch(r"\s*\*\*([^*]+)\*\*:?\s*", line)):  # the title of a list, as in "Decided"
             close()
             out.append(f"<h3>{_inline(m[1])}</h3>")
         elif re.fullmatch(r"\s*(-{3,}|\*{3,})\s*", line):
@@ -380,7 +380,7 @@ def font(html: str) -> str:
 
 def styled(markdown_: str, css: str = "") -> str:
     """For the place of what was marked: a single line stays inside of the paragraph that it's in."""
-    out = html(markdown_)
+    out = html(markdown_, titles=False)
     if out.startswith("<p>") and out.count("<p>") == 1 and out.endswith("</p>"):
         out = out[3:-4]
     return f'<span style="{css}">{out}</span>' if css and not out.startswith("<") else out.replace("<p>", f'<p style="{css}">').replace("<li>", f'<li style="{css}">') if css else out

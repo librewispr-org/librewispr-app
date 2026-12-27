@@ -19,7 +19,7 @@ import objc
 import Quartz as Q
 
 from .. import __version__, project
-from ..debug import log
+from ..debug import error, log
 from ..system import folder
 from . import ASK_S, stroke
 
@@ -35,7 +35,9 @@ _MASKS = {"Alt_R": Q.kCGEventFlagMaskAlternate, "Super_R": Q.kCGEventFlagMaskCom
           "Control_R": Q.kCGEventFlagMaskControl, "Shift_R": Q.kCGEventFlagMaskShift}
 _ESC, _SPACE, _V = 53, 49, 9
 _WITH = {"?": 44} | dict(zip("asdfhgzxcvbqweryt", (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17))) | dict(zip("ouipljknm", (31, 32, 34, 35, 37, 38, 40, 45, 46)))  # where they are on a US keyboard
-_WITH_REPLY = {36: "enter", 76: "enter", **{code: str(n) for row in ((18, 19, 20, 21, 23, 22, 26, 28, 25), (83, 84, 85, 86, 87, 88, 89, 91, 92)) for n, code in enumerate(row, 1)}}
+_DIGITS = {code: str(n) for row in ((18, 19, 20, 21, 23, 22, 26, 28, 25), (83, 84, 85, 86, 87, 88, 89, 91, 92)) for n, code in enumerate(row, 1)}
+_WITH_REPLY = {36: "enter", 76: "enter", **_DIGITS}
+_CHOOSE = {**_DIGITS, 125: "next", 126: "previous"}  # the arrows, in the list of rewrites
 _COMMANDS = {55: 0x8, 54: 0x10}  # the left and the right one, and their bits
 _TERMINALS = ("terminal", "iterm", "ghostty", "kitty", "alacritty", "wezterm", "warp", "tabby", "hyper")
 _OURS = 0x50770
@@ -124,6 +126,7 @@ _ALLOWED = folder("DATA") / "allowed"  # the version of LibreWispr that had the 
 _before = (folder("DATA") / "sotto.db").exists()  # somebody has used LibreWispr here before today
 _state = {"works": False, "since the start": None, "taken": False}  # has the key watcher been given a key, has LibreWispr been in the list all the time, and has macOS taken the keys away since?
 _LOOK_S, _BRIEFLY_S, _MOST = 2.0, 20, 3  # how often the watcher looks whether it's still given keys, and how often in so many seconds macOS may switch it off before it begins anew
+_PAUSE_S = 1.5  # until it tries to begin, or to begin anew. If macOS takes that away as well, the keys go to the others at least in between
 
 
 def permission() -> str:
@@ -329,13 +332,15 @@ class KeyWatcher(threading.Thread):
         self.on_key = on_key
         self._escape = self._down = self._reply = self._last = False
         self._swallowed: set[int] = set()
-        self._running = True
-        self._loop = self._tap = self._source = None
-        self._off: list[float] = []  # when macOS has switched the tap off lately
+        self._over = threading.Event()
+        self._loop = self._tap = None  # both belong to run(). Nobody else does anything with the tap
+        self._asleep = False           # macOS has said that it's switched off
+        self._off: list[float] = []    # when it was lately
         self._ask: int | None = None
         self._sign, self._does = "", {}  # what set_ask() and set_letters() were told
         self._since = math.inf  # when the dictation key went down, if no other key was pressed after it
         self._letters: dict[int, str] = {}
+        self._choosing = False  # the list of rewrites can be there: until the dictation key goes up, digits and arrows are ours
         self._follow = False
         self._mouse, self._button = -1, False  # the button that counts as the dictation key too, and whether it's down
         self._v = key_for("v")
@@ -379,7 +384,7 @@ class KeyWatcher(threading.Thread):
         self._look()
 
     def set_letters(self, letters: dict[str, str]) -> None:
-        """{letter: what it does together with the dictation key}, "notes" or "fix"."""
+        """{letter: what it does together with the dictation key}, such as "notes" or "fix"."""
         self._does = letters
         self._look()
 
@@ -419,21 +424,21 @@ class KeyWatcher(threading.Thread):
         self._last = on
 
     def stop(self) -> None:
-        self._running = False
+        """It gives the keyboard back first. Otherwise every key would go on waiting for an answer until LibreWispr is gone."""
+        self._over.set()
         if self._loop:
             Q.CFRunLoopStop(self._loop)
+        if self.is_alive():
+            self.join(1)
 
     def _set_down(self, down: bool, flags: int) -> None:
         if down != self._down:
-            self._down, self._since = down, time.monotonic()
+            self._down, self._since, self._choosing = down, time.monotonic(), False
             self._reply = down and any(flags & bit for code, bit in _COMMANDS.items() if code != self.code)
             self.on_key("reply" if self._reply else "down" if down else "up", time.monotonic())
 
     def _handle(self, kind: int, event) -> bool:
         """True to swallow the event."""
-        if kind in (Q.kCGEventTapDisabledByTimeout, Q.kCGEventTapDisabledByUserInput):
-            self._switched_off()
-            return False
         if Q.CGEventGetIntegerValueField(event, Q.kCGEventSourceUserData) == _OURS:
             return False
         _state["works"] = True
@@ -474,10 +479,11 @@ class KeyWatcher(threading.Thread):
             return swallow
         if code in self._swallowed:
             return True
-        ours = {**({self._ask: "ask"} if time.monotonic() - self._since >= ASK_S else {}), **self._letters, _SPACE: "space"}
+        ours = {**({self._ask: "ask"} if time.monotonic() - self._since >= ASK_S else {}), **(_CHOOSE if self._choosing else {}), **self._letters, _SPACE: "space"}
         if code == _ESC and self._escape or code in ours and self._down and not self._reply or code in _WITH_REPLY and self._reply:
             self._swallowed.add(code)
             what = "escape" if code == _ESC else (_WITH_REPLY if self._reply else ours)[code]
+            self._choosing = self._choosing or what == "rewrite"
             self.on_key("choose" if what == "notes" and Q.CGEventGetFlags(event) & Q.kCGEventFlagMaskShift else what, time.monotonic())
             return True
         if code == _V and self._last and Q.CGEventGetFlags(event) & _MODS == Q.kCGEventFlagMaskCommand | Q.kCGEventFlagMaskControl:
@@ -492,29 +498,44 @@ class KeyWatcher(threading.Thread):
             self.on_edit(self._stroke(code, event))
         return False
 
-    def _switched_off(self) -> None:
-        """macOS has switched the tap off, because an answer took too long or because LibreWispr was taken out of the list. In that second case every key of the whole computer waits for an
-        answer that macOS no longer takes. Switched on again and again, that would look as if the Mac had crashed. So it's asked first, and never done more than a few times in a row."""
-        now = time.monotonic()
+    def _may_go_on(self, tap, was: bool) -> bool:
+        """Between two turns of the loop: does macOS still want an answer from this tap? It switches one off when an answer took too long, or when LibreWispr was taken out of the list (`was`: it
+        was in it when the tap was made). In that second case every key of the whole computer waits for an answer that macOS no longer takes. Switched on again and again, that would look
+        as if the Mac had crashed. So it's asked first, and never done more than a few times in a row."""
+        if not Q.CFMachPortIsValid(tap):  # macOS has closed it
+            return False
+        if not self._asleep and Q.CGEventTapIsEnabled(tap):
+            return not was or bool(AX.AXIsProcessTrusted())
+        now, self._asleep = time.monotonic(), False
         self._off = [t for t in self._off if now - t < _BRIEFLY_S] + [now]
-        if len(self._off) <= _MOST and _trusted():
-            return Q.CGEventTapEnable(self._tap, True)
-        self._let_go()
+        if len(self._off) > _MOST or not _trusted():
+            return False
+        Q.CGEventTapEnable(tap, True)
+        return True
 
-    def _let_go(self) -> None:
-        """Give the keyboard back, all of it. run() begins anew as soon as it may."""
-        tap, source, self._tap, self._source = self._tap, self._source, None, None
-        if tap is None:
-            return
-        log("keys: macOS has taken them away")
-        _state["taken"], _state["works"] = True, False
-        Q.CGEventTapEnable(tap, False)
+    def _watch(self, tap) -> None:
+        """All that ever happens to a tap, from here to its end, in this one thread and between two turns of its loop. Never from another thread, and never from inside its own callback: macOS goes
+        on with the tap when that returns, and with one that is gone by then, or with none at all, LibreWispr crashes."""
+        source, was, lost = Q.CFMachPortCreateRunLoopSource(None, tap, 0), bool(AX.AXIsProcessTrusted()), False
+        self._tap, self._asleep, self._off, _state["taken"] = tap, False, [], False
+        Q.CFRunLoopAddSource(self._loop, source, Q.kCFRunLoopCommonModes)
+        Q.CGEventTapEnable(tap, True)
+        while not self._over.is_set() and not lost:
+            with objc.autorelease_pool():
+                ended = Q.CFRunLoopRunInMode(Q.kCFRunLoopDefaultMode, _LOOK_S, False)
+            lost = not self._over.is_set() and (ended == Q.kCFRunLoopRunFinished or not self._may_go_on(tap, was))  # finished: there's nothing left to wait for
+        self._tap = None
         Q.CFRunLoopRemoveSource(self._loop, source, Q.kCFRunLoopCommonModes)
-        Q.CFMachPortInvalidate(tap)  # as long as it's there, macOS waits for it
-        if self._down:  # nobody will say when it's let go
-            self._down = self._button = False
-            self.on_key("up", time.monotonic())
-        self._swallowed.clear()
+        if Q.CFMachPortIsValid(tap):
+            Q.CGEventTapEnable(tap, False)
+            Q.CFMachPortInvalidate(tap)  # as long as it's there, macOS waits for it
+        if lost:
+            log("keys: macOS has taken them away")
+            _state["taken"], _state["works"] = True, False
+            self._swallowed.clear()
+            if self._down:  # nobody will say when it's let go
+                self._down = self._button = False
+                self.on_key("up", time.monotonic())
 
     def deaf(self) -> str:
         """Why the dictation key can't be heard: "taken" by macOS, "secure" while another program keeps the keyboard to itself, or ""."""
@@ -522,26 +543,26 @@ class KeyWatcher(threading.Thread):
 
     def run(self) -> None:
         def callback(_proxy, kind, event, _ref):
-            return None if self._handle(kind, event) else event
+            try:
+                if kind in (Q.kCGEventTapDisabledByTimeout, Q.kCGEventTapDisabledByUserInput):  # what to do about it is decided when this is over: see _watch
+                    self._asleep = True
+                    Q.CFRunLoopStop(self._loop)
+                    return event
+                return None if self._handle(kind, event) else event
+            except Exception as e:  # macOS can't do anything with a mistake of ours, and would end LibreWispr
+                error(e, "keys")
+                return event
         mask = 0
         for kind in (Q.kCGEventKeyDown, Q.kCGEventKeyUp, Q.kCGEventFlagsChanged, Q.kCGEventLeftMouseDown, Q.kCGEventOtherMouseDown, Q.kCGEventOtherMouseUp):
             mask |= Q.CGEventMaskBit(kind)
-        while self._running:
+        self._loop = Q.CFRunLoopGetCurrent()
+        while not self._over.is_set():
             with objc.autorelease_pool():
-                self._tap = None if _state["taken"] and not _trusted() else Q.CGEventTapCreate(Q.kCGSessionEventTap, Q.kCGHeadInsertEventTap, Q.kCGEventTapOptionDefault, mask, callback, None)
-                if self._tap is None:  # not allowed yet, or not any more: keep trying, so granting access works without a restart
-                    time.sleep(1.5)
-                    continue
-                self._source = Q.CFMachPortCreateRunLoopSource(None, self._tap, 0)
-                self._loop, _state["taken"], self._off = Q.CFRunLoopGetCurrent(), False, []
-                Q.CFRunLoopAddSource(self._loop, self._source, Q.kCFRunLoopCommonModes)
-                Q.CGEventTapEnable(self._tap, True)
-                while self._running and self._tap is not None:
-                    Q.CFRunLoopRunInMode(Q.kCFRunLoopDefaultMode, _LOOK_S, False)
-                    if self._running and self._tap is not None and not Q.CGEventTapIsEnabled(self._tap):  # it was switched off, and nobody said so
-                        self._switched_off()
-            if self._running:
-                time.sleep(1.5)  # if macOS takes the next one away as well, the keys go to the others at least in between
+                if not _state["taken"] or _trusted():
+                    tap = Q.CGEventTapCreate(Q.kCGSessionEventTap, Q.kCGHeadInsertEventTap, Q.kCGEventTapOptionDefault, mask, callback, None)
+                    if tap is not None:
+                        self._watch(tap)
+            self._over.wait(_PAUSE_S)  # not allowed yet, or not any more: keep trying, so granting access works without a restart
 
 
 HTML = "public.html"
@@ -611,6 +632,21 @@ class Desktop:
         except OSError:
             return None
         return ("", "", "") if not at and str(ask("AXPlaceholderValue") or "\0").startswith(after or "\1") else (before, after, marked)
+
+    def programs(self) -> list[dict]:
+        """[{"id", "app"}] of the programs that have a window, the one used last first. Only their names are asked for, not what is written on the windows."""
+        out = []
+        for w in Q.CGWindowListCopyWindowInfo(Q.kCGWindowListOptionOnScreenOnly | Q.kCGWindowListExcludeDesktopElements, Q.kCGNullWindowID) or []:
+            if w.get("kCGWindowLayer", 1) == 0 and w.get("kCGWindowOwnerName") and w.get("kCGWindowOwnerPID"):
+                out.append({"id": int(w["kCGWindowOwnerPID"]), "app": str(w["kCGWindowOwnerName"])})
+        return out
+
+    def go_to(self, program: int) -> None:
+        """Bring one of those to the front."""
+        app = AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(program)
+        if app and hasattr(AppKit.NSApp, "yieldActivationToApplication_"):  # since macOS 14, the one in front has to agree
+            AppKit.NSApp.yieldActivationToApplication_(app)
+        self.back_to(program)
 
     def windows(self) -> list[dict]:
         """[{"id", "app", "title", "pid"}] of the windows someone could be showing slides in, the one in front first. Titles need the Screen Recording permission."""
@@ -766,6 +802,9 @@ class Desktop:
 
     def press_enter(self) -> None:
         self._press(36, command=False)
+
+    def undo(self, target: dict) -> None:
+        self._press(key_for("z"))
 
     def shift_down(self) -> bool:
         return bool(Q.CGEventSourceFlagsState(Q.kCGEventSourceStateCombinedSessionState) & Q.kCGEventFlagMaskShift)

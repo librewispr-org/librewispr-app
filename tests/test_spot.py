@@ -145,7 +145,7 @@ def test_the_ways_back(desk):
     desk.drag(home + QPoint(10, -10))
     assert desk.app._at == home and desk.config["pill_at"] == {}, "or dragged there"
     desk.drag(QPoint(1000, 500))
-    w = desk.window.page(6)
+    w = desk.window.page("settings")
     w.find("Back to its usual place").click()
     w.wait()
     assert desk.app._at == home and desk.config["pill_at"] == {} and not w.find("Back to its usual place") and w.complaints == [], "or in Settings, where it's only offered then"

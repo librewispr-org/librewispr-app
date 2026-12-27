@@ -219,17 +219,35 @@ def test_what_is_over_by_then_isnt_told(told):
     assert not told.wait(lambda: e.notice, 0.1) and not told.faults._waiting
 
 
-def test_a_tap_and_nothing_happens(told):
+def test_a_tap_and_nothing_happens(told, monkeypatch):
     e = told.engine
 
-    def tap():
-        e._on_key("down", time.monotonic())
-        e._on_key("up", time.monotonic())
-        return told.wait(lambda: e.notice.startswith("Hold "), 0.8)
-    told.config.data["mic_command"] = f"{sys.executable} -c 'import time; time.sleep(9)'"
-    assert tap() and e.notice.endswith("for as long as you talk") and "press it twice" in e.detail
+    def tap(seconds):
+        told.faults._presses.clear()  # ten seconds later
+        e._key.emit("down", time.monotonic())
+        e._key.emit("up", time.monotonic())
+        return told.wait(lambda: e.notice.startswith("Hold "), seconds)
+    monkeypatch.setattr(microphones, "shared", lambda: False)
+    monkeypatch.setattr(engine.audio, "open_source", lambda *_: Mic(("room", 99)))
+    told.faults._wonders.setInterval(50)
+    assert tap(5) and e.notice.endswith("for as long as you talk") and "press it twice" in e.detail
     e.dismiss()
-    assert not tap(), "once is enough"
+    assert not tap(0.8), "once is enough"
+
+
+def test_whoever_plays_with_the_key_isnt_told_how_it_works(told, monkeypatch):
+    e = told.engine
+    monkeypatch.setattr(microphones, "shared", lambda: False)
+    monkeypatch.setattr(engine.audio, "open_source", lambda *_: Mic(("room", 99)))
+    told.faults._wonders.setInterval(600)
+    for held, between in ((0.02, 0.02), (0.02, 0.5), (0.02, 0.45), (0.4, 0.1), (0.4, 0.3)):  # as fast as it goes, one tap after the other, and held without a word
+        e._key.emit("down", time.monotonic())
+        told.wait(seconds=held)
+        e._key.emit("up", time.monotonic())
+        told.wait(seconds=between)
+    if e.recorder:
+        e.cancel(silent=True)
+    assert not told.wait(lambda: e.notice.startswith("Hold "), 1.2)
 
 
 @pytest.mark.parametrize("why", ["knows how it works", "first run", "the pill was away"])
@@ -238,6 +256,7 @@ def test_whoever_doesnt_wonder_isnt_told(told, why):
     if why == "knows how it works":
         told.store.add("word " * 200, "word " * 200, "", 3, 500, True, True)
     told.config.data["setup_done"] = why != "first run"
+    told.faults._wonders.setInterval(10)
     e.tapped.emit() if why != "the pill was away" else (e._hidden.start(), e._tapped())
     assert not told.wait(lambda: e.notice.startswith("Hold "), 0.1)
 
@@ -246,6 +265,7 @@ def test_a_key_held_for_a_moment_without_a_word_counts_too(told):
     s = told.engine._new_session(told.desk.front)
     s.talked, s.seconds = False, 0.7
     told.engine.pending.append(s)
+    told.faults._wonders.setInterval(10)
     told.engine._done.emit(s, {**SAID, "raw": "", "text": ""})
     assert told.wait(lambda: told.engine.notice.startswith("Hold "), 0.5)
 

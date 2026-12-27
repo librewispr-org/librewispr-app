@@ -410,6 +410,8 @@ def test_the_first_run_asks_with_a_switch(window, github, monkeypatch, wanted):
     monkeypatch.setattr(app_, "start_at_login", at_login.append)
     w = window(setup_done=False)
     w.hub._set_status({"ok": True, "llm": True, "message": "", "clean": "", "permission": ""})
+    w.first("hold")
+    w.find("Skip the rest").click()
     w.wait()
     assert w.config["updates"] == "" and w.find("Tell me about new versions") and w.find("Once a day, LibreWispr asks GitHub which version is the newest. Nothing but that question is sent.")
     switch = next(c for c in w.items() if c.property("label") == "Tell me about new versions" and c.property("checkable"))
@@ -417,7 +419,7 @@ def test_the_first_run_asks_with_a_switch(window, github, monkeypatch, wanted):
     if not wanted:
         switch.click()
     assert github.asked == []  # not before they are through
-    w.find("Skip the practice").click()
+    w.find("Start using LibreWispr").click()
     w.wait()
     assert w.config["updates"] == ("yes" if wanted else "no") and w.config["setup_done"] and at_login == [True]
     assert not w.find("Should LibreWispr look for a new version once a day?") and w.wait(lambda: bool(github.asked) == wanted, 3) and w.complaints == []

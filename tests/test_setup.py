@@ -146,25 +146,58 @@ def test_the_first_run_says_what_to_do_next(window, monkeypatch, tmp_path):
     monkeypatch.setenv("SOTTO_MODELS", str(tmp_path / "none"))
     monkeypatch.setattr(locallm, "available", lambda: True)
     w = window(setup_done=False, stt_source="builtin", stt_local="ribbon", cleanup=True)
+    assert w.find("Welcome to LibreWispr"), "from the first moment on, before anybody has looked whether there are models"
     w.hub._set_status({"ok": False, "llm": False, "message": "The speech model isn't downloaded yet", "clean": "none", "permission": "Let LibreWispr type into your other apps."})
     w.wait()
-    box = next(c for c in w.items() if c.property("placeholderText"))
     assert w.find("Setting up") and w.find("Press Download to start") and not w.find("Not ready") and not w.find("Needs permission")
-    assert box.property("placeholderText") == "Press Download first. Then your words will land here."
-    assert not w.find("Let LibreWispr type into your other apps.")  # one thing at a time
-    w.engine.rehearsed.emit(True)
-    assert box.property("placeholderText") == "I can hear you. Now press Download above."
+    assert w.find("Download") and not w.find("Next") and not w.find("The key") and not w.find("Let LibreWispr type into your other apps.")  # one thing at a time
 
     speech, cleaner = localstt.MODELS["ribbon"]["mb"], locallm.MODELS[locallm.recommended()]["mb"]
     w.hub._set_progress("ribbon", 0.5, "Downloading")
     w.wait()
-    assert w.find(f"Downloading, {int(speech * 50 / (speech + cleaner))}%") and w.find("Let LibreWispr type into your other apps.")
-    assert box.property("placeholderText") == "I can hear you. Your words will land here after the download."
+    assert w.find(f"Downloading, {int(speech * 50 / (speech + cleaner))}%") and w.find("Let LibreWispr type into your other apps.") and w.find("The key") and w.find("The microphone")
+    assert not w.find("Download") and not w.find("Next").property("enabled") and w.find("Downloading. You can start soon")
     w.hub._jobs = {"ribbon": {"progress": 0, "stage": "", "error": "Not enough disk space"}}
     w.hub.modelsChanged.emit()
     w.wait()
-    assert len([c for c in w.items() if c.property("text") == "Not enough disk space"]) == 2  # on the page, and at the side
+    assert len([c for c in w.items() if c.property("text") == "Not enough disk space"]) == 2 and w.find("Try again")  # on the page, and at the side
     assert w.complaints == []
+
+
+def test_the_part_that_tidies_up_is_still_missing(window, monkeypatch, tmp_path):
+    """LibreWispr was closed in the middle, or it failed."""
+    monkeypatch.setattr(localstt, "installed", lambda name: True)
+    monkeypatch.setattr(locallm, "installed", lambda name: False)
+    monkeypatch.setattr(locallm, "available", lambda: True)
+    w = window(setup_done=False, stt_source="builtin", stt_local="ribbon", cleanup=True)
+    w.hub._set_status({"ok": True, "llm": False, "message": "", "clean": "none"})
+    asked = []
+    w.hub.downloadModel = asked.append
+    for step in ("check", "hold"):
+        w.first(step)
+        assert w.find("It takes out the ums and applies your corrections, on this computer.") and not w.find("I speak") and w.find("Next").property("enabled")
+    w.find("Download").click()
+    assert asked == [locallm.recommended()]
+    w.hub._jobs = {asked[0]: {"progress": 0, "stage": "", "error": "Not enough disk space"}}
+    w.hub.modelsChanged.emit()
+    w.wait()
+    assert w.find("Not enough disk space") and w.find("Try again")
+    w.first("end")
+    assert not w.find("Not enough disk space") and w.complaints == []
+
+
+def test_a_speech_server_stays_when_the_part_that_tidies_up_is_downloaded(window, monkeypatch):
+    monkeypatch.setattr(localstt, "installed", lambda name: False)
+    monkeypatch.setattr(locallm, "installed", lambda name: False)
+    monkeypatch.setattr(locallm, "available", lambda: True)
+    w = window(setup_done=False, stt_source="server", stt_url="https://example.com/v1", cleanup=True)
+    w.hub._set_status({"ok": True, "llm": False, "message": "", "clean": "none"})
+    w.first("check")
+    asked, size = [], locallm.MODELS[locallm.recommended()]["mb"] / 1000
+    w.hub.downloadModel = asked.append
+    assert w.find(f"One more download, {size:.1f} GB")
+    w.find("Download").click()
+    assert asked == [locallm.recommended()] and w.config["stt_source"] == "server" and w.complaints == []
 
 
 def test_wispr_flow_is_to_be_quit_while_somebody_tries_this(window, monkeypatch):
@@ -226,7 +259,7 @@ def test_choosing_a_language_changes_the_download(window, monkeypatch, tmp_path)
     link = next(c for c in w.items() if "Choose something else" in str(c.property("text")))
     link.linkActivated.emit("models")
     w.wait()
-    assert w.win.property("page") == 5 and w.complaints == []
+    assert w.on_page() == "models" and w.complaints == []
 
 
 def test_the_models_page_in_plain_words(window, monkeypatch):
@@ -238,7 +271,7 @@ def test_the_models_page_in_plain_words(window, monkeypatch):
     w = window(stt_source="builtin", stt_local="cohere-2b", language="en")
     asked = []
     w.hub.downloadModel = asked.append
-    w.page(5)
+    w.page("models")
 
     def says(text):
         return next((c for c in w.items() if text in str(c.property("text"))), None)
@@ -274,12 +307,18 @@ def test_the_first_run_says_how_soon_it_can_be_tried(window, monkeypatch, tmp_pa
     w.config.data.update(stt_local="cohere-nano", stt_coming="cohere-2b")
     w.hub._set_progress("cohere-nano", 0.5, "Downloading")
     w.wait()
-    assert w.find("5%. You can start after the first 0.5 GB.")
+    small, cleaner, large = localstt.MODELS["cohere-nano"]["mb"], locallm.MODELS[locallm.recommended()]["mb"], localstt.MODELS["cohere-2b"]["mb"]
+    assert w.hub.setup["start"] == pytest.approx(small / (small + cleaner + large)) and w.hub.setup["tidy"] == pytest.approx((small + cleaner) / (small + cleaner + large))
+    root = next(c for c in w.items() if c.property("steps") is not None)
+    root.setProperty("since", root.property("since") - 59_000)  # nearly a minute ago
+    w.hub._set_progress("cohere-nano", 0.6, "Downloading")
+    w.wait()
+    assert w.find("Downloading. You can start in about 4 minutes")  # and not when all of it is there
     w.hub._jobs = {}
     w.hub._set_progress("cohere-2b", 0.5, "Downloading")
     w.hub._set_status({"ok": True, "llm": True, "message": "", "clean": ""})
     w.wait()
-    assert w.find("Ready to try. A more accurate model is still coming") and w.complaints == []
+    assert any(str(c.property("text")).startswith("A more accurate model comes") for c in w.items()) and w.find("Next").property("enabled") and w.complaints == []
 
 
 def test_more_than_one_language(monkeypatch):

@@ -16,13 +16,17 @@ uv run sotto             # SOTTO_DEBUG=1 prints state changes and timings, never
 | `sotto/computer.py`, `best.py` | What this computer has, how long the models take on it, and which ones are best for it. See [docs/models.md](docs/models.md) |
 | `sotto/text.py` | The clean-up prompt, and the checks on what comes back |
 | `sotto/learn.py` | Learning and correcting personal words |
+| `sotto/tries.py` | The first tries: what was said, how fast, and which open programs to go on with |
+| `sotto/replay.py` | The sound of dictations, if somebody wants it kept: playing it, recognizing it again, and deleting it in time |
+| `sotto/tally.py` | The numbers behind the one on Home, from the history that is there |
 | `sotto/teach.py` | Your own words, typed once and said once: what was heard for each of them |
 | `sotto/notes.py` | Long recordings |
 | `sotto/capture.py`, `outline.py`, `pick.py` | Taking notes of a window: which one, the outline around it, and pointing at it |
 | `sotto/playing/` | One file per operating system: the sound of one app, or of the computer |
 | `sotto/shared.py`, `slides.py` | Finding the slide in a window, and telling slides apart |
-| `sotto/sheet.py`, `rich.py` | The finished notes as a page, and as HTML for the clipboard. `rich.py` also has formatted snippets: what counts as a sign, and what each program gets |
+| `sotto/sheet.py`, `rich.py` | The finished notes as a page, and as HTML for the clipboard. And a mail that somebody has marked as Markdown. `rich.py` also has formatted snippets: what counts as a sign, and what each program gets |
 | `sotto/signs.py` | The box in which formatted text is written |
+| `sotto/rewrites.py`, `redo.py` | Rewriting marked text: the list at the pill and the card afterwards, and what the model is asked and has to get right |
 | `sotto/memory.py`, `recall.py`, `asking.py`, `ask.py` | Asking what was said: finding, answering, in the window, in the terminal |
 | `sotto/hooks.py`, `cards.py`, `consent.py`, `route.py` | Coding agents: what they ask, the cards, what a spoken yes may allow, and which terminal they're in |
 | `sotto/sealed.py`, `items.py`, `kept.py`, `sync.py`, `devices.py` | Sync: the cryptography, what syncs and how changes merge, where it's kept, the network, and the Devices section. See [the protocol](docs/sync-protocol.md) |
@@ -39,6 +43,8 @@ uv run sotto             # SOTTO_DEBUG=1 prints state changes and timings, never
 ## Before you open a pull request
 
 - **Changed the prompt or `text.py`?** Run `uv run python evals/cleanup.py -v` with your own model and include the score. `evals/style.py` checks the samples on the Style page.
+- **Changed `redo.py`, or how texts are edited?** Put the answer that got through, or the good one that was refused, into `tests/test_redo.py`. `uv run python evals/editing.py -v` tries your model. Read the answers, because the patterns miss what only a reader notices.
+  `tests/tools/quiet.sh tests/tools/nested.sh .venv/bin/python tests/tools/rewrites.py` marks and rewrites text in real programs on a hidden display.
 - **Changed `learn.py`?** Add the sentence that went wrong to `tests/test_learn.py`, and one that must stay untouched.
 - **Changed `memory.py` or `recall.py`?** `uv run python evals/memory.py find` asks a made-up half year without a model, in a second. Run `builtin` for the answers, and include both results. `tests/tools/memory.py` asks out loud, on a hidden display.
 - **Changed anything about sync?** `sealed.py`, `docs/sync-protocol.md` and `docs/sync-vectors.json` have to say the same, and apps in other languages depend on them. `SOTTO_SEEDS=200 uv run pytest tests/test_sync_random.py` tries many more orders of events than the usual run.
@@ -49,9 +55,10 @@ uv run sotto             # SOTTO_DEBUG=1 prints state changes and timings, never
   On Linux, `tests/tools/nested.sh` runs it on a hidden display instead. CI runs it on all three systems.
 - **Changed capture or `playing/`?** On Linux, `tests/tools/quiet.sh tests/tools/nested.sh .venv/bin/python tests/tools/capture.py MODELS_FOLDER` plays a film in a window on a hidden display with a
   sound system of its own, and checks the outline, the sound and the notes. `tests/tools/hearing.py` checks that only the captured app is heard, and CI runs it on all three systems.
+- **Changed how a dictation is played?** `tests/tools/quiet.sh .venv/bin/python tests/tools/replay.py` plays one and listens to what comes out, on a sound system of its own. CI runs it on all three systems.
 - **Changed `consent.py`?** Add the command that must stay forbidden to `tests/test_consent.py` first. `tests/tools/answers.py` tries cards and "say who" for real, with stand-in agents, on a hidden display.
 - **Changed the pill?** `tests/tools/nested.sh .venv/bin/python tests/tools/pill.py` points at it, clicks around it, drags it to every edge and measures how fast it answers. Where it goes is in `sotto/spot.py`.
-- **Changed the first run?** `tests/tools/firstrun.py` goes through it, from an empty computer to the first dictation.
+- **Changed the first run?** `tests/tools/firstrun.py` goes through it, from an empty computer to the first dictation into another program. `platform_e2e.py` does the part after the download on all three systems. `tests/tools/shots.py` has a picture of each step.
 - **Changed anything for Wayland?** `tests/tools/wayland/run.sh MODELS_FOLDER kde gnome sway` goes through a first dictation on each desktop, system dialogs included, in a Docker container. `SOTTO_SHOTS=folder` keeps the
   pictures. The models folder is LibreWispr's own, with Parakeet small in it.
 - **Changed what a formatted snippet becomes?** `tests/tools/nested.sh tests/tools/quiet.sh .venv/bin/python tests/tools/formatted.py BROWSER…` dictates one into text boxes, a terminal, LibreOffice and the browsers you name, and looks at what arrived. CI does it on all three systems.

@@ -67,6 +67,9 @@ class Keyboard:
         return lambda *a, **k: None
 
 
+_indexes: list = []
+
+
 class Window:
     """The real window on a screen that doesn't exist, with everything behind it except the keyboard and the models."""
 
@@ -101,6 +104,7 @@ class Window:
         self.config.data.update({"setup_done": True, "sound": "off", "name": "Sam", "stt_source": "server", "cleanup": False, **settings})
         self.store, self.client = app.Store(tmp_path / "sotto.db"), app.Client(self.config)
         self.client.check = lambda warm=False, about=None: dict(self.hub._server)
+        self.client.get_ready = self.client.wake = lambda: None  # there are no models here
         self.engine = engine.Engine(self.config, self.store, self.client)
         self.notes = app.Notes(self.config, self.store, self.client, tmp_path / "recordings")
         self.hub = app.Hub(self.config, self.store, self.client, self.engine, self.notes)
@@ -108,15 +112,17 @@ class Window:
         from sotto.capture import Capture
         self.capture = Capture(self.notes, self.engine)
         self.qml = app.interface()
-        self.asking = app.Asking(self.engine, app.recall.Recall(self.client, app.memory.Memory(tmp_path / "sotto.db", lambda: app.recall.kinds(self.config))))
+        self.asking = app.Asking(self.engine, app.recall.Recall(self.client, index := app.memory.Memory(tmp_path / "sotto.db", lambda: app.recall.kinds(self.config))))
+        _indexes.append(index)
         self.asking.opened.connect(self.hub.showMoment)
         self.hub.deleted.connect(self.asking.forget)
         self.hub.corrected.connect(self.asking.corrected)
         self.cards, self.fix = app.Cards(self.engine), app.Fix(self.hub)
+        self.rewrites = app.Rewrites(self.hub)
         self.deck = app.Deck(self.cards, self.asking, self.fix, self.capture)
         self.retouch = app.Retouch(self.engine, self.store)
         self.engine.wordsLearned.connect(self.hub.dataChanged)
-        for name in ("engine", "hub", "notes", "asking", "devices", "capture", "cards", "fix", "deck"):
+        for name in ("engine", "hub", "notes", "asking", "devices", "capture", "cards", "fix", "deck", "rewrites"):
             self.qml.rootContext().setContextProperty(name, getattr(self, name))
         self.complaints = []
         self.qml.warnings.connect(lambda found: self.complaints.extend(w.toString() for w in found))
@@ -135,10 +141,22 @@ class Window:
             time.sleep(0.002)
         return bool(until())
 
-    def page(self, n: int):
-        self.win.setProperty("page", n)
+    def page(self, name: str | int):
+        """By its name in small letters, because there may be more of them one day."""
+        self.hub.openPage.emit(name) if isinstance(name, str) else self.win.setProperty("page", name)
         self.wait()
         return self
+
+    def first(self, step: str):
+        """The first run, at one of its steps: check, hold, free, talk, words or end."""
+        root = next(c for c in self.items() if c.property("steps") is not None)
+        steps = root.property("steps")
+        root.turn((steps.toVariant() if hasattr(steps, "toVariant") else steps).index(step))
+        self.wait()
+        return root
+
+    def on_page(self) -> str:
+        return self.win.property("pages").toVariant()[self.win.property("page")][1].lower()
 
     def press(self, key, modifiers=None) -> None:
         from PySide6.QtCore import Qt
@@ -174,7 +192,9 @@ class Window:
         self.win = self.qml = None  # before what it is bound to
         self.engine.write_down()
         self.client.http.close()
-        self.store.db.close()  # on a Mac all tests run in one program, and it may only have so many files open. Not the index: somebody may still be reading in it
+        self.store.db.close()  # on a Mac all tests run in one program, and it may only have so many files open
+        while len(_indexes) > 3:  # somebody may still be reading in this one's
+            _indexes.pop(0).close()
 
 
 @pytest.fixture

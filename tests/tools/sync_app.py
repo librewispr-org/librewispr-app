@@ -28,7 +28,7 @@ a.config.data.update(name="Sam", setup_done=True, stt_source="builtin")
 a.hub.poll.stop()
 if len(sys.argv) > 2:
     a.window.setWidth(int(sys.argv[2]))
-a.window.setProperty("page", 6)
+a.hub.openPage.emit("settings")
 s, laptop = a.devices, a.store
 slowest = 0.0
 
@@ -167,7 +167,7 @@ a.hub.set("theme", "light")
 a.window.setProperty("page", 0)
 go(0.5)
 shot("home", scroll=False)
-a.window.setProperty("page", 6)
+a.hub.openPage.emit("settings")
 
 laptop.add_word("Anoushka")  # a change here goes out by itself within a few seconds
 a.hub.dataChanged.emit()

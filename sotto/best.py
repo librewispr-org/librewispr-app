@@ -115,8 +115,8 @@ class Best(QObject):
         return bool(self.engine.recorder or self.engine.working or self.engine.state != "idle" or self.hub.notes.active or time.monotonic() - self.engine.last_input < QUIET_S)
 
     def look(self) -> None:
-        """Measure, if there's something to measure and this is a good moment."""
-        if self._stopwatch or self._busy() or self.hub.loading or not WINDOWS and os.getloadavg()[0] > (os.cpu_count() or 4) / 2:
+        """Measure, if there's something to measure and this is a good moment. Not during the first run: whoever waits for a download is about to say their first sentence."""
+        if self._stopwatch or not self.config["setup_done"] or self._busy() or self.hub.loading or not WINDOWS and os.getloadavg()[0] > (os.cpu_count() or 4) / 2:
             return
         if not (due := self._due()):
             return

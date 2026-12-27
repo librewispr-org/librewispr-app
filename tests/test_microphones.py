@@ -170,16 +170,17 @@ def test_when_there_is_no_other_one_it_ends_with_what_was_said(monkeypatch):
 
 
 def test_letting_go_of_the_key_in_the_gap(monkeypatch):
-    opened, gap = [Mic(1, 20)], threading.Event()
+    """Nobody waits then until another one is found. Here that would take for ever, and how fast the computer is doesn't matter."""
+    monkeypatch.setattr(audio, "_GO_ON_S", float("inf"))
+    opened, gap, before = [Mic(1, 20)], threading.Event(), set(threading.enumerate())
 
     def open_():
         if opened:
             return opened.pop()
         gap.set()
         raise RuntimeError("Can't open the microphone")
-    begun = time.monotonic()
     who, chunks, errors = recorded(open_, lambda s: None, lambda r, _: gap.is_set())
-    assert (who, chunks, errors) == ([1], 20, []) and time.monotonic() - begun < 1.5
+    assert (who, chunks, errors) == ([1], 20, []) and not [t for t in threading.enumerate() if t not in before and t.name == "sotto-mic"], "and nothing goes on looking"
 
 
 def test_a_program_of_somebodys_own_just_ends():
@@ -240,7 +241,7 @@ def shown(w):
 
 
 def test_putting_them_in_order(window):
-    w = window().page(6)
+    w = window().page("settings")
     w.hub._set_mics([DEFAULT, HEADSET])
     w.wait()
     assert shown(w) == ["System default"], "nobody is asked for more than they need"
@@ -273,7 +274,7 @@ def test_putting_them_in_order(window):
 
 
 def test_one_that_is_not_connected_keeps_its_place_and_its_name(window):
-    w = window(mic="usb", mics=[HEADSET, WEBCAM]).page(6)
+    w = window(mic="usb", mics=[HEADSET, WEBCAM]).page("settings")
     w.hub._set_mics([DEFAULT, WEBCAM, LAPTOP])
     w.wait()
     assert shown(w) == ["Headset (not connected)", "Webcam", "System default"] and w.hub.mic == "cam"
@@ -283,7 +284,7 @@ def test_one_that_is_not_connected_keeps_its_place_and_its_name(window):
 
 
 def test_the_name_of_one_that_was_chosen_before_there_was_an_order(window):
-    w = window(mic="usb").page(6)
+    w = window(mic="usb").page("settings")
     w.hub._set_mics([DEFAULT, HEADSET, WEBCAM])
     w.hub._set_mics([DEFAULT, WEBCAM])
     w.wait()

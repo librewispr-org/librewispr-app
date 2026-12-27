@@ -191,18 +191,24 @@ def go(name):
     a.retouch.stop()
 
 
-if MAC:
-    begin("TextEdit")
-    go("textedit")
-else:
-    subprocess.Popen(["notepad.exe"])
-    begin("notepad")
-    go("notepad")
-    subprocess.Popen(["powershell", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", str(script), str(tmp)])
-    text, fill, front = modern_text, modern_fill, e.desktop.focused
-    e.desktop.focused = lambda: {**(front() or {}), "parts": False}  # this window belongs to PowerShell, but it's no terminal
-    begin("powershell")
-    go("modern")
+started = []  # and closed again, whatever happens: the second one is always on top, and the tests after this would click on it
+try:
+    if MAC:
+        begin("TextEdit")
+        go("textedit")
+    else:
+        started.append(subprocess.Popen(["notepad.exe"]))
+        begin("notepad")
+        go("notepad")
+        started.append(subprocess.Popen(["powershell", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", str(script), str(tmp)]))
+        text, fill, front = modern_text, modern_fill, e.desktop.focused
+        e.desktop.focused = lambda: {**(front() or {}), "parts": False}  # this window belongs to PowerShell, but it's no terminal
+        begin("powershell")
+        go("modern")
+finally:
+    for program in started:
+        program.kill()
+        program.wait(5)
 print(f"     one look takes {sorted(times)[len(times) // 2] * 1000:.0f} ms, at most {max(times) * 1000:.0f}")
 print(f"{len(failures)} failures" if failures else "all good", flush=True)
 os._exit(bool(failures))

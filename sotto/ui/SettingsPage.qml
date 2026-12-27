@@ -6,7 +6,7 @@ import Sotto
 Page {
     id: page
     readonly property var s: hub.settings
-    readonly property string rewriting: s.rewrite.trim() !== "" ? s.rewrite_key : "-"  // the letter that this takes from the others
+    readonly property string rewriting: s.rewrite_key || "-"  // the letter that the Rewrites page has
     property int keep: -1  // the shorter time that was chosen for "Keep for", until there's a yes
     property string tooOld
     function keepFor(days) {
@@ -25,23 +25,10 @@ Page {
     }
     Heading { text: "Dictation" }
     SettingRow { title: "Dictation key"; detail: "Hold to talk, double-tap for hands-free. With Space it starts a long recording, and with Shift it edits the text you've selected."; Dropdown { model: hub.hotkeys; value: page.s.hotkey; onPicked: v => hub.set("hotkey", v) } }
+    SettingRow { title: "Practise"; detail: "Holding the key, two taps for hands-free, and just talking: three short tries in this window."; Btn { text: "Start"; enabled: hub.server.ok; onClicked: page.Window.window.practise() } }
     SettingRow { visible: hub.buttons.length > 0; title: "Mouse button"; detail: "Does the same as the dictation key: hold it and talk, or press it twice for hands-free. The app in front no longer gets it."; Dropdown { width: 200; model: hub.buttons; value: page.s.mouse; onPicked: v => hub.set("mouse", v) } }
     component Letter: Dropdown { property var taken; width: 120; model: "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map(l => ({ value: l.toLowerCase(), label: l })).filter(l => !taken.includes(l.value)) }  // two things can't share a letter
     SettingRow { visible: engine.lastLabel !== ""; title: "Key for fixing the last one"; detail: "Hold the dictation key and press this one. What you said last opens on a small card: put a word right, press Enter, and LibreWispr remembers it."; Letter { taken: [page.s.notes_key, page.s.ask_key, page.s.hide_key, page.rewriting]; value: page.s.fix_key; onPicked: v => hub.set("fix_key", v) } }
-    SettingRow {
-        title: "Rewrite what I've marked"
-        detail: !hub.canEdit ? "Needs a larger model than the one for clean-up: one of those under Notes on the Models page, a server or an API key."
-            : engine.lastLabel !== "" ? "Mark some text in any app, hold the dictation key and press " + page.s.rewrite_key.toUpperCase() + ". The new text takes its place, and the undo of that app brings the old one back."
-            : "Mark some text in any app and run librewispr rewrite, best with a key of your desktop's settings. The new text takes its place, and the undo of that app brings the old one back."
-        Dropdown {
-            id: rewrite
-            readonly property bool own: !hub.rewrites.some(r => r.value === page.s.rewrite) || page.s.rewrite === " "
-            enabled: hub.canEdit || page.s.rewrite !== ""; opacity: enabled ? 1 : 0.4
-            model: hub.rewrites; value: own ? " " : page.s.rewrite; onPicked: v => { hub.set("rewrite", v); if (v === " ") own_words.forceActiveFocus() }
-        }
-    }
-    SettingRow { visible: rewrite.own; title: "What to do with it"; Field { id: own_words; width: 380; label: "What to do with the marked text"; placeholderText: "Translate it to Spanish"; text: page.s.rewrite.trim(); onEditingFinished: if (rewrite.own) hub.set("rewrite", text.trim() || " ") } }
-    SettingRow { visible: engine.lastLabel !== "" && page.s.rewrite.trim() !== ""; title: "Key for rewriting"; detail: "Together with the dictation key."; Letter { taken: [page.s.fix_key, page.s.notes_key, page.s.ask_key, page.s.hide_key]; value: page.s.rewrite_key; onPicked: v => hub.set("rewrite_key", v) } }
     SettingRow { visible: capture.canSee; title: "Key for taking notes"; detail: "Hold the dictation key and press this one to take notes of the window in front, with Shift to choose one. The same again to stop."; Letter { taken: [page.s.fix_key, page.s.ask_key, page.s.hide_key, page.rewriting]; value: page.s.notes_key; onPicked: v => hub.set("notes_key", v) } }
     SettingRow { visible: engine.lastLabel !== ""; title: "Key for putting the pill away"; detail: "Hold the dictation key and press this one, and the pill drops out of sight. The same again, or one tap on the dictation key, gets it back."; Letter { taken: [page.s.fix_key, page.s.notes_key, page.s.ask_key, page.rewriting]; value: page.s.hide_key; onPicked: v => hub.set("hide_key", v) } }
     // Whoever chooses a particular one can say which comes next. It ends with the system's default, because that is always there.
@@ -88,7 +75,11 @@ Page {
     SettingRow { last: true; title: "Look for a new version once a day"; detail: "Asks GitHub which version is the newest, and shows it on Home. Nothing is installed without your click."; Toggle { checked: page.s.updates === "yes"; onClicked: hub.set("updates", checked ? "yes" : "no") } }
 
     Heading { text: "History" }
-    SettingRow { title: "Save what I dictate"; detail: "Text only, stored on this computer."; Toggle { checked: page.s.history; onClicked: hub.set("history", checked) } }
+    SettingRow { title: "Save what I dictate"; detail: "The text, stored on this computer."; Toggle { checked: page.s.history; onClicked: hub.set("history", checked) } }
+    SettingRow {
+        title: "Keep the sound of dictations"; detail: "To hear in the history what you said, for example if a word is wrong. It stays on this computer, 10 MB for an hour of talking, and is deleted with the dictation or after this time."; opacity: page.s.history ? 1 : 0.4
+        Dropdown { width: 200; enabled: page.s.history; model: [{ value: 0, label: "Don't keep it" }, { value: 1, label: "For 1 day" }, { value: 7, label: "For 1 week" }, { value: 30, label: "For 30 days" }]; value: page.s.keep_said; onPicked: v => hub.set("keep_said", v) }
+    }
     SettingRow { title: "Know my project's names"; detail: "In a terminal, file and function names come out the way the open project spells them. Names stay on this computer."; Toggle { checked: page.s.project_names; onClicked: hub.set("project_names", checked) } }
     SettingRow { title: "Know the names of common tools"; detail: "In terminals, editors and AI chats, \"cube control\" becomes kubectl and \"git hub\" becomes GitHub. In English."; Toggle { checked: page.s.tool_names; onClicked: hub.set("tool_names", checked) } }
     SettingRow { title: "Learn the words I use"; detail: "From finished dictations and your corrections in the history."; Toggle { checked: page.s.learn; onClicked: hub.set("learn", checked) } }
@@ -110,7 +101,7 @@ Page {
     }
     SettingRow { title: "Keep the sound of long recordings"; detail: "Off deletes each piece of audio once it's been turned into text. On uses about 115 MB an hour."; Toggle { checked: page.s.keep_audio; onClicked: hub.set("keep_audio", checked) } }
     SettingRow {
-        title: "Delete history"; detail: "Removes every dictation. Long recordings and your word count stay."
+        title: "Delete history"; detail: "Removes every dictation. Long recordings stay."
         SureBtn { danger: true; what: "Delete history"; ask: "Really delete everything"; onConfirmed: hub.clearHistory() }
     }
     SettingRow {

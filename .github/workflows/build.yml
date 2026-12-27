@@ -113,6 +113,9 @@ jobs:
         if: runner.os == 'macOS' && !cancelled()
         run: uv run python tests/tools/platform_e2e.py models
         env: { SOTTO_TEST_KEY: Fn }
+      - name: Where it crashed (macOS)
+        if: runner.os == 'macOS' && failure()
+        run: uv run python tests/tools/crashes.py
       - uses: LABSN/sound-ci-helpers@8d23f568d34e481a2ce2bc94445795476d29b53a  # v1.0.5: a made-up sound card
         if: runner.os != 'Linux' && !cancelled()
         continue-on-error: true
@@ -136,6 +139,14 @@ jobs:
         shell: bash
         run: |  # 3: the speakers of this machine can't be muted, so nothing was proven
           uv run python -u tests/tools/hush.py || { c=$?; echo "ended with $c"; [ $c = 3 ] && echo "::warning::Muting couldn't be tested here"; }
+      - name: A dictation can be heard again (Linux)
+        if: runner.os == 'Linux' && !cancelled()
+        run: SOTTO_TEST_PULSE=yes tests/tools/quiet.sh .venv/bin/python -u tests/tools/replay.py
+      - name: A dictation can be heard again
+        if: runner.os != 'Linux' && !cancelled()
+        shell: bash
+        run: |  # 3: this machine has no speakers after all, so nothing was proven
+          uv run python -u tests/tools/replay.py || { c=$?; echo "ended with $c"; [ $c = 3 ] && echo "::warning::Playing a dictation couldn't be tested here"; }
       - name: Only the captured app is heard (Linux)
         if: runner.os == 'Linux' && !cancelled()
         run: xvfb-run -a -s "-screen 0 1400x900x24" bash -c 'openbox & sleep 1; SOTTO_TEST_PULSE=yes tests/tools/quiet.sh .venv/bin/python tests/tools/hearing.py'

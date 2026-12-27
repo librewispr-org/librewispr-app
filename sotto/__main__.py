@@ -15,7 +15,8 @@ USAGE = """usage: librewispr [command]
   paste            type the last dictation again
   type             the same key by key, for windows that take no paste, such as remote desktops
   fix              put the last text right on a small card, and learn from it
-  rewrite          do with the text that is marked what you've chosen for it in Settings
+  rewrite [NAME]   do something with the text that is marked: the first of your rewrites, or the one with this name or number;
+                   also undo and again. While you dictate hands-free, it's about what you've just said
   cancel           throw away the current dictation
   listen           speak, press Enter, and print the text: claude "$(librewispr listen)"
   ask [QUESTION]   ask what you said, and get an answer with its sources; without a question, a conversation by typing or by voice
@@ -138,7 +139,9 @@ def main() -> int:
         return serve(args[1:])
     if cmd == "words" and len(args) > 1:
         return words(args[1:])
-    if cmd in COMMANDS and sys.platform.startswith("linux"):
+    if cmd == "rewrite":
+        cmd = " ".join(args)
+    if cmd.split(" ")[0] in COMMANDS and sys.platform.startswith("linux"):
         if quick(cmd):
             return 0
         print("LibreWispr isn't running", file=sys.stderr)
@@ -158,7 +161,7 @@ def main() -> int:
     if cmd == "install" and sys.platform.startswith("linux"):
         return install()
     from . import app
-    if cmd in COMMANDS:
+    if cmd.split(" ")[0] in COMMANDS:
         if app.send(cmd) is not None:
             return 0
         print("LibreWispr isn't running", file=sys.stderr)

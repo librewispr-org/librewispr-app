@@ -19,9 +19,12 @@ Page 1.0 Page.qml
 SettingRow 1.0 SettingRow.qml
 Bars 1.0 Bars.qml
 KeyCap 1.0 KeyCap.qml
+LinkText 1.0 LinkText.qml
+Again 1.0 Again.qml
 Answer 1.0 Answer.qml
 Segments 1.0 Segments.qml
 Card 1.0 Card.qml
+Days 1.0 Days.qml
 HabitList 1.0 HabitList.qml
 Progress 1.0 Progress.qml
 ModelField 1.0 ModelField.qml

@@ -25,7 +25,7 @@ from PySide6.QtQuick import QQuickTextDocument
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QSystemTrayIcon
 
-from . import __version__, bring, connect, debug, locallm, localstt, memory, overnight, playing, presence, project, providers, recall, rescue, rich, route, sheet, signs, sounds, spot, text, voice
+from . import __version__, bring, connect, debug, locallm, localstt, memory, overnight, playing, presence, project, providers, recall, replay, rescue, rich, route, sheet, signs, sounds, spot, text, voice
 from .asking import Asking
 from .best import Best
 from .capture import Capture
@@ -50,12 +50,15 @@ from .notes import FULL, NO_MB, Notes
 from .outline import real
 from .report import Report
 from .retouch import Retouch
+from .rewrites import Rewrites
 from .rows import Rows
 from .signs import Signs
 from .start import lock
 from .store import NO_SHOWING, Store, label
 from .system import LINUX, MAC, desktop_entry, first_name, microphones, prefers_dark, prefers_still, refresh_login, rival, start_at_login, starts_at_login, tidy
+from .tally import Tally
 from .teach import Teach
+from .tries import Tries
 from .updates import Updates
 
 UI = Path(__file__).parent / "ui"
@@ -137,20 +140,25 @@ class Hub(QObject):
     agentsChanged = Signal()
     _agents_found = Signal(list)
     _handed = Signal(str, str)
+    readyChanged = Signal()
+    _prepared = Signal()
+    _practised = Signal()
+    _allowed = Signal(str)
 
     def __init__(self, config: Config, store: Store, client: Client, engine: Engine, notes: Notes):
         super().__init__()
         self.config, self.store, self.client, self.engine, self.notes = config, store, client, engine, notes
         self._query, self._shown, self._rows, self._sessions = "", PAGE, Rows(), Rows()
         self._open = self._by_session = False  # is the window open, and does it show the history by project?
-        self._gone: dict[str, set[int]] = {"history": set(), "word": set(), "snippet": set(), "draft": set()}  # deleted for the user, and in a moment for good
+        self._gone: dict[str, set[int]] = {"history": set(), "word": set(), "snippet": set(), "rewrite": set(), "draft": set()}  # deleted for the user, and in a moment for good
         self._bin = QTimer(self, interval=UNDO_MS, singleShot=True)
         self._bin.timeout.connect(self.emptyBin)
         self._around = 0  # the dictation an answer came from: only its day is shown
         self._dark = prefers_dark() if config["theme"] == "system" else False
         self._still = False
         self._scheme.connect(self._set_scheme)
-        self._server = {"ok": True, "message": "", "llm": True, "clean": ""}
+        here = config["setup_done"] or config["stt_source"] != "builtin" or localstt.installed(config["stt_local"])
+        self._server = {"ok": here, "message": "", "llm": True, "clean": ""}  # until it's known. A new computer has nothing, and that shouldn't look like something for a moment
         self._local: dict = {}
         self._lists: dict = {"stt": [], "llm": [], "stt_error": "", "llm_error": ""}
         self._jobs: dict[str, dict] = {}  # downloads in progress: {name: {"progress", "stage", "error"}}
@@ -195,8 +203,16 @@ class Hub(QObject):
         self._updates = Updates(config, self)
         self._teach = Teach(config, store, engine, self)
         self._teach.learned.connect(self.dataChanged)
+        self._tries = Tries(engine, self)
+        self._allowed.connect(self._set_permission)
+        self._prepared.connect(self._set_prepared)
+        self._practised.connect(lambda: self.readyChanged.emit())
+        client.practised = self._practised.emit  # from a thread of its own
+        self.readyChanged.connect(self._say_ready)
         self._best = Best(self)
         self._report = Report(self)
+        self._tally = Tally(self)
+        self._replay = replay.Replay(self)
         self.poll = QTimer(self, interval=30000)
         self.poll.timeout.connect(self.checkServer)
         self._sweep = QTimer(self, interval=3600_000)
@@ -286,6 +302,7 @@ class Hub(QObject):
         if on:
             return self._show_lists()
         self.emptyBin()
+        self._replay.stop()
         if not editing:
             self._shown = PAGE
             self._show_history()
@@ -303,6 +320,9 @@ class Hub(QObject):
             self._around = 0
         gone, day = self._gone["history"], None
         rows = [h for h in self.store.history(self._query, self._shown + len(gone), self._around) if h["id"] not in gone]
+        there = self._replay.there()
+        for h in rows:  # can it be heard?
+            h["sound"] = bool(h["audio"]) or self._replay.name(h) in there
         for h in rows if gone else ():  # the day stands above its first row, which may be the one that is gone
             h["first"], day = h["day"] != day, h["day"]
         self._rows.show(rows if self._around else rows[:self._shown])
@@ -333,6 +353,8 @@ class Hub(QObject):
         for kind, delete in (("history", self.store.delete_history), ("word", self.store.delete_word), ("snippet", self.store.delete_snippet), ("draft", self.store.delete_note)):
             for id_ in gone[kind]:
                 delete(id_)
+        for id_ in gone["rewrite"]:
+            self.engine.rewrites.drop(id_)
         if gone["word"]:
             memory.wipe(self.store.db)
         self.undoable.emit("")
@@ -444,6 +466,9 @@ class Hub(QObject):
         if out:
             self.engine.paste_text(out) if wanted else self.copy(out)
             self.store.recovered(id_, raw, out)
+            if self.config["keep_said"]:
+                with suppress(RuntimeError):
+                    self._replay.keep(id_, replay.unpack(Path(row["audio"])))
         else:
             self.store.delete_history(id_)
             tell("There was no speech in it")
@@ -647,6 +672,7 @@ class Hub(QObject):
         for f in (DATA_DIR / "untranscribed").glob("*.wav"):
             if f.name not in kept:
                 f.unlink(missing_ok=True)
+        self._replay.sweep()
         self.dataChanged.emit()
 
     @Slot(str, str)
@@ -680,6 +706,10 @@ class Hub(QObject):
     @Slot(int)
     def deleteSnippet(self, id_: int) -> None:
         self._delete("snippet", id_)
+
+    @Slot(str)
+    def deleteRewrite(self, id_: str) -> None:
+        self._delete("rewrite", id_)
 
     @Slot(str, result=str)
     def lookOver(self, value: str) -> str:
@@ -814,7 +844,7 @@ class Hub(QObject):
     @Slot()
     @Slot(str)
     def startDraft(self, words: str = "") -> None:
-        """A text without a recording. It's kept with those, so it's found, asked about and cleared away like them. Agents never get it, and it stays on this computer."""
+        """A text without a recording. It's kept with those, so the search finds it, and it's cleared away like them. Agents never get it, and it stays on this computer."""
         id_ = self.store.new_note("draft")
         self.store.set_note(id_, private=1, written=words)
         self.dataChanged.emit()
@@ -927,8 +957,11 @@ class Hub(QObject):
     version = Property(str, lambda s: __version__, constant=True)
     updates = Property(QObject, lambda s: s._updates, constant=True)
     teach = Property(QObject, lambda s: s._teach, constant=True)
+    tries = Property(QObject, lambda s: s._tries, constant=True)
     best = Property(QObject, lambda s: s._best, constant=True)
     report = Property(QObject, lambda s: s._report, constant=True)
+    tally = Property(QObject, lambda s: s._tally, constant=True)
+    replay = Property(QObject, lambda s: s._replay, constant=True)
 
     # Those that are here, and those that are wanted and aren't: they have "away".
     mics = Property(list, lambda s: [*s._mics, *({"value": m["value"], "label": f"{m['label']} (not connected)", "away": True} for m in s.config["mics"] if m["value"] not in s._here())], notify=micsChanged)
@@ -1010,9 +1043,6 @@ class Hub(QObject):
     def configure(self, values: dict) -> None:
         if "mic" in values and "mics" not in values:
             return self.placeMic(0, values["mic"])
-        if values.get("rewrite") and not self.config["rewrite"]:  # its letter may have been given to something else since
-            taken = {self.config[k] for k in ("fix_key", "notes_key", "hide_key", "ask_key")}
-            values = {"rewrite_key": next(k for k in (self.config["rewrite_key"], *"ruyig") if k and k not in taken), **values}
         before = self.config.unsaved
         self.config.update(values)
         if self.config.unsaved and self.config.unsaved != before:
@@ -1035,6 +1065,9 @@ class Hub(QObject):
             self.dataChanged.emit()
         if "keep_days" in values:  # the window has asked before it got here
             self.prune(sure=True)
+        if "keep_said" in values:  # a shorter time holds at once
+            self._replay.sweep()
+            self.dataChanged.emit()
         if "updates" in values:
             self._updates.refresh()
 
@@ -1047,8 +1080,6 @@ class Hub(QObject):
     def setStyle(self, category: str, style: str) -> None:
         self.configure({"styles": {**self.config["styles"], category: style}})
 
-    rewrites = Property(list, lambda s: [{"value": "", "label": "Off"}, *({"value": order, "label": name} for name, order in text.REWRITES.items()), {"value": " ", "label": "Something else"}], constant=True)
-    canEdit = Property(bool, lambda s: s.client.can_edit, notify=modelsChanged)
 
     permission = Property(str, lambda s: s._permission, notify=statusChanged)
     _permission = permission_needed()
@@ -1060,6 +1091,16 @@ class Hub(QObject):
         ask_permission()
         for ms in (1500, 5000, 15000):  # notice soon when it has been granted
             QTimer.singleShot(ms, self.checkServer)
+
+    @Slot()
+    def lookAtPermission(self) -> None:
+        """Somebody is most likely granting it right now, and waits for the window to notice."""
+        self._run(lambda: self._allowed.emit(permission_needed()))
+
+    def _set_permission(self, needed: str) -> None:
+        if needed != self._permission:
+            self._permission = needed
+            self.statusChanged.emit()
 
     # --- models -------------------------------------------------------------------------------------------
     server = Property(dict, lambda s: s._server, notify=statusChanged)
@@ -1105,6 +1146,7 @@ class Hub(QObject):
         if name in self._jobs and not self._jobs[name].get("error"):
             return
         self._stop.discard(name)
+        self._waited = True
         self._set_progress(name, 0.0, "Starting")
 
         def work():
@@ -1122,11 +1164,48 @@ class Hub(QObject):
                 self._finished.emit(name, f"Something went wrong: {type(e).__name__}")
         self._run(work)
 
+    _preparing, _waited = 0, False  # how many are at it, and whether somebody has been waiting for a download since they were last told
+
+    @Slot()
+    def prepare(self) -> None:
+        """Have the models in memory and used once, before somebody says the first sentence. A graphics chip is slow at everything that it does for the first time."""
+        self._preparing += 1
+        self.readyChanged.emit()
+
+        def get_ready() -> None:
+            try:
+                self.client.get_ready()
+                self.client.wake()  # this one waits until the clean-up model is there, if there is one
+            finally:
+                self._prepared.emit()
+        self._run(get_ready)
+
+    def _set_prepared(self) -> None:
+        self._preparing -= 1
+        self.readyChanged.emit()
+
+    gettingReady = Property(bool, lambda s: bool(s._preparing or s.client.practising or any(j["stage"] == "Getting ready" for j in s._jobs.values())), notify=readyChanged)
+
+    def _say_ready(self) -> None:
+        """To somebody who is doing something else while everything is downloaded, once the first sentence comes out as quickly and as tidy as all others."""
+        cleaner = self.config["llm_local"]
+        if self.gettingReady or not self._waited or self.config["setup_done"] or not self._server["ok"] or cleaner in self._next or not self._jobs.get(cleaner, {"error": "none"})["error"]:
+            return
+        self._waited = False
+        if not QGuiApplication.focusWindow():
+            self.engine.tell("LibreWispr is ready", f"Hold {self.engine.hotkeyLabel} and talk.")
+
     loading = property(lambda s: any(not j["error"] for j in s._jobs.values()))
+
+    def _served(self) -> bool:
+        """Does a server hear for this computer? Then only the part that tidies up can be missing."""
+        return self.config["stt_source"] != "builtin" and self._server["ok"]
 
     @Slot()
     def setUp(self) -> None:
         """The first run: download what suits this computer, a speech model first, because that is enough to try it. If there's a more accurate one, it comes last and takes over then."""
+        if self._served():
+            return self.useModel(locallm.recommended())
         speech, cleaner = self.config["stt_coming"] or self.config["stt_local"], locallm.recommended()
         first, *rest = localstt.together(speech)
         now = speech if localstt.installed(speech) else first
@@ -1187,13 +1266,15 @@ class Hub(QObject):
         self.configure({"setup_done": True})
 
     def _setup(self) -> dict:
-        """The first run's downloads as one: GB still to come, with how many of them it can be tried, how far it is, and what went wrong."""
-        speech = localstt.together(self.config["stt_coming"] or self.config["stt_local"])
+        """The first run's downloads as one: GB still to come, with how many of them it can be tried, how far it is, from which share on it can be tried and tidies up, and what went wrong."""
+        speech = [] if self._served() else localstt.together(self.config["stt_coming"] or self.config["stt_local"])
         parts = [(name, localstt) for name in speech] + ([(locallm.recommended(), locallm)] if locallm.available() else [])
         size = {name: kind.MODELS[name]["mb"] for name, kind in parts}
         job = {name: self._jobs.get(name, {}) for name in size}
         there = {name: 1.0 if kind.installed(name) else job[name].get("progress", 0.0) for name, kind in parts}
-        return {"gb": sum(size[name] for name, kind in parts if not kind.installed(name)) / 1000, "first": size[speech[0]] / 1000 if len(speech) > 1 else 0, "share": sum(size[n] * there[n] for n in size) / sum(size.values()),
+        whole, others = sum(size.values()) or 1, sum(size[n] * there[n] for n in speech[1:])  # what is there of the more accurate one, which comes last
+        return {"gb": sum(size[name] for name, kind in parts if not kind.installed(name)) / 1000, "first": size[speech[0]] / 1000 if len(speech) > 1 else 0, "share": sum(size[n] * there[n] for n in size) / whole,
+                "start": (size[speech[0]] + others + sum(size[n] * there[n] for n in size if n not in speech)) / whole if speech else 0, "tidy": 1 - sum(size[n] * (1 - there[n]) for n in speech[1:]) / whole,
                 "busy": any(j and not j["error"] for j in job.values()), "trouble": next((j["error"] for j in job.values() if j and j["error"]), "")}
 
     setup = Property(dict, _setup, notify=modelsChanged)
@@ -1280,7 +1361,7 @@ class Hub(QObject):
         self._voice = {"busy": False, "error": error, "said": said}
         if settings:
             still = {a: c for a, c in self.config["server_certs"].items() if settings.get("llm_url", self.config["llm_url"]).startswith(a + "/")}
-            self.configure({**settings, "server_certs": {**still, **settings["server_certs"]}, "setup_done": True})
+            self.configure({**settings, "server_certs": {**still, **settings["server_certs"]}})  # and whoever is still in the first run goes on there
         self.modelsChanged.emit()
 
     def _set_status(self, s: dict) -> None:
@@ -1289,6 +1370,9 @@ class Hub(QObject):
             debug.log("models:", "ready" if s["ok"] else debug.own(s["message"]), *(["not allowed yet:", debug.own(allowed)] if allowed else []))
         self._permission, self._server = allowed, s
         self.statusChanged.emit()
+        if s["ok"] != before["ok"]:
+            self.modelsChanged.emit()  # what is left to download
+            self.readyChanged.emit()
 
     def _set_found(self, f: dict) -> None:
         self._local = f
@@ -1301,6 +1385,8 @@ class Hub(QObject):
     def _set_progress(self, name: str, progress: float, stage: str) -> None:
         self._jobs = {**self._jobs, name: {"progress": progress, "stage": stage, "error": ""}}
         self.modelsChanged.emit()
+        if stage == "Getting ready":
+            self.readyChanged.emit()
 
     def _set_finished(self, name: str, error: str) -> None:
         jobs = dict(self._jobs)
@@ -1318,13 +1404,10 @@ class Hub(QObject):
         self._download_next()
         if name in locallm.NOTES_MODELS:
             self.notes.changed.emit()  # whether notes can be written
-        if came or new and name == self.client.quick:
-            self._run(self.client.get_ready)
-        elif new and not self.config["setup_done"]:
-            self._run(lambda: self.client.check(warm=True))  # into memory, so that the first try is quick
-            if not QGuiApplication.focusWindow():
-                self.engine.tell("LibreWispr is ready", f"Hold {self.engine.hotkeyLabel} and talk.")
+        if new and (came or name == self.client.quick or not self.config["setup_done"]):
+            self.prepare()
         self.checkServer()
+        self.readyChanged.emit()
 
     def _set_tried(self, t: dict) -> None:
         self._trial = t
@@ -1398,6 +1481,7 @@ class App:
         self.capture.ours = self._ours
         self.choices = self.bar = self.right = None  # the capture card, what to choose from in pick mode, and the card that puts the last text right. Loaded when they're first needed
         self.fix = Fix(self.hub)
+        self.rewrites = Rewrites(self.hub)
         self.faults = Faults(self.engine, self.hub, lambda: self.window.isVisible(), self._home, self.qt.quit)
         self.notes.silent.connect(self.faults.now)
         self.retouch = Retouch(self.engine, self.store, self.qt)
@@ -1430,6 +1514,7 @@ class App:
         ctx.setContextProperty("cards", self.cards)
         ctx.setContextProperty("asking", self.asking)
         ctx.setContextProperty("fix", self.fix)
+        ctx.setContextProperty("rewrites", self.rewrites)
         ctx.setContextProperty("deck", self.deck)
         self.qml.warnings.connect(self._page_trouble)
         for name in ("Cards.qml", "AnswerCard.qml", "Pill.qml", "Hub.qml"):
@@ -1668,7 +1753,10 @@ class App:
             return self._bound_key(*cmd.split(" "))
         if cmd.startswith("transcribe\t"):
             return self._transcribe(c, cmd.split("\t", 1)[1])
-        fn = {"toggle": self.engine.toggle, "cancel": self.engine.cancel, "record": self.notes.toggle, "paste": self.engine.pasteLast, "type": self.engine.typeLast, "fix": self.fix.open, "rewrite": self.engine.rewrite, "draft": lambda: self.hub.startDraft(), "words": self._words_changed, "quit": self.qt.quit}.get(cmd)
+        if cmd.split(" ")[0] == "rewrite":
+            c.disconnectFromServer()
+            return self.rewrites.command(cmd.removeprefix("rewrite").strip())
+        fn = {"toggle": self.engine.toggle, "cancel": self.engine.cancel, "record": self.notes.toggle, "paste": self.engine.pasteLast, "type": self.engine.typeLast, "fix": self.fix.open, "draft": lambda: self.hub.startDraft(), "words": self._words_changed, "quit": self.qt.quit}.get(cmd)
         c.disconnectFromServer()
         if fn:
             fn()

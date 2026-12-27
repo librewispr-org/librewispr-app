@@ -4,6 +4,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 tmp = tempfile.mkdtemp(prefix="sotto-shots-")
 for v in ("CONFIG", "DATA", "CACHE"):
@@ -17,6 +18,7 @@ from PySide6.QtCore import QObject, QTimer  # noqa: E402
 from sotto import app  # noqa: E402
 
 app.Client.check = lambda self, warm=False, about=None: {"ok": True, "llm": True, "message": "", "clean": ""}
+app.rival = lambda: ""  # another one may really be running here
 app.microphones = lambda: [{"value": v, "label": v or "System default"} for v in ("", "Built-in microphone", "USB headset")]
 a = app.App(sys.argv[:1])
 s = a.store
@@ -96,11 +98,33 @@ def items(at=None):
             yield from items(c)
 
 
-def own_words():
-    """The second step of the first run, with an answer of each kind."""
-    a.hub._server = {"ok": True, "llm": True, "message": "", "clean": ""}
-    a.hub.statusChanged.emit()
-    next(c for c in items() if c.property("words") is False).setProperty("words", True)
+def first(step):
+    """The first run with the models there, at one of its steps."""
+    def go():
+        a.hub._server = {"ok": True, "llm": True, "message": "", "clean": ""}
+        a.hub.statusChanged.emit()
+        root = next(c for c in items() if c.property("steps") is not None)
+        root.turn(["check", "hold", "free", "talk", "words", "end"].index(step))
+    return go
+
+
+def ticked():
+    a.engine._set("recording")
+    a.engine._set("idle")
+    a.engine.rehearsed.emit(True)
+
+
+def tried():
+    raw, words = "Um, let's meet on Friday, no wait, Thursday at three.", "Let's meet on Thursday at three."
+    a.hub.tries.page = "try"
+    a.hub.tries._take(SimpleNamespace(editing=False, as_heard=False, released=time.monotonic() - 0.6, seconds=5.2), {"raw": raw, "text": words})
+    next(c for c in items() if c.property("placeholderText")).setProperty("text", words)
+
+
+def ended():
+    a.hub.tries._words, a.hub.tries._seconds = 74, 31.4
+    a.hub.tries._places = [{"label": n, "id": 0} for n in ("Firefox", "Slack", "Thunderbird", "LibreOffice Writer")]
+    a.hub.tries.changed.emit()
 
 
 def own_words_said():
@@ -127,18 +151,37 @@ def welcome(on):
     return go
 
 
+def rewriting(on):
+    """With a model that can do it, one of somebody's own, and the form open."""
+    def go():
+        type(a.client).can_edit = property(lambda c: on or CAN(c))
+        a.hub.modelsChanged.emit()
+        if on:
+            a.config.data["rewrites"] = [*a.config["rewrites"][:5], {"id": "own-1", "name": "In Spanish", "order": "Translate it to Spanish. Say tú, not usted."}]
+            a.hub.configChanged.emit()
+            a.window.setProperty("page", 4)
+            QTimer.singleShot(50, lambda: next(c for c in items() if c.property("byKey") is not None).change({"id": "own-1", "name": "In Spanish", "order": "Translate it to Spanish. Say tú, not usted.", "changed": False}))
+    return go
+
+
+CAN = type(a.client).can_edit.fget
 steps = []
 for theme in ("light", "dark"):
     steps.append(lambda th=theme: a.hub.set("theme", th))
     for width in widths:
         steps.append(lambda w=width: a.window.setWidth(w))
-        for i, name in enumerate(("home", "recordings", "dictionary", "snippets", "style", "models", "settings")):
+        for i, name in enumerate(("home", "recordings", "dictionary", "snippets", "rewrites", "style", "models", "settings")):
             steps += [lambda i=i: a.window.setProperty("page", i), lambda: None, lambda: None]  # a moment to appear, also on a busy computer
             steps.append(lambda n=f"{theme}-{name}" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png")))
+        steps += [rewriting(True), lambda: a.window.setProperty("page", 4), lambda: None, lambda: None, lambda n=f"{theme}-rewrites-ready" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png")), rewriting(False)]
         steps += [lambda: a.window.setProperty("reporting", True), lambda: None, lambda: None, lambda: None, lambda n=f"{theme}-report" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png")),
                   lambda: a.window.setProperty("reporting", False)]
-        steps += [welcome(True), lambda: None, lambda n=f"{theme}-welcome" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png")), own_words, lambda: None, own_words_said, lambda: None,
-                  lambda n=f"{theme}-own-words" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png")), welcome(False)]
+        steps += [lambda: a.window.setProperty("counting", True), lambda: None, lambda: None, lambda: None, lambda n=f"{theme}-numbers" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png")),
+                  lambda: a.window.setProperty("counting", False)]
+        steps += [welcome(True), lambda: None, lambda n=f"{theme}-welcome" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png"))]
+        for step, name, does in (("check", "first-check", ticked), ("hold", "first-try", tried), ("free", "first-hands-free", None), ("words", "own-words", own_words_said), ("end", "first-end", ended)):
+            steps += [first(step), lambda: None, does or (lambda: None), *[lambda: None] * 5, lambda n=f"{theme}-{name}" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png"))]
+        steps += [welcome(False)]
         steps += [news(True), lambda: None, lambda n=f"{theme}-new-version" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png")), news(False)]
 
 
@@ -167,6 +210,35 @@ for name, st in {"idle": pill("idle"), "starting": pill("recording", live=False)
     steps += [st, lambda: None, lambda n=name: a.pill.grabWindow().save(str(out / f"pill-{n}.png"))]
 
 
+def rewritten(looking=False, before="hi sam, just wanted to quickly say that im afraid i wont make it on thursday, there going to look at the boiler and nobody else is home",
+              after="Hi Sam, I just wanted to quickly say that I'm afraid I won't make it on Thursday. They're going to look at the boiler, and nobody else is home."):
+    def go():
+        from sotto.redo import Saved
+        from sotto.rewrites import Last
+        menu.close()
+        a.engine._set("idle")
+        r = a.rewrites
+        r._last, r._card, r._looking, r._can_undo = Last(Saved("tidy", "Tidy up", ""), "Tidy up", before, after, None, False, None), True, looking, lambda: True
+        r.changed.emit()
+    return go
+
+
+def choosing(on):
+    def go():
+        r = a.rewrites
+        r._open = r._shown = on
+        r._at, r._card, r._last = 1, False, None
+        a.engine._editing, a.engine._live = on, on
+        a.engine._set("recording" if on else "idle")
+        r.changed.emit()
+    return go
+
+
+for name, st in {"rewrites": choosing(True), "rewritten": rewritten(), "rewritten-open": rewritten(True)}.items():
+    steps += [choosing(False), st, lambda: None, lambda: None, lambda n=name: a.pill.grabWindow().save(str(out / f"pill-{n}.png"))]
+steps += [choosing(False)]
+
+
 def note_pill(paused=False):
     def go():
         menu.close()
@@ -183,8 +255,6 @@ steps += [note_pill(), lambda: None, lambda: a.pill.grabWindow().save(str(out / 
 
 
 # --- cards, as they look above the pill on a light and on a dark desktop ---
-from types import SimpleNamespace  # noqa: E402
-
 from PySide6.QtCore import QPointF, QRectF  # noqa: E402
 from PySide6.QtGui import QColor, QCursor, QImage, QPainter  # noqa: E402
 

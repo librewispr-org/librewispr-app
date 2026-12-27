@@ -14,6 +14,7 @@ The built-in models, and the engine for clean-up, are downloaded once, from Hugg
 LibreWispr's own window fetches nothing from the internet. If written notes or a title contain a link to a picture, for example because it was on a slide that somebody shared, the picture isn't loaded.
 
 **On your computer** LibreWispr keeps your settings (with any API keys) and one database with your history, recordings, [drafts](recordings.md#drafts), dictionary and snippets. Drafts are never sent to your other devices, and agents never get them.
+The number of words on Home, and [the page behind it](history.md#your-numbers), are worked out from this history each time you look. They aren't stored, and with the history off, nothing is counted.
 If that database was ever damaged, the old file is kept beside the new one until you delete your history.
 With **Learn overnight** on, that database also holds the replacements learned from your corrections, and with each dictation the clean-up model may see how you corrected three earlier ones. That only happens with a model on this computer or in your home network, never with an API key. Both can be read only by your user account. They aren't encrypted, so use disk encryption if others can get at the computer. API
 keys can be kept elsewhere: enter `$VARIABLE` or `!command` instead of the key.
@@ -38,10 +39,12 @@ files can be [tagged by voice](agents.md#dictate-into-a-terminal). For tagging, 
 use: the one on this computer, your own server, or the service whose API key you entered. LibreWispr says which, next to every answer and in Settings, and there's a switch to do without. Three more switches keep dictations, recordings or work with agents out of the index.
 What you delete can be got back for six seconds, in case it was a slip. After that, or when you close the window, it's gone from the index and overwritten in the file. Questions aren't stored. An agent that asks gets an answer and the passages behind it. See [Ask what you've said](memory.md).
 
-**Text that you mark.** When you [edit by voice](editing.md) or press the key for rewriting, LibreWispr reads the text that is marked in the app in front, only then and only once. It goes to the general model that you use, together with your instruction: the one on this computer, your own server, or the service whose API key you entered. The history keeps the instruction and the new text, but not the old one.
+**Text that you mark.** When you [edit by voice](editing.md) or [rewrite](editing.md#rewrites) something, LibreWispr reads the text that is marked in the app in front. It goes to the general model that you use, together with the instruction: the one on this computer, your own server, or the service whose API key you entered.
+If you've typed or clicked before the new text is there, and when you want another version, LibreWispr reads once more what is marked, to be sure that it replaces the right text. The old text stays in memory for the card with **What changed** and **Undo**, until the next text is typed. The history keeps the name of the rewrite or your instruction, and the new text, but not the old one.
+While the list of rewrites is open, the microphone is too, so that you can say a name. If you do, or if somebody else talks at that moment, it's recognized like a dictation and compared with the names in the list. It isn't kept.
 
 **The keyboard.** To notice your dictation key, LibreWispr gets told about every key press, as any app with a global shortcut does. It checks whether
-the key is the dictation key, Space, Escape, or one of the letters that do something together with the dictation key, and otherwise notes only that *something* was pressed. Which key it was is never
+the key is the dictation key, Space, Escape, one of the letters that do something together with the dictation key, or, after the one for rewriting, a digit or an arrow, and otherwise notes only that *something* was pressed. Which key it was is never
 stored, logged or sent. The code is in [`sotto/desktop`](../sotto/desktop).
 If you choose a [mouse button](install.md#a-mouse-button) for dictating, LibreWispr gets told about the buttons of the mouse as well, and on Windows also about its movements. It checks whether it is that button, and keeps nothing of the rest.
 There is one case in which it follows what you type: when you delete and retype something right after a dictation, it does the same on a copy of the text it has just typed, in memory, to see which word you put right and offer it for your
@@ -51,6 +54,11 @@ dictionary. It begins only with a key that moves in that text or deletes, and en
 **Sound.** While you talk, a copy of the sound is kept next to the database, and deleted the moment it has become text. If a dictation fails, or the computer
 stops halfway, that copy stays so you can try again from the history, until you do or delete it. With history off, dictations are never written to disk. Long recordings are saved piece by piece and each piece is deleted once it's text, unless you choose to keep them.
 
+**The sound of dictations, if you want it.** With **Settings > Keep the sound of dictations**, which is off unless you turn it on, you can [hear in the history](history.md#hear-it-again) what you said. Each dictation is then a small file in the folder `said` next to the database, which only your user account can read. It isn't
+encrypted, like the database itself. It's deleted together with the dictation, and at the latest after the time that you chose: 1, 7 or 30 days. LibreWispr looks for that once an hour while it runs, and when it starts. If you choose a shorter time, or none, what is older is deleted at once. The sound never syncs, no agent gets it, and it isn't in a report.
+It leaves your computer only if you have a dictation recognized again, and only if speech is recognized on a server or through an API key, as with the dictation itself.
+Keep in mind that a microphone also hears others in the room. Nothing is kept with the history off. A browser window that says in its title that it's private ("Private Browsing", "Incognito", "InPrivate") is left out too. Not every browser says it there, and then LibreWispr can't know. The code is in [`sotto/replay.py`](../sotto/replay.py).
+
 **The microphone** is opened when you press the dictation key. It stays open for two minutes after a dictation on GNU/Linux, and for half a minute on macOS and Windows, so that the next one starts at once and its first word is complete. Your system shows it as in use during that time. In between, LibreWispr keeps only the last second of sound in memory, overwrites it all the time, and uses a fifth of a second of it when you press the key again. It isn't saved, recognized or sent. To close the microphone after every dictation, turn off **Keep the microphone ready** in Settings. With Bluetooth headphones it is always closed at once.
 
 If nothing comes from the microphone, LibreWispr asks the system why: whether it's allowed, whether there is one, whether it's muted, and on GNU/Linux and macOS whether the laptop is closed. It doesn't do that as long as the microphone works.
@@ -58,7 +66,10 @@ If nothing comes from the microphone, LibreWispr asks the system why: whether it
 **What can be in the way.** On a Mac, LibreWispr looks every two seconds whether macOS still gives it the dictation key, and, if that is an F-key, whether another program keeps the keyboard to itself. If so, it looks whether Terminal, iTerm2 or Ghostty is in front, to say where it can be switched off.
 On Windows, if nothing took the words after a paste, it asks whether the program in front runs as administrator. If a language is set, it checks by the little words of a dictation, such as "the" and "und", whether that was the one you spoke. All of this stays in memory, on this computer.
 
-**The programs that run.** While the welcome page is open, LibreWispr looks at the names of the running programs to see whether Wispr Flow is one of them, and asks you to quit it. The list isn't kept.
+**The programs that run.** During the first run, LibreWispr looks at the names of the running programs to see whether Wispr Flow is one of them, and asks you to quit it. On the last page of the first run, and of **Settings > Practise**, it looks once at which programs have a window, and offers up to four in which
+people write, so that you can go on there. It only asks what the programs are called, not what is written on their windows. Neither list is kept.
+
+**The first tries.** While you check the key and the microphone in the first run, what you say is neither transcribed nor kept. The three tries after that are ordinary dictations and stand in your history. How fast you talked is worked out on this computer for the last page, and forgotten when you leave it.
 
 **Your own words, said once.** In the first run, or on the Dictionary page, you can say your name and a few words. LibreWispr compares what the speech model wrote with what you typed, and keeps only that: the word, and what was heard for it. The sound is deleted
 as soon as it has become text, and doesn't go into your history. The name is suggested from the account on your computer, and isn't kept unless you go on with it.

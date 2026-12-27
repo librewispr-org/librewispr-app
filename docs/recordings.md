@@ -168,6 +168,8 @@ Dictate into it as often as you like, and type in between. To change a part of i
 
 A draft is saved while you write. It stands in the list of recordings, with its first words as its name until you give it another one, and the search on Home finds it. Deleting it can be undone for six seconds. If LibreWispr is set to delete things after some time, that counts from your last change.
 
+Only what you dictate into a draft is in your history and in [your numbers](history.md#your-numbers), like any other dictation. When you [ask what you've said](memory.md), LibreWispr goes by that and leaves out the draft itself, which you may still change.
+
 Drafts stay on this computer: [sync](sync.md) doesn't send them, and agents don't get them. There are no folders, pictures or tables. For a text that you'll keep, use a program made for that.
 
 ## Files

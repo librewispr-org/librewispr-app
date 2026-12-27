@@ -5,10 +5,10 @@ You already know how this works: hold a key, talk, let go. This page is for the 
 ## The first ten minutes
 
 1. **[Install LibreWispr](install.md)** and open it. There's no account.
-2. Choose the language you speak and press **Download**. This is the part Flow does in the cloud, and it's why LibreWispr works without internet afterwards.
-3. **Set your key.** On a Mac, Flow uses Fn and LibreWispr starts with Right Option. To keep Fn, choose it under **Settings > Dictation key**, and in the Mac's own settings set
+2. Choose the language you speak and press **Download**. This is the part Flow does in the cloud, and it's why LibreWispr works without internet afterwards. While it downloads, hold the key and say something: the window shows whether the key and the microphone work.
+3. **Set your key,** on the same page or later. On a Mac, Flow uses Fn and LibreWispr starts with Right Option. To keep Fn, choose it there or under **Settings > Dictation key**, and in the Mac's own settings set
    **Keyboard > Press 🌐 key to** to **Do Nothing**. On Windows and Linux, LibreWispr uses Right Ctrl.
-4. **Say one sentence, and then your own words.** Type your name and a few words you use often, and say them once. LibreWispr compares what it heard with what you typed. If it heard "kira", it writes "Kyra" from then on.
+4. **Three short tries,** which you can skip: you know them all, but not how LibreWispr does them. Then **your own words.** Type your name and a few words you use often, and say them once. LibreWispr compares what it heard with what you typed. If it heard "kira", it writes "Kyra" from then on.
    This doesn't train the speech model, for which a few sentences are far too little. It fills your dictionary.
 5. **Bring your words.** Open **Dictionary**, press **Bring a list** at the bottom, and paste them in or choose a file. The two files that Flow imports work as they are: the CSV for the dictionary, and the JSON for snippets.
    So do other layouts: one word per line, `btw -> by the way`, or a table. Words go to the dictionary, and longer replacements become snippets.
@@ -25,7 +25,8 @@ You already know how this works: hold a key, talk, let go. This page is for the 
 | Esc cancels, and Undo brings it back | The same |
 | Flow Bar | The pill at the bottom of the screen. Drag it to another place if you like. To see it only while you talk, hold the dictation key and press H. One tap on the key gets it back |
 | Paste last transcript | The same keys: Control + Command + V on a Mac, Alt + Shift + Z on Windows and Linux. If the last dictation failed or was cancelled, it is brought back first. On Wayland, put `librewispr paste` on a key of your choice |
-| Command Mode | [Editing by voice](editing.md): hold Shift and the key. It needs a general model, which LibreWispr can download. What you ask for again and again can have [a key of its own](editing.md#a-key-for-what-you-often-ask-for) |
+| Command Mode | [Editing by voice](editing.md): hold Shift and the key. It needs a general model, which LibreWispr can download |
+| Transforms | [Rewrites](editing.md#rewrites): mark some text, hold the key and press R. That does the first one, like Polish. For the others there is one list instead of a shortcut each: keep the key down and press the number. **Clear prompt** does what Prompt Engineer does, also with what you're just saying |
 | "Press enter" | Turn it on in Settings |
 | Muting music while you talk | Turn on **Mute other sounds while I dictate** in Settings |
 | Styles | **Style**, for chats, work, email, agents and everything else, with your own instructions |
@@ -34,7 +35,8 @@ You already know how this works: hold a key, talk, let go. This page is for the 
 | Choosing your languages and switching between them | [Nothing to switch](models.md#speech): each sentence is written in the language that you say it in |
 | Notetaker | [Notes of a window](recordings.md): the key and N, during a call. You get a summary, decisions, to-dos and the whole text, with who said what. The key and Space record without a window |
 | Scratchpad | [A draft](recordings.md#drafts): dictate without a text box and press **Start a draft**, or **New draft** under **Recordings**. Text only, without folders, pictures and tables |
-| History | **Home**. A dictation that failed waits there with its sound, to be tried again |
+| History | **Home**. A dictation that failed waits there with its sound, to be tried again. To play the others too, turn on [Keep the sound of dictations](history.md#hear-it-again): LibreWispr doesn't keep it unless you want that |
+| Insights | Click the number of words on **Home**: [your own numbers](history.md#your-numbers), without streaks or comparisons |
 | Dictating up to 20 minutes | 20 minutes as well. Long recordings have no limit |
 
 ## What will feel different

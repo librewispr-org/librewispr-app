@@ -17,6 +17,7 @@ QtObject {
     readonly property color accentInk: "#1A1A1A"
     readonly property color green: "#0F4A43"
     readonly property color good: dark ? "#6CC3A0" : "#227455"
+    readonly property color bar: dark ? "#45B08C" : "#0F7F63"     // how much of something there is, in a chart
     readonly property color bad: dark ? "#F08A72" : "#B93F28"
     readonly property string sans: "Figtree"
     readonly property string serif: "EB Garamond"

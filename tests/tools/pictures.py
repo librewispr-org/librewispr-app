@@ -127,9 +127,7 @@ def pages() -> None:
         (300, "Can you send me the draft by Thursday?")]:
         s.add(text, text, "", 5, 640, True, True)
         s.db.execute("UPDATE history SET ts=? WHERE id=(SELECT max(id) FROM history)", (now - ago,))
-    s.db.execute("DELETE FROM daily")
-    for i in range(12):
-        s.db.execute("INSERT INTO daily VALUES(?,?,?,?)", ((date.today() - timedelta(i)).isoformat(), 1070 + i * 31, 455 + i * 11, 40))
+    s.db.executemany("INSERT INTO history(ts,raw,text,words,speech_s,latency_ms) VALUES(?,'Thanks, that works for me.','Thanks, that works for me.',?,?,640)", [(now - (i + 9) * 86400, 1070 + i * 31, 455 + i * 11) for i in range(12)])  # for the number on Home
     for w, m in [("Siobhan", "shivawn, chevonne")]:
         s.add_word(w, m)
     s.learn_correction("ask cloud code about it", "ask Claude Code about it")
@@ -152,7 +150,7 @@ def pages() -> None:
     pump(1)
     for theme in ("light", "dark"):
         a.hub.set("theme", theme)
-        for name, page, width, height in (("home", 0, 1080, 740), ("dictionary", 2, 900, 640), ("style", 4, 900, 640)):
+        for name, page, width, height in (("home", 0, 1080, 740), ("dictionary", 2, 900, 640), ("style", 5, 900, 640)):
             a.window.setWidth(width)
             a.window.setHeight(height)
             a.window.setProperty("page", page)

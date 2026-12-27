@@ -153,7 +153,7 @@ def test_snippets_of_other_programs_stay_formatted():
 @pytest.fixture
 def form(window):
     w = window()
-    w.page(3)
+    w.page("snippets")
     w.box = next(c for c in w.items() if c.property("least") is not None)
     w.area = next(c for c in w.items(w.box) if c.property("placeholderText") and c.property("lineCount") is not None)
     w.area.forceActiveFocus()

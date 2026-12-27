@@ -16,13 +16,13 @@ from typing import NamedTuple
 from PySide6.QtCore import Property, QMetaObject, QMimeData, QObject, QTimer, Signal, Slot
 from PySide6.QtGui import QClipboard, QGuiApplication, QImage
 
-from . import audio, faults, learn, localstt, microphones, project, providers, rich, route, sounds, text
+from . import audio, faults, learn, localstt, microphones, project, providers, redo, rich, route, sounds, text
 from .client import Client, ServerError
 from .config import DATA_DIR, Config
 from .debug import error, log, own
 from .desktop import HOTKEYS, Desktop, KeyWatcher
 from .desktop.datacontrol import OURS
-from .fix import can_reach, changed_end, fitting, without_spaces
+from .fix import can_reach, changed_end, fitting, has_undo, without_spaces
 from .habits import Earlier, Habits
 from .hush import Hush
 from .learn import Personal
@@ -46,6 +46,7 @@ MOVED_MS = 4000       # so long it says that another microphone is listening now
 HUSH_S = 0.3          # the sound at the start may be heard before the others are off
 ASKED_MS = 1800       # a question asked hands-free is over after a pause this long
 MAX_MINUTES = 20
+LATEST_S = 120        # so long the last dictation is what somebody means who wants something rewritten and hasn't marked anything
 PATIENT_S = 8        # how long a busy program may take before it even notices the keys
 PENDING_S = 60       # and how long the words stay there for it once the keys have been pressed
 ANSWERS_S = 0.4      # one that has never answered may not be able to, so don't wait for that
@@ -141,19 +142,28 @@ class Session(threading.Thread):
         self.names: Personal | None = None  # the user's words, and the names in the title of the window: only for this one dictation
         self.press_enter = cfg["press_enter"] and not editing
         self.selection = ""  # what the instruction is about; filled in once `selected` is set
-        self.order = ""      # an instruction that was saved, for the key that rewrites. Then nobody says anything
+        self.html = ""       # the same with its links, lists and bold words, if the program has that
         self.selected = threading.Event()
+        self.marked_in, self.marked_at = None, 0.0  # the window it was read in, and when
+        self.order: redo.Saved | None = None  # do this with the text that is marked: one of those that are saved, for the key that rewrites
+        self.then: redo.Saved | None = None   # do this with what is said, before it's typed
+        self.halt = threading.Event()  # it isn't wanted any more
+        self.latest = ""   # what was typed last, if that can be replaced where it stands: that's what is meant when nothing is marked
+        self.others: list[str] = []  # versions that were seen already, when somebody wants another one
+        self.called = lambda words: None  # is that the name of a saved one?
         self.project: project.Project | None = None  # the code project open in the terminal being dictated into
         self.guess = False  # the project may not be what the words are for
         self.takes_files = lambda: None  # does whoever gets the words know what @index.ts is? The folder that they're in, or None. See route.py
         self.reply = None  # called with the text instead of pasting it, for `librewispr listen` and agents
         self.about = ""  # the question of an agent that this answers
+        self.trying = False  # only the key and the microphone are being tried: nothing is transcribed or put on the disk, and no model has to wait for it
         self.asking = False  # it's a question about what was said earlier: not something to keep
         self.as_heard = False  # without any clean-up, to see what the speech model makes of it: teach.py
         self.folder = ""  # the project the text is about, when that isn't the one in the focused terminal
         self.spool: Path | None = None  # the sound so far, on disk while recording
         self.remark = ""  # shown after the text arrives
         self.kept = 0  # history entry holding this dictation's sound after a failure
+        self.entry = 0  # the one with its words, once they are there
         self.fault: faults.Fault | None = None  # why the microphone gave nothing
         self.talked: bool | None = None  # if nothing was understood: was there a voice at all?
         self.pcm: list[bytes] = []
@@ -417,14 +427,41 @@ class Session(threading.Thread):
 
     def _edit(self, instruction: str) -> None:
         self.selected.wait(5)
-        if self.order and not self.selection.strip():
-            return self.done(self, {"error": "Mark some text first, then press the key", "final": True})
-        out = self.client.edit(instruction, self.selection, self.category, self.personal) if instruction else ""
-        self.done(self, {"raw": instruction, "text": out, "polished": True, "edit": True})
+        words, lost = rich.markdown(self.html, self.selection) if self.html else ("", "")
+        styled, words = bool(words), words or self.selection
+
+        def look(out: str) -> str:
+            """For a mail or a document. Word and Writer would give it a font of their own."""
+            return rich.UTF8 + rich.styled(out, rich.font(self.html) if re.search(r"word|office|writer|pages", self.target.get("class", ""), re.I) else "") if styled else ""
+        self.order = saved = self.called(instruction) or self.order  # also for the next try, should this one fail
+        if not saved:
+            try:
+                out = self.client.edit(instruction, words, self.category, self.personal) if instruction else ""
+            except redo.Unsure as e:
+                return self.done(self, {"error": "Left as it was" if words.strip() else "That didn't work out", "final": True, "why": str(e), "words": e.words})
+            return self.done(self, {"raw": instruction, "text": out, "polished": True, "edit": True, "before": words, "html": look(out)})
+        words = words if words.strip() else self.latest
+        if not words:
+            return self.done(self, {"error": "Mark some text first, then press the key", "final": True, "unmarked": True})
+        if lost:
+            return self.done(self, {"error": "Left as it was", "final": True, "why": f"There's {lost} in it, which would be gone. Mark only the text."})
+        try:
+            out = self.client.rewrite(saved.kind, saved.order, words, self.personal, self.others, self.halt)
+        except redo.Unsure as e:
+            return self.done(self, {"error": "Left as it was", "final": True, "why": str(e), "words": e.words})
+        return self.done(self, {"raw": saved.name, "text": out, "polished": True, "edit": True, "saved": saved, "before": words, "latest": not self.selection.strip(), "html": look(out)})
+
+    def _rewritten(self, result: dict) -> dict:
+        """What was said, after what somebody chose for it while they were still holding the key. If nothing good comes of that, it's typed as they said it."""
+        try:
+            return {**result, "text": self.client.rewrite(self.then.kind, self.then.order, result["text"], self.personal, halt=self.halt), "plain": "", "saved": self.then, "before": result["text"]}
+        except (redo.Unsure, ServerError) as e:
+            self.remark = "Typed as you said it" + ("" if self.halt.is_set() else f". {e}")
+            return result
 
     def run(self) -> None:
         blocks = self._blocks
-        enter, last = False, bool(self.order)
+        enter, last = False, bool(self.order)  # that needs no words: nobody says anything
 
         def tidied() -> None:
             raw, before = self._pending, self._said()
@@ -454,7 +491,7 @@ class Session(threading.Thread):
             if self.order:
                 if self.client.server_writer:
                     self.client.check()  # is it there at the moment?
-                return self._edit(self.order)
+                return self._edit("")
             checking = threading.Thread(target=self._check, name="sotto-check", daemon=True)
             checking.start()
             self._set_up = threading.Thread(target=self._prepare, name="sotto-prepare", daemon=True)
@@ -501,8 +538,8 @@ class Session(threading.Thread):
                 self.talked = self.voice()  # here, because it takes a while for a long one
                 log(f"nothing understood in {self.seconds:.1f} s, voice: {self.talked}, loudest {audio.loudest(b"".join(self.pcm)):.0f} dB")
             log("session: blocks", len(blocks))
-            self.done(self, {"raw": " ".join(b[0] for b in blocks), "text": self._joined(1),
-                             "polished": all(b[2] for b in blocks), "enter": enter, "plain": self._joined(3)})
+            result = {"raw": " ".join(b[0] for b in blocks), "text": self._joined(1), "polished": all(b[2] for b in blocks), "enter": enter, "plain": self._joined(3)}
+            self.done(self, self._rewritten(result) if self.then and result["text"].strip() else result)
             return None
         except ServerError as e:
             trouble = str(e)
@@ -646,6 +683,7 @@ class Engine(QObject):
     PASSING = PASSING
     _done = Signal(object, dict)
     _told = Signal(str)
+    _not_heard = Signal(list)  # the same, after the key was only tried
     _unheard = Signal(object, list)  # why nobody can be heard, once it's known which microphone that is
     _typed = Signal(bool)  # the last dictation was typed out, key by key
     _swapped = Signal(float)  # the last text was put right where it stands, and when, or 0
@@ -692,6 +730,7 @@ class Engine(QObject):
         self._stop = False  # does what was typed last end a sentence without its full stop?
         self._broke_off = False  # or in the middle of one?
         self.card = None  # to put the last text right: fix.py
+        self.rewrites = None  # the list of what can be done with a text, and what is shown afterwards: rewrites.py
         self.on_us = lambda: False  # is the mouse on the pill or a card of ours?
         self._saved: QMimeData | None = None
         self._copied: Copied | None = None
@@ -706,11 +745,13 @@ class Engine(QObject):
         self._silence = 0     # how long nobody had spoken at the last look, in ms
         self._told.connect(self.tell)
         self._unheard.connect(self._warn)
+        self._not_heard.connect(lambda t: self._state == "idle" and self.offer(t[0], t[2], t[3] and t[3].do or self.chooseMicrophone.emit, t[1]))
         self._typed.connect(self._on_typed)
         self._swapped.connect(self._on_swapped)
         self._swap = None  # what to do when that has ended
         self._last_text = ""
         self._styled = "", ""   # a text that is on its way in, and the same as HTML
+        self._marked_html = ""  # what was marked when that was last looked at
         self._menu = False  # the pill's menu is open
         self._rehearsing = False
         self._begun: Session | None = None  # the beginning of its text is being typed already
@@ -900,8 +941,10 @@ class Engine(QObject):
         elif what == "enter":
             if self.cards:
                 self.cards.allow()
-        elif what.isdigit():
-            if self.cards:
+        elif what.isdigit() or what in ("next", "previous"):
+            if self.rewrites and self.rewrites.isOpen:
+                self.rewrites.key(what)
+            elif self.cards and what.isdigit():
                 self.cards.digit(int(what))
         elif what == "down":
             if not active:
@@ -911,7 +954,7 @@ class Engine(QObject):
                 self._tap.stop()
                 self._free, self._freed = True, at
                 self._settle()
-            elif self._free and at - self._freed < WORD_S and not self.session.reply and not self._rehearsing:
+            elif self._free and at - self._freed < WORD_S and not self.session.reply and not self.session.trying:
                 self.cancel(silent=True)  # somebody only plays with the key. What the microphone heard of that is its click and our own sounds
             elif self._free or at - self._pressed_at > SHORTCUT_S:  # the second: a release that never came
                 self.stop()
@@ -931,7 +974,9 @@ class Engine(QObject):
         elif what == "record":
             self.longRecording.emit()
         elif what == "up":
-            if active and not self._free and not self._tap.isActive():
+            if self.rewrites and self.rewrites.isOpen:
+                self.rewrites.go()
+            elif active and not self._free and not self._tap.isActive():
                 if self.session.asking and at - self._pressed_at < SHORTCUT_S and not self.spoke:  # both keys were only tapped: listen without them
                     self._free = True
                     self._settle()
@@ -949,6 +994,8 @@ class Engine(QObject):
                 self.changed.emit()
         elif what == "escape" and self._typing:
             self._stop_typing.set()
+        elif what == "escape" and self.rewrites and self.rewrites.stop():
+            pass
         elif what == "escape":
             if active and self.cards and self.cards._talking and not self.spoke:
                 self.cards.later()  # nothing was said yet, so this is about the card
@@ -974,9 +1021,8 @@ class Engine(QObject):
                 self.cancel(silent=True)
             self.togglePill()
         elif what == "rewrite":
-            if not self.spoke or at - self._pressed_at < SHORTCUT_S:  # later it's a slip in the middle of a sentence, and that goes on
-                self.cancel(silent=True)
-                self.rewrite()
+            if self.rewrites:
+                self.rewrites.key(what, at - self._pressed_at)
         else:
             if not (self.on_us() if what == "click" else self.card and self.card.active):  # on the card, nothing happens to the text
                 self._moved(what == "click")
@@ -1116,6 +1162,7 @@ class Engine(QObject):
             elsewhere = self.config["llm_source"] == "server" and not providers.is_local(self.config["llm_url"])
             session.know(learn.names_in(session.target.get("title", ""), self.config["name"], session.target["class"]), elsewhere)
         session.may_begin = bool((target or {}).get("terminal")) and not editing
+        session.called = self.rewrites.called if self.rewrites else session.called
         session.takes_files = lambda: route.takes_files(self.desktop, session.target)
         return session
 
@@ -1135,13 +1182,15 @@ class Engine(QObject):
         if session.target and hasattr(self.desktop, "ping") and (awake := self.desktop.ping(session.target)):  # does it answer? Good to know when it's busy later
             QTimer.singleShot(500, lambda: awake(last=True))
         (self._to_agent if answering else prepare)(session)
-        if self.config["history"] and not self._editing:
+        session.trying = trying = self._rehearsing
+        if self.config["history"] and not self._editing and not trying:
             session.spool = self._untranscribed() / f"live-{time.time_ns()}.pcm"
-        rec = audio.Recorder(self._microphone(self._started), lambda pcm: session.feed(pcm, rec.said_all, rec.pause),
-                             lambda bands: self._level.emit(session, bands), lambda why: self._mic_gone(rec, session, why), spool=session.spool, on_look=session.look if self.client.peeks else None, soon=self.client.short_pieces)
+        rec = audio.Recorder(self._microphone(self._started), lambda pcm: session.pcm.append(pcm) if trying else session.feed(pcm, rec.said_all, rec.pause),
+                             lambda bands: self._level.emit(session, bands), lambda why: self._mic_gone(rec, session, why), spool=session.spool, on_look=session.look if self.client.peeks and not trying else None, soon=self.client.short_pieces)
         self.recorder, self.session, self.last = rec, session, None
         rec.start()
-        session.start()
+        if not trying:
+            session.start()
         self._watch.start()
         self._settle() if free else self._certain.start()
 
@@ -1177,7 +1226,7 @@ class Engine(QObject):
     def _settle(self) -> None:
         """This is a dictation, not a tap or a shortcut."""
         if self.recorder and not self._sure:
-            if self.config["stt_source"] == "builtin" and not self._rehearsing and not localstt.installed(self.config["stt_local"]):
+            if self.config["stt_source"] == "builtin" and not self.session.trying and not localstt.installed(self.config["stt_local"]):
                 self.cancel(silent=True)
                 return self.unready.emit()
             self._sure = True
@@ -1206,6 +1255,8 @@ class Engine(QObject):
         for t in (self._certain, self._tap, self._watch):
             t.stop()
         self.keys.capture_escape(bool(self.cards and self.cards.sending))
+        if self.rewrites:
+            self.rewrites.shut()
         return rec, session
 
     @Slot()
@@ -1217,9 +1268,11 @@ class Engine(QObject):
     def stop(self) -> None:
         if not self.recorder:
             return
-        if self._rehearsing:
-            heard = self.spoke
+        if self.session.trying:
+            heard, rec = self.spoke, self.recorder
             self.cancel(silent=True)
+            if not heard:
+                threading.Thread(target=lambda: self._not_heard.emit(self._explain(rec, "quiet" if rec.total and not rec.muted else "silent")), daemon=True).start()
             return self.rehearsed.emit(heard)
         released = time.monotonic()
         rec, session = self._end_recording(self.config["sound"])
@@ -1253,7 +1306,8 @@ class Engine(QObject):
         if not self.recorder:
             return self.cards.stop() if self.cards else None
         rec, session = self._end_recording()
-        session.abandon()
+        if not session.trying:
+            session.abandon()
         if session.reply:
             session.reply({"error": "Cancelled"})
             silent = True
@@ -1263,7 +1317,7 @@ class Engine(QObject):
             session.pcm.append(rec.stop())
             self._drop_spool(session)
         threading.Thread(target=finish, daemon=True).start()
-        if silent or seconds < 1 or self._rehearsing:
+        if silent or seconds < 1 or session.trying:
             self._dismiss()
         else:
             self.last = self._cancelled = session
@@ -1290,36 +1344,55 @@ class Engine(QObject):
         self._cancelled = None
         session = self._new_session(old.target, old.editing)
         session.kept, session.spool, session.sent, session.sent_to, session.may_begin, session.order = old.kept, old.spool, old.sent, old.sent_to, False, old.order
+        session.then, session.latest, session.others, session.marked_in, session.marked_at, session.called = old.then, old.latest, old.others, old.marked_in, old.marked_at, old.called
         if old.editing and not old.selected.is_set():  # it was cancelled before anybody had looked at what is highlighted
             self._read_selection(session)
         else:
-            session.selection = old.selection
+            session.selection, session.html = old.selection, old.html
             session.selected.set()
         self.pending.append(session)
         session.start()
         session.finish(b"".join(old.pcm), time.monotonic())
         self._set("processing")
 
-    @Slot()
-    def rewrite(self) -> None:
-        """Do with the text that is marked what somebody has saved for it, such as "Make it shorter". Like editing by voice, only that nobody has to say it."""
+    def rewrite(self, saved: redo.Saved, last=None) -> Session | None:
+        """Do with the text that is marked what somebody has saved for it, such as "Shorter". Like editing by voice, only that nobody has to say it.
+        last: what was rewritten just now (rewrites.Last), and is wanted in other words."""
         if self.recorder:
-            return
-        if not (order := self.config["rewrite"].strip()):
-            return self.tell("Choose what to do with it first", "Settings, Rewrite what I've marked")
-        if not self.client.can_edit:
-            return self.offer("Rewriting needs a larger model", "Open Models", self.wantsModels.emit, "One of those for notes, or a server")
+            return None
         session = self._new_session(self.desktop.focused(), editing=True)
-        session.order, session.released = order, time.monotonic()
+        session.order, session.latest, session.released = saved, self.latest(), time.monotonic()
         self.pending.append(session)
         self._set("processing")
+        if last:
+            old = last.session
+            session.selection, session.html, session.marked_in, session.marked_at = old.selection, old.html, old.marked_in, old.marked_at
+            session.latest, session.others = last.before if last.ours else "", [*last.others, last.after][-3:]
+            session.selected.set()
         session.start()
 
         def read(waited: int = 0) -> None:  # with the dictation key still down, copying would be another shortcut
             if waited < 3000 and self._held():
                 return QTimer.singleShot(15, lambda: read(waited + 15))
             self._read_selection(session)
-        read()
+        if not last:
+            read()
+        return session
+
+    def latest(self) -> str:
+        """What was typed last, if it can surely be replaced where it stands: nobody has typed or clicked since, and it isn't long ago."""
+        c = self._caret
+        words = c.text.strip().removeprefix(". ") if c and time.monotonic() - c.at < LATEST_S and getattr(self.desktop, "swap", None) else ""
+        return words if words and self.in_front(c.target) and can_reach(c.target, words) else ""
+
+    def take_back(self, caret: Caret) -> bool:
+        """Press the undo of the program in front, once. Only if our words were the last thing that happened there, and only in one where these keys mean that."""
+        if self._caret is not caret or self._pasting or self._typing or self.recorder or not hasattr(self.desktop, "undo") or not has_undo(caret.target) or not self.in_front(caret.target):
+            return False
+        self.keys.ignore_for(0.25)
+        self.desktop.undo(caret.target)
+        self._caret = self._ended = None
+        return True
 
     def _mic_gone(self, rec: audio.Recorder, session: Session, message: str) -> None:
         """In the recorder's thread, so finding out why keeps nobody waiting."""
@@ -1330,8 +1403,9 @@ class Engine(QObject):
         if session is not self.session:
             return
         rec, session = self._end_recording()
-        if short := rec.seconds < 1:
-            session.abandon()
+        if short := rec.seconds < 1 or session.trying:
+            if not session.trying:
+                session.abandon()
             if session.reply:
                 session.reply({"error": message})
             self._flush()  # what was said before this may have been waiting for it to end
@@ -1438,6 +1512,8 @@ class Engine(QObject):
         if by_click and self.on_us():  # on Windows, clicks on the pill are among those that are asked for
             return
         self._caret, self._touched = None, time.monotonic()
+        if self.rewrites:
+            self.rewrites.close()  # what it offers can't be done any more
         if not (by_click and self._ended and (self._ended.target.get("terminal") or self._ended.target.get("parts"))):  # Windows Terminal and those on a Mac are only known by the second
             self._ended = None
             if by_click:
@@ -1509,6 +1585,8 @@ class Engine(QObject):
         if "error" in result:
             if result.get("final"):
                 self._books.append(only_sound)
+                if self.rewrites and (session.order or result.get("why")):
+                    return self.rewrites.failed(session, result)
                 return self._ask_for_mic(result["error"], session.fault) if result.get("mic") else show("notice", result["error"])
             self.last = session
             self._keep_failed(session, result["error"])
@@ -1535,23 +1613,54 @@ class Engine(QObject):
             return show("idle")
         target, self._cancelled = self.desktop.focused(), None
         edit = result.get("edit", False)
+        if edit and out.strip() == result.get("before", "").strip():
+            self._books.append(only_sound)
+            return show("notice", "Nothing to change here")
+        if session.others and self.rewrites and not result.get("there"):
+            return self.rewrites.replace(session, result)
+        if edit and target and session.marked_at and session.selection.strip() and not result.get("there") and self._disturbed(session, target):
+            return self._look_again(session, result)
         self._last_text, self._last_id, self._last_raw = out, 0, "" if edit else result["raw"]
         self._books.append((session, result, (target or {}).get("class", ""), round((time.monotonic() - session.released) * 1000)))
         if target is None:
             return self._leave(out)
         if self.desktop.clicked():
             self._moved(True)
-        self._stop, self._enter_after = not edit and stop_left_out(result["raw"], out), result.get("enter", False)
-        self._broke_off = not edit and bool(re.search(r"[\w,;][\"')\u2019\u201d]*$", result["raw"].rstrip()))
+        same = not edit and "saved" not in result
+        self._stop, self._enter_after = same and stop_left_out(result["raw"], out), result.get("enter", False)
+        self._broke_off = same and bool(re.search(r"[\w,;][\"')\u2019\u201d]*$", result["raw"].rstrip()))
+        self._styled = out, result.get("html", "")
+        if self.rewrites and result.get("before"):
+            self.rewrites.typing(session, result)
         if session.sent:
             if not self._follow_up(session, out, target):
                 return
+        elif result.get("latest"):
+            self.correct(result.get("was", result["before"]).strip(), out.strip(), lambda ok: self.rewrites.typed(out) if ok else self._leave(out, "Your text isn't where it was any more, so the new one is copied"))()
         else:
             self._paste(out if edit else self._placed(session, result, target), target, picture=not edit and self.picture.waiting())
         if session.remark:
             show("notice", session.remark)
         elif self._ours:  # otherwise it's still to come
             show("idle")
+
+    def _disturbed(self, session: Session, target: dict) -> bool:
+        """May something else be marked now than what was read, or nothing? Somebody may have clicked, typed, or gone to another window. On Wayland nobody knows, and in a terminal
+        it doesn't matter, because there the new text is typed at the prompt."""
+        return not self.in_front({"window": session.marked_in}) or not target.get("terminal") and (self._touched > session.marked_at or hasattr(self.desktop, "prepare"))
+
+    def _look_again(self, session: Session, result: dict) -> None:
+        """Only what was read may be replaced. In doubt the new text is on the clipboard."""
+        def seen(value: str) -> None:
+            if value == session.selection:
+                result["there"] = True
+                self.outbox.insert(0, (session, result))
+                QTimer.singleShot(0, self._flush)
+            else:
+                self._books.append((session, result, "", round((time.monotonic() - session.released) * 1000)))
+                self._last_text, self._last_id, self._last_raw = result["text"], 0, ""
+                self._leave(result["text"], "Your text isn't marked any more, so the new one is copied")
+        self._look_at_marked(seen) if self.in_front({"window": session.marked_in}) else seen("")
 
     def write_down(self) -> None:
         """What was said, into the history."""
@@ -1576,6 +1685,7 @@ class Engine(QObject):
                 log("history:", why or type(e).__name__)
                 if self.config["history"] and self._state != "notice":
                     self.tell("The disk is full, so this isn't in your history" if "FULL" in why or "IOERR" in why else "This couldn't be put into your history")
+            session.entry = kept
             if self._last_text is result["text"]:
                 self._last_id = kept
             if self.config["learn"] and not edit and not session.reply:
@@ -1775,20 +1885,29 @@ class Engine(QObject):
         self._copied = None
         then()
 
-    def _read_selection(self, session: Session, waited: int = 0) -> None:
+    def _read_selection(self, session: Session) -> None:
+        """What the instruction is about."""
+        session.marked_in, session.marked_at = (self.desktop.focused() or {}).get("window"), time.monotonic()
+
+        def found(value: str) -> None:
+            session.selection, session.html = value, self._marked_html
+            session.selected.set()
+        self._look_at_marked(found)
+
+    def _look_at_marked(self, found, waited: int = 0) -> None:
         """What is highlighted in the focused app. On X11, that can usually be read without copying. For terminals it is the only safe way."""
         target, busy = self.desktop.focused(), self._pasting or self._typing
         # On Wayland the app in front is unknown, and Ctrl+C in a terminal stops what is running there.
         no_copy = target is None or LINUX and (target["terminal"] or hasattr(self.desktop, "prepare"))
         if busy and not no_copy and waited < 5000:  # the text before this hasn't been fetched yet
-            return QTimer.singleShot(15, lambda: self._read_selection(session, waited + 15))
+            return QTimer.singleShot(15, lambda: self._look_at_marked(found, waited + 15))
+        self._marked_html = ""
         if not busy and not no_copy:
             self._pasting = True
 
         def finish(value: str) -> None:
-            session.selection = value
             log("selection:", len(value), "characters")
-            session.selected.set()
+            found(value)
 
         def go_on(primary: str | None) -> None:
             finish(primary or "") if no_copy or busy else self._copy_selection(target, primary, finish)
@@ -1837,6 +1956,7 @@ class Engine(QObject):
             # Code editors copy the whole line when nothing is selected.
             if value.endswith("\n") and value.count("\n") == 1 and (primary is None or primary.strip() != value.strip()):
                 value = ""
+            self._marked_html = board.mimeData().html() if value and board.mimeData().hasHtml() else ""
             return end(value)
 
         def end(value: str) -> None:
@@ -2219,7 +2339,7 @@ class Engine(QObject):
     # --- putting the last text right --------------------------------------------------------------------------
     def _letters(self) -> dict[str, str]:
         """The keys that do something together with the dictation key."""
-        rewrite = {self.config["rewrite_key"]: "rewrite"} if self.config["rewrite"].strip() else {}
+        rewrite = {self.config["rewrite_key"]: "rewrite"} if self.config["rewrite_key"] and self.config["rewrites"] and self.client.can_edit else {}  # else the key belongs to the other apps
         return {**rewrite, self.config["hide_key"]: "hide", self.config["fix_key"]: "fix", self.config["notes_key"]: "notes"}  # the older one wins, should they ever be the same
 
     @property
