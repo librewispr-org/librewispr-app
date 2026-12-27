@@ -18,6 +18,7 @@ DEFAULTS: dict = {
     "stt_source": "builtin",
     "stt_local": "cohere",
     "stt_coming": "",  # the one that takes its place as soon as it's downloaded
+    "coming": [],      # what somebody has asked for and what isn't here yet, so that it goes on after a restart
     "measured": {},    # how long the models take on this computer, and which of them run better without its graphics chip: best.py
     "language": "",  # what the user speaks, as "en" or "de"; empty = work it out from the sound
     "stt_url": "",

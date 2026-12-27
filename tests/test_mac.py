@@ -191,7 +191,7 @@ def test_the_key_for_asking_is_where_its_sign_is(mac, monkeypatch, layout, sign,
     monkeypatch.setattr(m.time, "monotonic", lambda: clock[0])
     k = m.KeyWatcher("Alt_R", lambda what, at: said.append(what))
     k.set_ask(sign)
-    monkeypatch.setattr(m, "_signs", lambda *states: layout)  # switched to another layout since the start
+    monkeypatch.setattr(m, "_signs", lambda *states, accents=True: layout)  # switched to another layout since the start
     held = 0x40 | q.kCGEventFlagMaskAlternate
     for code in (key, other):
         k.capture_escape(False)
@@ -204,10 +204,104 @@ def test_the_key_for_asking_is_where_its_sign_is(mac, monkeypatch, layout, sign,
         said.clear()
 
 
+class Layout:
+    """A keyboard layout with the places that Apple gives the keys. `signs`: the keys of a US layout that write something else, then "!", then what else can be typed without Option.
+    `option`: what the keys write together with it, `accents`: the same for those that wait for a letter."""
+
+    def __init__(self, language, signs="", option="", accents="", places=()):
+        keys = [("abcdefghijklmnopqrstuvwxyz".index(c), code) for c, code in zip("asdfhgzxcvbqweryt", (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17))] + [
+            ("abcdefghijklmnopqrstuvwxyz".index(c), code) for c, code in zip("ouipljknm", (31, 32, 34, 35, 37, 38, 40, 45, 46))]
+        self.language, self.code = language, {chr(97 + n): code for n, code in keys} | dict(zip("1234567890", (18, 19, 20, 21, 23, 22, 26, 28, 25, 29))) | {" ": 49, "/": 44, **dict(places)}
+        self.plain = [(c, code) for c, code in self.code.items() if c not in signs.split("!")[0]] + [(c, 50) for c in signs.partition("!")[2]]
+        self.option = {self.code[key]: sign for key, sign in (pair.split("=") for pair in option.split())}
+        self.accents = {self.code[key]: sign for key, sign in (pair.split("=") for pair in accents.split())}
+
+    def signs(self, *states, accents=True):
+        return (self.plain if 0 in states else []) + ([(sign, code) for code, sign in {**self.option, **(self.accents if accents else {})}.items()] if 8 in states else [])
+
+
+LAYOUTS = {  # what stands on none of the other keys is left out of the first list
+    "US": Layout("en", "!`~!@#$%^&*()_+-=[]{}\\|;:'\",.<>?", "h=˙ j=∆ r=® l=¬ 5=∞ a=å", "n=˜ e=´"),
+    "Polish": Layout("pl", "!`~!@#$%^&*()_+-=[]{}\\|;:'\",.<>?", "n=ń a=ą c=ć e=ę h=˙ j=∆ r=®"),
+    "German": Layout("de", "/!!$%&/()=?_:;,.-+*#'<>ßäöü\"", "l=@ 5=[ 6=] 7=| 8={ 9=} e=€ h=ª j=º r=®", "n=~"),
+}
+ALPHABETS = {"en": "", "de": "äöüß", "pl": "ąćęłńóśźż"}
+
+
+@pytest.fixture
+def option(mac, monkeypatch):
+    """Somebody types with the right Option key, which is the dictation key as well. Returns what reached the program in front, and what LibreWispr did."""
+    m, q, clock = mac.start(), mac.quartz, [1000.0]
+    monkeypatch.setattr(m.time, "monotonic", lambda: clock[0])
+
+    def type_(layout, keys, wait, between=0.12, hotkey="Alt_R"):
+        board, said, reached = LAYOUTS[layout], [], ""
+        monkeypatch.setattr(m, "_signs", board.signs)
+        monkeypatch.setattr(m, "_layout", lambda: (layout, board.language), raising=False)
+        monkeypatch.setattr(m, "_alphabet", lambda language: type("Set", (), {"longCharacterIsMember_": lambda self, n: chr(n) in ALPHABETS[language]})(), raising=False)
+        k = m.KeyWatcher(hotkey, lambda what, at: said.append(what))
+        k.set_letters({"h": "hide", "j": "fix", "n": "notes", "r": "rewrite"})
+        k.set_ask("?")
+        code, held = {"Alt_R": (61, 0x40 | q.kCGEventFlagMaskAlternate), "Super_R": (54, 0x10 | q.kCGEventFlagMaskCommand)}[hotkey]
+        k._handle(q.kCGEventFlagsChanged, {"flags": held, q.kCGKeyboardEventKeycode: code})
+        clock[0] += wait
+        for key in keys:
+            event = {"flags": held, q.kCGKeyboardEventKeycode: board.code[key]}
+            reached += "" if k._handle(q.kCGEventKeyDown, event) else {**board.accents, **board.option}.get(board.code[key], key)
+            k._handle(q.kCGEventKeyUp, event)
+            clock[0] += between
+        k._handle(q.kCGEventFlagsChanged, {"flags": 0, q.kCGKeyboardEventKeycode: code})
+        return reached, [w for w in said if w not in ("down", "up", "other")], k
+    return type_
+
+
+@pytest.mark.parametrize("wait", [0.03, 0.2, 0.5, 3])
+@pytest.mark.parametrize("layout, keys, wanted", [("Polish", "n", "ń"), ("Polish", "n ", "ń "), ("Polish", "a", "ą"), ("German", "5", "["), ("German", "5 ", "[ "), ("German", "l", "@"), ("German", "8 ", "{ "),
+                                                  ("German", "e", "€"), ("German", "e ", "€ ")])
+def test_a_character_that_needs_option_is_typed_and_records_nothing(option, layout, keys, wanted, wait):
+    """The Polish n with its accent never arrived, and notes of the window began. After a "[", the space was gone, and a long recording ran."""
+    assert option(layout, keys, wait)[:2] == (wanted, [])
+
+
+@pytest.mark.parametrize("layout", LAYOUTS)
+def test_what_the_letters_do_together_with_option_takes_a_moment(option, layout):
+    for keys, does in (("n", "notes"), ("j", "fix"), ("h", "hide"), ("r", "rewrite")):
+        assert option(layout, keys, 0.1)[1] == [], "typed at once, as a shortcut or a sign"
+        got = option(layout, keys, 0.4)
+        assert got[:2] == (("ń", []) if (layout, keys) == ("Polish", "n") else ("", [does]))
+    assert option(layout, " ", 0.05)[:2] == ("", ["space"]), "for a long recording, nobody has to wait"
+    assert option(layout, "n", 0.1, hotkey="Super_R")[1] == [] and option(layout, "n", 0.4, hotkey="Super_R")[:2] == ("", ["notes"]), "Command with a letter is a shortcut, but writes nothing"
+
+
+def test_a_letter_that_cant_be_had_is_known(option):
+    assert option("Polish", "", 0)[2].typed() == ({"n": "ń"}, ["ą", "ć", "ę", "ń"])
+    assert option("German", "", 0)[2].typed()[0] == {} and option("German", "", 0)[2].typed()[1][:3] == ["@", "[", "{"]
+    assert option("US", "", 0)[2].typed() == ({}, [])
+    assert option("Polish", "", 0, hotkey="Super_R")[2].typed() == ({}, []), "with another dictation key, nothing is in the way"
+
+
+@pytest.mark.parametrize("typed, hint, settings", [(({}, []), " No such key on your keyboard? Choose another.", False),
+                                                   (({"n": "ń"}, ["ą", "ć", "ę", "ń"]), " If you type characters such as ą and ć with it, choose Right Command or Fn.", True)])
+def test_who_types_with_option_hears_of_a_better_key(window, monkeypatch, typed, hint, settings):
+    w = window(setup_done=False, stt_url="https://example.com/v1")
+    w.hub._set_status({"ok": True, "llm": True, "message": "", "clean": ""})
+    monkeypatch.setattr(w.engine.keys, "typed", lambda: typed, raising=False)
+    w.config.data["fix_key"] = "n"  # that row is there on every system
+    w.engine.changed.emit()
+    w.first("check")
+    assert w.find("It turns gold." + hint)
+    w.config.data["setup_done"] = True
+    w.hub.configChanged.emit()
+    w.page("settings")
+    said = f" With {w.engine.hotkeyLabel}, this key writes ń on your keyboard, so choose another one here or another dictation key."
+    assert any(str(c.property("text")).endswith(said) for c in w.items()) == settings and w.complaints == []
+
+
 def test_digits_and_arrows_are_only_ours_after_the_key_for_rewriting(mac, monkeypatch):
-    m, q, said = mac.start(), mac.quartz, []
+    m, q, said, clock = mac.start(), mac.quartz, [], [1000.0]
+    monkeypatch.setattr(m.time, "monotonic", lambda: clock[0])
     k = m.KeyWatcher("Alt_R", lambda what, at: said.append(what))
-    monkeypatch.setattr(m, "_signs", lambda *states: [("r", 15)])
+    monkeypatch.setattr(m, "_signs", lambda *states, accents=True: [("r", 15)])
     k.set_letters({"r": "rewrite"})
     held = 0x40 | q.kCGEventFlagMaskAlternate
 
@@ -220,6 +314,11 @@ def test_digits_and_arrows_are_only_ours_after_the_key_for_rewriting(mac, monkey
         return kept
     hot(True)
     assert not press(19) and said == ["down", "other"]
+    hot(False)
+    said.clear()
+    hot(True)
+    clock[0] += 0.3
+    said.append("held")
     assert [press(c) for c in (15, 19, 125, 126)] == [True] * 4 and said[2:] == ["rewrite", "2", "next", "previous"]
     hot(False)
     hot(True)

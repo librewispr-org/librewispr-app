@@ -97,7 +97,7 @@ class Best(QObject):
         now = localstt.wait(c["stt_local"], self.times) if c["stt_source"] == "builtin" and not chosen else 0
         why = f"The one you use takes {seconds(now)} for a sentence on this computer. This one is clearly faster. " if now > computer.SLOW_MS else ""
         return {"id": name, "label": localstt.label(name), "mb": sum(size[m] for m in gone), "used": chosen and not gone, "adds": chosen and len(gone) < len(parts) and bool(gone), "parts": list(parts),
-                "detail": why + (TOGETHER if len(parts) > 1 else localstt.MODELS[name]["detail"]), "time": self._sentence(localstt.wait(name, self.times)), "busy": bool(working),
+                "detail": why + (TOGETHER if len(parts) > 1 else localstt.MODELS[name]["detail"]), "time": self._sentence(localstt.wait(name, self.times)), "busy": bool(working), "waits": next((jobs[m]["stage"] for m in working if jobs[m].get("waits")), ""),
                 "share": sum(size[m] * (jobs[m]["progress"] if m in working else m not in gone) for m in parts) / sum(size.values()), "trouble": next((jobs[m]["error"] for m in parts if m in jobs and jobs[m]["error"]), "")}
 
     card = Property(dict, _card, notify=changed)

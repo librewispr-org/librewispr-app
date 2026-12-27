@@ -1020,6 +1020,8 @@ class Notes(QObject):
 
     def as_text(self, note: int, markdown: bool = False, folder: str = "") -> str:
         info = next((n for n in self.store.notes() if n["id"] == note), None)
+        if info and info["kind"] == "draft":
+            return info["written"]
         parts = self.store.parts(note)
         if markdown:
             shown = [{**s, "text": "Slide:\n\n" + "\n".join(f"> {line}" for line in s["text"].splitlines())} for s in self.store.slides(note) if s["text"]]

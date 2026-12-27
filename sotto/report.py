@@ -35,7 +35,7 @@ KNOWN = {"stt_source": ("builtin", "server"), "llm_source": ("builtin", "server"
          "notes_model": locallm.NOTES_MODELS, "language": localstt.LANGUAGES, "hotkey": HOTKEYS, "mouse": BUTTONS, "sound": sounds.CHOICES, "notes_kind": writer.KINDS, "theme": ("light", "dark"),
          "updates": ("yes", "no"), "ask_key": ("m", "a"), **dict.fromkeys(("notes_key", "fix_key", "hide_key", "rewrite_key"), LETTERS)}
 # Those that say nothing about a problem, or are in the report in another way.
-LEFT_OUT = {"name", "measured", "setup_done", "stt_local", "llm_local", "stt_coming", "dictionary_seen", "updates_seen", "tidied", "night_seen", "hide_told", "calls_asked", "capture_known"}
+LEFT_OUT = {"name", "measured", "setup_done", "stt_local", "llm_local", "stt_coming", "coming", "dictionary_seen", "updates_seen", "tidied", "night_seen", "hide_told", "calls_asked", "capture_known"}
 
 
 def _system() -> str:

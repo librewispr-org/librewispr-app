@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import subprocess
 import threading
+from contextlib import suppress
 
+from .debug import log
 from .system import WINDOWS
 
 # The shell starts a watcher and then becomes the program itself, so the process number is the program's. The watcher reads from a pipe that nobody writes to. It ends
@@ -12,14 +14,18 @@ _WATCHED = """exec 3<&0; p=$$; w=${1##*/}
 { cat <&3 >/dev/null 2>&1; n=$(cat /proc/$p/comm 2>/dev/null || ps -o comm= -p $p); case "${n##*/}" in "") ;; "$(printf %.15s "$w")"|"$w") kill -9 $p;; esac; } &
 shift; exec 3<&- "$@" </dev/null"""
 _lock, _job = threading.Lock(), None
+ENDS_S = 10  # a program that was killed is gone long before that
 
 
 def start(command: list[str], **options) -> subprocess.Popen:
     """Like Popen without input and output, but ends when LibreWispr does. `command` may begin with nice."""
     quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, **options}
     if WINDOWS:
-        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, **quiet)
-        _bind(process)
+        process, bound = subprocess.Popen(command, stdin=subprocess.DEVNULL, **quiet), False
+        with suppress(Exception):  # it's running, and whoever asked for it has to get it, or nobody could end it
+            bound = _bind(process)
+        if not bound:
+            log("a program would go on without LibreWispr")
         return process
     name = command[3] if command[0] == "nice" else command[0]
     return subprocess.Popen(["/bin/sh", "-c", _WATCHED, "sh", name, *command], stdin=subprocess.PIPE, **quiet)
@@ -30,10 +36,11 @@ def end(process: subprocess.Popen) -> None:
     process.kill()
     if process.stdin:
         process.stdin.close()
-    process.wait()
+    with suppress(subprocess.TimeoutExpired):  # a driver that hangs can keep it from ending
+        process.wait(ENDS_S)
 
 
-def _bind(process: subprocess.Popen) -> None:
+def _bind(process: subprocess.Popen) -> bool:
     """Windows ends everything in a job when the last program that knows the job is gone."""
     global _job
     import ctypes
@@ -58,6 +65,6 @@ def _bind(process: subprocess.Popen) -> None:
             job, limits = kernel.CreateJobObjectW(None, None), Extended()
             limits.Basic.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
             if not job or not kernel.SetInformationJobObject(job, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
-                return
+                return False
             _job = job  # stays open for as long as this program runs
-        kernel.AssignProcessToJobObject(_job, int(process._handle))
+        return bool(kernel.AssignProcessToJobObject(_job, int(process._handle)))

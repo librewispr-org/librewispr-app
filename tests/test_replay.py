@@ -1,5 +1,6 @@
 """Hearing a dictation again: only if somebody wants that, only here, and not for longer than they said."""
 import os
+import re
 import threading
 import time
 import wave
@@ -163,7 +164,7 @@ def test_it_goes_nowhere_else(window, tmp_path):
     assert set(me.read("history", str(n))) == {"ts", "raw", "text", "app", "words", "speech_s", "latency_ms", "polished", "folder", "device"}, "what syncs says nothing of it"
     assert w.store.entry(n)["audio"] == "" and w.store.kept_audio() == set()
     about = report.put_together(w.hub, ["1 x 1 at 100 %"])
-    assert files(w)[0] not in about and "said" not in str(about).split() and "keep_said" in about
+    assert files(w)[0] not in about and not re.search(r"[\\/]said\b|\bsaid[\\/]", str(about)) and "keep_said" in about  # our own messages may be in there: "Typed as you said it"
 
 
 def test_a_full_disk_costs_only_the_sound(window, monkeypatch):
@@ -344,3 +345,35 @@ def test_the_setting_is_where_the_history_is(window):
     begun = time.monotonic()
     w.hub.replay.sweep()
     assert time.monotonic() - begun < 0.5
+
+
+def test_the_tool_that_listens_allows_for_silence_and_for_nothing_else(monkeypatch):
+    """tests/tools/replay.py says whether a dictation was really heard. A slow computer leaves gaps in what it plays, but another sound, or a spoiled one, must never pass."""
+    folder = Path(__file__).parent
+    monkeypatch.syspath_prepend(str(folder / "tools"))
+    from alike import heard
+
+    def sound(name):
+        with wave.open(str(folder / f"data/{name}.wav")) as f:
+            return f.readframes(f.getnframes())
+    said, rng = sound("speech"), np.random.default_rng(3)
+    x = np.frombuffer(said, "<i2")
+
+    def played(*parts, before=1.0):
+        """With silence around it, nearly: the sound card hums a little."""
+        whole = np.concatenate([np.zeros(int(16000 * before)), *parts, np.zeros(16000)]) * 0.6
+        return (whole + rng.normal(0, 4, len(whole))).astype("<i2").tobytes()
+
+    def silence(seconds):
+        return np.zeros(int(16000 * seconds))
+    like, gaps = heard(played(x, before=1.013), said)
+    assert like > 0.98 and not gaps
+    for parts, longest in (((x[:16000], silence(0.3), x[16000:]), 0.35), ((x[:9000], silence(0.12), x[9000:41000], silence(0.45), x[41000:]), 0.5)):
+        like, gaps = heard(played(*parts), said)
+        assert like > 0.9 and gaps and max(gaps) <= longest, (like, gaps)
+    n = len(x)
+    wrong = {"nothing": silence(5), "another sentence": np.frombuffer(sound("names"), "<i2"), "a third one": np.frombuffer(sound("code"), "<i2"), "backwards": x[::-1], "too fast": x[np.arange(0, n, 1.12).astype(int)],
+             "without its end": x[:n * 3 // 4], "without its middle": np.concatenate([x[:n // 3], x[n // 2:]]), "a second of it lost in silence": np.concatenate([x[:24000], silence(1), x[40000:]]),
+             "only noise": rng.normal(0, 900, n), "much too loud": np.clip(x * 60.0, -9000, 9000), "in the wrong order": np.concatenate([x[n // 2:], x[:n // 2]])}
+    for name, y in wrong.items():
+        assert heard(played(y), said)[0] < 0.9, (name, heard(played(y), said))

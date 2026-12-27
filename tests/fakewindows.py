@@ -36,6 +36,7 @@ class Keyboard:
         self.hooks, self.held, self.capitals, self.reached = [], set(), False, []  # reached: what the app in front got
         self.set, self.queue = 0, []
         self.busy = False  # then Windows doesn't wait for what a hook says, and the key goes through
+        self.front, self.last_input = 0, "the program in front"  # which window is in front, and who had to do with the last key or click
 
     def hook(self, kind, proc, *_):
         self.set += 1
@@ -76,7 +77,15 @@ class Keyboard:
         both = {0x10: (0xA0, 0xA1), 0x11: (0xA2, 0xA3), 0x12: (0xA4, 0xA5)}.get(vk, ())
         return -0x8000 if self.held & {vk, *both} else 0
 
+    def to_front(self, window):
+        """SetForegroundWindow: only for the program that is in front already or has to do with the last input. For any other, the button in the taskbar blinks."""
+        if self.last_input != "us":
+            return 0
+        self.front = getattr(window, "value", window)
+        return 1
+
     def send(self, n, events, _size):
+        self.last_input = "us"
         self.queue += [(events[i].u.ki.vk, not events[i].u.ki.flags & 2, events[i].u.ki.extra) for i in range(n)]
         return n
 
@@ -84,7 +93,7 @@ class Keyboard:
 def load(monkeypatch):
     """desktop/windows.py and the keyboard it is connected to."""
     board = Keyboard()
-    user = Library(SetWindowsHookExW=board.hook, UnhookWindowsHookEx=board.unhook, GetAsyncKeyState=board.state, SendInput=board.send, CallNextHookEx=lambda *a: 0,
+    user = Library(SetWindowsHookExW=board.hook, UnhookWindowsHookEx=board.unhook, GetAsyncKeyState=board.state, SendInput=board.send, SetForegroundWindow=board.to_front, CallNextHookEx=lambda *a: 0,
                    GetKeyState=lambda vk: board.state(vk) | (board.capitals if vk == CAPS else 0), VkKeyScanW=lambda c: c, MapVirtualKeyW=lambda *a: 0)
     monkeypatch.setattr(ctypes, "WinDLL", lambda name, **_: user if name == "user32" else Library(), raising=False)
     monkeypatch.setattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE, raising=False)

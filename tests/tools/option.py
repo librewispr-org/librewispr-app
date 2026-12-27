@@ -1,0 +1,96 @@
+"""macOS: characters that people type with the right Option key, which is the dictation key as well, on the keyboard layouts of several countries. With real keys, into a real box. python option.py"""
+import os
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+sys.path[:0] = [str(Path(__file__).resolve().parents[n]) for n in (2, 0)]
+for v in ("CONFIG", "DATA", "CACHE"):
+    os.environ[f"XDG_{v}_HOME"] = tempfile.gettempdir() + "/sotto-option"
+import Quartz as Q  # noqa: E402
+from layouts import choose  # noqa: E402
+from PySide6.QtWidgets import QApplication, QPlainTextEdit  # noqa: E402
+
+from sotto.desktop import macos  # noqa: E402
+
+qt, said, failures = QApplication([]), [], []
+box = QPlainTextEdit()
+box.resize(600, 300)
+box.show()
+box.raise_()
+box.activateWindow()
+
+
+def pump(seconds):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        qt.processEvents()
+        time.sleep(0.005)
+
+
+def key(code, down, flags):
+    e = Q.CGEventCreateKeyboardEvent(None, code, down)
+    if code == 61:
+        Q.CGEventSetType(e, Q.kCGEventFlagsChanged)
+    Q.CGEventSetFlags(e, flags)
+    Q.CGEventPost(Q.kCGHIDEventTap, e)
+
+
+def types(codes, wait):
+    """Hold Option, wait, and press these keys one after the other. What stands in the box then, and what the dictation key did."""
+    box.clear()
+    said.clear()
+    held = Q.kCGEventFlagMaskAlternate | 0x40
+    key(61, True, held)
+    pump(wait)
+    for code in codes:
+        for down in (True, False):
+            key(code, down, held)
+            pump(0.05)
+    key(61, False, 0)
+    pump(0.4)
+    return box.toPlainText().replace("\xa0", " "), [w for w in said if w not in ("down", "up", "other", "click", "shift")]
+
+
+def expect(ok, what):
+    print(("ok   " if ok else "FAIL ") + what, flush=True)
+    ok or failures.append(what)
+
+
+keys = macos.KeyWatcher("Alt_R", lambda what, at: said.append(what))
+keys.start()
+pump(2)
+print("permission:", macos.permission() or "there", "| the box has the keyboard:", box.isActiveWindow(), flush=True)
+letters, space = {"h": "hide", "j": "fix", "n": "notes", "r": "rewrite"}, 49
+for name in ("US", "British", "ABC", "ABC-QWERTZ", "USExtended", "Polish", "PolishPro", "German", "SwissGerman", "Austrian", "French", "French-PC", "SwissFrench", "Spanish", "Spanish-ISO", "Italian-Pro", "Portuguese", "Brazilian-Pro", "Swedish-Pro",
+             "Norwegian", "Danish", "Finnish", "Dutch", "Czech", "Czech-QWERTY", "Slovak-QWERTY", "Hungarian", "Croatian-PC", "Slovenian", "Romanian-Standard", "Turkish-QWERTY-PC", "Lithuanian", "Latvian", "Estonian", "Russian", "Ukrainian", "Greek", "Hebrew"):
+    if not choose(name):
+        print(f"     {name}: not on this Mac", flush=True)
+        continue
+    pump(0.4)
+    keys.set_letters(letters)
+    keys.set_ask("?")
+    lost, signs = keys.typed()
+    print(f"     {name}, {macos._layout()}: {' '.join(signs) or 'nothing'} with Option. Letters that write one of these: {lost or 'none'}", flush=True)
+    if name in ("US", "ABC", "British"):
+        expect(not lost and not set(signs) - {"#"}, f"{name}: Option is free for dictating")
+    wanted = {"PolishPro": ([45], "ń", [45, space], "ń "), "German": ([23], "[", [23, space], "[ ", [37], "@", [14], "€", [28, space], "{ ")}.get(name, ())
+    for codes, text in zip(wanted[::2], wanted[1::2]):
+        for wait in (0.03, 0.15, 0.6, 1.5):
+            got = types(codes, wait)
+            expect(got == (text, []), f"{name}: {text!r}, {wait} s after Option: {got}")
+    if name in ("US", "PolishPro", "German"):
+        got = types([38], 0.5)
+        expect(got == ("", ["fix"]), f"{name}: Option held for a moment, then J: {got}")
+        got = types([38], 0.05)
+        expect(got[0] and not got[1], f"{name}: pressed at once, it's the program's: {got}")
+        got = types([space], 0.1)
+        expect(got == ("", ["space"]), f"{name}: Option and Space: {got}")
+        expect(("n" in lost) == (name == "PolishPro"), f"{name}: N is {'ń' if name == 'PolishPro' else 'free'}")
+choose("US")
+pump(0.5)
+keys.stop()
+print(f"{len(failures)} failures" if failures else "all good", flush=True)
+sys.stdout.flush()
+os._exit(bool(failures))

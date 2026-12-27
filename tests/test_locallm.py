@@ -1,6 +1,4 @@
 """The model server must not outlive LibreWispr."""
-import json
-import os
 import subprocess
 import sys
 import threading
@@ -9,30 +7,6 @@ import time
 import pytest
 
 from sotto import locallm
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="uses a script as the server")
-def test_servers_left_by_a_crash_are_ended_and_others_are_not(tmp_path, monkeypatch):
-    monkeypatch.setattr(locallm, "root", lambda: tmp_path)
-    script = tmp_path / "llama-server"
-    script.write_text("import time; time.sleep(60)")
-    left, mine, other = (subprocess.Popen([sys.executable, str(script)]) for _ in range(3))
-    unrelated = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-    gone = subprocess.Popen([sys.executable, "-c", ""])
-    gone.wait()
-    try:
-        # A dead LibreWispr's server, its other number now used by some other program, this LibreWispr's own, and one of a LibreWispr that still runs.
-        (tmp_path / "running.json").write_text(json.dumps([[left.pid, gone.pid], [unrelated.pid, gone.pid], [mine.pid, os.getpid()], [other.pid, os.getppid()]]))
-        locallm._started(12345)
-        assert left.wait(5) != 0
-        time.sleep(0.2)
-        assert mine.poll() is None and other.poll() is None and unrelated.poll() is None
-        assert json.loads((tmp_path / "running.json").read_text()) == [[mine.pid, os.getpid()], [other.pid, os.getppid()], [12345, os.getpid()]]
-        (tmp_path / "running.json").write_text("rubbish")
-        locallm._started()
-    finally:
-        for p in (left, mine, other, unrelated):
-            p.kill()
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="uses a script as the server")
@@ -209,6 +183,40 @@ def test_a_model_that_doesnt_start_at_all_says_so(engine, monkeypatch):
     assert not s.ensure("cohere-2b") and s.stuck == "blocked"
     monkeypatch.setattr(locallm.children, "start", begins)
     assert s.ensure("cohere-2b") and not s.stuck
+
+
+def test_nothing_of_the_last_session_is_in_the_way(engine, monkeypatch):
+    """Until 0.10, a list of the servers was kept, and Windows was asked about each of them. The German answer has an umlaut that Python couldn't read, so there was no text, and the start broke off
+    halfway: no clean-up from the second start on, and nobody was told."""
+    asked = []
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **how: asked.append(cmd) or subprocess.CompletedProcess(cmd, 0, None, ""))
+    for left in ("[[999999, 999998]]", "[[1, 1]]", "rubbish", ""):
+        (engine.folder / "running.json").write_text(left)
+        s = engine()
+        assert s.ready("text-edit-2b", 5) and s.loaded and not s.stuck
+        s.close()
+    assert not asked
+
+
+@pytest.mark.parametrize("trouble, said", [(AttributeError("'NoneType' object has no attribute 'strip'"), "broken"), (UnicodeDecodeError("cp1252", b"\x81", 0, 1, ""), "broken"), (PermissionError(13, ""), "blocked")])
+def test_a_start_that_breaks_off_halfway_leaves_nothing_behind(engine, monkeypatch, trouble, said):
+    s, begun, begins = engine(), [], locallm.children.start
+    monkeypatch.setattr(locallm.children, "start", lambda *a, **how: begun.append(begins(*a, **how)) or begun[-1])
+
+    def breaks(*a, **k):
+        raise trouble
+    with monkeypatch.context() as m:
+        m.setattr(locallm.httpx, "get", breaks)
+        since = time.monotonic()
+        assert not s.ready("text-edit-2b", 5) and time.monotonic() - since < 3, "nobody waits for something that isn't coming"
+        assert s.stuck == said and not s.running and begun[0].poll() is not None
+    assert s.ready("text-edit-2b", 5) and not s.stuck, "the next dictation tries again"
+
+
+def test_a_first_try_that_fails_is_no_failed_start(engine):
+    s = engine()
+    s.first = lambda: 1 / 0
+    assert s.ensure("cohere-2b") and not s.on_processor and engine.starts() == ["chip"]
 
 
 def test_a_slow_load_is_no_failure(engine, monkeypatch):

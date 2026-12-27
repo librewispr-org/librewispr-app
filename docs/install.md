@@ -26,7 +26,7 @@ This downloads the right file, checks it against `SHA256SUMS.txt`, and installs 
 
 ## The first minutes
 
-1. Choose the language you speak and press **Download**. How much that is depends on your computer. You can start once the first part is here, after 0.5 to 1 GB. If you have a [server](voice-server.md) or an API key, choose **Choose something else** instead.
+1. Choose the language you speak and press **Download**. How much that is depends on your computer. You can start once the first part is here, after 0.5 to 1 GB. If you have a [server](models.md#my-own-server) or an API key, choose **Choose something else** instead.
 2. **The key and the microphone.** While it downloads, hold the dictation key and say something. The window shows whether the key arrives and whether the microphone hears you. If one of them doesn't, it says [why](#something-doesnt-work), if that can be known, and you can choose another one right there. Nothing you say on this page is written down.
 3. **Three short tries:** hold the key and talk, tap it twice for hands-free, and just talk and let LibreWispr tidy up. Say what you like.
 4. **Your name and a few words you use often,** typed and said once, so that they come out right from the first day. You can type them while you wait for the download. If the part that tidies up isn't here yet by then, this comes before the tries, because it doesn't need it.
@@ -132,6 +132,9 @@ It's **Right Ctrl** on Windows and Linux, and **Right Option** on a Mac. **Setti
   In Windows programs that run as administrator, LibreWispr doesn't get the key, so there Caps Lock does what it always did.
 - **Ctrl + Win**, on Linux **Ctrl + Super** (Windows, and Linux with X11). Hold both, on either side, in any order. The Start menu stays closed. If you press another key within a second, such
   as D for a new desktop, that shortcut works as usual and nothing is dictated.
+- **Right Option** (Mac). What you type with it arrives as usual, such as ń, [ or @. So the letters that do something together with the dictation key, such as N for notes, only count once you've held it for a quarter of a second,
+  and not at all where you need the character: on a Polish keyboard, Right Option + N is always ń. The row for that letter in Settings then says so, and you can choose another one.
+  If you often type such characters, Right Command or Fn is the better dictation key. The left Option key is never touched.
 - **Fn** (Mac). It's also the globe key, which opens the emoji window, changes the input source or starts Apple's dictation. When you choose Fn, LibreWispr sets **Keyboard > Press 🌐 key to** to
   **Do Nothing**, and says so with an **Undo** button. When you choose another dictation key, it goes back to what it was. So do that before you remove LibreWispr. If pressing Fn twice still
   starts Apple's dictation, change its shortcut under **Keyboard > Dictation**.
@@ -179,7 +182,7 @@ Most of the time it's a permission, the microphone or another program. Where Lib
 
 **The words don't arrive**
 
-- LibreWispr says **Copied** if the cursor wasn't in a text box. Click into one and paste.
+- LibreWispr says **Copied** if the cursor wasn't in a text box. Click into one and paste, or press **Start a draft** and [go on writing there](recordings.md#drafts).
 - The last dictation can be pasted again: press Alt + Shift + Z, on a Mac Control + Command + V, or right-click the pill. If it was cancelled or failed, that brings it back too.
 - Remote desktops and virtual machines often take no paste. Right-click the pill and choose **Type it out, key by key**.
 
@@ -191,6 +194,7 @@ Most of the time it's a permission, the microphone or another program. Where Lib
 **It can't be installed, or the download stops**
 
 - "Smart App Control blocked an app that may be unsafe": this part of Windows 11 only lets signed programs run, and has no **Run anyway**. LibreWispr [isn't signed yet](code-signing.md). Don't switch it off just for LibreWispr. It protects you from other programs as well.
+- If the network goes away in the middle, the download waits and goes on where it stopped, also after a restart. **Stop**, or **Cancel** on the Models page, ends it.
 - The models come from huggingface.co and github.com. Some company networks block them.
 - A virus scanner may take away `llama-server`, the program that runs the models. LibreWispr then offers to download it again. Allow it in the scanner first.
 

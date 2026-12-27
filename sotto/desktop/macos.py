@@ -57,9 +57,9 @@ def _load():
     return c, p.in_dll(c, "kTISPropertyUnicodeKeyLayoutData")
 
 
-def _signs(*states: int) -> list[tuple[str, int]]:
-    """What is on the keys of the keyboard layout in use, as (sign, key), or nothing if macOS doesn't say. `states`: 0 for the key alone, 1 with Command, 2 with Shift.
-    Only for the main thread."""
+def _signs(*states: int, accents: bool = True) -> list[tuple[str, int]]:
+    """What is on the keys of the keyboard layout in use, as (sign, key), or nothing if macOS doesn't say. `states`: 0 for the key alone, 1 with Command, 2 with Shift, 8 with Option.
+    `accents`: also the keys that write nothing yet and wait for a letter. Only for the main thread."""
     found = []
     try:
         carbon, layout_data = _load()
@@ -68,9 +68,9 @@ def _signs(*states: int) -> list[tuple[str, int]]:
             data = carbon.TISGetInputSourceProperty(source, layout_data)
             layout = carbon.CFDataGetBytePtr(data) if data else None
             for state in states if layout else ():
-                for code in range(50):
+                for code in range(51):
                     dead, n, out = ctypes.c_uint32(), ctypes.c_ulong(), (ctypes.c_uint16 * 4)()
-                    failed = carbon.UCKeyTranslate(layout, code, 3, state, carbon.LMGetKbdType(), 1, ctypes.byref(dead), 4, ctypes.byref(n), out)  # 3: as it's shown
+                    failed = carbon.UCKeyTranslate(layout, code, 3, state, carbon.LMGetKbdType(), accents, ctypes.byref(dead), 4, ctypes.byref(n), out)  # 3: as it's shown
                     if not failed and n.value == 1:
                         found.append((chr(out[0]).lower(), code))
         finally:
@@ -78,6 +78,32 @@ def _signs(*states: int) -> list[tuple[str, int]]:
     except (OSError, AttributeError, ValueError, ctypes.ArgumentError):
         pass
     return found
+
+
+def _layout() -> tuple[str, str]:
+    """The keyboard layout in use, by the name that macOS has for it, and the language that it's made for. Only for the main thread."""
+    with suppress(Exception):
+        carbon = _load()[0]
+        source = carbon.TISCopyCurrentKeyboardLayoutInputSource()
+        try:
+            name, languages = (objc.objc_object(c_void_p=carbon.TISGetInputSourceProperty(source, ctypes.c_void_p.in_dll(carbon, f"kTISPropertyInputSource{what}"))) for what in ("ID", "Languages"))
+            return str(name), str(languages[0])
+        finally:
+            carbon.CFRelease(source)
+    return "", ""
+
+
+def _alphabet(language: str):
+    """The letters that a language is written with."""
+    return AppKit.NSLocale.localeWithLocaleIdentifier_(language).objectForKey_(AppKit.NSLocaleExemplarCharacterSet) if language else None
+
+
+@functools.lru_cache(maxsize=4)
+def _with_option(_name: str, language: str) -> dict[int, str]:
+    """{key: sign} of what somebody has to type with Option on this layout, which is the one in use, because no other key has it: the letters of their language, such as the Polish n with its
+    accent, and [ or @ in many countries. Not what hardly anybody types, such as the triangle on J. Only for the main thread."""
+    there, letters = {sign for sign, _ in _signs(0, 2)}, _alphabet(language)
+    return {code: sign for sign, code in reversed(_signs(8, 10, accents=False)) if sign not in there and (" " < sign < "\x7f" or letters and letters.longCharacterIsMember_(ord(sign)))}
 
 
 def key_for(letter: str) -> int:
@@ -340,6 +366,7 @@ class KeyWatcher(threading.Thread):
         self._sign, self._does = "", {}  # what set_ask() and set_letters() were told
         self._since = math.inf  # when the dictation key went down, if no other key was pressed after it
         self._letters: dict[int, str] = {}
+        self._theirs: dict[int, str] = {}  # what somebody needs Option for: the key, and what it writes
         self._choosing = False  # the list of rewrites can be there: until the dictation key goes up, digits and arrows are ours
         self._follow = False
         self._mouse, self._button = -1, False  # the button that counts as the dictation key too, and whether it's down
@@ -391,7 +418,15 @@ class KeyWatcher(threading.Thread):
     def _look(self) -> None:
         """Where these are on the keyboard layout in use: ? is another key in nearly every country. Looked up with each dictation, because somebody may have switched to another layout."""
         there = _WITH | dict(reversed(_signs(0, 2)))  # the key alone counts before the one with Shift
-        self._ask, self._letters = there.get(self._sign), {there[k]: what for k, what in self._does.items() if k in there}
+        self._ask, self._letters, self._theirs = there.get(self._sign), {there[k]: what for k, what in self._does.items() if k in there}, _with_option(*_layout())
+
+    def typed(self) -> tuple[dict[str, str], list[str]]:
+        """If Option is the dictation key: {letter: what the two write} for those of set_letters() and set_ask() that can't do anything then, because people need that sign. And all signs that are
+        typed with Option, the ones first that everybody knows."""
+        if self.name != "Alt_R":
+            return {}, []
+        letters = {self._ask: self._sign, **{code: next(k for k, w in self._does.items() if w == what) for code, what in self._letters.items()}}
+        return {letters[code]: sign for code, sign in self._theirs.items() if code in letters}, sorted(set(self._theirs.values()), key=lambda c: ("@[{~#|\\".find(c) % 99, c))
 
     def follow(self, on: bool) -> None:
         """Say what is pressed, for as long as somebody may be putting our own last words right: see retouch.py."""
@@ -479,7 +514,11 @@ class KeyWatcher(threading.Thread):
             return swallow
         if code in self._swallowed:
             return True
-        ours = {**({self._ask: "ask"} if time.monotonic() - self._since >= ASK_S else {}), **(_CHOOSE if self._choosing else {}), **self._letters, _SPACE: "space"}
+        # With Option, keys write signs, and with Command they are shortcuts. Pressed quickly, or after another key, that's what is meant, and with Option also slowly where people need the sign.
+        held, flags = time.monotonic() - self._since, Q.CGEventGetFlags(event)
+        writes, theirs = flags & (Q.kCGEventFlagMaskAlternate | Q.kCGEventFlagMaskCommand), self._theirs if flags & Q.kCGEventFlagMaskAlternate else ()
+        letters = {**({self._ask: "ask"} if held >= ASK_S else {}), **(self._letters if held >= ASK_S or not writes else {})}
+        ours = {**({_SPACE: "space"} if held >= 0 or not writes else {}), **{c: what for c, what in letters.items() if c not in theirs}, **(_CHOOSE if self._choosing else {})}
         if code == _ESC and self._escape or code in ours and self._down and not self._reply or code in _WITH_REPLY and self._reply:
             self._swallowed.add(code)
             what = "escape" if code == _ESC else (_WITH_REPLY if self._reply else ours)[code]
@@ -581,8 +620,23 @@ class _Words(AppKit.NSObject, protocols=_protocol("NSPasteboardItemDataProvider"
         item.setString_forType_(self.words.html() if kind == HTML else self.words.fetched(), kind)
 
 
+class _Opened(AppKit.NSObject):
+    def handleReopen_withReplyEvent_(self, _event, _reply):
+        try:
+            self.do()
+        except Exception as e:  # macOS can't do anything with a mistake of ours, and would end LibreWispr
+            error(e, "opened again")
+
+
 class Desktop:
     sees_windows = True  # can other windows be looked at here?
+
+    def when_opened(self, do: Callable[[], None]) -> None:
+        """Somebody opens LibreWispr while it's running: in Finder, Spotlight or the Dock, or with `open -a`. macOS then starts no second copy, it only sends an event, of which Qt says no more than
+        that LibreWispr is active. Only once the event loop runs: macOS sets its own answers when that begins, and they'd take the place of this one."""
+        self._opened = _Opened.alloc().init()  # macOS doesn't hold on to it
+        self._opened.do = do
+        AppKit.NSAppleEventManager.sharedAppleEventManager().setEventHandler_andSelector_forEventClass_andEventID_(self._opened, "handleReopen:withReplyEvent:", 0x61657674, 0x72617070)  # "aevt", "rapp"
 
     def focused(self) -> dict | None:
         app = AppKit.NSWorkspace.sharedWorkspace().frontmostApplication()

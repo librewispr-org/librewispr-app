@@ -759,3 +759,12 @@ def test_a_large_one_that_fails_is_not_passed_over_in_silence(pair):
     assert not pair.there.wait(0.3), "somebody is still talking"
     pair.finish(sound(2), time.monotonic())
     assert pair.there.wait(2) and pair.got == {"error": "The speech model stopped working"} and len(pair.pcm) == 2
+
+
+def test_whatever_goes_wrong_in_the_large_one_the_dictation_ends(pair):
+    """It never did, and each one after it waited for six seconds."""
+    def broken(pcm, talk="", over=None):
+        raise AttributeError("'NoneType' object has no attribute 'strip'")
+    pair.ears.transcribe = broken
+    pair.finish(sound(2), time.monotonic())
+    assert pair.there.wait(2) and pair.got == {"error": "Something went wrong: AttributeError"}
