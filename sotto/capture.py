@@ -73,25 +73,31 @@ def in_call(app: str, title: str) -> bool:
 
 
 def _parts(title: str) -> list[str]:
-    """What a title is made of: without the number of messages, a sign for "playing" or "muted", the browser and its other tabs. All numbers are alike, so the next slide has the same parts."""
+    """What a title is made of: without the number of messages, a sign for "playing" or "muted", the browser and its other tabs."""
     title = re.sub(r"(?: - [^-]+)? - microsoft\W* edge\b.*$", "", title.casefold())  # with the name of the profile
     title = re.sub(r"^(?:\W*[(\[]\d+\+?[)\]])?\W*", "", _BROWSER_END.sub("", title))
     title = re.sub(r"\s+(?:and|und|et|y|e|en) \d+ (?:more pages?|weitere seiten?|autres? pages?|página?s? más|altre pagine|altra pagina|andere pagina.?s?)\b.*$", "", title)
-    return [p for p in re.split(r"\s+[-–—|·]\s+|:\s+|：", re.sub(r"\d+(?:[.:,/]\d+)*", "#", title).strip()) if p]
+    return [p for p in re.split(r"\s+[-–—|·]\s+|:\s+|：", title.strip()) if p]
 
 
 def same_page(start: str, now: str) -> bool:
-    """Is it still what was there at the start, going by the title? A video that plays on, the next chapter, the next slide. In doubt not: it could be somebody's mail.
-    Two pages of one site often have nothing but the end of their titles in common, its name. So that only counts for numbered chapters, or if it's long enough for a course or a book."""
+    """Is it certain from the titles that this is still what was there at the start? The same with another number, as for the next slide; the next lecture or chapter; the same with something added.
+    Two pages of one site or one course often have some words in common, such as a lecture and its exam results. So that says nothing."""
     a, b = _parts(start), _parts(now)
-    return a == b or bool(set(a[:-1] or a) & set(b[:-1] or b)) or bool(a and b) and a[-1] == b[-1] and (len(a[-1].split()) >= 3 or a[0][:2] == b[0][:2] == "#.")
+    x, y = ([re.sub(r"\d+(?:[.:,/]\d+)*", "#", p) for p in one] for one in (a, b))
+    if x == y or not x or not y:
+        return x == y
+    series = any(p == q and r != s for p, r in zip(x, a) for q, s in zip(y, b)) or x[0][:2] == y[0][:2] == "#." and x[-1] == y[-1]  # a part of it is the same but for its number
+    return series or {*x} <= {*y} and len(x) > 1 or x[0] == y[0] and {*y} <= {*x}
 
 
 def still(app: str, start: str, now: str) -> bool:
-    """Does a window show what it did when it was chosen? The tabs of a browser are all in one window, and nobody wants a picture of their mail among the slides."""
+    """Going by the title, does a window certainly show what it did when it was chosen? The tabs of a browser are all in one window, and nobody wants a picture of their mail among the slides."""
+    browser, name = _BROWSER.search(app), call_app(app, start)
     if in_call(app, start):
-        name, chats = call_app(app, start), call_app(app, start) in ("Teams", "Slack", "Discord")  # those have everything else in the same window
-        return in_call(app, now) and call_app(app, now) == name or not chats and (not _BROWSER.search(app) or {*_parts(start)} <= {*_parts(now)})  # "Ana is presenting - Meet - …"
+        if name not in ("Teams", "Slack", "Discord") and (not browser or in_call(app, now) and call_app(app, now) == name):
+            return True
+        return {*_parts(start)} <= {*_parts(now)}  # "Ana is presenting - Meet - …". Those three have calendars and chats in the same window, and call them something else in each language
     return same_page(start, now)
 
 

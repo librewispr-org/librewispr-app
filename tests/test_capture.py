@@ -30,12 +30,13 @@ LECTURE = "Lecture 7: CPU scheduling - YouTube — Mozilla Firefox"
 SAME = [(LECTURE, "(3) Lecture 7: CPU scheduling - YouTube — Mozilla Firefox"), (LECTURE, "▶ Lecture 7: CPU scheduling - YouTube — Mozilla Firefox"), (LECTURE, "🔇 (12) Lecture 7: CPU scheduling - YouTube — Mozilla Firefox"),
         (LECTURE, "Lecture 8: Memory - YouTube — Mozilla Firefox"), (LECTURE, "Lecture 7: CPU scheduling — Mozilla Firefox"), ("(1) Lecture 7: CPU scheduling - YouTube - Google Chrome", "Lecture 7: CPU scheduling - YouTube - Google Chrome"),
         ("Scheduling – Slide 3 of 40 - Google Chrome", "Scheduling – Slide 4 of 40 - Google Chrome"), ("Slide 3/40", "Slide 4/40"), ("3. Round robin | Operating systems - Chromium", "4. Shortest job first | Operating systems - Chromium"),
-        ("Round robin - Operating systems - Coursera - Google Chrome", "Shortest job first - Operating systems - Coursera - Google Chrome"), ("Chapter 2: Round robin", "Chapter 3: Priorities"),
-        ("Ownership - The Rust Programming Language — Mozilla Firefox", "Lifetimes - The Rust Programming Language — Mozilla Firefox"), ("Lecture 7.mp4 - VLC media player", "Lecture 8.mp4 - VLC media player"),
+        ("Chapter 2: Round robin", "Chapter 3: Priorities"), ("Vectors | Chapter 1, Linear algebra - YouTube - Google Chrome", "Matrices | Chapter 3, Linear algebra - YouTube - Google Chrome"), ("Round robin - YouTube - Google Chrome", "LIVE - Round robin - YouTube - Google Chrome"),
         ("Lecture 7: CPU scheduling - YouTube - Personal - Microsoft​ Edge", "Lecture 7: CPU scheduling - YouTube and 3 more pages - Personal - Microsoft​ Edge"), ("第7讲：CPU调度 - 哔哩哔哩", "第8讲：内存 - 哔哩哔哩"), ("", "")]
 OTHER = [(LECTURE, t + " — Mozilla Firefox") for t in ("Inbox (8) - me@example.org - Mail", "(2) WhatsApp", "My bank", "YouTube", "Watch later - YouTube", "New Tab", "My lecture notes and other things", "")]
 OTHER += [("Round robin - Google Docs - Google Chrome", "My notice - Google Docs - Google Chrome"), ("Week 7 | Moodle - Google Chrome", "Messages | Moodle - Google Chrome"), ("YouTube - Google Chrome", "Watch later - YouTube - Google Chrome"),
-          ("Round robin - YouTube - Personal - Microsoft​ Edge", "Watch later - YouTube and 1 more page - Personal - Microsoft​ Edge"), ("Round robin - YouTube - Personal - Microsoft​ Edge", "Watch later - YouTube - Personal - Microsoft​ Edge"), ("", "My bank — Mozilla Firefox"), ("CPU scheduling.pdf", "Payslip.pdf")]
+          ("Round robin - YouTube - Personal - Microsoft​ Edge", "Watch later - YouTube and 1 more page - Personal - Microsoft​ Edge"), ("Round robin - YouTube - Personal - Microsoft​ Edge", "Watch later - YouTube - Personal - Microsoft​ Edge"),
+          ("Lecture 3 | State University Of Example - Google Chrome", "Exam results | State University Of Example - Google Chrome"), ("Lecture 3 | CS 162 | Canvas - Google Chrome", "Grades | CS 162 | Canvas - Google Chrome"),
+          ("CS 162: Lecture 3 | Canvas - Google Chrome", "CS 162: Grades | Canvas - Google Chrome"), ("", "My bank — Mozilla Firefox"), ("CPU scheduling.pdf", "Payslip.pdf")]
 
 
 def test_another_tab_is_another_page():
@@ -44,10 +45,11 @@ def test_another_tab_is_another_page():
 
 def test_a_call_stays_one_whatever_it_calls_itself():
     meet, teams = "Meet - abc-defg-hij - Google Chrome", "Weekly sync | Microsoft Teams"
-    for app, start, now in (("chrome", meet, "(2) Meet - abc-defg-hij - Google Chrome"), ("chrome", meet, "Ana is presenting - Meet - abc-defg-hij - Google Chrome"), ("chrome", teams, "Weekly sync (External) | Microsoft Teams"),
+    for app, start, now in (("chrome", meet, "(2) Meet - abc-defg-hij - Google Chrome"), ("chrome", meet, "Ana is presenting - Meet - abc-defg-hij - Google Chrome"), ("chrome", teams, "(1) Weekly sync | Microsoft Teams - Google Chrome"),
                             ("zoom", "Zoom Meeting", "Zoom Meeting 40-Minutes"), ("zoom", "Zoom Meeting", "Ana's screen"), ("webex", "Ana's meeting", "Webex"), ("firefox", "Room 5 - BigBlueButton", "(1) Room 5 - BigBlueButton")):
         assert still(app, start, now), (start, now)
-    for app, start, now in (("chrome", meet, "Inbox (8) - me@example.org - Mail - Google Chrome"), ("chrome", meet, "Meet - Google Chrome"), ("ms-teams", teams, "Chat | Ana | Microsoft Teams"), ("chrome", teams, "Calendar | Microsoft Teams"),
+    pages = ("Chat | Ana", "Calendar", "Kalender", "Aktivität", "Calendrier", "Actividad", "チャット | Ana")  # nobody can know them all
+    for app, start, now in (("chrome", meet, "Inbox (8) - me@example.org - Mail - Google Chrome"), ("chrome", meet, "Meet - Google Chrome"), *((app, teams, f"{page} | Microsoft Teams") for app in ("ms-teams", "chrome") for page in pages),
                             ("Slack", "Huddle: #general - Acme - Slack", "Ana (DM) - Acme - Slack"), ("firefox", "Stand-up | Jitsi Meet — Mozilla Firefox", "How to use Jitsi Meet - YouTube — Mozilla Firefox")):
         assert not still(app, start, now), (start, now)
 
