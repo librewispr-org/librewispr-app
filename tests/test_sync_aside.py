@@ -704,6 +704,24 @@ def test_switched_off_while_somebody_starts_over(tmp_path, line, who, when):
     assert laptop.stands() == desktop.stands() == tablet.stands()
 
 
+def test_switched_off_before_it_has_seen_anything(three):
+    """A device has just joined the new account, and somebody switches History off there at once."""
+    laptop, desktop, tablet = three
+    laptop.say("Said")
+    settle(laptop, desktop, tablet)
+    laptop.start_over()
+    laptop.round()
+    let_in(laptop, desktop)
+    desktop.sync.switch("history", False)
+    settle(desktop, laptop)
+    laptop.store.delete_history()
+    settle(laptop, desktop)
+    assert desktop.said() == ["Said"]
+    desktop.sync.switch("history", True)
+    settle(desktop, laptop)
+    assert desktop.said() == laptop.said() == [] and desktop.aside() == {"history": 1}
+
+
 @pytest.mark.parametrize("why", ["stopped", "the keys were lost"])
 def test_a_private_recording_comes_back_with_a_device_that_was_away(three, why):
     """It was marked and deleted while that device didn't sync, which adds all that it has when it joins again. The others still know that it's private."""

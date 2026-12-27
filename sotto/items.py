@@ -181,10 +181,10 @@ class Items:
             self.db.execute(f"UPDATE sync_items SET state='off' WHERE state='here' AND kind NOT IN ({some})", (*self.kinds,))
             self.db.execute(f"DELETE FROM sync_items WHERE kind NOT IN ({some}) AND state='gone' AND NOT dirty AND seen=bseen", (*self.kinds,))
             if self.kinds - set(json.loads(self.get("kinds", "[]"))):  # switched on now, or a newer LibreWispr that knows it
-                for r in self.db.execute(f"SELECT id, kind, local, seen, now FROM sync_items WHERE state='off' AND kind IN ({some})", (*self.kinds,)).fetchall():
+                for r in self.db.execute(f"SELECT id, kind, local, base FROM sync_items WHERE state='off' AND kind IN ({some})", (*self.kinds,)).fetchall():
                     data, at = self.kept.read(r["kind"], r["local"]), SAID.get(r["kind"])
-                    if data and at in (then := json.loads(r["now"])) and agreed(data)[at] == then[at]:  # it's still there. Then what others have done to it meanwhile counts
-                        self._put(r["id"], state="here", **({"now": {}, "dirty": 1} if r["seen"] == "{}" else {}))  # as `_enter` does with the others, if that was in another account
+                    if data and at in (then := json.loads(r["base"])) and agreed(data)[at] == then[at]:  # it's still there. Then what others have done to it meanwhile counts, also in another account
+                        self._put(r["id"], state="here", dirty=1)
                     else:
                         self.db.execute("DELETE FROM sync_items WHERE id=?", (r["id"],))
                 self._look_again()
@@ -198,7 +198,7 @@ class Items:
         self.db.execute("DELETE FROM devices WHERE name<>'' AND id NOT IN (SELECT device FROM history UNION SELECT device FROM notes UNION SELECT device FROM speakers)")
         self._own(was)
         self.db.execute("DELETE FROM sync_items WHERE kind='device'")
-        self.db.execute("UPDATE sync_items SET seen='{}', now=CASE state WHEN 'off' THEN now ELSE '{}' END, used=0, there=0, bseen='{}', dirty=state<>'hidden'")  # `start` still needs that to see if it's the same thing
+        self.db.execute("UPDATE sync_items SET seen='{}', now='{}', used=0, there=0, bseen='{}', dirty=state<>'hidden'")
         self.db.execute("UPDATE aside SET seen='{}'")
         self.db.execute("DELETE FROM sync_meta WHERE key<>'lot'")
         self.set("joining", 1)
@@ -481,7 +481,7 @@ class Items:
     def sent(self, id_: bytes, number: int | None, c: Item) -> None:
         """The server has it now. number: None if it can't be sent as it is."""
         self.taken(id_)
-        if not (r := self.known(id_)):
+        if not (r := self.known(id_)) or r["state"] == "off":  # that one stays as it was
             return
         self._put(id_, base=agreed(c.data or {}), bseen=c.seen, **({"there": number} if number else {}), **({"seen": c.seen} if r["state"] == "hidden" else {}))
 
