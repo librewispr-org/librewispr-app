@@ -75,7 +75,7 @@ def which(program: str) -> str | None:
 
 def version_of(program: str) -> tuple[int, ...]:
     try:
-        r = subprocess.run([which(program) or program, "--version"], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
+        r = subprocess.run([which(program) or program, "--version"], capture_output=True, text=True, errors="replace", timeout=20, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired):
         return ()
     m = re.search(r"\d+(?:\.\d+)+", r.stdout + r.stderr)
