@@ -58,6 +58,7 @@ DEFAULTS: dict = {
     "learn": True,         # pick up the user's words from their dictations and corrections
     "dictionary_seen": -1,  # the newest word when the Dictionary page was last open; -1 = never
     "overnight": False,    # go over the corrections while the computer is idle, and learn how the user likes things written
+    "keep_said": 0,        # keep the sound of dictations for so many days, to hear them again in the history; 0 = delete it as soon as it's text
     "keep_days": 0,        # delete history and recordings after this many days; 0 = keep forever
     "computer_sound": False,  # long recordings also hear what the computer plays (Linux)
     "keep_audio": False,   # keep the sound of long recordings, not just their text

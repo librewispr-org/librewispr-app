@@ -257,6 +257,12 @@ class Store:
         with self.db:
             self.db.execute("UPDATE history SET raw=?, text=?, words=?, failed='', audio='' WHERE id=?", (raw, text, spoken(raw, text), id_))
 
+    def recognized_again(self, id_: int, raw: str, text: str) -> None:
+        """Other words for the same sound, which somebody has looked at and wants. Nobody has corrected those yet."""
+        with self.db:
+            self.db.execute("UPDATE history SET raw=?, text=?, words=?, plain='', edited='' WHERE id=?", (raw, text, spoken(raw, text), id_))
+        self._earlier = None
+
     def kept_audio(self) -> set[str]:
         return {r["audio"] for r in self._all("SELECT audio FROM history WHERE audio<>''")}
 

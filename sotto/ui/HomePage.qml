@@ -290,7 +290,7 @@ Page {
                 font.family: Theme.sans; font.pixelSize: 13; font.weight: Font.DemiBold; color: Theme.faint
             }
             Rectangle {
-                Layout.fillWidth: true; Layout.leftMargin: -14; Layout.rightMargin: -14; implicitHeight: Math.max(entry.modelData.from ? 60 : 46, entry.modelData.failed ? failed.implicitHeight + 14 : words.implicitHeight + (heard.item ? heard.item.implicitHeight + 6 : 0) + 24); radius: 12
+                Layout.fillWidth: true; Layout.leftMargin: -14; Layout.rightMargin: -14; implicitHeight: Math.max(entry.modelData.from ? 60 : 46, entry.modelData.failed ? failed.implicitHeight + 14 : words.implicitHeight + (heard.item ? heard.item.implicitHeight + 6 : 0) + (again.item ? again.item.implicitHeight + 14 : 0) + 24); radius: 12
                 color: over.hovered ? Theme.hover : "transparent"
                 Rectangle { visible: entry.here; anchors.fill: parent; radius: 12; color: Theme.accent; opacity: Theme.dark ? 0.22 : 0.45 }
                 HoverHandler { id: over }
@@ -298,7 +298,7 @@ Page {
                 Text { textFormat: Text.PlainText; visible: text !== ""; x: 14; y: 35; width: 72; elide: Text.ElideRight; text: entry.modelData.from; font.family: Theme.sans; font.pixelSize: 11; color: Theme.dim(over.hovered) }
                 Said {
                     id: words
-                    x: 90; y: 12; width: parent.width - 90 - 148; readOnly: !entry.editing
+                    x: 90; y: 12; width: parent.width - 90 - (entry.modelData.sound ? 180 : 148); readOnly: !entry.editing
                     text: entry.modelData.text
                     Keys.onReturnPressed: e => { if (e.modifiers & Qt.ShiftModifier) e.accepted = false; else entry.save() }
                     Rectangle { visible: entry.editing; z: -1; anchors { fill: parent; margins: -8 } radius: 9; color: Theme.raised; border.color: Theme.ink }
@@ -308,13 +308,18 @@ Page {
                     active: entry.showRaw; x: 90; anchors { top: words.bottom; topMargin: 6 } width: words.width
                     sourceComponent: Heard { heard: entry.modelData.raw; wrote: entry.modelData.text }
                 }
+                Loader {
+                    id: again
+                    active: entry.showRaw && entry.modelData.sound; x: 90; anchors { top: heard.bottom; topMargin: 10 } width: parent.width - 104
+                    sourceComponent: Again { dictation: entry.modelData.id; now: entry.modelData.text }
+                }
                 IconBtn {
                     visible: entry.showRaw && !entry.editing; anchors { right: parent.right; rightMargin: 38; top: heard.top; topMargin: -5 } opacity: over.hovered || visualFocus ? 1 : 0
                     glyph: "copy"; text: "Copy what was heard"; onClicked: hub.copy(entry.modelData.raw)
                 }
                 RowLayout {
                     id: failed
-                    visible: entry.modelData.failed !== ""; x: 90; y: 7; width: Math.min(implicitWidth, parent.width - x - 86); spacing: 14
+                    visible: entry.modelData.failed !== ""; x: 90; y: 7; width: Math.min(implicitWidth, parent.width - x - 118); spacing: 14
                     Text { textFormat: Text.PlainText; text: entry.modelData.failed + ". Your " + Math.max(1, Math.round(entry.modelData.speech_s)) + " seconds are saved"; Layout.fillWidth: true; wrapMode: Text.Wrap; font.family: Theme.sans; font.pixelSize: 15; color: Theme.bad }
                     Btn { enabled: !hub.retrying.includes(entry.modelData.id); text: enabled ? "Try again" : "Trying"; implicitHeight: 32; onClicked: hub.retryEntry(entry.modelData.id) }
                 }
@@ -324,9 +329,11 @@ Page {
                 }
                 Row {
                     id: actions
-                    anchors { right: parent.right; rightMargin: 6; top: parent.top; topMargin: 7 } opacity: over.hovered || entry.editing || children.some(b => b.visualFocus) ? 1 : 0
+                    anchors { right: parent.right; rightMargin: 6; top: parent.top; topMargin: 7 } opacity: over.hovered || entry.editing || here || children.some(b => b.visualFocus) ? 1 : 0
+                    readonly property bool here: hub.replay.playing === entry.modelData.id  // it's being played
+                    IconBtn { visible: entry.modelData.sound && !entry.editing; glyph: actions.here ? "stop" : "play"; text: actions.here ? "Stop" : "Play what you said"; onClicked: hub.replay.play(entry.modelData.id) }
                     IconBtn { visible: !entry.modelData.failed; glyph: entry.editing ? "check" : "pen"; text: entry.editing ? "Save, and learn from it" : "Fix a word"; onClicked: entry.editing ? entry.save() : entry.edit() }
-                    IconBtn { visible: !entry.editing && !entry.modelData.failed; glyph: "mic"; text: entry.showRaw ? "Hide what was heard" : "Show what was heard"; onClicked: entry.showRaw = !entry.showRaw }
+                    IconBtn { visible: !entry.editing && !entry.modelData.failed; glyph: "mic"; text: entry.showRaw ? "Hide what was heard" : entry.modelData.sound ? "Show what was heard, or recognize it again" : "Show what was heard"; onClicked: entry.showRaw = !entry.showRaw }
                     IconBtn { visible: !entry.modelData.failed; glyph: "copy"; text: "Copy"; onClicked: hub.copy(words.text) }
                     IconBtn { visible: !!entry.modelData.failed; glyph: "flag"; text: "Report a problem"; onClicked: page.Window.window.report() }
                     Bin { onBinned: hub.deleteEntry(entry.modelData.id) }

@@ -62,7 +62,7 @@ mic = f"{sys.executable} {here / 'fake_mic.py'} {pcm}"
 (tmp / "sotto/config.json").write_text(json.dumps({
     **({"hotkey": KEY} if KEY else {}),
     "setup_done": True, "sound": "off", "mic_command": mic, "stt_source": "builtin" if len(sys.argv) > 1 else "server", "stt_local": os.environ.get("SOTTO_TEST_MODEL", "parakeet-small"),
-    "capture_known": ["lecture", "meeting"], "capture_folder": str(tmp / "notes"), "stt_url": url, "stt_model": "x", "llm_source": "server", "llm_url": url, "llm_model": "x"}))
+    "keep_said": 1, "capture_known": ["lecture", "meeting"], "capture_folder": str(tmp / "notes"), "stt_url": url, "stt_model": "x", "llm_source": "server", "llm_url": url, "llm_model": "x"}))
 
 from PySide6.QtGui import QGuiApplication, QTextCursor  # noqa: E402
 from PySide6.QtWidgets import QPlainTextEdit  # noqa: E402
@@ -181,6 +181,10 @@ expect(box.toPlainText() == CLEAN, "and it is the cleaned-up text")
 if h := a.store.history():
     print(f"     heard: {h[0]['raw']!r}", flush=True)
     expect("report by" in h[0]["raw"].lower(), "speech was recognised")
+
+    def kept():
+        return a.hub.replay.of(h[0])
+    expect(pump(5, kept) and abs(len(app.replay.unpack(kept())) / 32000 - h[0]["speech_s"]) < 0.3, "its sound is kept, because that is what was chosen, from the first word to the last")
 expect(pump(9, lambda: QGuiApplication.clipboard().text() == "ORIGINAL"), "the clipboard is put back")
 
 
@@ -850,6 +854,15 @@ expect(not [w for w in words if w in a.hub.report.text.lower()] and "paste: keys
 pump(0.4)
 a.window.grabWindow().save(str(shots / f"{sys.platform}-report.png"))
 a.window.setProperty("reporting", False)
+said = a.store.words_said()
+a.window.setProperty("counting", True)
+expect(pump(8, lambda: "words" in a.hub.tally.view) and a.hub.tally.view["words"] == said > 0 and a.hub.tally.view["days"][-1]["words"] == said, f"the numbers behind the one on Home are there: {said} words today, into {[p['name'] for p in a.hub.tally.view['places']]}")
+pump(0.4)
+a.window.grabWindow().save(str(shots / f"{sys.platform}-numbers.png"))
+a.window.setProperty("counting", False)
+expect(list((app.DATA_DIR / "said").glob("*.opus")), "there is sound of dictations")
+a.hub.clearHistory()
+expect(a.store.words_said() == 0 and not list((app.DATA_DIR / "said").glob("*")), "and deleting the history takes all of it along, and the numbers")
 QGuiApplication.primaryScreen().grabWindow(0).save(str(shots / f"{sys.platform}-screen.png"))
 a.notes.shutdown()
 a.engine.shutdown()

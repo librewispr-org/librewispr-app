@@ -154,6 +154,7 @@ class Session(threading.Thread):
         self.spool: Path | None = None  # the sound so far, on disk while recording
         self.remark = ""  # shown after the text arrives
         self.kept = 0  # history entry holding this dictation's sound after a failure
+        self.entry = 0  # the one with its words, once they are there
         self.fault: faults.Fault | None = None  # why the microphone gave nothing
         self.talked: bool | None = None  # if nothing was understood: was there a voice at all?
         self.pcm: list[bytes] = []
@@ -1570,6 +1571,7 @@ class Engine(QObject):
                 log("history:", why or type(e).__name__)
                 if self.config["history"] and self._state != "notice":
                     self.tell("The disk is full, so this isn't in your history" if "FULL" in why or "IOERR" in why else "This couldn't be put into your history")
+            session.entry = kept
             if self._last_text is result["text"]:
                 self._last_id = kept
             if self.config["learn"] and not edit and not session.reply:

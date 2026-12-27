@@ -16,6 +16,7 @@ uv run sotto             # SOTTO_DEBUG=1 prints state changes and timings, never
 | `sotto/computer.py`, `best.py` | What this computer has, how long the models take on it, and which ones are best for it. See [docs/models.md](docs/models.md) |
 | `sotto/text.py` | The clean-up prompt, and the checks on what comes back |
 | `sotto/learn.py` | Learning and correcting personal words |
+| `sotto/replay.py` | The sound of dictations, if somebody wants it kept: playing it, recognizing it again, and deleting it in time |
 | `sotto/tally.py` | The numbers behind the one on Home, from the history that is there |
 | `sotto/teach.py` | Your own words, typed once and said once: what was heard for each of them |
 | `sotto/notes.py` | Long recordings |
@@ -49,6 +50,7 @@ uv run sotto             # SOTTO_DEBUG=1 prints state changes and timings, never
   On Linux, `tests/tools/nested.sh` runs it on a hidden display instead. CI runs it on all three systems.
 - **Changed capture or `playing/`?** On Linux, `tests/tools/quiet.sh tests/tools/nested.sh .venv/bin/python tests/tools/capture.py MODELS_FOLDER` plays a film in a window on a hidden display with a
   sound system of its own, and checks the outline, the sound and the notes. `tests/tools/hearing.py` checks that only the captured app is heard, and CI runs it on all three systems.
+- **Changed how a dictation is played?** `tests/tools/quiet.sh .venv/bin/python tests/tools/replay.py` plays one and listens to what comes out, on a sound system of its own. CI runs it on all three systems.
 - **Changed `consent.py`?** Add the command that must stay forbidden to `tests/test_consent.py` first. `tests/tools/answers.py` tries cards and "say who" for real, with stand-in agents, on a hidden display.
 - **Changed the pill?** `tests/tools/nested.sh .venv/bin/python tests/tools/pill.py` points at it, clicks around it, drags it to every edge and measures how fast it answers. Where it goes is in `sotto/spot.py`.
 - **Changed the first run?** `tests/tools/firstrun.py` goes through it, from an empty computer to the first dictation.

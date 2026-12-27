@@ -2,6 +2,16 @@
 
 What you dictate is kept on **Home**, on this computer only, so that you can find it, copy it and put it right. If you don't want that, turn off **Settings > Save what I dictate**. **Settings > Keep for** deletes what gets older than you like.
 
+## Hear it again
+
+When a word is wrong and you no longer know what it was, it helps to hear what you said. For that, the sound has to be kept, and LibreWispr only does that if you want it: choose **Settings > Keep the sound of dictations**, for a day, a week or 30 days. From then on, each new dictation has a ▷ next to it.
+The sound stays on this computer, and is deleted with the dictation or after that time. An hour of talking takes 10 MB. [What is stored, and where](privacy.md)
+
+It stops when you click again, close the window or begin to dictate. A dictation that failed can always be heard, because its sound is kept until it has become text.
+
+**Recognize it again.** Click the microphone next to a dictation that has its sound. Below what was heard, choose another language or another speech model, if you've downloaded more than one, and press **Recognize it again**. LibreWispr shows what comes out. Your text only changes if you press **Use this instead**.
+This helps if a sentence was taken for another language, or after you've downloaded a better model. With less than 16 GB of memory, only the model in use is offered, because two of them wouldn't fit.
+
 ## Your numbers
 
 Home says how many words you've said. Click the number, and you see more:
