@@ -1,6 +1,7 @@
 """Words and snippets from somewhere else: a list out of another dictation app, a spreadsheet, or typed by hand. And back out again, because they are yours.
 
-People have these in every shape: a CSV with or without headings, "btw -> by the way", one name per line, or the two files that Wispr Flow imports. What each line means is worked out here."""
+People have these in every shape: a CSV with or without headings, "btw -> by the way", one name per line, or the two files that Wispr Flow imports. What each line means is worked out here.
+A snippet that is formatted where it comes from stays formatted: as Markdown, which is how they are kept here."""
 from __future__ import annotations
 
 import csv
@@ -10,11 +11,15 @@ import json
 import re
 from typing import NamedTuple
 
+from . import rich
+
 _ARROW = re.compile(r"[ ]{0,9}(?:->|=>|\u2192|\u21d2|\t)[ ]{0,9}|[ ]{1,9}=[ ]{1,9}")
 _OURS = ["heard", "typed", "kind"]  # the headings that write() uses: nothing has to be guessed then
 _BULLET = re.compile(r"^\s*(?:[-*\u2022]\s+|\d+[.)]\s+)")
 _HEARD = {"heard", "misheard", "misheard as", "sounds", "sounds like", "from", "original", "phrase", "trigger", "shortcut", "say", "find", "incorrect"}
 _TYPED = {"word", "words", "term", "replacement", "replace", "replace with", "to", "typed", "text", "snippet", "expansion", "correct", "value", "content", "dictionary"}
+_CALLED = ("name", "label", "trigger", "keyword", "shortcut", "abbreviation")  # in the files of text expanders, and what they call the text
+_SAYS = ("text", "snippet", "content", "plainText", "replace", "expansion")
 MOST = 5000  # lines; nobody has more words than this, but someone will choose the wrong file
 
 
@@ -73,24 +78,39 @@ def _rows(text: str) -> list[list[str]]:
     return _table(text)
 
 
+def _entries(there) -> list[tuple[str, str]]:
+    """Every name with its text, however deep it is: Text Blaze has folders, and Beeftext a list with a name of its own. Text without a name is a word."""
+    if isinstance(there, str):
+        return [(there, "")]
+    if isinstance(there, list):
+        return [e for x in there for e in _entries(x)]
+    if not isinstance(there, dict):
+        return []
+    name, value, page = (next((v for k in keys if isinstance(v := there.get(k), str) and v.strip()), "") for keys in (_CALLED, _SAYS, ("html",)))
+    if not page and (there.get("useHtml") is True or there.get("type") == "html") and re.search(r"</?\w+[^>]*>", value):
+        page, value = value, ""
+    if value or page:
+        return [(name, rich.from_html(page, value) if page else value)]
+    return [e for x in there.values() if isinstance(x, (list, dict)) for e in _entries(x) if e[1]]
+
+
 def _json(text: str) -> Found | None:
-    """The file that Flow takes for snippets: [{"name": "signature", "text": "Alex"}]. None if it isn't JSON."""
+    """The file that Flow takes for snippets: [{"name": "signature", "text": "Alex"}], and those of other programs. None if it isn't JSON."""
     try:
         rows = json.loads(text) if text.lstrip()[:1] in ("[", "{") else None
     except (ValueError, RecursionError):
         return None
-    if not isinstance(rows, list):
-        return None if rows is None else Found([], [])
+    if rows is None:
+        return None
     words: dict[str, tuple[str, str]] = {}
     snippets: dict[str, tuple[str, str]] = {}
-    for row in rows[:MOST]:
-        name, value = (row.get("name"), row.get("text")) if isinstance(row, dict) else (row, "")
-        if not isinstance(name, str) or not isinstance(value, str) or not re.search(r"\w", name) or len(name) > 200:
+    for name, value in _entries(rows)[:MOST]:
+        if not re.search(r"\w", name) or len(name) > 200:
             continue
         name = name.strip()
         if value.strip():
             snippets.setdefault(name.lower(), (name, value.strip()))
-        elif not isinstance(row, dict):
+        else:
             words.setdefault(name.lower(), (name, ""))
     return Found(list(words.values()), list(snippets.values()))
 

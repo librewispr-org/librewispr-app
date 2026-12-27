@@ -13,7 +13,7 @@ The built-in models, and the engine for clean-up, are downloaded once, from Hugg
 
 LibreWispr's own window fetches nothing from the internet. If written notes or a title contain a link to a picture, for example because it was on a slide that somebody shared, the picture isn't loaded.
 
-**On your computer** LibreWispr keeps your settings (with any API keys) and one database with your history, recordings, dictionary and snippets.
+**On your computer** LibreWispr keeps your settings (with any API keys) and one database with your history, recordings, [drafts](recordings.md#drafts), dictionary and snippets. Drafts are never sent to your other devices, and agents never get them.
 The number of words on Home, and [the page behind it](history.md#your-numbers), are worked out from this history each time you look. They aren't stored, and with the history off, nothing is counted.
 If that database was ever damaged, the old file is kept beside the new one until you delete your history.
 With **Learn overnight** on, that database also holds the replacements learned from your corrections, and with each dictation the clean-up model may see how you corrected three earlier ones. That only happens with a model on this computer or in your home network, never with an API key. Both can be read only by your user account. They aren't encrypted, so use disk encryption if others can get at the computer. API
@@ -87,7 +87,7 @@ When you dictate into a chat or an email, unusual names in the title of that win
 It never stores a voice print and never recognises anyone from one recording to the next: that would be biometric data about people who didn't ask for it. What is kept is only the text, "Speaker 1", and the names you type in. They belong to that recording and are deleted with it. If you sync recordings, they go along to your other devices, encrypted like everything else.
 
 **The clipboard.** LibreWispr pastes your text through the clipboard, then puts back what you had there. The entry is marked so that clipboard
-managers skip it.
+managers skip it. In its own window, LibreWispr puts the words into the box directly, without the clipboard. A [formatted snippet](snippets.md) also goes there as HTML, for programs that can show it. In the box for a snippet, the button for a link looks whether an address is on the clipboard when you press it, and what you paste there keeps its formatting. Nothing of that is stored unless you save the snippet.
 
 If you turn on **Paste a new screenshot before my words**, a picture that you have just copied is pasted before your words when you dictate to a coding agent in a terminal. It goes nowhere else, nothing is sent until you press Enter, and it happens only once for each picture. For as long as a new picture is on the clipboard, LibreWispr notices when you press Ctrl+V, so that it doesn't paste the picture a second time. This is off unless you turn it on.
 

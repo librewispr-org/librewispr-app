@@ -53,6 +53,10 @@ jobs:
         if: runner.os == 'Linux' && !cancelled()
         run: xvfb-run -a -s "-screen 0 1400x900x24" bash -c 'openbox & sleep 1; uv run python tests/tools/programs.py google-chrome firefox'
         env: { SOTTO_SHOTS: shots }
+      - name: A formatted snippet in browsers and other programs (Linux)
+        if: runner.os == 'Linux' && !cancelled()
+        run: xvfb-run -a -s "-screen 0 1400x900x24" bash -c 'openbox & sleep 1; uv run python -u tests/tools/formatted.py google-chrome firefox'
+        env: { SOTTO_SHOTS: shots }
       - name: Caps Lock and Ctrl + Super as the dictation key, hundreds of times (Linux)
         if: runner.os == 'Linux' && !cancelled()
         run: |
@@ -85,6 +89,13 @@ jobs:
       - name: The words arrive in Apple's own programs (macOS)
         if: runner.os == 'macOS' && !cancelled()
         run: uv run python -u tests/tools/words.py
+        env: { SOTTO_SHOTS: shots }
+      - name: A formatted snippet in browsers and other programs
+        if: runner.os != 'Linux' && !cancelled()
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then b=("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"); else b=("C:/Program Files/Google/Chrome/Application/chrome.exe" "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"); fi
+          uv run python -u tests/tools/formatted.py "${b[@]}"
         env: { SOTTO_SHOTS: shots }
       - name: The words fit into a text that is there already
         if: runner.os != 'Linux' && !cancelled()

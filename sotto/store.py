@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from . import bring, memory
+from . import bring, memory, rich
 from .config import DATA_DIR
 from .habits import Earlier, Example, Habit, Habits
 from .learn import WORD, Personal, Term, alike, changes, common, english, ordinary, sound, unusual, worth_asking
@@ -310,7 +310,7 @@ class Store:
         for r in newest[:limit]:
             hit = found[r["id"]]
             text = hit["text"] or next((x["text"] for x in self._all(f"SELECT text FROM {hit['source']} WHERE note=? AND n=?", r["id"], hit["n"])), "")
-            out.append({"note": r["id"], "source": hit["source"], "n": hit["n"], "times": hit["times"], "title": r["title"], "when": r["when"], "private": bool(r["private"]), "text": _around(text, query)})
+            out.append({"note": r["id"], "source": hit["source"], "n": hit["n"], "times": hit["times"], "title": r["title"] or r["name"], "when": r["when"], "private": bool(r["private"]), "text": _around(text, query)})
         return len(newest), out
 
     def _everywhere(self, kind: str, table: str, which: str, *a) -> None:
@@ -402,7 +402,7 @@ class Store:
     def set_note(self, note: int, **values) -> None:
         with self.db:
             for k, v in values.items():
-                assert k in ("title", "seconds", "kind", "written", "file", "filed", "private", "before")
+                assert k in ("started", "title", "seconds", "kind", "written", "file", "filed", "private", "before")
                 self.db.execute(f"UPDATE notes SET {k}=? WHERE id=?", (v, note))
 
     def notes(self) -> list[dict]:
@@ -415,8 +415,10 @@ class Store:
             r["length"] = clock(r["seconds"])
             topic = re.search(r"^#+ (.+?)(?: \([\d:]+\))?$", r["written"], re.M)  # the notes' first heading, without its time
             begins = (r["preview"] or "")[:400]
+            if r["kind"] == "draft":  # a text of the user's own, without any sound
+                begins, topic, r["length"] = " ".join(rich.bare(r["written"][:600]).split())[:400], None, "Draft"
             name, rest = opening(begins)
-            r["name"] = r["title"] or topic and topic[1] or name or "Recording"
+            r["name"] = r["title"] or topic and topic[1] or name or ("Draft" if r["kind"] == "draft" else "Recording")
             r["preview"] = (rest if r["name"] == name else begins)[:200]
         return rows
 

@@ -5,8 +5,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from sotto import engine, redo
+from sotto import engine, redo, rich
 from sotto.client import ServerError
+from sotto.system import LINUX
 from test_paste import desk  # noqa: F401
 
 TEXT = "This is a rather long sentence about nothing."
@@ -359,6 +360,8 @@ def test_on_wayland_what_is_highlighted_is_looked_at_twice(marked, monkeypatch, 
     marked.desk.prepare = lambda *a: None
     del marked.desk.undo
     marked.desk.front = {"class": "", "title": "", "terminal": False}
+    marked.win.hide()  # only our own window is known there, and it isn't in front
+    marked.wait()
     marked.desk.copy = lambda target: pytest.fail("Ctrl+C would stop what runs in a terminal")
     marked.desk.copied = lambda primary=False: {"text/plain;charset=utf-8": marked.marked.encode()} if primary else None
     slowly(marked, monkeypatch, lambda: setattr(marked, "marked", later))
@@ -402,7 +405,19 @@ def test_a_link_in_a_mail_survives(marked):
     marked.desk.paste = lambda target: (given.append(marked.board.mimeData().html()), paste(target))
     marked.rewrites.command("")
     assert marked.wait(lambda: given, 3) and marked.asked == [("tidy", "Please read [the plan](https://example.com/7).", [])]
-    assert given == ['Have a look at <a href="https://example.com/7">the plan</a>.']
+    assert given == [rich.UTF8 + 'Have a look at <a href="https://example.com/7">the plan</a>.']
+
+
+def test_a_bold_name_under_a_mail_stays_a_name(marked):
+    """In written notes, a line that is only bold is the title of a list. The name under a rewritten mail came as a large heading. And without a charset, macOS would make Ã¼ of an ü."""
+    html(marked, "Hi Zoë,\n\ncan you send it?\n\nBest,\nSam Rivers", "<div>Hi Zoë,</div><div><br></div><div>can you send it?</div><div><br></div><div>Best,</div><div><b>Sam Rivers</b></div>")
+    marked.answers[:] = ["Hi Zoë,\n\ncould you please send it?\n\nBest,\n**Sam Rivers**"]
+    given, paste = [], marked.desk.paste
+    marked.desk.paste = lambda target: (given.append(marked.board.mimeData().html()), paste(target))
+    marked.rewrites.command("")
+    assert marked.wait(lambda: given, 3) and marked.asked[0][1].endswith("Best,\n**Sam Rivers**")
+    assert given == ['<meta charset="utf-8"><p>Hi Zoë,</p><p>could you please send it?</p><p>Best,<br><b>Sam Rivers</b></p>']
+    assert rich.html("**Decided**\n- a") == "<h3>Decided</h3><ul><li>a</li></ul>", "in written notes it's still a title"
 
 
 def test_a_picture_would_be_gone(marked):
@@ -413,6 +428,11 @@ def test_a_picture_would_be_gone(marked):
 
 # --- the last dictation ---------------------------------------------------------------------------------------
 
+# Elsewhere nobody can tell whether a terminal runs in the window of another program, so nothing is exchanged there without a mark.
+knows_programs = pytest.mark.skipif(not LINUX, reason="what runs in a window is only known on GNU/Linux")
+
+
+@knows_programs
 def test_without_a_mark_it_is_the_last_dictation_if_that_can_surely_be_replaced(marked, monkeypatch):
     e, marked.marked = marked.engine, ""
     marked.desk.front = {**marked.desk.front, "class": "firefox", "pid": os.getppid()}  # not an editor for code, which does as it likes with what is pasted
@@ -434,6 +454,7 @@ def test_without_a_mark_it_is_the_last_dictation_if_that_can_surely_be_replaced(
     assert len(marked.asked) == 1, "somebody has typed since, so nobody knows what stands there"
 
 
+@knows_programs
 def test_not_in_a_terminal_and_not_after_a_while(marked):
     e, marked.marked, marked.desk.swap = marked.engine, "", object()
     marked.desk.front = {**marked.desk.front, "class": "firefox", "pid": os.getppid()}

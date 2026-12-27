@@ -1,7 +1,7 @@
 import sys
 from contextlib import suppress
 
-COMMANDS = ("toggle", "press", "release", "record", "paste", "type", "fix", "rewrite", "cancel", "show", "quit")
+COMMANDS = ("toggle", "press", "release", "record", "paste", "type", "fix", "rewrite", "draft", "cancel", "show", "quit")
 USAGE = """usage: librewispr [command]
 
   run [--hidden]   start the app (default; opens the window if it is already running)
@@ -31,6 +31,7 @@ USAGE = """usage: librewispr [command]
   words --save F   write yours to a CSV
   transcribe FILE  print the text of any audio or video file, of any length, using the running app; --times adds when it was said
   show             open the window
+  draft            the same with an empty text in it, to dictate and type into
   quit             stop the app
   install          add LibreWispr to the applications menu (Linux, when running from source)
 """

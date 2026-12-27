@@ -155,6 +155,23 @@ and reads its text with the same model that writes the notes. Bullets that appea
 Turn on **Also record what this computer plays** under Options, and an ordinary long recording hears both you and everything the computer plays, on Linux, Windows and macOS.
 **Ask before you record other people.** Nobody on a call is told by LibreWispr, and in many places the law requires everyone's consent.
 
+## Drafts
+
+Sometimes there is no text box yet: a thought on the way, a mail that you want to think about, a long request to a coding agent that grows over several dictations. A draft is an empty page for that, in LibreWispr's window.
+
+- **Talk without a text box.** LibreWispr then says that your words are copied, and the message has a button, **Start a draft**. The draft opens with your words in it, and the cursor behind them. While a draft is open in the window, the button adds to it.
+- **Or begin with an empty one:** **New draft** on the Recordings page. `librewispr draft` does the same, so you can put it on a key of your choice in the settings of your desktop. On Wayland that is the way, because LibreWispr can't notice there that nobody took your words.
+
+Dictate into it as often as you like, and type in between. To change a part of it, mark that and [say what to do](editing.md). The four buttons below the text are the same as [for snippets](snippets.md#bold-words-links-and-lists): bold, a link, a list and a tab.
+
+**Copy** takes all of it, formatted for mail and documents, and as plain text for everything else. **Copy without formatting** is there if something is formatted. For the text with its signs, mark it in the box and copy it as usual.
+
+A draft is saved while you write. It stands in the list of recordings, with its first words as its name until you give it another one, and the search on Home finds it. Deleting it can be undone for six seconds. If LibreWispr is set to delete things after some time, that counts from your last change.
+
+Only what you dictate into a draft is in your history and in [your numbers](history.md#your-numbers), like any other dictation. When you [ask what you've said](memory.md), LibreWispr goes by that and leaves out the draft itself, which you may still change.
+
+Drafts stay on this computer: [sync](sync.md) doesn't send them, and agents don't get them. There are no folders, pictures or tables. For a text that you'll keep, use a program made for that.
+
 ## Files
 
 **Transcribe a file** turns a voice memo, a Zoom recording, a podcast or a video into the same kind of text. It reads almost any format, including MP3, M4A, MP4

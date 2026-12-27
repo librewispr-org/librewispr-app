@@ -74,15 +74,26 @@ _TITLE_RULES = [
 ]
 
 
+_BROWSER = re.compile(r"chrom|firefox|brave|vivaldi|edge|browser|\bzen\b|librewolf|opera|safari|\barc\b", re.I)
+
+
 def categorize(wm_class: str, title: str) -> str:
     for cat, rx in _CLASS_RULES:
         if re.search(rx, wm_class, re.I):
             return cat
-    if re.search(r"chrom|firefox|brave|vivaldi|edge|browser|\bzen\b|librewolf|opera|safari|\barc\b", wm_class, re.I):
+    if _BROWSER.search(wm_class):
         for cat, rx in _TITLE_RULES:
             if re.search(rx, title, re.I):
                 return cat
     return "other"
+
+
+_MARKDOWN = re.compile(r"^sotto$|librewispr|discord|vesktop|mattermost|^element|zulip|obsidian|logseq|joplin|typora|zettlr|gitlab|gitea|forgejo|codeberg|reddit|stack ?overflow|hackmd|hedgedoc|jupyter", re.I)
+
+
+def knows_markdown(wm_class: str, title: str) -> bool:
+    """Is **this** bold there, rather than a word with stars around it? In a browser, only the title tells."""
+    return categorize(wm_class, title) == "prompts" or bool(_MARKDOWN.search(wm_class) or _BROWSER.search(wm_class) and _MARKDOWN.search(title))
 
 
 def messages(raw: str, category: str, style: str, words: list[str], before: str = "", hints=(), wish: str = "") -> list[dict]:

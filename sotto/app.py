@@ -8,10 +8,11 @@ import os
 import re
 import signal
 import sqlite3
+import tempfile
 import threading
 import time
 import wave
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 from datetime import datetime
 from importlib.util import find_spec
 from pathlib import Path
@@ -24,7 +25,7 @@ from PySide6.QtQuick import QQuickTextDocument
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QSystemTrayIcon
 
-from . import __version__, bring, connect, debug, locallm, localstt, memory, overnight, playing, presence, project, providers, recall, replay, rescue, rich, route, sheet, sounds, spot, text, voice
+from . import __version__, bring, connect, debug, locallm, localstt, memory, overnight, playing, presence, project, providers, recall, replay, rescue, rich, route, sheet, signs, sounds, spot, text, voice
 from .asking import Asking
 from .best import Best
 from .capture import Capture
@@ -51,6 +52,8 @@ from .report import Report
 from .retouch import Retouch
 from .rewrites import Rewrites
 from .rows import Rows
+from .signs import Signs
+from .start import lock
 from .store import NO_SHOWING, Store, label
 from .system import LINUX, MAC, desktop_entry, first_name, microphones, prefers_dark, prefers_still, refresh_login, rival, start_at_login, starts_at_login, tidy
 from .tally import Tally
@@ -113,6 +116,7 @@ class Hub(QObject):
     _scheme = Signal(bool, bool)
     openPage = Signal(str)
     openRecording = Signal(int)
+    goesOn = Signal(str)  # these words belong into the draft that is open
     openMoment = Signal(str, int, int)
     deleted = Signal()  # something the user said: an answer on the screen may still have it
     corrected = Signal(int)  # a dictation in the history says something else now
@@ -146,7 +150,7 @@ class Hub(QObject):
         self.config, self.store, self.client, self.engine, self.notes = config, store, client, engine, notes
         self._query, self._shown, self._rows, self._sessions = "", PAGE, Rows(), Rows()
         self._open = self._by_session = False  # is the window open, and does it show the history by project?
-        self._gone: dict[str, set[int]] = {"history": set(), "word": set(), "snippet": set(), "rewrite": set()}  # deleted for the user, and in a moment for good
+        self._gone: dict[str, set[int]] = {"history": set(), "word": set(), "snippet": set(), "rewrite": set(), "draft": set()}  # deleted for the user, and in a moment for good
         self._bin = QTimer(self, interval=UNDO_MS, singleShot=True)
         self._bin.timeout.connect(self.emptyBin)
         self._around = 0  # the dictation an answer came from: only its day is shown
@@ -184,6 +188,9 @@ class Hub(QObject):
         self._retrying: dict[int, str] = {}  # the dictation, and the file with its sound
         self._wanted = 0  # the dictation in the history that is typed as soon as it is transcribed
         engine.tryAgain.connect(self._try_and_paste)
+        self._draft = 0  # the one that is open in the window
+        engine.drafting = lambda: bool(self._open and self._draft)
+        engine.goesOn.connect(self._go_on)
         self.dataChanged.connect(self._show_lists)
         self._nightDone.connect(self._set_night)
         self._studying = False
@@ -231,8 +238,8 @@ class Hub(QObject):
     shownEntry = Property(int, lambda s: s._around, notify=listsChanged)
     shownDay = Property(str, lambda s: next((h["day"] for h in s.store.history(around=s._around)), "") if s._around else "", notify=listsChanged)
     words = Property(list, lambda s: [w for w in s.store.words() if w["id"] not in s._gone["word"]], notify=listsChanged)
-    snippets = Property(list, lambda s: [x for x in s.store.snippets() if x["id"] not in s._gone["snippet"]], notify=listsChanged)
-    recordings = Property(list, lambda s: s.store.notes(), notify=listsChanged)
+    snippets = Property(list, lambda s: [{**x, "looks": rich.glimpse(x["text"]) if rich.shaped(x["text"]) else ""} for x in s.store.snippets() if x["id"] not in s._gone["snippet"]], notify=listsChanged)
+    recordings = Property(list, lambda s: [n for n in s.store.notes() if n["id"] not in s._gone["draft"]], notify=listsChanged)
 
     @Slot(QQuickTextDocument, int)
     def spaceLines(self, document: QQuickTextDocument, line: int) -> None:
@@ -245,6 +252,20 @@ class Hub(QObject):
             doc.setUndoRedoEnabled(False)  # not something to undo
             cursor.mergeBlockFormat(form)
             doc.setUndoRedoEnabled(True)
+
+    @Slot(QQuickTextDocument, QColor)
+    def showSigns(self, document: QQuickTextDocument, faint: QColor) -> None:
+        """What **is bold** looks bold, while somebody writes it."""
+        Signs.on(document.textDocument(), faint)
+
+    @Slot(result=str)
+    def pasted(self) -> str:
+        """The clipboard, for a box with such signs."""
+        return signs.pasted(QGuiApplication.clipboard().mimeData())
+
+    @Slot(str, result=bool)
+    def isShaped(self, words: str) -> bool:
+        return rich.shaped(words)
 
     @Slot(QQuickTextDocument)
     def narrowLists(self, document: QQuickTextDocument) -> None:
@@ -327,7 +348,7 @@ class Hub(QObject):
         gone, self._gone = self._gone, {k: set() for k in self._gone}
         if not any(gone.values()):
             return
-        for kind, delete in (("history", self.store.delete_history), ("word", self.store.delete_word), ("snippet", self.store.delete_snippet)):
+        for kind, delete in (("history", self.store.delete_history), ("word", self.store.delete_word), ("snippet", self.store.delete_snippet), ("draft", self.store.delete_note)):
             for id_ in gone[kind]:
                 delete(id_)
         for id_ in gone["rewrite"]:
@@ -335,7 +356,7 @@ class Hub(QObject):
         if gone["word"]:
             memory.wipe(self.store.db)
         self.undoable.emit("")
-        if gone["history"]:
+        if gone["history"] or gone["draft"]:
             self.deleted.emit()
         self.prune()
 
@@ -386,14 +407,14 @@ class Hub(QObject):
 
     @Slot(str)
     def copy(self, value: str) -> None:
-        QGuiApplication.clipboard().setMimeData(plain(value))
+        QGuiApplication.clipboard().setMimeData(self.engine.ready(value))
         self.toast.emit("Copied")
 
     @Slot(str)
     def copyNotes(self, markdown: str) -> None:
         """For a mail or a document, with headings and lists. Where only plain text goes, it's the Markdown."""
         data = plain(markdown)
-        data.setHtml(rich.html(markdown))
+        data.setHtml(rich.UTF8 + rich.html(markdown))
         QGuiApplication.clipboard().setMimeData(data)
         self.toast.emit("Copied")
 
@@ -816,6 +837,54 @@ class Hub(QObject):
         folder = QFileDialog.getExistingDirectory(None, "Choose where to write your recordings", self.config["notes_folder"] or str(Path.home()))
         if folder:
             self.configure({"notes_folder": folder})
+
+    # --- drafts -----------------------------------------------------------------------------------------------
+    @Slot()
+    @Slot(str)
+    def startDraft(self, words: str = "") -> None:
+        """A text without a recording. It's kept with those, so the search finds it, and it's cleared away like them. Agents never get it, and it stays on this computer."""
+        id_ = self.store.new_note("draft")
+        self.store.set_note(id_, private=1, written=words)
+        self.dataChanged.emit()
+        self.openRecording.emit(id_)
+        self.windowWanted.emit()
+
+    def _go_on(self, words: str) -> None:
+        if not self.engine.drafting():
+            return self.startDraft(words)
+        self.goesOn.emit(words)
+        return self.windowWanted.emit()
+
+    @Slot(int)
+    def writeIn(self, id_: int) -> None:
+        """This one is open now, or none. One that was left with nothing in it goes."""
+        left, self._draft = self._draft, id_
+        if left and left != id_ and (row := self.store.note(left)) and not row["written"].strip() and not row["title"]:
+            self.store.delete_note(left)
+            self.dataChanged.emit()
+
+    @Slot(int, result=str)
+    def draftText(self, id_: int) -> str:
+        return (self.store.note(id_) or {"written": ""})["written"]
+
+    @Slot(int, str)
+    def saveDraft(self, id_: int, words: str) -> None:
+        if (row := self.store.note(id_)) and row["written"] != words:
+            self.store.set_note(id_, written=words, started=time.time())  # it's as old as its last change
+            self.dataChanged.emit()
+
+    @Slot(int)
+    def deleteDraft(self, id_: int) -> None:
+        self._delete("draft", id_)
+
+    @Slot(str, bool)
+    def copyDraft(self, words: str, formatted: bool) -> None:
+        letters, page, _ = rich.dressed(words, [words]) or (words, "", "")
+        data = plain(letters)
+        if formatted and page:
+            data.setHtml(page)
+        QGuiApplication.clipboard().setMimeData(data)
+        self.toast.emit("Copied")
 
     # --- from a recording to work ----------------------------------------------------------------------------
     agents = Property(list, lambda s: s._agents, notify=agentsChanged)
@@ -1646,12 +1715,16 @@ class App:
         self.tray.show()
 
     def _listen(self) -> None:
+        """Where another copy still answers, such as one with a data folder of its own, that place stays its own, and this one takes another name. Qt would take it over without a word:
+        no command and no agent would reach the other one any more, and when this one ends, nobody at all."""
         self.sock = QLocalServer()
         self.sock.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
-        for name in (SOCKET, f"/tmp/{SOCKET}"):  # the folder for temporary files can be too long: a socket's path may have a hundred characters
-            QLocalServer.removeServer(name)
-            if self.sock.listen(name):
-                break
+        with lock(Path(tempfile.gettempdir()) / f"{SOCKET}.lock") or nullcontext() as first:  # two that start at the same moment would both find it free
+            name = SOCKET if first and not _answers(SOCKET) and not _answers(f"/tmp/{SOCKET}") else f"{SOCKET}-{os.getpid()}"
+            for door in (name, f"/tmp/{name}"):  # the folder for temporary files can be too long: a socket's path may have a hundred characters
+                QLocalServer.removeServer(door)
+                if self.sock.listen(door):
+                    break
         self.sock.newConnection.connect(self._command)
 
     def _command(self) -> None:
@@ -1684,7 +1757,7 @@ class App:
         if cmd.split(" ")[0] == "rewrite":
             c.disconnectFromServer()
             return self.rewrites.command(cmd.removeprefix("rewrite").strip())
-        fn = {"toggle": self.engine.toggle, "cancel": self.engine.cancel, "record": self.notes.toggle, "paste": self.engine.pasteLast, "type": self.engine.typeLast, "fix": self.fix.open, "words": self._words_changed, "quit": self.qt.quit}.get(cmd)
+        fn = {"toggle": self.engine.toggle, "cancel": self.engine.cancel, "record": self.notes.toggle, "paste": self.engine.pasteLast, "type": self.engine.typeLast, "fix": self.fix.open, "draft": lambda: self.hub.startDraft(), "words": self._words_changed, "quit": self.qt.quit}.get(cmd)
         c.disconnectFromServer()
         if fn:
             fn()
@@ -2012,6 +2085,15 @@ class App:
         # Tear the interface down before the objects it is bound to.
         del self.qml
         return code
+
+
+def _answers(name: str) -> bool:
+    """Does somebody listen there? In doubt, yes: a copy that hangs lets nobody in, and is there all the same. After a crash, nobody does."""
+    s = QLocalSocket()
+    s.connectToServer(name)
+    there = s.waitForConnected(300) or s.error() not in (QLocalSocket.LocalSocketError.ServerNotFoundError, QLocalSocket.LocalSocketError.ConnectionRefusedError)
+    s.abort()
+    return there
 
 
 def send(cmd: str, wait: float = 0.5) -> bytes | None:

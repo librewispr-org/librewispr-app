@@ -11,10 +11,10 @@ import time
 import wave
 from pathlib import Path
 
-import numpy as np
-
 here = Path(__file__).resolve().parent
-sys.path.insert(0, str(here.parents[1]))
+sys.path[:0] = [str(here.parents[1]), str(here)]
+from alike import heard  # noqa: E402
+
 from sotto import audio, microphones, replay  # noqa: E402
 from sotto.system import LINUX  # noqa: E402
 
@@ -44,20 +44,6 @@ def listen() -> tuple:
     return got, s.close
 
 
-def envelope(pcm: bytes) -> np.ndarray:
-    x = np.frombuffer(pcm[:len(pcm) // 1600 * 1600], "<i2").astype(float).reshape(-1, 800)
-    return np.sqrt((x ** 2).mean(1))
-
-
-def heard(got, said: bytes) -> float:
-    """How well the ups and downs of what was heard go with those of what was said, wherever it begins."""
-    b, best = envelope(said), 0.0
-    for off in range(0, 1600, 320):  # bytes: it can begin in the middle of a piece
-        a = envelope(b"".join(got)[off:])
-        best = max([best, *(float(np.corrcoef(a[i:i + len(b)], b)[0, 1]) for i in range(len(a) - len(b) + 1) if a[i:i + len(b)].std() > 3)])
-    return best
-
-
 with wave.open(str(here.parent / "data/speech.wav")) as f:
     said = f.readframes(f.getnframes())
 path = Path(tempfile.mkdtemp()) / "1-1.opus"
@@ -80,7 +66,9 @@ took = time.monotonic() - begun
 time.sleep(1)
 end()
 expect(len(sound) / 32000 - 0.3 < took < len(sound) / 32000 + 2.5, f"it takes as long as somebody talked: {took:.1f} s")
-like = heard(got, said)
+like, gaps = heard(b"".join(got), said)
+if gaps:
+    print(f"     with a moment of silence in between, as on a slow computer: {', '.join(f'{g:.2f} s' for g in gaps)}", flush=True)
 if like > 0.9 or LINUX:
     expect(like > 0.9, f"and what comes out of the speakers is what was said: {like:.2f}")
 else:

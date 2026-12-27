@@ -107,6 +107,21 @@ expect(text() == "Words for TextEdit.", f"a dictation in TextEdit: {text()!r}")
 e.desktop.type_out(" Typed.")
 pump(1)
 expect(text() == "Words for TextEdit. Typed.", f"and typed out: {text()!r}")
+letter = tmp / "letter.rtf"  # the same program, with a text that can be formatted
+letter.write_text(r"{\rtf1\ansi\deff0{\fonttbl{\f0 Helvetica;}}\f0\fs24 }")
+signature = "Best,\n**Zoë Müller**\n[our page](https://acme.com/zoe)\n- weekdays\n- mornings"
+e.store.add_snippet("my signature", signature)
+dictate(" " + signature)
+expect(text().endswith(" Best,\nZoë Müller\nour page (https://acme.com/zoe)\n- weekdays\n- mornings"), f"a formatted snippet as plain text: {text()!r}")
+bring("TextEdit", letter)
+dictate(signature)
+shoot("textedit-formatted")
+e.desktop._press(macos.key_for("s"))
+pump(4, lambda: "acme" in letter.read_text(errors="replace"))
+kept = letter.read_text(errors="replace")
+bold = kept.partition("Zo")[0][-60:]
+expect(r"\b" in bold and "**" not in kept and "acme.com/zoe" in kept and "](" not in kept and text().split()[:3] == ["Best,", "Zoë", "Müller"], f"and in a text that can show it, bold and with its link: {text()!r}, {kept!r}")
+bring("TextEdit", doc)
 if layout("Dvorak"):
     print("Dvorak: Command+V is key", macos.key_for("v"), flush=True)
     expect(macos.key_for("v") == 47, "on Dvorak, V is where the full stop is on a US keyboard")
