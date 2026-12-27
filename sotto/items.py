@@ -314,8 +314,8 @@ class Items:
                 return ""
             local = self.kept.back_elsewhere(id_, c.kind, c.data)  # somebody has kept it, or changed it, so it's here again with all that belongs to it
         mine = self.kept.read(c.kind, local) if local is not None else None
-        if state == "gone" and mine and mine.get("private") and not c.data["private"]:  # what was brought back elsewhere may be from before it was marked. Agents go by it, so it's never lost by chance
-            c = Item(c.kind, {**c.data, "private": 1}, c.seen)
+        if state == "gone" and mine:  # what was brought back elsewhere may be from before somebody marked it as private, which agents go by, or gave somebody a name
+            c = Item(c.kind, c.data | ({"private": 1} if mine.get("private") else {}) | ({"names": mine["names"] | c.data["names"]} if "names" in mine else {}), c.seen)
         unsent = mine is not None and state != "gone" and (misses or bool(changed(now, mine)))
         if c.data is None:
             if unsent and by_hand(c.kind, base, mine) and not self.get("joining") or c.kind == "speakers" and local is not None and self.kept.recording(local):
@@ -344,8 +344,8 @@ class Items:
         """What is here and what came in become one. unsent: there is something here that whoever made that didn't know. known: what to remember of what the server has, None if that belongs to another id."""
         merged, spare = c.data, None
         if mine and unsent and self.get("joining"):
-            merged = merge(c.kind, {}, mine, c.data)[0] | {f: v for f, v in c.data.items() if f in ASKED}
-            if any(mine[f] and mine[f] != v for f, v in c.data.items() if f in ASKED):
+            merged = merge(c.kind, {}, mine, c.data)[0] | {f: v for f, v in c.data.items() if f in ASKED and f != "names"}  # those are for one voice each, so only two for the same one differ
+            if any(not mine[f].items() <= merged[f].items() if f == "names" else mine[f] and mine[f] != v for f, v in c.data.items() if f in ASKED):
                 self.db.execute("INSERT INTO sync_differ(id, kind, data) VALUES(?,?,?)", (id_, c.kind, json.dumps(mine)))
         elif mine and unsent:
             merged, spare = merge(c.kind, base, mine, c.data)

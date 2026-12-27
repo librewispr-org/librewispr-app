@@ -26,7 +26,9 @@ SAID = {"history": "ts", "note": "started", "speakers": "started"}  # what was s
 def _same(kind: str, rows: dict[str, list[dict]], now: dict) -> bool:
     """Does it still say what somebody said or wrote in it when it was put aside? A snippet may have another name by now."""
     main = rows[KINDS[kind][0] if kind in KINDS else ""][0]
-    return all((json.loads(main[f]) if f == "names" else main[f]) == now[f] for f in ASKED if f in main and f != "trigger") and [(p["n"], p["text"]) for p in rows.get("parts", [])] == [(p[0], p[3]) for p in now.get("parts", [])]
+    if kind == "speakers":  # more names may have come
+        return json.loads(main["names"]).items() <= now["names"].items()
+    return all(main[f] == now[f] for f in ASKED if f in main and f != "trigger") and [(p["n"], p["text"]) for p in rows.get("parts", [])] == [(p[0], p[3]) for p in now.get("parts", [])]
 
 
 def in_words(kind: str, d: dict) -> str:
@@ -277,13 +279,17 @@ class Kept:
             if kind == "word":  # the other one may know more of how it's misheard
                 both = dict.fromkeys(s.strip() for s in f"{self.read(kind, there)['sounds']},{main['sounds']}".split(",") if s.strip())
                 self.db.execute("UPDATE dictionary SET sounds=? WHERE id=?", (", ".join(both), there))
-            if same or now or kind not in ("snippet", "history"):
+            elif kind == "speakers" and not now:
+                self.db.execute("UPDATE speakers SET names=? WHERE id=?", (json.dumps(json.loads(main["names"]) | self.read(kind, there)["names"], ensure_ascii=False), there))
+            if same or now or kind not in ("snippet", "history", "note"):
                 return None
             self.db.execute("DELETE FROM aside WHERE n=?", (n,))
             if kind == "snippet":  # the name, or the moment, has another text by now, and this goes beside it
                 main["trigger"] = self.free_name(main["trigger"])
-            while kind == "history" and self.find(kind, main) is not None:
-                main["ts"] += 0.001
+            while kind in SAID and self.find(kind, main) is not None:
+                main[SAID[kind]] += 0.001
+            for who in rows.get("speakers", ()) if kind == "note" else ():
+                who["started"] = main["started"]
         if kind == "style":
             self.styles.write(main["category"], main["style"], main["note"])
             return main["category"]

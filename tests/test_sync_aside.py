@@ -1,5 +1,6 @@
 """What another device deletes is put aside here for 30 days, whatever the kind and the reason. That is the only thing that sync does with a deletion, so nothing that a person said or wrote is ever gone because of another device."""
 import json
+import shutil
 import time
 
 import pytest
@@ -270,8 +271,9 @@ def test_another_version_was_brought_back(three):
     assert laptop.aside() == {"history": 1, "note": 1}
     laptop.bring_back()
     settle(laptop, tablet)
-    assert sorted(laptop.said()) == sorted(tablet.said()) == ["Said", "Said, and corrected"] and laptop.aside() == {"note": 1}, "a recording can't be there twice"
-    assert laptop.store.forget_aside() == [], "and its sound stays, because the other version of it is there"
+    assert sorted(laptop.said()) == sorted(tablet.said()) == ["Said", "Said, and corrected"] and laptop.aside() == {}
+    assert sorted(x["written"] for x in laptop.store.notes()) == sorted(x["written"] for x in tablet.store.notes()) == ["", "Two pages of notes"]
+    assert all([p["said"] for p in d.store.parts(x["id"])] == ["The balcony door sticks"] for d in (laptop, tablet) for x in d.store.notes())
 
 
 @pytest.mark.parametrize("how", ["changed there as well", "brought back"])
@@ -330,6 +332,101 @@ def test_nobody_can_write_over_what_was_put_aside(three, monkeypatch, kind, smal
     laptop.bring_back()
     seen_ = seen(laptop)
     assert "Mine" in seen_["said"] and "DE00 mine" in seen_["snippets"].values() and [p for x in seen_["notes"] for p in x[2:] if "100 euros" in p]
+
+
+def marked(line, tmp_path):
+    """A recording that the laptop and the phone have. The tablet marks it as private and says who speaks."""
+    laptop, tablet, phone = group(tmp_path / "m", line, "Laptop", "Tablet", "Phone")
+    n = laptop.store.new_note("meeting")
+    laptop.store.add_part(n, 0, 0, "", "The budget is fine, and the balcony door sticks", who="s1")
+    laptop.store.add_part(n, 1, 9, "", "Then I will call the carpenter in the morning", who="s2")
+    laptop.store.set_note(n, title="Salaries", seconds=30)
+    settle(laptop, tablet, phone)
+    line.server.run("backup", str(tmp_path / "before.db"))
+
+    def mark():
+        n = tablet.store.notes()[0]["id"]
+        tablet.store.set_note(n, private=1)
+        tablet.store.name_speaker(n, "s2", "Priya")
+    return laptop, tablet, phone, mark
+
+
+@pytest.mark.parametrize("sent", [True, False])
+@pytest.mark.parametrize("then", ["a backup is restored", "somebody else starts over", "both", "it starts over", "recordings are switched off and on", "deleted elsewhere and brought back", "deleted by a thief, and then somebody else starts over",
+                                  "somebody changes the title at the same time", "a copy of the folder", "an old folder is put back"])
+def test_private_wins_and_names_stay(line, tmp_path, then, sent):
+    """In every order that somebody could think of. Agents and the memory go by that mark, so it never gets lost by chance."""
+    laptop, tablet, phone, mark = marked(line, tmp_path)
+    if then == "an old folder is put back":
+        phone.sync.items.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        shutil.copytree(phone.folder, tmp_path / "old")
+    mark()
+    if sent:
+        tablet.round()
+    if then in ("a backup is restored", "both"):
+        line.restore(tmp_path / "before.db")
+        laptop.store.set_note(laptop.store.notes()[0]["id"], written="Notes from the state before")
+        settle(laptop, phone)
+    if then in ("somebody else starts over", "both", "deleted by a thief, and then somebody else starts over"):
+        if then.startswith("deleted"):
+            delete(phone, "all")
+            phone.round()
+        else:
+            laptop.sync.begin(without=True) if not sent else laptop.start_over()
+        if then.startswith("deleted"):
+            laptop.start_over()
+        laptop.round()
+        for d in (tablet, phone):
+            let_in(laptop, d)
+    elif then == "it starts over":
+        tablet.start_over()
+        for d in (phone, laptop):
+            let_in(tablet, d)
+    elif then == "recordings are switched off and on":
+        for d in (tablet, laptop):
+            d.sync.switch("recordings", False)
+        settle(laptop, tablet, phone)
+        for d in (laptop, tablet):
+            d.sync.switch("recordings", True)
+    elif then == "deleted elsewhere and brought back":
+        phone.round()  # it knows of the mark, and the laptop doesn't
+        delete(phone, "all")
+        settle(phone, laptop, tablet)
+        assert sent == bool(tablet.aside())
+        laptop.bring_back()  # from before it was marked
+        settle(laptop)
+    elif then == "somebody changes the title at the same time":
+        laptop.store.set_note(laptop.store.notes()[0]["id"], title="Pay")
+        laptop.store.name_speaker(laptop.store.notes()[0]["id"], "s1", "Sam")
+        laptop.round()
+    elif then == "a copy of the folder":
+        tablet.sync.items.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        shutil.copytree(tablet.folder, tmp_path / "copy")
+        copy = Device(tmp_path, "copy")
+        copy.store.set_note(copy.store.notes()[0]["id"], title="From the copy")
+        copy.round()
+    elif then == "an old folder is put back":
+        settle(tablet, phone)
+        phone.sync.items.db.close()
+        phone.store.db.close()
+        shutil.rmtree(phone.folder)
+        shutil.copytree(tmp_path / "old", phone.folder)
+        phone = Device(phone.folder.parent, "Phone")
+        phone.store.set_note(phone.store.notes()[0]["id"], written="In the old folder")
+    for _ in range(4):
+        settle(tablet, laptop, phone)
+    for d in (tablet, laptop, phone):
+        if not d.store.notes():
+            assert then.startswith("deleted")
+            d.bring_back()
+    for _ in range(3):
+        settle(laptop, tablet, phone)
+    for d in (tablet, laptop, phone):
+        assert [x["private"] for x in d.store.notes()] == [1], d.name
+        said = [p["said"] for p in d.store.parts(d.store.notes()[0]["id"])]
+        assert said[1] == "Priya: Then I will call the carpenter in the morning", d.name
+        assert not d.sync.items.db.execute("SELECT 1 FROM sync_differ WHERE kind='speakers'").fetchone(), "nobody else had given that voice a name"
+    assert laptop.stands() == tablet.stands() == phone.stands()
 
 
 def test_another_version_comes_back_while_the_name_is_taken(three):
