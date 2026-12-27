@@ -23,7 +23,6 @@ This version was tested by programs that dictate at random, with slow disks, bus
 - **A cancelled dictation can come back.** The keys for pasting the last one again bring it back until you dictate something else, also when the message with **Undo** is gone. It is only kept in memory.
 - **The search on Home also looks in recordings,** and opens them at the place where the words were said.
 - **Undo after deleting** a dictation, a word or a snippet. The dictionary has a search field, and entries can be changed.
-
 - **Editing by voice asks twice.** If the model refuses, repeats itself or leaves a gap such as "[Recipient]", LibreWispr asks once more before it types anything. Letters end with your name instead of "[Your Name]".
 
 ## The text is there sooner

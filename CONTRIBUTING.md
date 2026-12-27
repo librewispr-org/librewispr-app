@@ -21,7 +21,8 @@ uv run sotto             # SOTTO_DEBUG=1 prints state changes and timings, never
 | `sotto/capture.py`, `outline.py`, `pick.py` | Taking notes of a window: which one, the outline around it, and pointing at it |
 | `sotto/playing/` | One file per operating system: the sound of one app, or of the computer |
 | `sotto/shared.py`, `slides.py` | Finding the slide in a window, and telling slides apart |
-| `sotto/sheet.py`, `rich.py` | The finished notes as a page, and as HTML for the clipboard |
+| `sotto/sheet.py`, `rich.py` | The finished notes as a page, and as HTML for the clipboard. And a mail that somebody has marked as Markdown |
+| `sotto/rewrites.py`, `redo.py` | Rewriting marked text: the list at the pill and the card afterwards, and what the model is asked and has to get right |
 | `sotto/memory.py`, `recall.py`, `asking.py`, `ask.py` | Asking what was said: finding, answering, in the window, in the terminal |
 | `sotto/hooks.py`, `cards.py`, `consent.py`, `route.py` | Coding agents: what they ask, the cards, what a spoken yes may allow, and which terminal they're in |
 | `sotto/sealed.py`, `items.py`, `kept.py`, `sync.py`, `devices.py` | Sync: the cryptography, what syncs and how changes merge, where it's kept, the network, and the Devices section. See [the protocol](docs/sync-protocol.md) |
@@ -38,6 +39,8 @@ uv run sotto             # SOTTO_DEBUG=1 prints state changes and timings, never
 ## Before you open a pull request
 
 - **Changed the prompt or `text.py`?** Run `uv run python evals/cleanup.py -v` with your own model and include the score. `evals/style.py` checks the samples on the Style page.
+- **Changed `redo.py`, or how texts are edited?** Put the answer that got through, or the good one that was refused, into `tests/test_redo.py`. `uv run python evals/editing.py -v` tries your model. Read the answers, because the patterns miss what only a reader notices.
+  `tests/tools/quiet.sh tests/tools/nested.sh .venv/bin/python tests/tools/rewrites.py` marks and rewrites text in real programs on a hidden display.
 - **Changed `learn.py`?** Add the sentence that went wrong to `tests/test_learn.py`, and one that must stay untouched.
 - **Changed `memory.py` or `recall.py`?** `uv run python evals/memory.py find` asks a made-up half year without a model, in a second. Run `builtin` for the answers, and include both results. `tests/tools/memory.py` asks out loud, on a hidden display.
 - **Changed anything about sync?** `sealed.py`, `docs/sync-protocol.md` and `docs/sync-vectors.json` have to say the same, and apps in other languages depend on them. `SOTTO_SEEDS=200 uv run pytest tests/test_sync_random.py` tries many more orders of events than the usual run.

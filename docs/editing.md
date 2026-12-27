@@ -72,7 +72,11 @@ In some apps the old text isn't marked any more after its undo. Then **Again** p
 
 ### The model for it
 
-MODELS
+It takes a model that can follow instructions. If you use one of the two under **Notes** on the Models page, a general model on a server, Ollama, LM Studio or an API key, it's there already. If not, the Rewrites page has a button that downloads **Qwen 3.5 4B** (3.4 GB). While it's loaded, it takes about
+4.5 GB of memory, so your computer should have 8 GB, better 16. The models for [clean-up](models.md#clean-up) can't do it: they were trained for dictation only.
+
+We've tried three smaller ones as well, with two to three billion parameters: Qwen 3.5 2B, MiniCPM5 2B and Granite 4.2 3B. They changed nothing, answered the text instead of rewriting it, or mixed up who asks whom: "Have you received my file?" became "I have received your file". So LibreWispr doesn't offer them.
+[How to try your own](models.md#how-good-does-the-model-for-rewriting-need-to-be)
 
 - A model on this computer has to be loaded first if it hasn't been used for five minutes. LibreWispr begins with that as soon as you press R.
 - **Another letter** instead of R: at the bottom of the Rewrites page. Without a model that can do it, and with **No key**, R belongs to your other apps.
