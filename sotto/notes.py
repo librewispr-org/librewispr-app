@@ -151,6 +151,8 @@ class Notes(QObject):
         self._wrote.connect(self._set_written)
         self._writing_changed.connect(self.dataChanged)
         self.trim = lambda picture: picture  # takes off what lies on top of a window, where that is in its picture
+        self.still = lambda window, title: True  # does a window with this title now still show what was chosen?
+        self.away = False            # it doesn't, so only the sound goes on
         self.desktop = None          # set by the app: finds windows and takes their picture
         self._window: dict = {}      # the window whose slides are being kept
         self._watcher = shared.Watcher()
@@ -612,7 +614,7 @@ class Notes(QObject):
 
     def watch(self, what: dict) -> None:
         """The same for a window as in desktop.windows(), or a part of the screen: {"area": …, "rect": (left, top, width, height)}."""
-        self._window = what
+        self._window, self.away = what, False
         self._watcher.start_over()
         self._watcher.blurred = "jitsi meet" in what.get("title", "").lower()
         self._look.start() if self._window else self._look.stop()
@@ -629,8 +631,13 @@ class Notes(QObject):
     def _watch(self) -> None:
         if not self._recorder or self._paused:
             return
-        self.changed.emit()  # first the outline goes to where the window is now, or away
         area = self._window.get("area")
+        if self._window and not area:  # all tabs of a browser are in one window, and its title tells which one is shown
+            title = next((w["title"] for w in self.desktop.windows() if w["id"] == self._window["id"]), None)
+            self.away = title is None or not self.still(self._window, title)
+        self.changed.emit()  # first the outline goes to where the window is now, or away
+        if self.away:
+            return
         place = {} if area or not self._window else self.desktop.place(self._window["id"]) or {}
         if not self._window or not area and not place.get("shown") and not place.get("elsewhere"):
             return  # put away. Some systems still hand out pictures of it then. On another workspace, it goes on: this window was chosen

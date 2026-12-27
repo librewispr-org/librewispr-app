@@ -504,7 +504,7 @@ def test_the_last_slides_reach_the_file_when_the_next_recording_has_begun(qt, tm
     n = make(tmp_path, client, store, notes_write=False)
     picture = QImage(640, 400, QImage.Format.Format_RGB32)
     picture.fill(QColor("white"))
-    n.desktop = type("Screen", (), {"picture": lambda s, i: picture, "place": lambda s, i: {"shown": True}, "windows": lambda s: [], "focused": lambda s: None})()
+    n.desktop = type("Screen", (), {"picture": lambda s, i: picture, "place": lambda s, i: {"shown": True}, "windows": lambda s: [n._window], "focused": lambda s: None})()
     first, second = tmp_path / "first.md", tmp_path / "second.md"
     n.start(str(first))
     for _ in range(2):
@@ -539,7 +539,7 @@ def test_nothing_of_a_deleted_recording_turns_up_in_the_next(qt, tmp_path):
     n = make(tmp_path, client, store)
     picture = QImage(640, 400, QImage.Format.Format_RGB32)
     picture.fill(QColor("white"))
-    n.desktop = type("Screen", (), {"picture": lambda s, i: picture, "place": lambda s, i: {"shown": True}, "windows": lambda s: [], "focused": lambda s: None})()
+    n.desktop = type("Screen", (), {"picture": lambda s, i: picture, "place": lambda s, i: {"shown": True}, "windows": lambda s: [n._window], "focused": lambda s: None})()
     n.start()
     old = n.current
     n._window, n._watcher.look = {"id": 5, "title": "Call"}, lambda p: ("new", p)

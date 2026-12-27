@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from sotto import capture, playing
-from sotto.capture import call_app, file_name, in_call, kind_of, label, pick, successor
+from sotto.capture import call_app, file_name, in_call, kind_of, label, pick, still, successor
 
 CALLS = [("zoom", "Zoom Meeting"), ("Zoom", "Zoom Meeting 40-Minutes"), ("zoom.us", "Zoom Meeting"), ("ms-teams", "Weekly sync | Microsoft Teams"), ("Google-chrome", "Meet - abc-defg-hij - Google Chrome"),
          ("firefox", "Meet – Stand-up — Mozilla Firefox"), ("Slack", "Huddle: #general - Acme - Slack"), ("chrome", "Weekly sync | Microsoft Teams - Google Chrome"), ("webex", "Ana's meeting"),
@@ -24,6 +24,32 @@ def test_a_call_or_only_its_app():
     for w in (("zoom", "Zoom Workplace"), ("ms-teams", "Calendar | Microsoft Teams"), ("ms-teams", "Chat | Ana | Microsoft Teams"), ("Slack", "general (Channel) - Acme - Slack"), ("firefox", "Meet — Mozilla Firefox")):
         assert not in_call(*w), w
     assert call_app("Slack", "general - Acme - Slack") == "Slack"
+
+
+LECTURE = "Lecture 7: CPU scheduling - YouTube — Mozilla Firefox"
+SAME = [(LECTURE, "(3) Lecture 7: CPU scheduling - YouTube — Mozilla Firefox"), (LECTURE, "▶ Lecture 7: CPU scheduling - YouTube — Mozilla Firefox"), (LECTURE, "🔇 (12) Lecture 7: CPU scheduling - YouTube — Mozilla Firefox"),
+        (LECTURE, "Lecture 8: Memory - YouTube — Mozilla Firefox"), (LECTURE, "Lecture 7: CPU scheduling — Mozilla Firefox"), ("(1) Lecture 7: CPU scheduling - YouTube - Google Chrome", "Lecture 7: CPU scheduling - YouTube - Google Chrome"),
+        ("Scheduling – Slide 3 of 40 - Google Chrome", "Scheduling – Slide 4 of 40 - Google Chrome"), ("Slide 3/40", "Slide 4/40"), ("3. Round robin | Operating systems - Chromium", "4. Shortest job first | Operating systems - Chromium"),
+        ("Round robin - Operating systems - Coursera - Google Chrome", "Shortest job first - Operating systems - Coursera - Google Chrome"), ("Chapter 2: Round robin", "Chapter 3: Priorities"),
+        ("Ownership - The Rust Programming Language — Mozilla Firefox", "Lifetimes - The Rust Programming Language — Mozilla Firefox"), ("Lecture 7.mp4 - VLC media player", "Lecture 8.mp4 - VLC media player"),
+        ("Lecture 7: CPU scheduling - YouTube - Personal - Microsoft​ Edge", "Lecture 7: CPU scheduling - YouTube and 3 more pages - Personal - Microsoft​ Edge"), ("第7讲：CPU调度 - 哔哩哔哩", "第8讲：内存 - 哔哩哔哩"), ("", "")]
+OTHER = [(LECTURE, t + " — Mozilla Firefox") for t in ("Inbox (8) - me@example.org - Mail", "(2) WhatsApp", "My bank", "YouTube", "Watch later - YouTube", "New Tab", "My lecture notes and other things", "")]
+OTHER += [("Round robin - Google Docs - Google Chrome", "My notice - Google Docs - Google Chrome"), ("Week 7 | Moodle - Google Chrome", "Messages | Moodle - Google Chrome"), ("YouTube - Google Chrome", "Watch later - YouTube - Google Chrome"),
+          ("Round robin - YouTube - Personal - Microsoft​ Edge", "Watch later - YouTube and 1 more page - Personal - Microsoft​ Edge"), ("Round robin - YouTube - Personal - Microsoft​ Edge", "Watch later - YouTube - Personal - Microsoft​ Edge"), ("", "My bank — Mozilla Firefox"), ("CPU scheduling.pdf", "Payslip.pdf")]
+
+
+def test_another_tab_is_another_page():
+    assert [w for w in SAME if not still("firefox", *w)] == [] and [w for w in OTHER if still("firefox", *w)] == []
+
+
+def test_a_call_stays_one_whatever_it_calls_itself():
+    meet, teams = "Meet - abc-defg-hij - Google Chrome", "Weekly sync | Microsoft Teams"
+    for app, start, now in (("chrome", meet, "(2) Meet - abc-defg-hij - Google Chrome"), ("chrome", meet, "Ana is presenting - Meet - abc-defg-hij - Google Chrome"), ("chrome", teams, "Weekly sync (External) | Microsoft Teams"),
+                            ("zoom", "Zoom Meeting", "Zoom Meeting 40-Minutes"), ("zoom", "Zoom Meeting", "Ana's screen"), ("webex", "Ana's meeting", "Webex"), ("firefox", "Room 5 - BigBlueButton", "(1) Room 5 - BigBlueButton")):
+        assert still(app, start, now), (start, now)
+    for app, start, now in (("chrome", meet, "Inbox (8) - me@example.org - Mail - Google Chrome"), ("chrome", meet, "Meet - Google Chrome"), ("ms-teams", teams, "Chat | Ana | Microsoft Teams"), ("chrome", teams, "Calendar | Microsoft Teams"),
+                            ("Slack", "Huddle: #general - Acme - Slack", "Ana (DM) - Acme - Slack"), ("firefox", "Stand-up | Jitsi Meet — Mozilla Firefox", "How to use Jitsi Meet - YouTube — Mozilla Firefox")):
+        assert not still(app, start, now), (start, now)
 
 
 def test_names():
@@ -323,6 +349,38 @@ def test_only_the_chosen_window_wherever_it_is(made):
     notes._watch()
     assert taken[2:] == [(True, 497)]
     c.toggle()
+
+
+@pytest.mark.parametrize("app,title,page", [("firefox", LECTURE, "Lecture 8: Memory - YouTube — Mozilla Firefox"), ("chrome", "Meet - abc-defg-hij - Google Chrome", "(1) Meet - abc-defg-hij - Google Chrome")])
+def test_no_picture_of_another_tab(made, app, title, page):
+    """Somebody looks at their mail in the same window for a while. It became a slide in the notes, and was read by the model."""
+    c, engine, notes, config, tmp = made
+    taken, shown, look = [], [], c.outline.show
+    c.outline.show = lambda rect, text, paused=False: shown.append((text.split("  ")[0], paused)) or look(rect, text, paused)
+    engine.desktop.picture = lambda i: taken.append(engine.desktop.here[0]["title"])
+    engine.desktop.here = [window(1, app, title)]
+    c.toggle()
+    notes._watch()
+    assert taken == [title] and shown[-1] == ("LibreWispr is taking notes", False)
+    engine.desktop.here = [window(1, app, "Inbox (8) - me@example.org - Mail - Google Chrome")]
+    for _ in range(4):
+        notes._watch()
+    assert taken == [title] and shown[-1] == ("LibreWispr only takes in the sound", True) and notes.active and not notes.paused, "the sound goes on"
+    engine.desktop.here = [window(1, app, page)]
+    notes._watch()
+    assert taken == [title, page] and shown[-1] == ("LibreWispr is taking notes", False), "back again, or one further on"
+    engine.desktop.here = [window(1, app, "Exercises | Moodle - Google Chrome")]
+    notes._watch()
+    c.change()
+    c.go()
+    notes._watch()
+    assert len(taken) == 2, "the card was only opened"
+    c.change()
+    c.set("window", 1)
+    c.go()
+    notes._watch()
+    assert taken[2:] == ["Exercises | Moodle - Google Chrome"], "chosen there, it counts from now on"
+    notes.stop()
 
 
 def test_it_ends_with_the_window(made, monkeypatch):

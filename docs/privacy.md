@@ -79,7 +79,7 @@ to anybody, not even to a clean-up server that you have set up. It looks once mo
 
 **The text it typed.** When you [put the last one right](editing.md#put-the-last-one-right), LibreWispr highlights its own words again, compares them with what it typed, and replaces them. It reads nothing else there: if the last character isn't its own, it stops.
 
-**Other windows.** LibreWispr looks at another window only while you take notes of it or keep its slides, and only at that one. A gold outline is around it for that time, on every system, and the pill shows that notes are being taken, also while you're on another workspace. Pictures of slides are kept with the recording and
+**Other windows.** LibreWispr looks at another window only while you take notes of it or keep its slides, and only at that one. A gold outline is around it for that time, on every system, and the pill shows that notes are being taken, also while you're on another workspace. Before each picture, LibreWispr reads the window's title. If that is no longer the page you chose, but your mail in another tab for example, it takes no picture, and the title isn't kept. Pictures of slides are kept with the recording and
 go only to the model that writes your notes. Nothing starts by itself. If you turn on the offer for calls, LibreWispr checks the titles of your windows every few seconds for a call; it doesn't keep them or look inside.
 When you dictate into a chat or an email, unusual names in the title of that window are used to spell them right in this one dictation. They are neither kept nor sent, see [names in the title of a chat](learning.md#names-in-the-title-of-a-chat).
 
