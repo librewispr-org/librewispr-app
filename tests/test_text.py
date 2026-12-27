@@ -762,3 +762,22 @@ def test_but_no_other_sentence_may(kind, before, after):
 def test_the_clean_up_keeps_it_there_too():
     """It has no business with leaving out words. In doubt, what was heard is typed."""
     assert text.turned("Couldn't you send it tomorrow?", "Could you send it tomorrow?")
+
+
+@pytest.mark.parametrize("heard, typed", [
+    ("no no eso no es verdad", "No, eso no es verdad."), ("no no eso no es eh verdad", "Eso no es verdad."), ("non non euh ça va", "Ça va."), ("non non ça va", "Non, ça va."), ("não não isso não é verdade", "Não, isso não é verdade."),
+    ("no no yo no voy", "No, yo no voy."), ("Нет нет это не так", "Нет, это не так."), ("No no quiero eso.", "No quiero eso."), ("No, no quiero eso.", "No quiero eso."), ("yo no no quiero", "Yo no quiero."),
+    ("no no no eso no", "No, eso no."), ("Nothing's wrong with it.", "Nothing is wrong with it."), ("Nobody's there.", "Nobody is there."), ("i do n't think um that's right", "I don't think that's right."),
+    ("no no I think we should go", "I think we should go."), ("no no that's fine", "That's fine."), ("Não não quero.", "Não quero."), ("nie nie nie mam czasu", "Nie, nie mam czasu."), ("Nein nein, das geht nicht.", "Nein, das geht nicht."),
+])
+def test_no_said_twice_is_an_answer_or_a_stutter(heard, typed):
+    assert not text.turned(heard, typed)
+
+
+@pytest.mark.parametrize("heard, typed", [
+    ("no no quiero eso", "Quiero eso."), ("No no puedo venir mañana.", "Puedo venir mañana."), ("no eso no es verdad", "No, eso es verdad."), ("no no eso no es verdad", "No, eso es verdad."),
+    ("Nothing's wrong with it.", "Something's wrong with it."), ("i do n't think that's right", "I do think that's right."), ("não não quero ir", "Quero ir."), ("no sé si no viene", "No sé si viene."), ("Нет, я не приду.", "Нет, я приду."),
+    ("There is no no parking sign.", "There is parking sign."),
+])
+def test_but_a_no_that_means_not_has_to_stay(heard, typed):
+    assert text.turned(heard, typed)

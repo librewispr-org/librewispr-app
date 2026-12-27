@@ -914,12 +914,13 @@ _BOTH = set("""none nothing nobody nowhere neither nor weder rien personne aucun
 nic nikt nikogo nikomu nigdy ani żaden żadna żadne żadnego żadnej żadnych ничего никто никого никому никогда ни нічого ніхто нікого ніколи ні τίποτα κανείς κανένα ποτέ ούτε""".split())
 _ANSWERS_NO = set("no non não nie нет ні".split())  # these are also a sentence of their own, and "no" is what people say when they correct themselves
 _AFTER_NO = set("i we you he she it they the this that these those there i'm it's that's we're they're he's she's you're i'll we'll let's let my your our no nope wait not sorry actually make scratch just and but so because".split())
+_AFTER_NO_THERE = set("ça c'est eso esto esa ese yo pero porque gracias claro espera mejor isso isto obrigado obrigada mas porém quello questo grazie però это я но потому это спасибо це але дякую".split())  # after these, it's the answer: "no no eso no es verdad"
 _NO_SPANISH = set("não um uma em você ao eu ele isso meu minha il che è non sono ho gli nie się to jest na że jak ale tak je est les et une dans der die das und ist ich het een ik".split())  # elsewhere it's an answer, "in the" or "well"
 _FRENCH = set("je vous nous les est et mais avec dans une des pas c'est".split())  # there, "non" is an answer, and "mai" is May, as in German
 _MAY = _FRENCH | set("en du début fin der die das und ist ich im am wir vom zum bis ab".split())
 _YOURS = set("the my your his her our their a that this what how if".split())
 _OR = set("or oder ou o of czy lub albo или або ή".split())
-_WRITTEN_OUT = {"can't": "can not", "won't": "will not", "shan't": "shall not", "ain't": "is not", "cant": "can not", "wont": "will not", "aint": "is not", "cannot": "can not", "w/o": "without", "idk": "i do not know", "dunno": "do not know", "np": "no problem",
+_WRITTEN_OUT = {"can't": "can not", "won't": "will not", "shan't": "shall not", "ain't": "is not", "cant": "can not", "wont": "will not", "aint": "is not", "cannot": "can not", "w/o": "without", "n't": "not", "idk": "i do not know", "dunno": "do not know", "np": "no problem",
          **{f"{w}{end}": f"{w} not" for w in "do does did is was are were have has had would could should must need".split() for end in ("n't", "nt")}}
 _FULL = {"m": "am", "re": "are", "ll": "will", "ve": "have", "d": "would"}
 _SOMEBODY = set("it you he she they we i there".split())
@@ -943,6 +944,8 @@ def _steps(t: str, nots: set[str]) -> tuple[list[str], list[str], list[int], dic
         words.append(w), said.append(was or w), part.append(n)
     for i, w in enumerate(found):
         before, after = found[i - 1] if i else ".", found[i + 1] if i + 1 < len(found) else "."
+        if w in _ANSWERS_NO and w in (before, after):  # "no no": what stands around both of them tells whether that's an answer
+            before, after = next((x for x in reversed(found[:i]) if x != w), "."), next((x for x in found[i:] if x != w), ".")
         if w == _NOT or w == "never" and after == "mind" and (found[i + 2:i + 3] or ["."])[0] not in _YOURS:  # "never mind the noise", but not "never mind, let's stay here"
             add(w)
         elif not w[0].isalnum():
@@ -951,7 +954,7 @@ def _steps(t: str, nots: set[str]) -> tuple[list[str], list[str], list[int], dic
             n += 1
             since = n if w in ".!?…\n" else since
         elif w in nots:
-            alone = w in _ANSWERS_NO and (not after[0].isalnum() and not before[0].isalnum() or after == "?" or w == "no" and nots is _NOTS_EN and (not after[0].isalnum() or after in _AFTER_NO or after.isdigit()))
+            alone = w in _ANSWERS_NO and (not after[0].isalnum() and not before[0].isalnum() or after == "?" or not before[0].isalnum() and after in _AFTER_NO_THERE and nots is not _NOTS_EN or w == "no" and nots is _NOTS_EN and (not after[0].isalnum() or after in _AFTER_NO or after.isdigit()))
             if not alone and before not in _OR and not (w == "mai" and before.isdigit()):
                 add(_NOT, w)
         elif w == "ne":  # people leave it out, and models put it in
@@ -961,7 +964,9 @@ def _steps(t: str, nots: set[str]) -> tuple[list[str], list[str], list[int], dic
         else:
             *first, last = w.split("'")
             for x in first:
-                if x == "n":
+                if x in nots and last == "s":  # "nothing's wrong"
+                    add(_NOT, x)
+                elif x == "n":
                     ne = len(words)
                 else:
                     add(x)
