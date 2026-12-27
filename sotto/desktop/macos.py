@@ -21,6 +21,7 @@ import Quartz as Q
 
 from .. import __version__, project
 from ..debug import error, log
+from ..start import QUIETLY
 from ..system import folder
 from . import ASK_S, stroke
 
@@ -684,6 +685,11 @@ class _Opened(AppKit.NSObject):
 class Desktop:
     sees_windows = True  # can other windows be looked at here?
     _read: tuple[int, list] = (0, [])  # what is on the clipboard, and its number then
+    _sent = -9.0  # when go_to() brought another program to the front. That takes a moment
+
+    def __init__(self):
+        if os.environ.get(QUIETLY) and (us := AppKit.NSApplication.sharedApplication()).activationPolicy() == AppKit.NSApplicationActivationPolicyProhibited:
+            us.setActivationPolicy_(AppKit.NSApplicationActivationPolicyAccessory)  # run from its source it's no app to macOS. Qt would have seen to that
 
     def when_opened(self, do: Callable[[], None]) -> None:
         """Somebody opens LibreWispr while it's running: in Finder, Spotlight or the Dock, or with `open -a`. macOS then starts no second copy, it only sends an event, of which Qt says no more than
@@ -756,7 +762,8 @@ class Desktop:
         app = AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(program)
         if app and hasattr(AppKit.NSApp, "yieldActivationToApplication_"):  # since macOS 14, the one in front has to agree
             AppKit.NSApp.yieldActivationToApplication_(app)
-        self.back_to(program)
+        self._sent = time.monotonic()
+        self._activate(program)
 
     def windows(self) -> list[dict]:
         """[{"id", "app", "title", "pid"}] of the windows someone could be showing slides in, the one in front first. Titles need the Screen Recording permission."""
@@ -791,7 +798,18 @@ class Desktop:
         self._window(window_id).makeKeyWindow()
 
     def back_to(self, pid: int) -> None:
-        """Give the keyboard back to another app. macOS leaves it with LibreWispr after one of its windows had it."""
+        """Give the keyboard back to another app. macOS leaves it with LibreWispr after one of its windows had it. Was LibreWispr itself in front before that, and there's nothing left of it to type in,
+        it's the turn of the program right behind it."""
+        if not AppKit.NSApp.isActive():  # somebody has gone on somewhere else
+            return
+        if pid == os.getpid():
+            if (ours := AppKit.NSApp.keyWindow()) and ours.isVisible() or time.monotonic() - self._sent < 2:
+                return
+            pid = next((p["id"] for p in self.programs() if p["id"] != pid), 0)
+        self._activate(pid)
+
+    @staticmethod
+    def _activate(pid: int) -> None:
         if app := AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(pid):
             app.activateWithOptions_(0)
 
@@ -963,6 +981,10 @@ class Desktop:
         win.setCollectionBehavior_(AppKit.NSWindowCollectionBehaviorCanJoinAllSpaces | AppKit.NSWindowCollectionBehaviorFullScreenAuxiliary
                                    | AppKit.NSWindowCollectionBehaviorStationary)
         win.setIgnoresMouseEvents_(True)
+        if not win.canBecomeKeyWindow():  # then a click on it leaves the keyboard with the program in front, too. Otherwise macOS makes LibreWispr the active one, and the words go nowhere
+            with suppress(Exception):
+                win.setStyleMask_(win.styleMask() | AppKit.NSWindowStyleMaskNonactivatingPanel)
+                win._setPreventsActivation_(True)  # macOS itself only looks at the mask as the window is made, and that's Qt's work: philz.blog/nspanel-nonactivating-style-mask-flag
 
     def click_through(self, window_id: int, on: bool) -> None:
         self._window(window_id).setIgnoresMouseEvents_(on)

@@ -93,7 +93,7 @@ def test_on_windows_it_comes_to_the_front(monkeypatch):
     """The second copy, which the Start menu has started, may do that. This one may not: it hasn't been used just now."""
     module, board = fakewindows.load(monkeypatch)
     window = Some(windowStates=lambda: Qt.WindowState.WindowNoState, setWindowStates=lambda s: None, setVisible=lambda on: None, raise_=lambda: None, requestActivate=lambda: module.user32.SetForegroundWindow(4711), winId=lambda: 4711)
-    a = Some(window=window, hub=Some(dataChanged=Some(emit=lambda: None), lookAtTheme=lambda: None), engine=Some(desktop=module.Desktop()))
+    a = Some(window=window, hub=Some(dataChanged=Some(emit=lambda: None), lookAtTheme=lambda: None), engine=Some(desktop=module.Desktop(), giving=Some(stop=lambda: None)))
     a._to_front = lambda w: app.App._to_front(a, w)
     window.requestActivate()
     assert board.front == 0, "as Microsoft describes it"
@@ -151,7 +151,7 @@ def test_elsewhere_the_menu_starts_a_dictation_at_once(tray):
 
 def test_the_window_comes_back_as_large_as_it_was(window):
     w = window()
-    a = Some(window=w.win, hub=w.hub, engine=Some(desktop=Some()))
+    a = Some(window=w.win, hub=w.hub, engine=Some(desktop=Some(), giving=Some(stop=lambda: None)))
     a._to_front = lambda it: app.App._to_front(a, it)
     state = lambda: w.win.windowStates()  # noqa: E731
     small, large, away = Qt.WindowState.WindowNoState, Qt.WindowState.WindowMaximized, Qt.WindowState.WindowMinimized

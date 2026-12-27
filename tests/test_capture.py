@@ -217,6 +217,30 @@ def test_at_once_or_the_card_first(made):
     assert notes.active and not c.isOpen and engine.said[-1] == "Taking notes of Zoom", "from then on it starts at once"
 
 
+@pytest.mark.parametrize("way", ["Escape", "Enter"])
+def test_on_a_mac_the_program_in_front_has_the_keyboard_again_after_the_card(made, way):
+    """macOS leaves it with LibreWispr. After the card there was no window left to type in, until somebody clicked into one."""
+    c, engine, notes, config, tmp = made
+    config.data["capture_known"], given = [], []
+    engine.desktop.back_to, engine.give_back = None, lambda front: given.append(front["window"])
+    engine.desktop.focused = lambda: {"window": 40 if c.isOpen or c.picker.is_open else 31}  # 40: LibreWispr itself
+    c.begin()
+    assert c.isOpen and not given
+    c.close() if way == "Escape" else c.go()
+    c.close()
+    assert given == [31], "once"
+    if way == "Enter":
+        notes.stop()
+        config.data["capture_known"] = []
+    c._before = 31
+    c.picker.covers = [None]  # pick mode, which is open until the choice has been passed on
+    c._picked(window(2, "zoom", "Zoom Meeting"))
+    c.picker.covers = []
+    assert c.isOpen and given == [31]
+    c.close()
+    assert given == [31, 2], "from pick mode it's the window that was chosen"
+
+
 def test_escape_in_the_first_seconds(made):
     c, engine, notes, config, tmp = made
     c.toggle()
