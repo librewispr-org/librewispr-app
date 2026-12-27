@@ -372,7 +372,9 @@ class Items:
             self.kept.write(c.kind, None, {**spare, "trigger": self.kept.free_name(spare["trigger"])})
             self.clashes.append(f"The snippet \"{spare['trigger']}\" was changed on two devices. Both are kept")
         elif spare:
-            self.kept.write(c.kind, None, {**spare, "ts": spare["ts"] + 0.001})
+            while self.kept.find(c.kind, spare) is not None:  # there may be one beside it already, and at the same time they'd be the same thing
+                spare = {**spare, "ts": spare["ts"] + 0.001}
+            self.kept.write(c.kind, None, spare)
             self.clashes.append("A dictation was corrected differently on two devices. Both are kept")
 
     def seen_all(self, delete: bool = True) -> int:

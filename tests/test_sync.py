@@ -621,6 +621,36 @@ def test_what_another_device_deletes_is_gone_from_the_index_at_once(three):
         m.close()
 
 
+def test_corrected_differently_again_and_again(three):
+    """Each time, both texts stay. And whatever is corrected after that doesn't bring an older one back."""
+    laptop, desktop, phone, _ = three
+    for d in three[:3]:
+        d.sync.switch("history", True)
+    laptop.say("Said")
+    settle(laptop, desktop, phone)
+
+    def correct(d, old, new):
+        d.store.reread()
+        d.store.edit_history(next(h["id"] for h in d.store.history() if h["text"] == old), new, learn=False)
+    for d in three[:3]:
+        correct(d, "Said", f"by {d.name}")
+    for _ in range(3):
+        settle(laptop, desktop, phone)
+    assert sorted(phone.said()) == ["by Desktop", "by Laptop", "by Phone"]
+    text = laptop.store.history()[-1]["text"]  # the one that kept its place
+    correct(laptop, text, "Laptop again")
+    correct(phone, text, "Phone again")
+    for d in (phone, laptop, desktop) * 3:
+        d.round()
+        assert len({r["ts"] for r in d.store.db.execute("SELECT ts FROM history")}) == len(d.said()), f"two at the same moment would be taken for one, on {d.name}"
+    left = {"by Desktop", "by Laptop", "by Phone"} - {text} | {"Laptop again", "Phone again"}
+    assert {*phone.said()} == left and len(phone.said()) == 4
+    for n, old in enumerate(sorted(left)):
+        correct(desktop, old, f"last {n}")
+        settle(desktop, laptop, phone)
+    assert same(laptop, desktop, phone) and sorted(laptop.said()) == [f"last {n}" for n in range(4)]
+
+
 def test_words_from_a_deleted_history_do_not_come_back(three, monkeypatch):
     """The other device has used the same word since, so both sides have changed what is said near it."""
     monkeypatch.setattr(items, "QUIET_S", 0)

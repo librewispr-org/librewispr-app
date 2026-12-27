@@ -93,7 +93,7 @@ It doesn't matter what the server says about the order. If something doesn't ope
 | `uses`, `n` | What each side has added is added up. If they never agreed, the one further from zero |
 | `near` | The larger count for each word, and of these the 30 largest. Nothing if one side has emptied it, because its history was deleted |
 | `kinds`, `fixed`, `source`, `private`, `at` | All kinds; the higher number; the one worth more (`you`, `fixed`, `notes`, `used`); private if one says so; the later time |
-| Text of a snippet or a dictation | The first keeps its place. The other one is kept beside it: `sig (Laptop)`, or a dictation 0.001 seconds later |
+| Text of a snippet or a dictation | The first keeps its place. The other one is kept beside it: `sig (Laptop)`, or a dictation at the next free 0.001 seconds later |
 | `note` of a style, `written` | Both, with an empty line between them, or the longer one if it has the other in it |
 | `title` | Both, with a slash |
 | `parts`, `slides`, `voices`, `names` | Those of both, and the first's if both have the same one |
