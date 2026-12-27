@@ -589,6 +589,9 @@ class Store:
             memory.wipe(self.db)
         return gone + put_aside
 
+    def has_aside(self) -> bool:
+        return bool(self.db.execute("SELECT 1 FROM aside").fetchone())
+
     def forget_aside(self) -> list[int]:
         """What other devices have deleted goes from here as well, for good. Returns the recordings among it."""
         with self.db:

@@ -667,7 +667,7 @@ class Hub(QObject):
             self.config.set("tidied", {"last": time.time(), "from": 0})
         days, gone = int(self.config["keep_days"]), []
         with suppress(sqlite3.Error):  # a full disk takes no deleting either, and must not keep LibreWispr from starting. In an hour there's another try
-            if self._clock_holds():
+            if (days or self.store.has_aside()) and self._clock_holds():
                 if days:
                     self._drop_damaged(days)
                 gone = self.store.prune(days, skip=self.notes.current if self.notes.active else 0)

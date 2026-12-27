@@ -71,7 +71,7 @@ class Devices(QObject):
         self._came.connect(self._show)
         self._soon = QTimer(self, interval=SOON_MS, singleShot=True)
         self._soon.timeout.connect(lambda: self._jobs.put(self._look_here))
-        if (DATA_DIR / "sync.json").exists() or aside.days(store.db):
+        if (DATA_DIR / "sync.json").exists() or store.has_aside():
             self._begin()
 
     state = Property(dict, lambda s: s._state, notify=changed)
