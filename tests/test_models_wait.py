@@ -77,7 +77,7 @@ def test_an_old_answer_never_counts_more_than_a_newer_one(client, monkeypatch): 
 def test_a_model_on_this_computer_takes_over_from_a_server_that_went_away(client, monkeypatch):  # noqa: F811
     client.check()
     monkeypatch.setattr(clients.locallm, "installed", lambda n: n == "text-edit-0.8b")
-    monkeypatch.setattr(client.local_llm, "ready", lambda name, wait: True)
+    monkeypatch.setattr(client.local_llm, "ready", lambda name, *_: True)
     client.local_llm.url, client.local_llm.key = client.config["llm_url"], "local"
     client.config.data["llm_url"] = "http://127.0.0.1:9/v1"  # nobody there
     assert client.clean(SAID, "other", "formal", Personal())[1] and Fake.seen[-1][1] == "Bearer local"
@@ -110,7 +110,7 @@ def test_the_rest_of_a_text_gets_the_basic_rules_once_time_is_up(client):  # noq
 
 
 def test_the_time_is_counted_from_the_key_or_from_the_last_words(monkeypatch, tmp_path):
-    talking = SimpleNamespace(config=Config(tmp_path / "c.json"), hurry=lambda: None, clean=lambda raw, *about: limits.append(about[-1]()) or (raw, True))
+    talking = SimpleNamespace(config=Config(tmp_path / "c.json"), hurry=lambda: None, cold=False, clean=lambda raw, *about: limits.append(about[-1]()) or (raw, True))
     s, limits = engine.Session(talking, None, Personal(), [], lambda *a: None), []
     s._clean("no wait, one", "")
     assert limits == [math.inf], "nobody waits while somebody talks"
@@ -123,6 +123,13 @@ def test_the_time_is_counted_from_the_key_or_from_the_last_words(monkeypatch, tm
     time.sleep(0.05)
     s._clean("no wait, four", "")
     assert limits[2] == limits[3] > limits[1], "one limit for all of it"
+    talking.cold = True  # the model is used for the first time
+    for said, most in (("a list. New line. Milk", engine.COLD_S), ("I was, I was there", engine.COLD_S), ("on Friday, no wait, on Thursday", engine.BACK_S), ("am Freitag, ach nein, am Donnerstag", engine.BACK_S)):
+        s._clean(said, "")
+        assert limits[-1] == pytest.approx(limits[3] - engine.TIDY_S + most) and s._limit(said).strict, said
+    limit = s._limit("on Friday, no wait, on Thursday")
+    talking.cold = False  # that ends while somebody waits
+    assert limit() == limits[3]
 
 
 # --- what is out of date hangs up -------------------------------------------------------------------------------
@@ -131,7 +138,7 @@ def test_the_time_is_counted_from_the_key_or_from_the_last_words(monkeypatch, tm
 def small(client, monkeypatch):  # noqa: F811
     """The small model on this computer, which takes half a second until its first word."""
     monkeypatch.setattr(clients.locallm, "installed", lambda n: n == "text-edit-0.8b")
-    monkeypatch.setattr(client.local_llm, "ready", lambda name, wait: True)
+    monkeypatch.setattr(client.local_llm, "ready", lambda name, *_: True)
     client.local_llm.url, client.local_llm.key = client.config["llm_url"], "local"
     client.config.data["llm_source"] = "builtin"
     Fake.waits = {"Bearer local": 0.5}
@@ -326,6 +333,7 @@ def test_the_last_look_is_left_to_whichever_model_will_be_done_in_time():
 
 def test_what_comes_to_nothing_is_noted(small, monkeypatch):
     noted, here = [], small.local_llm
+    monkeypatch.setattr(type(small), "cold", False)  # it has been used before
     monkeypatch.setattr(here, "answered", lambda: noted.append("answered"))
     monkeypatch.setattr(here, "unanswered", lambda error=False: noted.append("error" if error else "nothing"))
     assert small.clean(SAID, "other", "formal", Personal())[1] and noted == ["answered"]

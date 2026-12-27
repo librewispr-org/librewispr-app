@@ -211,7 +211,7 @@ class Ears:
         self.asked.append(("all", len(pcm), bool(talk)))
         return f"heard {len(pcm)}"
 
-    checked, thinks_ahead, quick, short_s, short_pieces, is_writing, large_is_ready = True, False, "", 8, False, False, True
+    checked, thinks_ahead, quick, short_s, short_pieces, is_writing, large_is_ready, cold = True, False, "", 8, False, False, True, False
 
     def clean(self, raw, *a):
         return raw, False

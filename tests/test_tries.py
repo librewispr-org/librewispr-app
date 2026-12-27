@@ -4,7 +4,7 @@ import threading
 import time
 from contextlib import nullcontext
 from pathlib import Path
-from types import SimpleNamespace
+from types import MethodType, SimpleNamespace
 
 import numpy as np
 import pytest
@@ -113,7 +113,7 @@ def test_trying_the_key_keeps_nothing_and_needs_no_model(first, monkeypatch):
     w.engine._on_key("down", 100.0)
     assert w.wait(lambda: w.engine.recorder and w.engine.recorder.seconds > 5.5, 12), "longer than the sentence, so with a pause at the end, at which a dictation would be heard"
     session = w.engine.session
-    assert session.trying and session.spool is None and session.ident is None and not list((DATA_DIR / "untranscribed").glob("live-*")) and w.client._talked == 0
+    assert session.trying and session.spool is None and session.ident is None and not list((DATA_DIR / "untranscribed").glob("live-*")) and not w.client._needed
     w.hub.tries.page = ""  # another window came to the front meanwhile
     w.engine._on_key("up", 105.5)
     assert w.wait(lambda: w.find("It hears you."), 3)
@@ -289,18 +289,16 @@ def test_the_first_sentence_waits_until_everything_was_done_once(first, monkeypa
     monkeypatch.setattr(client.line, "ask", ask)
     monkeypatch.setattr(client.Client, "_built_in", lambda s: "text-edit-2b")
     monkeypatch.setattr(w.client, "_stream", lambda *a, **k: None)
-    w.client.local_llm = SimpleNamespace(key="a", url="http://127.0.0.1:1/v1", running=True, on_processor=False, busy=nullcontext, turn=threading.Lock(), fresh=True, ensure=lambda name: True, stuck="")
+    w.client.local_llm = SimpleNamespace(key="a", url="http://127.0.0.1:1/v1", running=True, on_processor=False, busy=nullcontext, turn=threading.Lock(), fresh=True, ensure=lambda name: True, stuck="", loaded=True)
     w.client.warm_up()  # it has just arrived
     w.hub.readyChanged.emit()
     w.wait()
     assert not w.find("Next").property("enabled") and w.find("Getting ready, a few seconds")
-    monkeypatch.setattr(w.client, "check", lambda warm=False, about=None: setattr(w.client, "_talked", time.monotonic() if warm else w.client._talked) or dict(w.hub._server))  # as the real one does
     begun = time.monotonic()
     hold(w, 0.5)
-    all_of_it = 13 + len(client.PRACTICE)
-    assert w.wait(lambda: w.find("Next").property("enabled"), 5) and len(done) == all_of_it and time.monotonic() - begun < 3, "the key was tried meanwhile, and nothing had to make way for that"
+    assert w.wait(lambda: w.find("Next").property("enabled"), 5) and len(done) >= client.SIZES and time.monotonic() - begun < 3, "the key was tried meanwhile, and nothing had to make way for that"
     assert not w.find("Getting ready, a few seconds")
-    w.client._learning = 1  # and if it takes too long, nobody is kept
+    w.client._learning, w.client.learned = 1, 0.0  # and if it takes too long, nobody is kept
     w.hub.readyChanged.emit()
     w.wait()
     assert not w.find("Next").property("enabled")
@@ -361,10 +359,80 @@ def test_whoever_is_elsewhere_hears_of_it_once_all_is_ready(first, monkeypatch):
     assert told == ["LibreWispr is ready"]
 
 
-def test_saying_their_words_doesnt_hold_up_the_rest(first, monkeypatch):
+@pytest.fixture
+def slow(first, monkeypatch):
+    """A clean-up model that has just arrived, and takes three seconds for its first texts."""
     w = first
-    w.client._talked = time.monotonic()
-    assert w.engine.lesson(type("Session", (), {"as_heard": True, "pcm": [bytes(64000)], "editing": False})(), {"raw": "Kira"}) and w.client._talked == 0
+    ready(w, monkeypatch)
+    w.says = lambda heard: monkeypatch.setattr(w.client, "transcribe", lambda pcm, *a, **k: heard)
+    w.says("Um the shopping list. New line. Milk and uh bread. New line. Three apples.")  # only a model can put that right, but nothing was taken back
+    w.client.clean = MethodType(client.Client.clean, w.client)
+    monkeypatch.setattr(client.Client, "_built_in", lambda s: "text-edit-2b")
+    w.model = SimpleNamespace(key="a", url="http://127.0.0.1:1/v1", running=True, on_processor=False, busy=nullcontext, turn=threading.Lock(), fresh=False, loaded=True, stuck="",
+                              ready=lambda name, wait, enough: True, ensure=lambda name: True, answered=lambda: None, unanswered=lambda error=False: None)
+    w.client.local_llm, w.taking, w.client._learning = w.model, 3.0, 1
+    w.config.data.update(cleanup=True, llm_source="builtin")
+
+    def ask(question, patience, over):
+        end = time.monotonic() + w.taking
+        while time.monotonic() < end:
+            if over():
+                raise client.line.TakenBack
+            time.sleep(0.005)
+        yield b'data: {"choices": [{"delta": {"content": "' + w.answer.encode() + b'"}}]}'
+    monkeypatch.setattr(client.line, "ask", ask)
+    w.answer = "The shopping list."
+    w.hub.readyChanged.emit()
+    return w
+
+
+def test_nobody_waits_for_a_model_that_is_used_for_the_first_time(slow):
+    w = slow
+    w.first("hold")
+    assert w.find("The part that tidies up is getting ready. For now, only the ums go.") and "no wait" not in w.win.activeFocusItem().property("placeholderText")
+    hold(w, 1.0)
+    begun = time.monotonic()
+    assert w.wait(lambda: w.pasted, 4) and time.monotonic() - begun < 1.6 and w.pasted[0] != w.answer, "quick, and a little untidy"
+    w.client._learning, w.taking = 0, 1.2
+    w.hub.readyChanged.emit()
+    w.wait()
+    assert not says(w, "getting ready")
+
+
+@pytest.mark.parametrize("taking, tidy, least, most", [(1.6, True, 1.4, 2.4), (4.0, False, 2.3, 3.4)])
+def test_what_was_taken_back_is_worth_a_longer_wait(slow, taking, tidy, least, most):
+    """Without a model, it wouldn't be untidy but wrong. But that has an end, too."""
+    w = slow
+    w.says("Um can you send it by Friday, no wait, by Thursday?")
+    w.answer, w.taking = "Can you send it by Thursday?", taking
+    w.first("hold")
+    hold(w, 1.0)
+    begun = time.monotonic()
+    assert w.wait(lambda: w.pasted, 6) and least < time.monotonic() - begun < most and (w.pasted[0] == w.answer) == tidy
+
+
+def test_nor_for_one_that_is_still_being_loaded(slow):
+    """The key goes up in the middle of it."""
+    w = slow
+    w.model.loaded, w.model.ready = False, MethodType(locallm.LocalServer.ready, w.model)
+    w.model._looking, w.model._ready, w.model.name, w.model.ensure = False, threading.Event(), "", lambda name: time.sleep(4)
+    w.first("hold")
+    hold(w, 1.0)
+    begun = time.monotonic()
+    assert w.wait(lambda: w.pasted, 4) and time.monotonic() - begun < 1.6
+
+
+def test_just_talk_waits_for_the_part_that_tidies_up(slow):
+    """That's what this page is about."""
+    w = slow
+    w.first("free")
+    assert not w.find("Next").property("enabled") and w.find("The part that tidies up is getting ready") and w.find("Skip the rest").property("enabled")
+    w.client._learning = 0
+    w.hub.readyChanged.emit()
+    w.wait()
+    w.find("Next").click()
+    w.wait()
+    assert w.find("Just talk") and w.complaints == []
 
 
 def test_without_clean_up_nobody_is_promised_any(first, monkeypatch):
@@ -415,6 +483,7 @@ def test_a_computer_that_is_too_slow_to_tidy_up(first, monkeypatch):
     ready(w, monkeypatch, heard="Let's meet on Friday, no wait, Thursday.")
     monkeypatch.setattr(w.client, "clean", lambda *a, **k: ("Let's meet on Friday, no wait, Thursday.", False))
     monkeypatch.setattr(type(w.client), "polisher", property(lambda s: "builtin"))
+    monkeypatch.setattr(type(w.client), "cold", False)
     w.first("hold")
     hold(w)
     assert w.wait(lambda: says(w, "This one wasn't tidied up in time"), 5), "or it looks as if LibreWispr couldn't do what the page has just said"

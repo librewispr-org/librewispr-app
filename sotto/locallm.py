@@ -370,8 +370,8 @@ class LocalServer:
         if self.running and not self._asked:
             self.ensure(self.name)
 
-    def ready(self, name: str, wait: float) -> bool:
-        """Like ensure(), but gives up waiting after a while. The start-up carries on, so the next try finds it ready."""
+    def ready(self, name: str, wait: float, enough: Callable[[], bool] = lambda: False) -> bool:
+        """Like ensure(), but gives up waiting after a while, or once it's `enough`. The start-up carries on, so the next try finds it ready."""
         if self._looking:  # it had no answer twice in a row
             return False
         if self._ready.is_set() and self.name == name and self.running:
@@ -382,7 +382,9 @@ class LocalServer:
             self.ensure(name)
             over.set()  # also if it didn't start: waiting any longer is no use then
         threading.Thread(target=start, daemon=True).start()
-        over.wait(wait)
+        end = time.monotonic() + wait
+        while not over.wait(min(0.02, max(0.0, end - time.monotonic()))) and time.monotonic() < end and not enough():
+            pass
         return self._ready.is_set() and self.name == name
 
     def ensure(self, name: str) -> bool:

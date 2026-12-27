@@ -1,4 +1,5 @@
-"""Is the first sentence of somebody new as quick and as tidy as the later ones? From an empty computer to six dictations, as fast as the window allows, on a hidden Linux display.
+"""Is the first sentence of somebody new as quick and as tidy as the later ones? From an empty computer to six dictations, as fast as the window allows, on a hidden Linux display: one under
+"Hold the key", one under "Two taps", and the others under "Just talk".
 nested.sh python first_sentence.py FOLDER [small]   FOLDER has the files of the models and llama.cpp's archive, with the names that they have on the internet. They are served from this
 computer at SOTTO_TEST_MB (25) MB a second, a large speech model that comes last at 3. small: the models for a computer with little memory, instead of what suits this one.
 SOTTO_TEST_WAITS=no: somebody who doesn't say their own words in between, but goes on at once."""
@@ -134,6 +135,8 @@ if find("Your own words"):
     on()
 took = []
 for n in range(6):
+    if n in (1, 2):
+        on()
     hub.tries.next()
     hold(5.4)
     if not pump(25, lambda: hub.tries.last):

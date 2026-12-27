@@ -750,6 +750,19 @@ _REVISES_THERE = (r"\b(?:(?:ach|oh|äh|ähm|ne|nee|nein|doch),? (?:ne|nee|nein|n
                   r"(?:nie|albo),? (?:czekaj|przepraszam|jednak|lepiej|nie)|czekaj,|to znaczy|to jest nie|raczej|chciałem powiedzieć|chciałam powiedzieć|"
                   r"(?:нет|ой|ні),? (?:подожди|погоди|извини|прости|лучше|стой|чекай|вибач|краще)|вернее|точнее|точніше|вірніше|то есть нет)\b")
 _CHANGED_MIND = re.compile(_REVISES + "|" + _REVISES_THERE + r"|\b(no|nope|wait|actually|sorry|scratch|make (?:it|that)|rather|instead|correction|i mean|or (?:maybe|no)|let me|never ?mind(?! (?:the|my|your|his|her|our|their|about)\b)|nein|quatsch|pardon|perd[oó]n)\b", re.I)
+# The same for somebody who waits: said in the middle of something, so that there is anything to take back. Words that are said for much else as well only count where a new phrase begins: "I
+# actually like it", "wait for me" and "it's fine, no pain" take back nothing.
+_PHRASE = r"(?<=[.,!?;:\u2026] )(?:(?:um+|uh+|h?mm+|oh|ah|or|and|but|so|well|äh|ähm|oder|ou|o|of|albo|или)\W+)*"
+_TURNS = re.compile(_REVISES + "|" + _REVISES_THERE + r"|\b(?:no,? (?:no,? )?wait|wait,? no|(?:scratch|strike|delete) that|(?<!what )i mean|or (?:no|rather)|sorry,? (?:i mean|make|not|no))\b|" + _PHRASE +
+                    r"(?:(?:no|non|não|nie|нет|ні)(?=\W*[,.!;:])|(?:wait(?! (?:for|until|till|on)\b)|actually|sorry|correction|start over|make (?:it|that)|never ?mind(?! (?:the|my|your|his|her|our|their|about)\b)|nein|nee|quatsch|pardon|perd[oó]n)\b)(?=\W+\w)", re.I)
+
+
+def takes_back(raw: str) -> bool:
+    """Did somebody change their mind in it? Then the text isn't only untidy without a model, but wrong: "on Friday, no wait, on Thursday"."""
+    said = re.match(r"\W*(?:(?:um+|uh+|h?mm+|oh|okay|so|well|and|yeah)\W+)*", raw, re.I).end()
+    return any(m.start() > said for m in _TURNS.finditer(raw))
+
+
 _EMPTY = set("about actually again alright also basically been could does doing guess have honestly just kind kinda know like literally mean maybe okay please pretty probably really right should some something "
              "sort stuff that their them then there these they thing things think this those very want well were what when where which will with would yeah your "
              "halt eben genau quasi irgendwie sozusagen eigentlich einfach naja alors enfin voilà quoi donc bref bueno pues entonces digamos allora cioè insomma então gewoon eigenlijk значит короче типа просто".split())
