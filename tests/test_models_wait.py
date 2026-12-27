@@ -338,7 +338,9 @@ def test_what_comes_to_nothing_is_noted(small, monkeypatch):
     monkeypatch.setattr(here, "unanswered", lambda error=False: noted.append("error" if error else "nothing"))
     assert small.clean(SAID, "other", "formal", Personal())[1] and noted == ["answered"]
     noted.clear()
-    assert not small.clean(SAID, "other", "formal", Personal(), "", None, None, soon(0.2))[1] and noted == ["nothing"]
+    Fake.waits = {"Bearer local": 2}  # so that a slow computer has asked by then, too. What was never asked says nothing about the model
+    assert not small.clean(SAID, "other", "formal", Personal(), "", None, None, soon(1))[1] and noted == ["nothing"]
+    Fake.waits = {"Bearer local": 0.5}
     noted.clear()
     halt = threading.Event()
     running, _ = begin(small, SAID, halt)
