@@ -35,6 +35,7 @@ MAKE_WAY_S = 15    # what is seldom needed is practised once nobody has wanted a
 FIRST_TOKEN_S = 5  # a busy or cold model: after this long, basic clean-up is the better answer
 PROMPT_S = 0.7     # and for a server, if a model on this computer can take over
 HEARS_S = 3        # the same for speech: so long, and as long again as somebody talked
+REACH_S = 3        # to connect to a server, counted from when somebody began to talk
 AWAY_S = 60        # a speech server that takes the sound and says nothing is left alone for so long, and each time for twice as long
 AWAY_MOST_S = 600
 
@@ -103,6 +104,8 @@ class Client:
         self.practised: Callable[[], None] = lambda: None  # called when there's more of it, and when all is over
         self.away = False  # the speech server couldn't be reached at the last check
         self._deaf_for, self._deaf_until = 0, 0.0  # it can be reached, but didn't answer in time
+        self._look = threading.Event(), 0.0  # whether it can be reached is being found out for the dictation that has just begun: set as soon as it's known, and until when that is worth waiting for
+        self._look[0].set()
         self.stood_in = ""  # why a model on this computer heard the last dictation in place of the server
         self._missing: dict[tuple[str, str], float] = {}  # clean-up models that their server says it doesn't have, and until when that is believed
         self._plain: set[tuple[str, str]] = set()  # models that reject our optional settings
@@ -162,10 +165,12 @@ class Client:
         return next((m for m in dict.fromkeys((c["llm_local"], *locallm.MODELS)) if locallm.installed(m)), "")
 
     # --- status -----------------------------------------------------------------------------------------
-    def _probe(self, which: str, patience: float = 3) -> str:
-        """Empty when the server answers, else what is wrong. Also warms the connection."""
+    def _probe(self, which: str, met: Callable[[], None] = lambda: None) -> str:
+        """Empty when the server answers, else what is wrong. Also warms the connection. `met` is called as soon as there is one."""
         try:
-            r = self.http.get(self._url(which, "/models"), headers=self._headers(which), timeout=patience)
+            r = self.http.get(self._url(which, "/models"), headers=self._headers(which), timeout=httpx.Timeout(3, connect=REACH_S), extensions={"trace": lambda what, _: met() if "send_request_headers" in what else None})
+        except (httpx.ReadTimeout, httpx.WriteTimeout):  # it's there, and only slow, or busy with something else. The sound that a speech server gets has a limit of its own
+            return "" if which == "stt" else "Can't reach it"
         except (httpx.HTTPError, httpx.InvalidURL):
             return "Can't reach it"
         if r.status_code in (401, 403):
@@ -214,21 +219,41 @@ class Client:
         clean = self._find_cleaner()
         return {"ok": not speech, "message": speech, "llm": bool(self.polisher), "clean": clean}
 
-    def _find_listener(self, hurry: bool) -> str:
-        """Is the speech server there? Whoever has begun to talk doesn't wait for the answer if a model here can listen as well: a second at most, and not at all if it was away
-        the last time. Then it's looked for quietly, and the next dictation goes to it again."""
+    def _find_listener(self, hurry: bool, known: threading.Event | None = None) -> str:
+        """Is the speech server there? It's away only if there's no connection to it. One that is slow to say which models it has gets the sound all the same. Whoever has begun to talk
+        doesn't wait for this if a model here can listen as well. That one is made ready as soon as it looks as if it were needed, and at once where the server was away the last time."""
         here, was = self._stand_in(), self.away
-        if hurry and here and was:
-            threading.Thread(target=self._find_listener, args=(False,), name="sotto-listener", daemon=True).start()
-            self._get_stand_in()
-            return "Can't reach it"
-        speech = self._probe("stt", 1 if hurry and here else 3)
-        self.away = speech == "Can't reach it"
-        if here and hurry and (self.away or time.monotonic() < self._deaf_until):
-            self._get_stand_in()
-        elif here and self.away and not was and locallm.ROOMY:  # it has just gone, so the next dictation will need this one
+        if hurry and here:
+            self._look = known, _ = threading.Event(), time.monotonic() + REACH_S
+            threading.Thread(target=self._find_listener, args=(False, known), name="sotto-listener", daemon=True).start()
+            if was or time.monotonic() < self._deaf_until:
+                self._get_stand_in()
+            else:
+                soon = threading.Timer(REACH_S / 3, lambda: known.is_set() or self._get_stand_in())
+                soon.daemon = True
+                soon.start()
+            return "Can't reach it" if was else ""
+
+        def met() -> None:
+            self.away = False
+            if known:
+                known.set()
+        try:
+            speech = self._probe("stt", met)
+            self.away = speech == "Can't reach it"
+        finally:
+            if known:
+                known.set()
+        if here and self.away and not was and locallm.ROOMY:  # it has just gone, so the next dictation will need this one
             threading.Thread(target=self._get_stand_in, daemon=True).start()
         return speech
+
+    def _reached(self) -> bool:
+        """Is there a connection? If that is still being found out, it's worth a moment."""
+        known, until = self._look
+        if not known.wait(max(0.0, until - time.monotonic())):
+            self.away = True  # until there is one after all
+        return not self.away
 
     def _stand_in(self) -> str:
         """Who listens here when the server can't: the model that was chosen for this computer, or else the best one that knows the language. "" if none does, because words in the wrong
@@ -430,6 +455,8 @@ class Client:
                 raise ServerError("Can't reach the speech server")  # already known: don't wait for timeouts
             if here and time.monotonic() < self._deaf_until:
                 raise ServerError("The speech server doesn't answer")
+            if here and not self._reached():
+                raise ServerError("Can't reach the speech server")
             heard = self._ask_server(audio.wav_bytes(pcm), HEARS_S + len(pcm) / (audio.RATE * 2) if here else 0)
             self.stood_in, self._deaf_for = "", 0
             return self._tidy(heard)
@@ -548,7 +575,7 @@ class Client:
             raise ServerError("Set up speech recognition first")
         data = {"response_format": "json", "model": self.config["stt_model"], "language": self.config["language"]}
         data = {k: v for k, v in data.items() if v}
-        limit = {"timeout": httpx.Timeout(patience, connect=1)} if patience else {}
+        limit = {"timeout": httpx.Timeout(patience, connect=REACH_S)} if patience else {}
         for attempt in (1, 2):
             try:
                 r = self.http.post(self._url("stt", "/audio/transcriptions"), headers=self._headers("stt"), data=data,
