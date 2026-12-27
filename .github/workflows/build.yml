@@ -387,15 +387,25 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: librewispr-server, path: release/*, if-no-files-found: error }
 
+  ready:  # is the update key there, and is the tag the version? Said at once, and not after an hour
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv run python packaging/sign.py ready "$GITHUB_REF_NAME"
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test, build, update, distros, server]
+    needs: [ready, test, build, update, distros, server]
     runs-on: ubuntu-latest
     permissions: { contents: write }
     steps:
       - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
       - uses: actions/download-artifact@v4
         with: { pattern: librewispr-*, path: release, merge-multiple: true }
       - run: cd release && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt  # signed by hand, and never here: see CONTRIBUTING.md
+      - run: uv run python packaging/sign.py ready "$GITHUB_REF_NAME" release  # signing it won't be refused
       - run: gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" || gh release create "$GITHUB_REF_NAME" release/* --draft --title "LibreWispr ${GITHUB_REF_NAME#v}" --notes-file docs/release-notes.md
         env: { GH_TOKEN: "${{ github.token }}" }

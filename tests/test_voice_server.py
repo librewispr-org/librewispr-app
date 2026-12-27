@@ -218,8 +218,12 @@ def test_damaged_settings_do_not_stop_anything(client):
     client.http.close()
 
 
-def test_the_window_takes_the_link(window, server):
+def test_the_window_takes_the_link(window, server, monkeypatch):
     w = window(stt_source="server", stt_url="http://localhost:8080/v1").page("models")
+    assert not w.find("LibreWispr voice server"), "nobody can download one yet"
+    monkeypatch.setattr(voice, "PUBLISHED", True)
+    w.hub.modelsChanged.emit()
+    w.wait()
     field = next(c for c in w.items() if c.property("label") == "Link of the voice server")
     field.setProperty("text", "sotto:models?server=nothing")
     w.hub.connectServer(field.property("text"))
@@ -229,4 +233,8 @@ def test_the_window_takes_the_link(window, server):
     assert w.wait(lambda: any(str(c.property("text")).startswith("Connected. It hears with") for c in w.items()), 5)
     assert w.config["stt_url"] == server.at + "/v1" and w.config["llm_writer"] == "qwen3.5-9b" and w.config["cleanup"] and list(w.config["server_certs"]) == [server.at]
     assert field.property("text") == "" and not w.complaints
+    monkeypatch.setattr(voice, "PUBLISHED", False)
+    w.hub.modelsChanged.emit()
+    w.wait()
+    assert w.find("LibreWispr voice server"), "whoever has one keeps the place for its link"
     assert server.key not in json.dumps(w.hub.settings), "the key isn't shown to the window"

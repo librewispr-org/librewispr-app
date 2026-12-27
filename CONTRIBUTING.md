@@ -71,7 +71,7 @@ uv run sotto             # SOTTO_DEBUG=1 prints state changes and timings, never
 
 ## Releasing
 
-1. Change the version in `sotto/__init__.py`, update `docs/release-notes.md`, and push a tag such as `v0.2.0`. CI builds and tests every installer and prepares a draft release.
+1. Change the version in `sotto/__init__.py`, update `docs/release-notes.md`, and push a tag such as `v0.2.0`. CI builds and tests every installer and prepares a draft release. It refuses that if the [update key](#the-update-key) is missing or the tag isn't the version.
 2. Sign it, on your own computer, with the version in place of 0.2.0:
 
    ```sh

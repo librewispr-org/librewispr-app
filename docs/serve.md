@@ -1,7 +1,5 @@
 # Use this computer's models from elsewhere
 
-For a computer without a window, such as a server with a graphics card, there is [a program of its own](voice-server.md).
-
 `librewispr serve` puts the models you've downloaded behind the API that OpenAI made common. Two things get easy:
 
 - **One strong computer listens for the others.** Your desktop does the work, and your thin laptop gets the text.

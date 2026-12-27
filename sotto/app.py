@@ -1336,7 +1336,7 @@ class Hub(QObject):
             self._tried.emit({"said": said, "got": got or "", "ms": round((time.monotonic() - begun) * 1000)})
         self._run(work)
 
-    voiceServer = Property(dict, lambda s: s._voice, notify=modelsChanged)
+    voiceServer = Property(dict, lambda s: {**s._voice, "offered": voice.PUBLISHED or bool(s.config["server_certs"])}, notify=modelsChanged)
 
     @Slot(str)
     def connectServer(self, link: str) -> None:
