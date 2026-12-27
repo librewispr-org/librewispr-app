@@ -63,8 +63,9 @@ If somebody has used the device before you started over, look through your dicti
 - **Offline** everything works as usual. LibreWispr catches up when it can.
 - **Deleting** something deletes it on all devices that sync it, and on the server. Backups of the server still have the sealed copy. If more than 20 dictations, recordings, words or snippets, and more than a tenth of them, vanish at once because of another device, LibreWispr asks before it deletes them here. So if you delete your whole history, you confirm that once on each of your other devices.
 - **"Keep for"** counts for what you dictate on that device. After that time it's deleted everywhere, without a question. Only when you choose a shorter time, and a lot is older already, do your other devices ask once. What came from other devices then goes from this device only.
-- **If you change the same thing on two devices** while one is offline, nothing is lost quietly. Two different texts for one snippet both stay, one with the device's name behind it. If one of them deletes what the other changes by hand, it stays. [All the rules](sync-protocol.md#newer-older-or-both)
+- **If you change the same thing on two devices** while one is offline, no text is lost. Two different texts for one snippet or dictation both stay, a snippet with the device's name behind it. If one of them deletes what the other changes by hand, it stays. Of small things only one counts: the name of a speaker, formal or casual, and how a word is spelled. [All the rules](sync-protocol.md#newer-older-or-both)
 - **"Last synced"** is what a device says of itself, about once an hour.
+- **Forget what you've learned** works on all devices, but each goes on counting what it hears. So choose it on every one of them, or a word is learned again the next time you say it there.
 - **A recording** syncs up to about 15 hours of talking. One that you marked private stays private on all your devices, so LibreWispr doesn't hand it to agents there either.
 - **Lost the paper with the 12 words?** Choose **More > New 12 words**. If somebody may have used them, start over instead.
 - **A project on another computer:** with history switched on, `claude "$(librewispr recap)"` in a project's folder gives a coding agent what you said in the last session there, also if that was on another device. The folder has to be called the same on both. Files don't sync, so use git for those.
@@ -96,6 +97,8 @@ librewispr sync startover                               # a device was stolen
 | LibreWispr says | What it means |
 | --- | --- |
 | Can't reach the server | It's off, or this device has no internet. LibreWispr keeps trying |
+| The server's certificate isn't valid | It has run out, or the clock of this device is wrong. [How the server gets one](self-hosting-https.md) |
+| Nothing has synced for more than a week | **Settings > Devices** says why. Often the server has a new address, or is off |
 | This account has ended | One of your devices has started over, or deleted everything on the server. [Join it again](#a-device-is-lost-or-stolen). If none of yours did that, start over on this one |
 | The server doesn't know this computer any more | The server was set up again, your account was deleted, or a backup from before this device joined was restored. Join another device that still syncs. If there is none, start over here |
 | The server went back to an older state | Normal after restoring a backup: your devices put back what's missing. If nobody restored one, ask whoever runs the server |

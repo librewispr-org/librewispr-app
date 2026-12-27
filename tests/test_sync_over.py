@@ -708,6 +708,11 @@ def test_the_12_words_switch_on_only_what_the_account_has(tmp_path, line):
     laptop.sync.switch("history", True)
     settle(laptop, old)
     assert laptop.said() == [] and old.said() == ["Said long ago"]
+    for g in ("history", "recordings"):
+        old.sync.switch(g, g == "history")
+    old.sync.recover("http://localhost", laptop.words12, "Old")  # it was in an account already, with its history
+    old.round()
+    assert old.sync.data["on"] == {"history": True, "recordings": False}
 
 
 @pytest.mark.parametrize("trouble", ["", "the line", "no room"])

@@ -46,10 +46,10 @@ SAYS = {  # what the server's refusals mean. Its own words are never shown: they
     "ended": "This account has ended, because one of your devices has started over or deleted it. What's on this one stays",
     "unknown": "The server doesn't know this device any more. Join your other devices again, or start over here. What's on this one stays",
     "signature": "The server doesn't go by this address. Use the one in the link that it printed. If there's a proxy in front of it, it has to pass on the host name",
-    "room": "That code isn't valid any more. Start again on the other device",
+    "room": "That code isn't valid any more. Choose \"Connect another device\" once more, on the one that already syncs",
     "busy": "The server is busy", "slow down": "The server asks to go slower",
     "too big": "The server refused something as too big", "server trouble": "The server has a problem of its own. Its log may say more",
-    "no words": "These 12 words are from version 0.9, and that account can't be opened any more. What was in it is on your other devices: start over on one of them",
+    "no words": "These 12 words are from version 0.9, and that account can't be opened any more. What was in it is on your other devices: start over on one of them. If there are none, the guide to sync says how to get in with version 0.9 first",
     "too many": "There are 100 devices in this account, and no more fit in. Start over on one of them",
     "no such thing": "The server is older than this LibreWispr. Update the server first",
 }
@@ -152,7 +152,7 @@ class Server:
             except ssl.SSLError:
                 got.put(Trouble("The connection to the server isn't secure", "offline"))
             except httpx.HTTPError as e:
-                got.put(Trouble("The server's certificate isn't valid" if "CERTIFICATE_VERIFY" in str(e) else "Can't reach the server", "offline"))
+                got.put(Trouble("The server's certificate isn't valid, or the clock of this computer is wrong" if "CERTIFICATE_VERIFY" in str(e) else "Can't reach the server", "offline"))
             except Exception as e:
                 got.put(Trouble(f"Can't talk to the server: {type(e).__name__}", "offline"))
         threading.Thread(target=work, name="sotto-sync-request", daemon=True).start()
@@ -350,13 +350,13 @@ class Sync:
         if account != there:
             raise Broken("another account")
         server.call("POST", "/v3/devices", public(seed := secrets.token_bytes(32)))
-        self._enter(server.address, name, account, key, seed, on={"history": True, "recordings": True}, look=True)
+        self._enter(server.address, name, account, key, seed, on={"history": True, "recordings": True}, look=self.data.get("on") or {"history": False, "recordings": False})
 
     def _switch_as_there(self) -> None:
-        """Whoever comes back with the 12 words wants everything that they had. If the account has no history or no recordings, that is off again, before anything is sent."""
-        if self.data.get("look"):
+        """Whoever comes back with the 12 words wants everything that they had. If the account has no history or no recordings, that is as it was before, before anything is sent."""
+        if look := self.data.get("look"):
             there = {r["kind"] for r in self.items.db.execute("SELECT DISTINCT kind FROM sync_items WHERE state='here' AND bseen<>'{}'")}
-            self._set(look=None, on={g: bool(there & {*GROUPS[g]}) for g in ("history", "recordings")})
+            self._set(look=None, on={g: was or bool(there & {*GROUPS[g]}) for g, was in look.items()})
             self._watch(self.data)
 
     def _bring_over(self, seconds: float = 60) -> None:

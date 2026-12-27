@@ -265,6 +265,36 @@ def test_home_says_when_nothing_has_synced_for_a_week(app, monkeypatch):
     w.done(lambda: not w.state()["error"] and not w.state()["warnings"])
 
 
+def test_a_lost_account_offers_all_ways_back(app, tmp_path):
+    """Somebody with one computer has put back an old folder: only the 12 words help then."""
+    w = app
+    on(w)
+    other = Device(tmp_path, "Other")
+    joins(w, other)
+    other.store.add_word("Newer")
+    words = other.start_over()
+    other.round()
+    w.devices.syncNow()
+    w.done(lambda: w.state()["lost"] == "ended")
+    w.page("settings")
+    w.find("Use the 12 words").click()
+    w.wait()
+    assert w.find("Get back in") and not w.complaints
+    w.devices.recover(w.server.url, words, "")
+    w.done(lambda: not w.state()["lost"] and "Newer" in {x["word"] for x in w.store.words()})
+
+
+def test_a_code_that_ran_out(app, monkeypatch):
+    """The device that showed it says so, and it's this one that has to make a new one."""
+    w = app
+    on(w)
+    w.devices.connectDevice(True)
+    w.done(lambda: w.state()["link"])
+    monkeypatch.setattr(sync.Meeting, "_notes", lambda s: (_ for _ in ()).throw(Trouble(sync.SAYS["room"], "room")))
+    w.done(lambda: w.state()["stage"] == "" and w.state()["error"])
+    assert "on the one that already syncs" in w.state()["error"]
+
+
 def test_an_invitation_is_asked_for_only_if_the_server_wants_one(app):
     w = app
     on(w)

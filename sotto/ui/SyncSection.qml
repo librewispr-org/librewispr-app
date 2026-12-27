@@ -14,7 +14,7 @@ ColumnLayout {
     readonly property var forms: ({
         setup: { text: "Your server gives out an invitation. Paste its link here, or type its address and the code.", first: "Link or address", second: "Invitation", go: "Set up" },
         join: { text: "On a device that already syncs, open Settings and choose \"Connect another device\". Paste the link it shows here, or type the address and the code. What is on this computer stays, and is added to the rest.", first: "Link or address", second: "Code", go: "Join" },
-        recover: { text: "For when all your devices are gone. You need the address of your server and the 12 words that you wrote down.", first: "Address", second: "The 12 words", go: "Get back in" }
+        recover: { text: "For when all your other devices are gone. You need the address of your server and the 12 words that you wrote down.", first: "Address", second: "The 12 words", go: "Get back in" }
     })
     readonly property var losses: ({
         ended: { title: "Join your other devices again", text: "This account has ended, because one of your devices has started over or deleted it. Nothing on this computer is lost.\n\nIf a device has started over, open Settings there and choose \"Connect another device\", then join it here. What only this computer has is added.\n\nIf none of your devices did that, somebody else may have one of them. Then start over here.", first: "join", go: "Join again", other: "Start over here" },
@@ -117,6 +117,7 @@ ColumnLayout {
             Layout.fillWidth: true; spacing: 8
             Btn { primary: true; text: root.loss ? root.loss.go : ""; onClicked: root.form = root.loss.first }
             Btn { text: root.loss ? root.loss.other : ""; onClicked: root.form = root.loss.first === "over" ? "join" : "over" }
+            Btn { visible: root.s.lost === "ended" || root.s.lost === "unknown"; text: "Use the 12 words"; onClicked: root.form = "recover" }
             SureBtn { what: "Stop syncing"; ask: "Really stop on this computer"; about: root.s.lost; enabled: !root.s.busy; onConfirmed: devices.stop(false) }
         }
     }
