@@ -169,6 +169,24 @@ def test_a_face_that_fills_the_window_is_no_slide():
     assert lecture, "what isn't a call stays as it is: there, a picture that nobody needs is better than a lost one"
 
 
+def test_captions_over_a_face_make_no_slide_of_it():
+    """A call writes down what is said if somebody wants that. Those are letters as sharp as on a slide, and over somebody who hardly moves they were enough."""
+    face = screens.camera(0)
+
+    def captioned(t):
+        im = screens.QImage(face)
+        p = screens.QPainter(im)
+        f = screens.QFont("Figtree")
+        f.setPixelSize(36)
+        p.setFont(f)
+        p.setPen(screens.QColor("#FFFFFF"))
+        for i in range(2):
+            p.drawText(60, screens.H - 110 + i * 48, " ".join("so the thing about this is that you really have to look at what the machine does".split()[t // 4 * 2 + i:][:11]))
+        p.end()
+        return im
+    assert in_a_call([captioned(t) for t in range(12)]) == []
+
+
 def test_somebody_with_the_camera_off_is_no_slide():
     im = screens.QImage(screens.W, screens.H, screens.QImage.Format.Format_RGB32)
     p = screens.QPainter(im)
