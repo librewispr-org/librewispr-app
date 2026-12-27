@@ -19,6 +19,7 @@ from collections.abc import Callable
 import numpy as np
 
 RATE, CHUNK = 16000, 640  # as in audio.py: 20 ms of 16-bit mono
+_FADES = 1.5  # dB in 20 ms: how fast a sound dies away in a room
 _READY, _MOST = CHUNK * 5, RATE * 2  # start after 100 ms, so that small delays don't tear holes; never lag more than a second
 
 if sys.platform == "darwin":
@@ -28,7 +29,7 @@ elif sys.platform == "win32":
 else:
     from .linux import Playing, ask_permission, available, mic_in_use, permission
 
-__all__ = ["Mixed", "Playing", "WithMicrophone", "ask_permission", "available", "echo", "mic_in_use", "permission", "spoken"]
+__all__ = ["Mixed", "Playing", "WithMicrophone", "ask_permission", "available", "mic_in_use", "own", "permission", "spoken"]
 
 
 class Lane:
@@ -148,16 +149,53 @@ def spoken(pcm: bytes) -> bool:
     return bool((db > max(-60.0, float(np.percentile(db, 10)) + 9)).sum() >= 8 or np.percentile(db, 10) > -35)
 
 
-def echo(mic: np.ndarray, call: np.ndarray) -> bool:
-    """Is what the microphone heard only the call coming out of the speakers? Both as loudness for each 20 ms. An echo rises and falls with
-    the original, up to half a second later. Somebody who answers does so in the pauses."""
-    if len(mic) < 50 or call.max(initial=-90) < -55:
-        return False
-    mic = np.maximum(mic, -70)
-    best = 0.0
-    for late in range(0, 26):
-        a, b = mic[late:], np.maximum(call[:len(mic) - late], -70)
-        n = min(len(a), len(b))
-        if n >= 50 and (sa := a[:n].std()) > 0.5 and (sb := b[:n].std()) > 0.5:
-            best = max(best, float(((a[:n] - a[:n].mean()) * (b[:n] - b[:n].mean())).mean() / (sa * sb)))
-    return best > 0.6
+def own(mic: np.ndarray, call: np.ndarray, before: tuple | None = None) -> tuple[np.ndarray | None, tuple | None]:
+    """Without headphones, the microphone hears the call as well. In which moments does somebody talk into it, and in which is it only the call from the speakers? Both as loudness for each 20 ms.
+    Returns True for the first kind, or None if there is no echo at all. And how the call arrives in the microphone: (how late, how much quieter, how much louder it gets at times). That is
+    `before` for the next piece.
+
+    An echo rises and falls with the call, up to half a second later, and is quieter than it by always about the same. Whoever talks is clearly louder than that, most of all while the others
+    are silent. The numbers are from recordings that people made with their own computers and speakers (Microsoft's AEC Challenge), where the call came back within 260 ms, and anything from
+    43 dB quieter to 11 dB louder. They were set with half of these computers and checked with the other half."""
+    if len(mic) < 50:
+        return None, before
+    n, top, low = len(mic), max(call.max(initial=-120) - 25, -60), max(np.percentile(mic, 5), -75)
+    mic, fading = np.maximum(mic, -75), np.arange(n) * _FADES
+    held = np.maximum.accumulate(np.maximum(call, -120) + fading) - fading  # the room holds a sound for a moment
+    held = np.maximum.reduce([held, np.append(held[1:], -120), np.append(held[2:], (-120, -120))])
+
+    def later(x: np.ndarray, k: int) -> np.ndarray:
+        return np.concatenate([np.full(max(0, k), -120.0), x[max(0, -k):n - max(0, k)], np.full(max(0, -k), -120.0)])
+
+    def measure(k: int) -> tuple | None:
+        """What the microphone hears while the others talk, if that comes so late: how much quieter than they are, how much louder than that at times, and how much louder than the room. The
+        second is worked out from how much quieter it gets, because somebody who talks only adds to it."""
+        talks = later(call, k) > top
+        if talks.sum() < 50:
+            return None
+        least, usual = np.percentile((mic - later(held, k))[talks], [10, 50])
+        return usual, max(5.0, 1.4 * (usual - least)), np.median(mic[talks]) - low
+    best, found = 0.0, None
+    for k in range(-10, min(31, n)):
+        if not (now := measure(k)) or now[2] < 4:
+            continue
+        there = later(held, k)
+        echo = (there > top - 15) & (mic <= there + now[0] + min(15, now[1]))
+        a, b = mic[echo], np.maximum(there[echo], -75)
+        if len(a) > 50 and a.std() > 0.5 and b.std() > 0.5 and (alike := float(np.corrcoef(a, b)[0, 1])) > best:
+            best, found = alike, (k, *now[:2])
+    if not found or best < 0.45 + 0.03 * max(0, found[2] - 14):  # the second is somebody with headphones who talks all the time: they pause while the others go on
+        now, found = before and measure(before[0]), None
+        if before and (not now or now[2] > 2):  # the others say little in this piece, but it was like that before. Until they talk and the microphone hears nothing: then there are headphones now
+            found = (before[0], *now[:2]) if now else before
+    if not found:
+        return None, None
+    limit = np.maximum(later(held, found[0]) + found[1] + min(15, found[2]), low + 8)
+    louder = mic > limit
+    sure = np.flatnonzero(louder & (np.convolve(louder, np.ones(15), "same") >= 8))
+    mine = np.zeros(n, bool)
+    for words in np.split(sure, np.flatnonzero(np.diff(sure) > 50) + 1):
+        if (mic - limit)[words].sum() > 60:  # a "yes" has five times as much, and a crackle of the speakers has less
+            for i in words:
+                mine[max(0, i - 12):i + 15] = True  # with the soft beginnings and ends
+    return mine, found

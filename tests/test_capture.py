@@ -548,13 +548,99 @@ def speech(seconds, seed):
     return np.array(out[:seconds * 50])
 
 
-def test_an_echo_is_not_the_user():
-    call = speech(15, 1)
-    late = np.concatenate([np.full(7, -62.0), call[:-7]]) - 14 + np.random.default_rng(2).random(750) * 3
-    assert playing.echo(late, call) and not playing.echo(speech(15, 5), call)
-    assert not playing.echo(speech(15, 5), np.full(750, -90.0)), "nobody else is talking"
-    both = np.maximum(late - 8, speech(15, 9))
-    assert not playing.echo(both, call), "the user talks over the others"
+def heard(call, own=(), echo=-6.0, late=4, room=-62.0, seed=2):
+    """How loud the microphone is for each 20 ms: the room, the call coming out of the speakers that much louder or quieter and later, and the user's own words at (when, loudness)."""
+    q = np.random.default_rng(seed)
+    mic = room + q.random(len(call)) * 3
+    if echo is not None:
+        there = np.concatenate([np.full(late, -90.0), call[:len(call) - late]])
+        mic = np.maximum(mic, there + echo + q.normal(0, 2.5, len(call)))
+    for at, loud in own:
+        mic[at:at + len(loud)] = np.maximum(mic[at:at + len(loud)], loud)
+    return mic
+
+
+def talk(*said, seconds=20):
+    """The others: words from when to when, and nothing in between."""
+    out = np.full(seconds * 50, -90.0)
+    for k, (a, b) in enumerate(said):
+        out[a:b] = speech((b - a) // 50 + 1, 20 + k)[:b - a]
+    return out
+
+
+YES = np.array([-40, -30, -24, -22, -21, -22, -24, -23, -25, -24, -26, -27, -30, -29, -31, -34, -38, -44, -50, -56.0])  # 0.4 seconds, and only as loud as somebody at arm's length
+
+
+@pytest.mark.parametrize("echo", [-14, -6, 0, 8])
+@pytest.mark.parametrize("late", [1, 4, 15])
+def test_a_short_answer_isnt_an_echo(echo, late):
+    """Notes of a call on a laptop with its own speakers: "Yes, I'll send it by Friday" was thrown away together with the call that the microphone heard before and after."""
+    call = talk((25, 400), (480, 800))
+    mine, how = playing.own(heard(call, [(425, YES)], echo, late), call)
+    assert mine[427:440].all() and not mine[:400].any() and not mine[480 + late:].any(), "only the answer is left"
+    assert how and abs(how[0] - late) <= 2
+    assert not playing.own(heard(call, [], echo, late), call)[0].any(), "nobody has answered"
+
+
+def test_with_headphones_everything_is_the_users():
+    call = talk((25, 400), (480, 800))
+    for own in ([], [(425, YES)], [(100, YES), (250, YES), (600, YES)], [(50, speech(8, 5))], [(0, speech(20, 5))]):  # also somebody who talks into the others' words all the time
+        assert playing.own(heard(call, own, None), call)[0] is None
+    assert playing.own(speech(20, 5), np.full(1000, -90.0))[0] is None, "nobody else is talking"
+
+
+def test_the_speakers_are_remembered_until_there_are_headphones():
+    call, little = talk((25, 400), (480, 800)), talk((600, 630))
+    _, how = playing.own(heard(call), call)
+    mic = heard(little, [(50, speech(8, 5))])
+    assert playing.own(mic, little)[0] is None, "too little to go by"
+    mine, how = playing.own(mic, little, how)
+    assert mine[60:400].mean() > 0.9 and not mine[560:].any(), "but the call sounded like that before"
+    assert playing.own(heard(call, [(425, YES)], None), call, how)[0] is None, "now somebody has put headphones on"
+
+
+@pytest.mark.parametrize("headphones", [False, True])
+def test_only_the_users_words_are_left_of_the_microphone(made, headphones):
+    """The same with real sound, in the notes: what is kept of the microphone is the answer, in its own place."""
+    import wave
+    from pathlib import Path
+
+    from sotto import audio
+    c, engine, notes, config, tmp = made
+    kept, notes._put, notes._add = [], lambda path, pcm: kept.append((path.stem, pcm)) or path, lambda *a: None
+
+    def sound(name):
+        with wave.open(str(Path(__file__).parent / f"data/{name}.wav")) as f:
+            return np.frombuffer(f.readframes(f.getnframes() // 320 * 320), "<i2").astype("f4")
+
+    def loud(x):
+        x = np.concatenate([np.zeros(160, "f4"), x])
+        return [audio.voice_level(x[i:i + 480]) for i in range(0, len(x) - 479, 320)]
+    others, answer, quiet = sound("speech"), sound("ask-price"), np.zeros(8000, "f4")
+    call = np.concatenate([quiet, others, quiet, 0 * answer, quiet, others, others])
+    mic = np.random.default_rng(1).normal(0, 20, len(call)).astype("f4") + (0 if headphones else 0.7) * np.concatenate([np.zeros(1600, "f4"), call[:-1600]])
+    at = len(others) + 16000
+    mic[at:at + len(answer)] += answer
+    engine.desktop.one = 2
+    c.toggle()
+    for take, x in ((notes._take, call), (notes._voice, mic)):
+        take.recorder.stop()
+        take.recorder.loud = loud(x)
+    notes._segment(notes._voice, pcm := mic.astype("<i2").tobytes())
+    (name, left), = kept
+    assert name.endswith("-you")
+    if headphones:
+        assert left == pcm, "not a single sample is different"
+    else:
+        left, mic = np.frombuffer(left, "<i2").astype("f4"), np.abs(mic)
+        assert not left[:at - 8000].any() and not left[at + len(answer) + 8000:].any() and np.abs(left).sum() > 0.95 * mic[at:at + len(answer)].sum()
+    kept.clear()
+    notes._voice.bytes = 0
+    mic = np.random.default_rng(1).normal(0, 20, len(call)) + 0.7 * np.concatenate([np.zeros(1600), call[:-1600]])
+    notes._voice.recorder.loud = loud(mic.astype("f4"))
+    notes._segment(notes._voice, mic.astype("<i2").tobytes())
+    assert not kept, "of the others' words alone, nothing is"
+    notes.stop()
 
 
 def test_silence_is_not_transcribed():

@@ -76,8 +76,10 @@ a window. The slides still come from the one window only. LibreWispr remembers t
 Until the app you chose has made a sound, it records everything the computer plays, so that nothing is lost if a call's sound comes from an unexpected place.
 If the app can't be told apart, it stays that way, and the outline says "all sound". Browsers count as one app: other tabs that play something are heard as well.
 
-In calls, your microphone is kept apart from the rest, so the transcript can say **You** and **Call**, or [tell the others apart](#who-said-what) too. Use headphones if you can: with speakers, your
-microphone hears the call too. LibreWispr leaves out what is only an echo, but not always all of it.
+In calls, your microphone is kept apart from the rest, so the transcript can say **You** and **Call**, or [tell the others apart](#who-said-what) too.
+
+**Use headphones if you can.** With speakers, your microphone hears the call as well. LibreWispr leaves that out and keeps the moments in which you talk, also if it's only a "Yes". What you say while the others are talking can get lost, though,
+and now and then a few of their words end up under your name. With headphones, neither happens.
 
 **Watching at a higher speed?** Up to 1.5x, the text is nearly as good as at normal speed. At 2x, a speech model on your computer gets about one and a half times as many words wrong. LibreWispr notices this and draws the
 sound out again before it listens, which brings back about half of what was lost. If every word matters, stay at 1.5x. The times in the notes are those of the recording, so at 2x they are half of the video's.

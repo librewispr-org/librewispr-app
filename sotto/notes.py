@@ -58,6 +58,7 @@ class Take:
         self.file = False  # it was said some other time
         self.target: dict = {}  # the window in front when it started
         self.captured = False
+        self.echo: tuple | None = None  # how the call arrives in the microphone, if there are no headphones
 
 
 def _who(path: Path | str) -> str:
@@ -379,7 +380,7 @@ class Notes(QObject):
         """Called from the recording thread, and once more at the end."""
         note, start = take.note, take.bytes / (audio.RATE * 2)
         take.bytes += len(pcm)
-        if take.captured and (not playing.spoken(pcm) or take.who == "you" and self._is_echo(take, start, len(pcm) / (audio.RATE * 2))):
+        if take.captured and (not playing.spoken(pcm) or take.who == "you" and not playing.spoken(pcm := self._without_echo(take, start, pcm))):
             return
         n = next(take.count) * TURNS
         d = self.folder / str(note)
@@ -403,10 +404,16 @@ class Notes(QObject):
             raise
         return tmp.replace(path)
 
-    def _is_echo(self, voice: Take, start: float, seconds: float) -> bool:
-        """Without headphones, the microphone hears the call as well. That would be in the transcript twice."""
-        a, b = int(start * 50), int((start + seconds) * 50)
-        return playing.echo(np.array(voice.recorder.loud[a:b]), np.array(self._take.recorder.loud[a:b]))
+    def _without_echo(self, voice: Take, start: float, pcm: bytes) -> bytes:
+        """Without headphones, the microphone hears the call as well. That would be in the transcript twice, and as the user's words. So only the moments in which they talk are left, and the rest is blank."""
+        at, n = int(start * 50), len(pcm) // audio.CHUNK
+        before = min(at, 50)  # what was said a moment ago can still arrive in this one
+        mic, call = (np.array(r.loud[at - before:at + n]) for r in (voice.recorder, self._take.recorder))
+        mine, voice.echo = playing.own(mic, np.append(call, np.full(len(mic) - len(call), -120.0)), voice.echo)
+        if mine is None or len(mine) < before + n:
+            return pcm
+        x = np.frombuffer(pcm, "<i2")
+        return (x * np.interp(np.arange(len(x)), np.arange(n) * (audio.CHUNK // 2) + audio.CHUNK // 4, mine[before:])).astype("<i2").tobytes()  # with soft edges
 
     def _add(self, note: int, n: int, start: float, path: Path, whole: bool = True) -> None:
         with self._count:
