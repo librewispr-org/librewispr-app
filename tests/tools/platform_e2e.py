@@ -10,7 +10,6 @@ import sys
 import tempfile
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 faulthandler.enable(all_threads=True)  # if it crashes, it says where, in all threads
@@ -23,42 +22,9 @@ if len(sys.argv) > 1:
     os.environ["SOTTO_MODELS"] = sys.argv[1]
 sys.path[:0] = [str(here.parents[1]), str(here)]
 
-KEY = os.environ.get("SOTTO_TEST_KEY", "")
-SAID = "um can you send me the report by friday no wait thursday end of day"
-CLEAN = "Can you send me the report by Thursday end of day?"
+from both_models import CLEAN, SAID, serve  # noqa: E402
 
-
-class Server(BaseHTTPRequestHandler):
-    def log_message(self, *a):
-        pass
-
-    def _send(self, body, kind="application/json"):
-        self.send_response(200)
-        self.send_header("content-type", kind)
-        self.send_header("content-length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def do_GET(self):
-        self._send(b'{"data": []}')
-
-    def do_POST(self):
-        asked = self.rfile.read(int(self.headers["content-length"]))
-        if self.path.endswith("transcriptions"):
-            return self._send(json.dumps({"text": SAID}).encode())
-        told, said = (json.loads(asked)["messages"][n]["content"] for n in (0, -1))
-        reply = CLEAN
-        if said.startswith("<text>"):  # a saved rewrite
-            reply = "SHORT" if "make it shorter" in told.lower() else "EDITED " + said.removeprefix("<text>\n").removesuffix("\n</text>").upper()
-        if "<instruction>" in said:  # editing by voice: answer with proof of what arrived
-            reply = "EDITED " + said.split("<selected_text>\n")[1].split("\n</selected_text>")[0].upper() if "<selected_text>" in said else "WRITTEN"
-        self._send(b"data: " + json.dumps({"choices": [{"delta": {"content": reply}}]}).encode() + b"\n\ndata: [DONE]\n\n", "text/event-stream")
-
-
-srv = ThreadingHTTPServer(("127.0.0.1", 0), Server)
-threading.Thread(target=srv.serve_forever, daemon=True).start()
-url = f"http://127.0.0.1:{srv.server_port}/v1"
-
+KEY, url = os.environ.get("SOTTO_TEST_KEY", ""), serve()
 pcm = tmp / "speech.pcm"
 pcm.write_bytes((here.parent / "data/speech.wav").read_bytes()[44:])
 mic = f"{sys.executable} {here / 'fake_mic.py'} {pcm}"
@@ -143,8 +109,6 @@ box = QPlainTextEdit()
 box.setWindowTitle("Text box")
 box.resize(640, 320)
 box.show()
-box.raise_()
-box.activateWindow()
 failures = []
 reached = []  # what comes through to the app in front of a dictation key that does something by itself
 box.keyPressEvent = lambda e, usual=box.keyPressEvent: (reached.append(e.key()), usual(e))
@@ -158,6 +122,22 @@ def pump(seconds, until=lambda: False):
             return True
         time.sleep(0.005)
     return until()
+
+
+def to_front():
+    """In front, and not only with the keyboard: windows that an earlier test has left open can lie on top of it, and a click then puts them in front. On a Mac, Qt's own words for it reach no
+    further than this program, and each one that is started here comes to the front by itself."""
+    if hasattr(a.engine.desktop, "to_front"):
+        a.engine.desktop.to_front(int(box.winId()))
+        pump(0.2)
+    box.raise_()
+    box.activateWindow()
+    box.setFocus()
+    pump(0.5)
+    pump(3, box.isActiveWindow)
+
+
+to_front()
 
 
 def expect(ok, what):
@@ -302,8 +282,7 @@ def framed(window):
 
 
 print("     sound:", playing.available(), "| permission:", playing.permission() or "none needed", "| front:", a.engine.desktop.front(), flush=True)
-box.raise_()
-box.activateWindow()
+to_front()
 pump(0.5)
 before = box.toPlainText()
 key("hot", True)
@@ -359,8 +338,7 @@ tap("escape")
 expect(pump(3, lambda: not a.capture.picker.is_open), "Escape leaves it")
 pump(0.5)
 show.kill()
-box.raise_()
-box.activateWindow()
+to_front()
 pump(0.8)
 
 
@@ -431,8 +409,7 @@ if a.right:
         else:
             print("     NOT PROVEN: the tray's own window isn't to be found", flush=True)
     program.kill()
-    box.raise_()
-    box.activateWindow()
+    to_front()
     pump(1)
 
 
@@ -446,8 +423,7 @@ def edit(select, first, second):
     else:
         cursor.movePosition(cursor.MoveOperation.End)
     box.setTextCursor(cursor)
-    box.activateWindow()
-    box.setFocus()
+    to_front()
     pump(0.5)
     QGuiApplication.clipboard().setText("ORIGINAL")
     pump(0.3)
@@ -627,8 +603,7 @@ for kind in ("formats", "plain"):
             expect('href="https://example.com/zoe"' in got and "<li" in got and "Zoë Müller" in got and "font-weight:700" in got.partition("Zoë")[0][-60:] and "**" not in got, f"and with a bold name, a link and a list where they can be shown: {got[-900:]!r}")
         pump(2, lambda: not a.engine.holding)
     program.kill()
-    box.raise_()
-    box.activateWindow()
+    to_front()
     pump(1)
 
 
@@ -763,17 +738,6 @@ for w, x in ((other, room.x() + half + 40), (box, room.x() + 20)):
     w.resize(half, 260)
     w.move(x, room.y() + 50)
     w.show()
-
-
-def to_front():
-    """In front, and not only with the keyboard: windows that an earlier test has left open can lie on top of it, and a click then puts them in front."""
-    if hasattr(a.engine.desktop, "to_front"):
-        a.engine.desktop.to_front(int(box.winId()))
-        pump(0.2)
-    box.raise_()
-    box.activateWindow()
-    box.setFocus()
-    pump(0.5)
 
 
 def point_at(window):
@@ -1072,9 +1036,7 @@ if sys.platform == "darwin":  # what others can do to the dictation key, and whe
     M._trusted = lambda: False  # from here on, it's as if somebody had taken LibreWispr out of the list
     switch_off()
     expect(pump(4, lambda: keys.deaf() == "taken") and not Q.CFMachPortIsValid(taps["now"]), "without the permission, LibreWispr holds up no keys")
-    box.raise_()
-    box.activateWindow()
-    box.setFocus()
+    to_front()
     box.setPlainText("")
     pump(1)
     tap("n")

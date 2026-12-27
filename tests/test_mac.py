@@ -1,4 +1,5 @@
 """What is particular to macOS, with stand-ins for its clipboard and its list of allowed apps. The real clipboard: tests/tools/clipboard.py, on GitHub."""
+import os
 import sys
 import time
 from types import SimpleNamespace
@@ -7,7 +8,7 @@ import pytest
 from PySide6.QtCore import QMimeData
 
 import fakemac
-from sotto import engine
+from sotto import app, engine, start
 
 
 @pytest.fixture
@@ -114,6 +115,66 @@ def test_only_a_window_that_asks_for_it_takes_the_keyboard(mac, monkeypatch):
     desktop._window = lambda id_: SimpleNamespace(makeKeyWindow=lambda: did.append(id_))
     desktop.to_front(7)
     assert did == ["active", 7]
+
+
+@pytest.mark.parametrize("before, active, left, now", [
+    (31, True, None, 31), (31, True, "our own window", 31),  # a card opened over another program, whether or not LibreWispr's window lies behind that
+    (31, False, None, None),  # somebody clicked into another one while the card was still there
+    (0, True, "our own window", None), (0, True, None, 52), (0, True, "one that is hidden", 52)])  # LibreWispr was in front itself. Without its window, nothing would have the keyboard
+def test_whoever_had_the_keyboard_before_gets_it_back(mac, monkeypatch, before, active, left, now):
+    m, did = mac.start(), []
+    m.AppKit.NSApp = SimpleNamespace(isActive=lambda: active, keyWindow=lambda: left and SimpleNamespace(isVisible=lambda: left == "our own window"))
+    m.AppKit.NSRunningApplication = SimpleNamespace(runningApplicationWithProcessIdentifier_=lambda pid: SimpleNamespace(activateWithOptions_=lambda _: did.append(pid)) if pid else None)
+    desktop = m.Desktop()
+    monkeypatch.setattr(desktop, "programs", lambda: [{"id": os.getpid(), "app": "LibreWispr"}, {"id": 52, "app": "Mail"}, {"id": 31, "app": "TextEdit"}])
+    desktop.back_to(before or os.getpid())
+    assert did == ([now] if now else [])
+    did.clear()
+    desktop.go_to(31)  # the end of the first run: this program, please, and then the window closes
+    desktop.back_to(os.getpid())
+    assert did == [31]
+
+
+def test_a_card_that_follows_another_one_keeps_the_keyboard(window, monkeypatch):
+    """The first one gives it back a moment after it has gone, and by then the second is there."""
+    w, given = window(), []
+    w.engine.desktop = SimpleNamespace(back_to=given.append, to_front=lambda _: None)
+    monkeypatch.setattr(engine, "MAC", True)
+    a = app.App.__new__(app.App)
+    a.engine, card = w.engine, SimpleNamespace(raise_=lambda: None, requestActivate=lambda: None, winId=lambda: 5)
+    w.engine.give_back({"window": 31})
+    a._to_front(card)
+    assert not w.wait(lambda: given, 0.3)
+    w.engine.give_back({"window": 31})
+    assert w.wait(lambda: given == [31], 1)
+
+
+@pytest.mark.parametrize("refuses", [True, False])
+def test_a_click_on_the_pill_leaves_the_program_in_front_where_it_is(mac, refuses):
+    """macOS makes a program active when one of its windows is clicked, also one that takes no keyboard. What was said after a click on the pill went nowhere. Pick mode, though, needs the keyboard."""
+    m, did = mac.start(), {}
+
+    class Window:
+        def __getattr__(self, name):
+            return lambda *what: did.update({name: what})
+        canBecomeKeyWindow, styleMask = (lambda s: not refuses), lambda s: 0b10000
+    for i, name in enumerate(("NSStatusWindowLevel", "NSWindowCollectionBehaviorCanJoinAllSpaces", "NSWindowCollectionBehaviorFullScreenAuxiliary", "NSWindowCollectionBehaviorStationary", "NSWindowStyleMaskNonactivatingPanel")):
+        setattr(m.AppKit, name, 1 << i + 3)
+    desktop = m.Desktop()
+    desktop._window = lambda _: Window()
+    desktop.overlay(7)
+    assert (did.get("setStyleMask_"), did.get("_setPreventsActivation_")) == (((0b10010000,), (True,)) if refuses else (None, None)) and did["setIgnoresMouseEvents_"] == (True,)
+
+
+@pytest.mark.parametrize("hidden, bundled", [(True, False), (True, True), (False, False)])
+def test_started_in_the_background_from_its_source_it_may_still_have_windows(mac, monkeypatch, hidden, bundled):
+    """Told not to come to the front, Qt also leaves out what makes a program without a bundle one that may have windows."""
+    m, did = mac.start(), []
+    m.AppKit.NSApplicationActivationPolicyProhibited, m.AppKit.NSApplicationActivationPolicyAccessory = 2, 1
+    m.AppKit.NSApplication = SimpleNamespace(sharedApplication=lambda: SimpleNamespace(activationPolicy=lambda: 1 if bundled else 2, setActivationPolicy_=did.append))
+    monkeypatch.setenv(start.QUIETLY, "1") if hidden else monkeypatch.delenv(start.QUIETLY, raising=False)
+    m.Desktop()
+    assert did == ([1] if hidden and not bundled else [])
 
 
 def test_our_words_are_marked_and_what_was_copied_comes_back_as_it_was(desk):

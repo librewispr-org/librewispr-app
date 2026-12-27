@@ -782,6 +782,8 @@ class Engine(QObject):
         self._clear = self._timer(3500, self._dismiss)
         self._hidden = self._timer(3600_000, self.changed.emit)  # "Hide for an hour" is on while this runs
         self._watch = self._timer(500, self._watchdog, single=False)
+        self.giving = self._timer(50, lambda: self.desktop.back_to(self._behind))
+        self._behind = 0  # the program that gets the keyboard back then
         self._key.connect(self._on_key)
         self._done.connect(self._on_done)
         self._level.connect(self._on_sound)
@@ -2589,8 +2591,11 @@ class Engine(QObject):
 
     def give_back(self, front: dict) -> None:
         """The keyboard goes back to the window that had it before our card."""
-        if front.get("window") and (to := getattr(self.desktop, "back_to" if MAC else "to_front", None)):
-            QTimer.singleShot(50, lambda: to(front["window"])) if MAC else to(front["window"])  # there, once the card has really gone
+        if front.get("window") and MAC:  # there, once the card has really gone, and unless another one takes its place
+            self._behind = front["window"]
+            self.giving.start()
+        elif front.get("window") and hasattr(self.desktop, "to_front"):
+            self.desktop.to_front(front["window"])
 
     def busy(self, on: bool) -> None:
         """Show that something is being worked on, such as the end of a long recording."""
