@@ -1,5 +1,7 @@
 """Models hold gigabytes: none may be left behind when LibreWispr is killed."""
+import contextlib
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -33,6 +35,53 @@ def test_a_killed_app_leaves_nothing_behind():
     pid = int(app.stdout.readline())
     time.sleep(0.3)
     assert alive(pid)
+    app.kill()
+    app.wait()
+    assert gone(pid)
+
+
+def suspend(pid: int) -> None:
+    """As a program that is busy with something else, such as loading a model: it notices nothing."""
+    if WINDOWS:
+        import ctypes
+        kernel, nt = ctypes.WinDLL("kernel32"), ctypes.WinDLL("ntdll")
+        kernel.OpenProcess.restype, nt.NtSuspendProcess.argtypes = ctypes.c_void_p, [ctypes.c_void_p]
+        assert nt.NtSuspendProcess(kernel.OpenProcess(0x0800, False, pid)) == 0  # PROCESS_SUSPEND_RESUME
+    else:
+        os.kill(pid, signal.SIGSTOP)
+
+
+HEARS = "r = localstt.Recognizer(); r._start(); print(r._proc.pid, flush=True)"
+ASKS = f"""start = children.start
+children.start = lambda *a, **k: (p := start(*a, **k), print(p.pid, flush=True))[0]
+computer._program = lambda path: {SLEEP!r}
+threading.Thread(target=computer.ask, daemon=True).start()"""
+
+
+@pytest.mark.parametrize("what", [HEARS, ASKS], ids=["the one that hears", "the one that asks the graphics driver"])
+def test_a_helper_from_librewisprs_own_file_ends_with_it(what):
+    """It was started in another way. One that was just loading a model outlived an app that was killed, and Windows couldn't delete or replace the file that both run from."""
+    app = subprocess.Popen([sys.executable, "-c", f"from sotto import children, computer, localstt; import threading, time\n{what}\ntime.sleep(60)"], stdout=subprocess.PIPE, text=True)
+    pid = int(app.stdout.readline())
+    time.sleep(0.3)
+    assert alive(pid)
+    suspend(pid)
+    app.kill()
+    app.wait()
+    try:
+        assert gone(pid)
+    finally:
+        with contextlib.suppress(OSError):
+            os.kill(pid, 9)
+
+
+def test_a_helper_notices_by_itself_that_the_app_is_gone():
+    """Should the system not end it. The app of this test is a program that starts it in the plain way."""
+    helper = "import os, sys, time; from sotto import children; children.end_with(int(sys.argv[1])); print(os.getpid(), flush=True); time.sleep(60)"
+    app = subprocess.Popen([sys.executable, "-c", f"import os, subprocess, sys, time; subprocess.Popen([sys.executable, '-c', {helper!r}, str(os.getpid())]); time.sleep(60)"], stdout=subprocess.PIPE, text=True)
+    pid = int(app.stdout.readline())
+    time.sleep(1.5)
+    assert alive(pid), "not as long as the app is there"
     app.kill()
     app.wait()
     assert gone(pid)

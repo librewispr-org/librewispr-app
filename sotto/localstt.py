@@ -21,7 +21,7 @@ from pathlib import Path
 import httpx
 import numpy as np
 
-from . import audio, computer, line
+from . import audio, children, computer, line
 from .config import DATA_DIR
 from .debug import log
 from .system import FROZEN, WINDOWS, memory_gb
@@ -426,7 +426,7 @@ class Recognizer:
             env = {**os.environ, "SOTTO_WORKER": json.dumps([door.address, key.hex(), os.getpid()]), "SOTTO_MODELS": str(root())}
             quiet = {"creationflags": 0x08000000} if WINDOWS else {}
             cmd = [sys.executable, "worker"] if FROZEN else [sys.executable, "-m", "sotto", "worker"]
-            self._proc = subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **quiet)
+            self._proc = children.start(cmd, env=env, **quiet)
             # accept() has no timeout of its own; if the helper dies at once, knock on the door ourselves.
             watch = threading.Timer(30, self._unblock, [door.address])
             watch.daemon = True
@@ -453,8 +453,7 @@ class Recognizer:
         if self._pipe:
             self._pipe.close()
         if self._proc:
-            self._proc.kill()
-            self._proc.wait()
+            children.end(self._proc)
         self._proc = self._pipe = None
 
     def _leave(self) -> None:
@@ -711,6 +710,7 @@ class _Watch:
 def worker() -> int:
     """`librewispr worker`: started by Recognizer, never by hand."""
     address, key, parent = json.loads(os.environ.pop("SOTTO_WORKER"))
+    children.end_with(parent)
     pipe = Client(address, authkey=bytes.fromhex(key))
     current, model = "", None
     while True:

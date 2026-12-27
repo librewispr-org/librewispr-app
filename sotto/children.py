@@ -1,18 +1,23 @@
-"""Programs that must not outlive LibreWispr. A model holds gigabytes, and nobody would know where they went if the app was killed or crashed and left it behind."""
+"""Programs that must not outlive LibreWispr. A model holds gigabytes, and nobody would know where they went if the app was killed or crashed and left it behind. And one that runs from LibreWispr's own
+file keeps Windows from deleting or replacing that file."""
 from __future__ import annotations
 
+import os
+import shutil
 import subprocess
 import threading
+import time
 from contextlib import suppress
 
 from .debug import log
 from .system import WINDOWS
 
 # The shell starts a watcher and then becomes the program itself, so the process number is the program's. The watcher reads from a pipe that nobody writes to. It ends
-# when LibreWispr does, however that happens. By then the number may belong to something else, so the watcher looks at the name first.
-_WATCHED = """exec 3<&0; p=$$; w=${1##*/}
-{ cat <&3 >/dev/null 2>&1; n=$(cat /proc/$p/comm 2>/dev/null || ps -o comm= -p $p); case "${n##*/}" in "") ;; "$(printf %.15s "$w")"|"$w") kill -9 $p;; esac; } &
-shift; exec 3<&- "$@" </dev/null"""
+# when LibreWispr does, however that happens. By then the number may belong to something else, so the watcher looks at the name first: the one it was
+# called by, or that of the file, if the first is only a link.
+_WATCHED = """exec 3<&0; p=$$; w=${1##*/} r=${2##*/}
+{ cat <&3 >/dev/null 2>&1; n=$(cat /proc/$p/comm 2>/dev/null || ps -o comm= -p $p); case "${n##*/}" in "") ;; "$(printf %.15s "$w")"|"$w"|"$(printf %.15s "$r")"|"$r") kill -9 $p;; esac; } &
+shift 2; exec 3<&- "$@" </dev/null"""
 _lock, _job = threading.Lock(), None
 ENDS_S = 10  # a program that was killed is gone long before that
 
@@ -28,7 +33,7 @@ def start(command: list[str], **options) -> subprocess.Popen:
             log("a program would go on without LibreWispr")
         return process
     name = command[3] if command[0] == "nice" else command[0]
-    return subprocess.Popen(["/bin/sh", "-c", _WATCHED, "sh", name, *command], stdin=subprocess.PIPE, **quiet)
+    return subprocess.Popen(["/bin/sh", "-c", _WATCHED, "sh", name, os.path.realpath(shutil.which(name) or name), *command], stdin=subprocess.PIPE, **quiet)
 
 
 def end(process: subprocess.Popen) -> None:
@@ -38,6 +43,24 @@ def end(process: subprocess.Popen) -> None:
         process.stdin.close()
     with suppress(subprocess.TimeoutExpired):  # a driver that hangs can keep it from ending
         process.wait(ENDS_S)
+
+
+def end_with(parent: int) -> None:
+    """For a program of our own, at its start: a second net, should the system ever not end it together with LibreWispr. It works while a model is being loaded, too."""
+    def wait() -> None:
+        if WINDOWS:
+            import ctypes
+            kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel.OpenProcess.restype, kernel.WaitForSingleObject.argtypes = ctypes.c_void_p, [ctypes.c_void_p, ctypes.c_uint32]
+            if there := kernel.OpenProcess(0x00100000, False, parent):  # SYNCHRONIZE
+                kernel.WaitForSingleObject(there, 0xFFFFFFFF)
+            elif ctypes.get_last_error() != 87:  # ERROR_INVALID_PARAMETER: there is no such program any more
+                return
+        else:
+            while os.getppid() == parent:
+                time.sleep(1)
+        os._exit(0)
+    threading.Thread(target=wait, name="sotto-parent", daemon=True).start()
 
 
 def _bind(process: subprocess.Popen) -> bool:
