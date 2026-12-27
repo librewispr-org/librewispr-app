@@ -84,9 +84,9 @@ Window {
         border.width: 1
         border.color: win.resting && !win.open && !win.note ? "#77FDFCF0" : "#3DFDFCF0"
         opacity: win.hidden && !leave.running ? 0 : win.resting && !win.note && !win.open && !win.whole ? 0.72 : 1
-        readonly property int pace: win.resting && !win.open ? 180 : 110  // it opens at once, and closes calmly
-        Behavior on width { NumberAnimation { duration: Theme.ms(pill.pace); easing.type: Easing.OutCubic } }
-        Behavior on height { NumberAnimation { duration: Theme.ms(pill.pace); easing.type: Easing.OutCubic } }
+        // It opens at once, and closes calmly. That goes by where it is going: anything else that has changed may be known here only after the movement has begun.
+        Behavior on width { id: across; NumberAnimation { duration: Theme.ms(across.targetValue > 41 ? 110 : 180); easing.type: Easing.OutCubic } }
+        Behavior on height { id: upwards; NumberAnimation { duration: Theme.ms(upwards.targetValue > 8 ? 110 : 180); easing.type: Easing.OutCubic } }
         Behavior on opacity { NumberAnimation { duration: Theme.ms(110) } }
 
         component Face: Item {
@@ -143,7 +143,7 @@ Window {
             Round { x: opened.turned ? 30 : opened.width - 52; anchors.verticalCenter: parent.verticalCenter; color: "#3A3A35"; glyph: "notes"; label: "Take notes of a window"; onClicked: capture.choose() }
         }
         Item {  // the voice has no fade of its own: it's there with the first frame, and goes back into the pill as that closes
-            anchors.fill: parent; clip: true; visible: voice.shown
+            anchors.fill: parent; clip: true; visible: voice.shown || voice.first
             Voice {
                 id: voice
                 anchors { centerIn: parent; horizontalCenterOffset: engine.editing || engine.asking && !engine.buttons ? 11 : 0 }

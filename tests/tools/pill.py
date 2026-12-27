@@ -47,8 +47,8 @@ def parts(at):
 
 
 voice = next(c for c in parts(shape) if c.property("gold") is not None)  # the lines
-seen = []  # with every picture: how many lines there are, and how high the highest is
-a.pill.afterAnimating.connect(lambda: (frames.append((time.monotonic(), shape.width())), seen.append((time.monotonic(), *lines()))))
+seen, closely = [], []  # with every picture: how many lines there are, and how high the highest is. Only until there are some, or closely: looking takes time, and that would be in what is measured
+a.pill.afterAnimating.connect(lambda: (frames.append((time.monotonic(), shape.width())), seen and seen[-1][1] and not closely or seen.append((time.monotonic(), *lines()))))
 
 
 def lines():
@@ -132,6 +132,7 @@ since = time.monotonic()
 while time.monotonic() - since < 10:  # let Qt sleep by itself, as it does in real life
     a.qt.processEvents(QEventLoop.ProcessEventsFlag.WaitForMoreEvents)
 used = (processor() - begun) / (time.monotonic() - since) * 100
+expect(not voice.property("first") and not lines()[0], "the lines have been drawn once, and nobody can see them: the graphics driver is ready for the first key")
 expect(used < 0.5 and len(frames) < 3, f"at rest: {used:.2f}% of one processor core, {len(frames)} frames drawn in 10 s")
 
 frames.clear()
@@ -145,12 +146,16 @@ at, n, _ = next(x for x in seen if x[0] > began and x[1])
 expect(n >= 13 and (at - began) * 1000 < first + 1, f"the lines are there with the first picture of it, {round((at - began) * 1000)} ms after the key")
 shot("starting")
 expect(pump(2, lambda: a.engine.live), f"and then that it is, {round((time.monotonic() - began) * 1000)} ms after the key")
-seen.clear()
-begun, since = processor(), time.monotonic()
-while time.monotonic() - since < 4:
+begun, since, n = processor(), time.monotonic(), len(frames)
+while time.monotonic() - since < 2:
     a.qt.processEvents(QEventLoop.ProcessEventsFlag.WaitForMoreEvents)
+used, n = (processor() - begun) / 2 * 100, len(frames) - n
+seen.clear()
+closely.append(1)
+pump(2)
+closely.clear()
 heights = [h for _, _, h in seen]
-expect(min(heights) < 8 < 12 < max(heights) < 21, f"the lines follow the voice, from {min(heights):.0f} to {max(heights):.0f} pixels, with {len(seen) / 4:.0f} pictures a second and {(processor() - begun) / 4 * 100:.1f}% of one processor core")
+expect(min(heights) < 8 < 12 < max(heights) < 21, f"the lines follow the voice, from {min(heights):.0f} to {max(heights):.0f} pixels, with {n / 2:.0f} pictures a second and {used:.1f}% of one processor core")
 shot("live")
 expect(focused(), "it doesn't take the keyboard")
 key("Escape", True)

@@ -1115,6 +1115,31 @@ def test_the_voice_in_the_pill(voice, kind):
     assert high(go(60, on=False, live=False)) < 8 and it.property("gold") == 0 and not go(300) and not it.property("moving"), "cancelled, they fall down"
 
 
+def test_the_pill_opens_at_once_and_closes_calmly(window):
+    """How long both take is worked out from how far they are at each moment, so that it doesn't matter how busy this computer is."""
+    from PySide6.QtCore import QUrl
+    w = window()
+    w.qml.load(QUrl.fromLocalFile(str(UI / "Pill.qml")))
+    pill = w.qml.rootObjects()[-1]
+    pill.show()
+    shape = next(c for c in pill.contentItem().childItems() if c.property("goalWidth") is not None)
+    w.wait(seconds=0.4)
+    for state, way, least, most in (("recording", "opens", 80, 158), ("idle", "closes", 145, 300)) * 2:
+        begin, moments = (shape.width(), shape.height()), []
+        w.engine._set(state)
+        goal, since = (shape.property("goalWidth"), shape.property("goalHeight")), time.perf_counter()
+        while time.perf_counter() - since < 3 and (shape.width(), shape.height()) != goal:
+            w.qt.processEvents()
+            moments.append((time.perf_counter(), shape.width(), shape.height()))
+            time.sleep(0.004)
+        for side in (0, 1):
+            way_there = [(t, 1 - (1 - (m[side] - begin[side]) / (goal[side] - begin[side])) ** (1 / 3)) for t, *m in moments]  # an OutCubic, straightened
+            some = [(t, x) for t, x in way_there if 0.02 < x < 0.9]
+            assert len(some) >= 3, (state, way_there)
+            took = (some[-1][0] - some[0][0]) / (some[-1][1] - some[0][1]) * 1000
+            assert least < took < most, f"it {way} in {took:.0f} ms"
+
+
 def test_for_somebody_who_wants_less_movement_the_voice_in_the_pill_stands_still(voice):
     it, go = voice(1, still=True)
     first = go(on=True)
