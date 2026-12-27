@@ -502,7 +502,7 @@ class Client:
             return None
         again = until() - time.monotonic() > took  # is there time to ask once more?
         clean, known = text.tidy(out, style), [*words, *(h.word for h in hints)]
-        if like and (made_up(raw, clean, " ".join(w for _, w in like)) or not text.plausible(raw, clean, known) or len(text.lost(raw, clean)) > 2):
+        if like and (made_up(raw, clean, " ".join(w for _, w in like)) or not text.plausible(raw, clean, known) or len(text.lost(raw, clean)) > 2 or text.turned(raw, clean)):
             return self.polish(raw, category, style, words, before, hints, who=who, until=until) if again else None  # led astray: without them, then
         if words and made_up(raw, clean, " ".join(words)):
             return self.polish(raw, category, style, [], before, hints, who=who, until=until) if again else None
@@ -514,6 +514,8 @@ class Client:
             first = self.polish(raw[:cut].strip(), category, style, words, before, hints, who=who, until=until)
             second = first and self.polish(raw[cut:], category, style, words, f"{before} {first}".strip(), hints, who=who, until=until)
             return f"{first}{'' if first[-1] in '.?!:' else '.'} {second}" if second else None
+        if text.turned(raw, clean):  # it reads well and says the opposite, so nobody would notice
+            return None
         clean = text.own_words(raw, clean, known)
         wrong = text.invented(raw, clean)
         if wrong and text.is_tuned(model):  # it can't be asked again

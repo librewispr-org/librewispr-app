@@ -41,6 +41,10 @@ MAIL = "hey, can u send Priya the numbers for q3 by fri? its 14 pages i think, s
     ("formal", "the rent is due, I'll pay on friday", "The rent is due. I will make the payment on Friday."),
     ("tidy", "ich weiß nicht ob sie kommt", "Ich weiß nicht, ob sie kommt."),
     ("tidy", "Tell me if you need anything", "Tell me if you need anything."),
+    ("tidy", "i dont think its done, isnt it due on friday", "I don't think it's done. Isn't it due on Friday?"),
+    ("shorter", "We can't meet on Monday because I'm away. Tuesday or Wednesday would work for me.", "Let's meet on Tuesday or Wednesday."),
+    ("formal", "we cant come before 5, dont wait for us", "We can only come after 5. Please start without us."),
+    ("prompt", "make it skip those rows and write a line in the log for each, not an exception", "Skip these rows, and log each of them instead of raising an exception."),
 ])
 def test_good_answers_pass(kind, before, after):
     assert redo.trouble(kind, before, after) == ""
@@ -81,6 +85,10 @@ def test_good_answers_pass(kind, before, after):
     ("formal", "thanks for the help with the garden", "Thank you for your assistance in the garden, dear Ghostty.", "It had Ghostty in it"),
     ("friendlier", "Send it to me.", "Hi there,\n\nCould you send it to me?\n\nBest,\n[Your Name]", "It had [Your Name] in it"),
     ("formal", "te escribo para decirte que faltan dos cajas, avisa antes del viernes por favor", "Te escribo para informarte de que faltan dos cajas. Por favor, avisa antes del viernes.\n\nSaludos cordiales.", "It had a greeting in it"),
+    ("formal", "I don't agree with the contract.", "I agree with the contract.", "One sentence said the opposite of yours."),
+    ("tidy", "bitte nicht vor Freitag schicken, die zahlen stimmen noch nicht", "Bitte vor Freitag schicken, die Zahlen stimmen noch nicht.", "One sentence said the opposite of yours."),
+    ("prompt", "fix the header, and the api must not change", "Fix the header.\n\n- The API must change.", "One sentence said the opposite of yours."),
+    ("shorter", "Please don't merge it before Friday, because Anna is still looking at it.", "Please merge it before Friday, Anna is looking.", "One sentence said the opposite of yours."),
     ("tidy", "hello there", "", "Nothing came back."),
     ("", "hello there", "I'm sorry, but I can't help with that.", "The model didn't want to."),
     ("", "hello there", "Dear [Name], hello.", "It had [Name] in it"),
