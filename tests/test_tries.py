@@ -435,7 +435,7 @@ def test_the_tries_can_be_found_again(window, monkeypatch, where):
     if where == "home":
         w.find("<a href='practise'>Practise the three ways to dictate</a>").followed.emit()
     else:
-        w.page(6).find("Start").click()
+        w.page("settings").find("Start").click()
     w.wait()
     assert w.find("Hold the key and talk") and w.find("Skip the rest")
     w.find("Next").click()
@@ -476,7 +476,7 @@ def test_with_the_keyboard_alone(first, monkeypatch):
     ready(w, monkeypatch)
 
     def tab_to(text):
-        for _ in range(12):
+        for _ in range(20):  # past all pages in the list on the left
             if w.win.activeFocusItem().property("text") == text:
                 return w.press(Qt.Key.Key_Return)
             w.press(Qt.Key.Key_Tab)

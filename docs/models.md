@@ -117,12 +117,12 @@ them only while you're dictating. It uses your graphics chip if that is faster.
 \* The same test as [below](#how-good-does-the-clean-up-model-need-to-be), on a Framework 13 laptop (AMD).
 
 These models were trained by [OpenWhispr](https://github.com/OpenWhispr/openwhispr) for this one job (AGPL-3.0). They tidy dictation and nothing else, so they never answer what you say,
-but they can't follow your own instructions from the Style page, [edit by voice](editing.md) or write [notes](recordings.md#written-notes). The models under **Notes**, further down on the same page, do the last two and read slides, all on this computer: **Qwen 3.5 9B** (6.6 GB, better with 24 GB of memory) writes clearly better notes than **Qwen 3.5 4B** (3.4 GB, better with 16 GB). [The difference](recordings.md#written-notes). Or add a larger general model in one of the ways below. If you use your own server and it's
+but they can't follow your own instructions from the Style page, [rewrite a text or edit it by voice](editing.md), or write [notes](recordings.md#written-notes). The models under **Notes**, further down on the same page, do all but the first and read slides, all on this computer: **Qwen 3.5 9B** (6.6 GB, better with 24 GB of memory) writes clearly better notes than **Qwen 3.5 4B** (3.4 GB, better with 16 GB). [The difference](recordings.md#written-notes). Or add a larger general model in one of the ways below. If you use your own server and it's
 away, LibreWispr uses the model on this computer until it's back.
 
 ### Ollama
 
-A free app that runs general models, for editing by voice and your own instructions.
+A free app that runs general models, for [rewriting and editing](editing.md) and your own instructions.
 
 1. Install [Ollama](https://ollama.com/download) and open it.
 2. In LibreWispr, go to **Models > Clean-up > On this computer**, and press **Download** in the Ollama box.
@@ -164,6 +164,16 @@ if the model answered a question, summarised, or made something up.
 
 ```sh
 uv run python evals/cleanup.py -v
+```
+
+## How good does the model for rewriting need to be?
+
+`evals/editing.py` gives your model 45 texts to [rewrite](editing.md#rewrites) and 14 instructions as somebody would say them: in four languages, with links, lists, code and numbers in them, and with questions and orders that it mustn't answer or carry out. For each it says what would have happened to your text: rewritten,
+left alone because LibreWispr's own checks refused the answer, or replaced by something wrong. The patterns that decide this can't tell a good text from a clumsy one, so `-v` prints every answer to be read.
+
+```sh
+uv run python evals/editing.py -v
+uv run python evals/editing.py -v --model FILE.gguf tidy prompt
 ```
 
 ## It isn't working

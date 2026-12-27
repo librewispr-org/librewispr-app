@@ -159,3 +159,22 @@ def test_settings_that_cannot_be_saved_hold_for_now(tmp_path, monkeypatch):
     (tmp_path / "config.tmp").rmdir()
     c.set("sound", "wood")
     assert c.unsaved == "" and Config(tmp_path / "config.json")["hotkey"] == "F9"
+
+
+def test_the_one_instruction_that_could_be_saved_before_stays_the_first(tmp_path):
+    """For whoever had it on R while 0.10 was being made. And whoever had given R to something else keeps that."""
+    def after(**stored):
+        path = tmp_path / f"{len(list(tmp_path.iterdir()))}.json"
+        path.write_text(json.dumps(stored))
+        return Config(path)
+    ready = [{"id": k} for k in ("tidy", "shorter", "friendlier", "formal", "prompt")]
+    assert after(theme="dark")["rewrites"] == ready and after(rewrite="", rewrite_key="r")["rewrites"] == ready
+    assert after(rewrite="Make it shorter. Keep what matters, and the tone.", rewrite_key="u")["rewrites"] == [ready[1], ready[0], *ready[2:]]
+    own = after(rewrite="translate it to spanish", rewrite_key="u")
+    assert own["rewrites"] == [{"id": "own-first", "name": "translate it to spanish", "order": "translate it to spanish"}, *ready] and own["rewrite_key"] == "u"
+    assert after(rewrite="Correct the spelling, the grammar and the punctuation. Change nothing else.")["rewrites"][0]["name"] == "Correct the mistakes"
+    assert after(rewrite=" ", fix_key="r", rewrite_key="r")["rewrite_key"] == "u", "R already does something else"
+    changed = after(rewrites=[{"id": "tidy"}], rewrite="left over")
+    assert changed["rewrites"] == [{"id": "tidy"}]
+    changed.set("theme", "dark")
+    assert "rewrite" not in json.loads(changed.path.read_text())

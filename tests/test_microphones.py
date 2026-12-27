@@ -241,7 +241,7 @@ def shown(w):
 
 
 def test_putting_them_in_order(window):
-    w = window().page(6)
+    w = window().page("settings")
     w.hub._set_mics([DEFAULT, HEADSET])
     w.wait()
     assert shown(w) == ["System default"], "nobody is asked for more than they need"
@@ -274,7 +274,7 @@ def test_putting_them_in_order(window):
 
 
 def test_one_that_is_not_connected_keeps_its_place_and_its_name(window):
-    w = window(mic="usb", mics=[HEADSET, WEBCAM]).page(6)
+    w = window(mic="usb", mics=[HEADSET, WEBCAM]).page("settings")
     w.hub._set_mics([DEFAULT, WEBCAM, LAPTOP])
     w.wait()
     assert shown(w) == ["Headset (not connected)", "Webcam", "System default"] and w.hub.mic == "cam"
@@ -284,7 +284,7 @@ def test_one_that_is_not_connected_keeps_its_place_and_its_name(window):
 
 
 def test_the_name_of_one_that_was_chosen_before_there_was_an_order(window):
-    w = window(mic="usb").page(6)
+    w = window(mic="usb").page("settings")
     w.hub._set_mics([DEFAULT, HEADSET, WEBCAM])
     w.hub._set_mics([DEFAULT, WEBCAM])
     w.wait()

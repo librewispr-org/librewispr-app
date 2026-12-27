@@ -13,7 +13,7 @@ from Xlib import XK, X
 
 from sotto.desktop import x11
 
-CODES = {"Control_R": 105, "F9": 75, "space": 65, "n": 57, "Control_L": 37, "Super_L": 133, "Super_R": 134, "Caps_Lock": 66, "Shift_L": 50}
+CODES = {"1": 10, "2": 11, "Down": 116, "Up": 111, "r": 27, "Control_R": 105, "F9": 75, "space": 65, "n": 57, "Control_L": 37, "Super_L": 133, "Super_R": 134, "Caps_Lock": 66, "Shift_L": 50}
 
 
 class Server:
@@ -151,7 +151,7 @@ def run(monkeypatch, key, steps):
     something to do once it waits. What it said, and what it still keeps."""
     w, server = watcher(key)
     said, steps = [], list(steps)
-    w.on_key, w.letters, w._ask, w._pretend, w._running = lambda what, at: said.append(what), {"n": "notes"}, "", set(), True
+    w.on_key, w.letters, w._ask, w._pretend, w._running = lambda what, at: said.append(what), {"n": "notes", "r": "rewrite"}, "", set(), True
     w._down = w._holding = w._follow = w.watch_paste = w._want_escape = w._has_escape = w._want_last = w._has_last = False
     w._muted_until = w.touched = 0.0
     w._wake_r, w._wake_w = os.pipe()
@@ -203,6 +203,17 @@ def test_a_button_of_the_mouse_dictates_too(monkeypatch):
     assert run(monkeypatch, "Control_R", [choose, *others])[0] == ["click"] * 4, "and the wheel isn't a click"
     said, kept = run(monkeypatch, "Control_R", [choose, both[0], (57, "down", {57}), (57, "up", set()), both[2]])
     assert said == ["down", "notes", "up"] and not kept, "with the letters, as with the key"
+
+
+def test_digits_and_arrows_are_only_ours_after_the_key_for_rewriting(monkeypatch):
+    """Ctrl + 1 is the first tab of a browser."""
+    seen = []
+    look = lambda w: seen.append({code for code, _ in w.d.kept} & {10, 11, 116, 111})  # noqa: E731
+    down, up = [(105, "down", {105}), (105, "up", set())]
+    keys = [(c, kind, {105, c} if kind == "down" else {105}) for c in (11, 116, 111) for kind in ("down", "up")]
+    said, kept = run(monkeypatch, "Control_R", [down, *keys, look, (27, "down", {105, 27}), (27, "up", {105}), look, *keys, up, down, *keys, up])
+    assert said == ["down", "other", "other", "other", "rewrite", "2", "next", "previous", "up", "down", "other", "other", "other", "up"]
+    assert seen == [set(), {10, 11, 116, 111}] and not kept, "and they go back with the dictation key"
 
 
 def test_the_key_and_the_button_at_once_are_one_dictation(monkeypatch):

@@ -99,7 +99,7 @@ def test_escape_leaves_an_open_recording_before_the_window(window):
 
 
 def test_escape_closes_an_open_list_first(window):
-    w = window().page(6)
+    w = window().page("settings")
     dropdown = next(c for c in w.items() if c.property("displayText"))
     dropdown.forceActiveFocus()
     w.press(Qt.Key.Key_Space)
@@ -130,7 +130,7 @@ def test_everything_the_keyboard_reaches_has_a_name(window):
 
 
 def test_the_keyboard_brings_what_it_reaches_into_view(window):
-    w = window().page(6)
+    w = window().page("settings")
     page = next(c for c in w.items() if c.property("contentY") is not None and c.property("subtitle") is not None)
     assert page.property("contentY") == 0
     for _ in range(60):
@@ -228,7 +228,7 @@ def test_the_first_run_crosses_out_once_the_text_has_landed(window, still):
 
 
 def test_the_three_styles_differ_and_stand_level(window):
-    w = window().page(4)
+    w = window().page("style")
     page = next(c for c in w.items() if c.property("kinds") is not None)
     for tab in range(5):
         page.setProperty("tab", tab)
@@ -349,6 +349,7 @@ def test_what_others_said_or_wrote_cannot_make_the_window_ask_the_network(window
     s.add_snippet(f"Say {img}", img)
     s.add_night([Habit(f"Habit {img}", f"Done {img}", ("other",), 3)], [], [], 5, 9, 1, 0)
     w.hub.configure({"overnight": True})
+    w.rewrites.save("", f"Name {img}", f"Order {img}")
     s.db.execute("INSERT INTO devices VALUES('d', ?)", (f"Laptop {img}",))
     s.db.execute("UPDATE notes SET device='d'")
     w.devices._state = {**w.devices._state, "on": True, "error": f"Trouble {img}", "notices": [f"Notice {img}"], "warnings": [f"Warning {img}"], "server": img, "code": img,
@@ -360,7 +361,7 @@ def test_what_others_said_or_wrote_cannot_make_the_window_ask_the_network(window
     seen, rich = set(), []
     for recording in (0, n):
         w.win.setProperty("recording", recording)
-        for page in range(7):
+        for page in range(w.win.property("pageCount")):
             w.page(page)
             w.hub.toast.emit(f"Learned {img}")
             w.wait(lambda: asked, 0.1)
@@ -371,7 +372,7 @@ def test_what_others_said_or_wrote_cannot_make_the_window_ask_the_network(window
                     if (how[0] if isinstance(how, tuple) else how) not in (None, 0):  # 0: plain
                         rich.append(i.property("text"))
     there.shutdown()
-    assert rich == [] and {"Call", "Short", "Decided", "yes", "Topic", "Word", "Say", "Failed", "Trouble", "Notice", "Learned", "Habit", "Done"} <= seen, (rich, seen)
+    assert rich == [] and {"Call", "Short", "Decided", "yes", "Topic", "Word", "Say", "Failed", "Trouble", "Notice", "Learned", "Habit", "Done", "Name", "Order"} <= seen, (rich, seen)
     w.page(1)
     assert w.find("Topic " + img) and asked == [] and w.complaints == []
 
@@ -573,7 +574,7 @@ def labelled(w, name):
 def test_keeping_things_for_a_shorter_time_asks_first(window):
     w = window()
     old_and_new(w)
-    w.page(6)
+    w.page("settings")
     keep = labelled(w, "Keep for")
     keep.forceActiveFocus()
     w.press(Qt.Key.Key_Down)  # to scroll on, perhaps: this opens the list and chooses nothing
@@ -603,7 +604,7 @@ def test_keeping_things_for_a_shorter_time_asks_first(window):
 
 
 def test_a_closed_list_chooses_nothing_by_itself(window):
-    w = window().page(6)
+    w = window().page("settings")
     key = labelled(w, "Dictation key")
     key.forceActiveFocus()
     before, w.config.data["keep_days"] = w.config["hotkey"], 30
@@ -617,7 +618,7 @@ def test_a_closed_list_chooses_nothing_by_itself(window):
 def test_a_double_click_is_no_yes(window):
     w = window()
     old_and_new(w)
-    w.page(6)
+    w.page("settings")
     button = next(c for c in w.items() if c.property("what") == "Delete history")
     button.forceActiveFocus(Qt.FocusReason.TabFocusReason)  # which scrolls to it
     w.wait()
@@ -698,12 +699,12 @@ def test_what_was_typed_is_kept_however_the_page_is_left(window, how):
         w.win.show()
         w.win.requestActivate()
         assert w.wait(w.win.isActive, 2)
-    w.page(4)
+    w.page("style")
     next(c for c in w.items() if str(c.property("placeholderText")).startswith("For example")).forceActiveFocus()
     w.type("use British spelling")
     leave()
     assert w.config["style_notes"] == {"chat": "use British spelling"}
-    w.page(5)
+    w.page("models")
     next(c for c in w.items() if c.property("label") == "Address" and c.property("text") == "http://old:1/v1").forceActiveFocus()
     w.press(Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
     w.type("http://new:2/v1")
@@ -722,7 +723,7 @@ def test_what_was_typed_is_kept_however_the_page_is_left(window, how):
 
 
 def test_escape_forgets_half_a_key(window):
-    w = window(cleanup=True, llm_source="server", llm_url="http://old:1/v1", llm_key="whole").page(5)
+    w = window(cleanup=True, llm_source="server", llm_url="http://old:1/v1", llm_key="whole").page("models")
     key = [c for c in w.items() if c.property("label") == "API key"][-1]  # the one for the clean-up
     key.forceActiveFocus()
     w.type("ha")
@@ -762,7 +763,7 @@ def test_what_is_being_typed_stays_when_something_new_arrives(window):
 
 
 def test_lists_show_what_is_chosen_after_their_choices_change(window):
-    w = window(mic="usb").page(6)
+    w = window(mic="usb").page("settings")
     mics = labelled(w, "Microphone")
     w.hub._set_mics([{"value": "", "label": "System default"}, {"value": "usb", "label": "Headset"}])
     w.wait()
@@ -1034,7 +1035,7 @@ def test_a_button_of_the_mouse_is_chosen_in_settings(window, monkeypatch):
     monkeypatch.setattr(app, "BUTTONS", {"back": 8, "forward": 9, "middle": 2})
     w, told = window(), []
     monkeypatch.setattr(w.engine.keys, "set_mouse", told.append, raising=False)
-    w.page(6)
+    w.page("settings")
     title = w.find("Mouse button")
     box = next(i for i in w.items() if i.property("label") == "Mouse button" and i.property("value") is not None)
     assert title and [m["label"] for m in box.property("model")] == ["None", "Back", "Forward", "Middle"]
@@ -1045,5 +1046,5 @@ def test_a_button_of_the_mouse_is_chosen_in_settings(window, monkeypatch):
 def test_no_button_is_offered_where_the_app_in_front_would_get_it_too(window, monkeypatch):
     from sotto import app
     monkeypatch.setattr(app, "BUTTONS", {})
-    w = window().page(6)
+    w = window().page("settings")
     assert w.find("Dictation key") and not w.find("Mouse button")

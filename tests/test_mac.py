@@ -111,6 +111,15 @@ def test_our_words_are_marked_and_what_was_copied_comes_back_as_it_was(desk):
     assert [i.forms for i in board.items] == copied
 
 
+def test_links_and_lists_go_along(desk):
+    """A rewritten mail: programs that know HTML get it, and all others the words."""
+    from sotto import engine
+    board, mine = desk.mac.board, engine.ClipboardText("a **b**", "a <b>b</b>")
+    assert desk.engine.desktop.put(mine) if hasattr(desk.engine.desktop, "put") else desk.module.Desktop.put(desk.engine.desktop, mine)
+    assert list(board.items[0].forms) == ["public.html", "public.utf8-plain-text", desk.module.TRANSIENT]
+    assert board.items[0].dataForType_("public.html") == "a <b>b</b>" and board.items[0].dataForType_("public.utf8-plain-text") == "a **b**"
+
+
 @pytest.mark.parametrize("why", ["an error", "macOS says no"])
 def test_when_marking_fails_the_words_arrive_all_the_same(desk, monkeypatch, why):
     """macOS did say no while 0.10 was being made: the class didn't say that it can hand something over. No word arrived anywhere, and nothing noticed."""
@@ -193,6 +202,28 @@ def test_the_key_for_asking_is_where_its_sign_is(mac, monkeypatch, layout, sign,
         k._handle(q.kCGEventFlagsChanged, {"flags": 0, q.kCGKeyboardEventKeycode: 61})
         assert kept == (code == key) and said == ["down", "ask" if kept else "other", "up"]
         said.clear()
+
+
+def test_digits_and_arrows_are_only_ours_after_the_key_for_rewriting(mac, monkeypatch):
+    m, q, said = mac.start(), mac.quartz, []
+    k = m.KeyWatcher("Alt_R", lambda what, at: said.append(what))
+    monkeypatch.setattr(m, "_signs", lambda *states: [("r", 15)])
+    k.set_letters({"r": "rewrite"})
+    held = 0x40 | q.kCGEventFlagMaskAlternate
+
+    def hot(down):
+        k._handle(q.kCGEventFlagsChanged, {"flags": held if down else 0, q.kCGKeyboardEventKeycode: 61})
+
+    def press(code):
+        kept = k._handle(q.kCGEventKeyDown, {"flags": held, q.kCGKeyboardEventKeycode: code})
+        k._handle(q.kCGEventKeyUp, {"flags": held, q.kCGKeyboardEventKeycode: code})
+        return kept
+    hot(True)
+    assert not press(19) and said == ["down", "other"]
+    assert [press(c) for c in (15, 19, 125, 126)] == [True] * 4 and said[2:] == ["rewrite", "2", "next", "previous"]
+    hot(False)
+    hot(True)
+    assert not press(19) and said[-3:] == ["up", "down", "other"]
 
 
 @pytest.fixture

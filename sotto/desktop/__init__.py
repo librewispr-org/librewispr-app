@@ -12,6 +12,8 @@ Every backend provides the same names:
         "notes"                 the letter for taking notes of a window, while the dictation key is held (swallowed too). set_letters() says which
         "choose"                the same with Shift: choose a window first
         "fix"                   the letter for putting the last text right, the same way
+        "rewrite"               the letter for rewriting. From then on until the dictation key goes up, these are swallowed as well, for the list at the pill:
+        "1" to "9", "next", "previous"   a digit, and the arrows down and up
         "shift"                 Shift: with the dictation key it means "edit" rather than "type"
         "last"                  KeyWatcher.LAST, a shortcut of its own (swallowed): the last dictation again. set_last() switches it on. LAST is "" where that isn't possible
         "escape"                Escape, only while capture_escape(True) (also swallowed)
@@ -22,6 +24,7 @@ Every backend provides the same names:
         set_mouse(setting) names the button of the mouse that counts as the dictation key too, or none. The app in front doesn't get it then. mouse_held() says whether it's down
   Desktop()                     focused() (with "window", a number that tells two windows apart, where that can be known), paste(target), copy(target), press_enter(), modifiers_down(), shift_down(),
                                 key_down(name), overlay(window id)
+                                undo(target)   the program's own undo. Not on Wayland, where nobody knows which program that would be
                                 swap(words, target, stopped, done), only on X11: highlight exactly these words, which end at the cursor, and paste over them
                                 programs(): the names of those that have a window, and go_to(program): bring it to the front
                                 windows(), front(), place(window) and picture(window): the other windows, which is in front, where one is and what it shows
