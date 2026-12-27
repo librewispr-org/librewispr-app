@@ -30,8 +30,8 @@ def _inline(text: str) -> str:
 
 # --- formatted snippets ---------------------------------------------------------------------------------------
 # Whoever types or pastes a snippet may never have heard of Markdown, and had snippets before it meant anything here. So only what can't be anything else counts: *.py, 2 * 3 and a lonely "- Sam" stay what they are.
-_SHAPE = re.compile(r"""(?P<code>^[ \t]*```.*?^[ \t]*```[ \t]*$|`[^`\n]+`)|(?<!!)\[(?P<link>[^\]\n]+)\]\((?P<to>(?:https?://|mailto:)[^\s)"]+)\)
-    |(?<![\w*])(?P<stars>\*\*\*|\*\*|\*(?![.,/;:)\]}|&=<>-]))(?=[^\s*])(?P<words>[^\n]+?)(?<=\S)(?P=stars)(?!\*)(?:(?![\w/])|(?<=\w\*\*))""", re.M | re.S | re.X)
+_SHAPE = re.compile(r"""(?P<code>^[ \t]*```.*?^[ \t]*```[ \t]*$|`[^`\n]+`)|(?<!!)\[(?P<link>[^\]\n]{1,500})\]\((?P<to>(?:https?://|mailto:)[^\s)"]+)\)
+    |(?<![\w*])(?P<stars>\*\*\*|\*\*|\*(?![.,/;:)\]}|&=<>-]))(?=[^\s*])(?P<words>[^\n]{1,1000}?)(?<=\S)(?P=stars)(?!\*)(?:(?![\w/])|(?<=\w\*\*))""", re.M | re.S | re.X)
 UTF8 = '<meta charset="utf-8">'  # without it, macOS makes Ã© of é
 _LISTED = re.compile(r"^[ \t]*(?:[-*+]|\d{1,3}[.)])[ \t]+\S.*\n(?:[ \t]*\n|[ \t]+\S.*\n)*[ \t]*(?:[-*+]|\d{1,3}[.)])[ \t]+\S", re.M)
 _STARTS_LIST = re.compile(r"[ \t]*(?:[-*+]|\d{1,3}[.)])[ \t]+\S")
