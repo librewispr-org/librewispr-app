@@ -266,15 +266,18 @@ def test_deleted_there_and_changed_here(three):
     assert laptop.snippets() == tablet.snippets() == {"b": "changed here, and nobody has seen it yet"}
 
 
-def test_changed_in_one_account_and_deleted_in_the_other(three):
+@pytest.mark.parametrize("before", [False, True])
+def test_changed_in_one_account_and_deleted_in_the_other(three, before):
     """Two devices have started over, and go on apart for a while. The correction has arrived on the server, but not on the device that deletes the dictation."""
     laptop, tablet, _ = three
+    of = lambda d, text: next(h["id"] for h in d.store.history() if h["text"] == text)  # noqa: E731
+    correct = lambda: tablet.store.edit_history(of(tablet, "Said on the laptop"), "Corrected on the tablet", learn=False)  # noqa: E731
     laptop.start_over()
+    correct() if before else None
     tablet.start_over()
     settle(laptop)
     settle(tablet)
-    of = lambda d, text: next(h["id"] for h in d.store.history() if h["text"] == text)  # noqa: E731
-    tablet.store.edit_history(of(tablet, "Said on the laptop"), "Corrected on the tablet", learn=False)
+    correct() if not before else None
     settle(tablet)
     for text in ("Said on the laptop", "Said on the phone"):
         laptop.store.delete_history(of(laptop, text))
