@@ -1070,18 +1070,31 @@ class Hub(QObject):
         if self.config[f"{which}_url"]:
             self._run(work)
 
+    @staticmethod
+    def _kind(name: str):
+        return locallm if name in locallm.MODELS or name in locallm.NOTES_MODELS else localstt
+
+    def _ask_for(self, *names: str) -> None:
+        """Somebody wants these. Until they are here, or somebody stops them, every start goes on with them."""
+        if new := [m for m in names if m not in self.config["coming"]]:
+            self.config.set("coming", [*self.config["coming"], *new])
+
+    def _done_with(self, name: str) -> None:
+        if name in self.config["coming"]:
+            self.config.set("coming", [m for m in self.config["coming"] if m != name])
+
     @Slot(str)
     def downloadModel(self, name: str) -> None:
         if name in self._jobs and not self._jobs[name].get("error"):
             return
         self._stop.discard(name)
+        self._ask_for(name)
         self._waited = True
         self._set_progress(name, 0.0, "Starting")
 
         def work():
             try:
-                kind = locallm if name in locallm.MODELS or name in locallm.NOTES_MODELS else localstt
-                kind.download(name, lambda p, stage: self._progress.emit(name, p, stage), lambda: name in self._stop)
+                self._kind(name).download(name, lambda p, stage: self._progress.emit(name, p, stage), lambda: name in self._stop)
                 if name in locallm.MODELS:  # the first start prepares the graphics chip, which takes a while: do that now, not mid-sentence
                     self._progress.emit(name, 0.99, "Getting ready")
                     self.client.warm_up()
@@ -1140,6 +1153,7 @@ class Hub(QObject):
         now = speech if localstt.installed(speech) else first
         self.configure({"stt_local": now, "stt_coming": "" if now == speech else speech, "stt_source": "builtin", "cleanup": True, "llm_source": "builtin", "llm_local": cleaner})
         self._next = [m for m, there in ((first, localstt.installed(first)), (cleaner, locallm.installed(cleaner) or not locallm.available()), *((m, localstt.installed(m)) for m in rest)) if not there]
+        self._ask_for(*self._next)
         self._download_next()
 
     @Slot(str)
@@ -1158,15 +1172,20 @@ class Hub(QObject):
                 self._run(self.client.local_quick.stop)
         if first:
             self._next = [*rest, *(m for m in self._next if m not in (first, *rest))]
+            self._ask_for(first, *self._next)
             self.downloadModel(first)
 
     def goOn(self) -> None:
-        """LibreWispr was closed in the middle of a download that somebody had asked for."""
-        if (coming := self.config["stt_coming"]) and not self.loading:
-            cleaner = self.config["llm_local"]
-            here = not self.config["cleanup"] or self.config["llm_source"] != "builtin" or locallm.installed(cleaner) or not locallm.available()
-            self._next = [*([] if here else [cleaner]), *localstt.missing(coming)]
-            self._download_next()
+        """LibreWispr was closed in the middle of a download that somebody had asked for, or the line broke for good."""
+        if self.loading:
+            return
+        c = self.config
+        coming = c["stt_coming"]
+        tidies = c["cleanup"] and c["llm_source"] == "builtin"  # an older version only remembered the speech model
+        there = {*localstt.MODELS, *localstt.SPEAKERS, *(m for m in (*locallm.MODELS, *locallm.NOTES_MODELS) if locallm.available(m))}
+        asked = (*c["coming"], *([c["llm_local"]] if coming and tidies else []), *(localstt.missing(coming) if coming else []))
+        self._next = [m for m in dict.fromkeys(asked) if m in there and not self._kind(m).installed(m) and (c["cleanup"] or m not in locallm.MODELS)]
+        self._download_next()
 
     def met(self) -> None:
         """It's known now which graphics chip there is. That may change what is recommended to somebody who hasn't chosen yet."""
@@ -1204,7 +1223,7 @@ class Hub(QObject):
         whole, others = sum(size.values()) or 1, sum(size[n] * there[n] for n in speech[1:])  # what is there of the more accurate one, which comes last
         return {"gb": sum(size[name] for name, kind in parts if not kind.installed(name)) / 1000, "first": size[speech[0]] / 1000 if len(speech) > 1 else 0, "share": sum(size[n] * there[n] for n in size) / whole,
                 "start": (size[speech[0]] + others + sum(size[n] * there[n] for n in size if n not in speech)) / whole if speech else 0, "tidy": 1 - sum(size[n] * (1 - there[n]) for n in speech[1:]) / whole,
-                "busy": any(j and not j["error"] for j in job.values()), "trouble": next((j["error"] for j in job.values() if j and j["error"]), "")}
+                "busy": any(j and not j["error"] for j in job.values()), "waits": next((j["stage"] for j in job.values() if j.get("waits")), ""), "trouble": next((j["error"] for j in job.values() if j and j["error"]), "")}
 
     setup = Property(dict, _setup, notify=modelsChanged)
 
@@ -1223,7 +1242,10 @@ class Hub(QObject):
     @Slot(str)
     def cancelDownload(self, name: str) -> None:
         self._stop.add(name)
+        self._done_with(name)
         self._next = [m for m in self._next if m != name]
+        if (job := self._jobs.get(name)) and not job["error"]:
+            self._set_progress(name, job["progress"], "Stopping")  # with a bad line that takes some seconds
         if name in localstt.together(self.config["stt_coming"]):
             self.configure({"stt_coming": ""})
 
@@ -1312,7 +1334,7 @@ class Hub(QObject):
         self.modelsChanged.emit()
 
     def _set_progress(self, name: str, progress: float, stage: str) -> None:
-        self._jobs = {**self._jobs, name: {"progress": progress, "stage": stage, "error": ""}}
+        self._jobs = {**self._jobs, name: {"progress": progress, "stage": stage, "error": "", "waits": localstt.BY_ITSELF in stage}}
         self.modelsChanged.emit()
         if stage == "Getting ready":
             self.readyChanged.emit()
@@ -1324,6 +1346,8 @@ class Hub(QObject):
             debug.log("download:", debug.own(error))
             jobs[name] = {"progress": 0, "stage": "", "error": error}
             self._next = []
+        else:
+            self._done_with(name)
         self._jobs = jobs
         new = not error and name in localstt.MODELS and localstt.installed(name)
         came = new and name == self.config["stt_coming"]
@@ -1525,7 +1549,7 @@ class App:
         """Would closing now interrupt somebody, or something that is on its way?"""
         return bool(self.engine.recorder or self.engine.working or self.engine.holding or self.engine.state in ("recording", "processing") or self.notes.active
                     or self.notes.unfinished() and not self.notes.trouble or self.capture.isOpen or self.fix.isOpen or self.asking.standing() or self.cards.shown or self.hub.teach.stage
-                    or any(not j["error"] for j in self.hub._jobs.values()) or any(c.property("transcribes") for c in self._asking.values()))
+                    or any(not j["error"] and not j.get("waits") for j in self.hub._jobs.values()) or any(c.property("transcribes") for c in self._asking.values()))
 
     def _presence(self) -> None:
         long = self.notes.active and not self.notes.paused and self.engine.state != "recording"

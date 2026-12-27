@@ -166,7 +166,7 @@ Window {
             }
             Item {
                 visible: capture.offersModel; width: parent.width; height: Math.max(32, need.height)
-                Words { id: need; width: parent.width - 124; anchors.verticalCenter: parent.verticalCenter; font.pixelSize: 13; color: win.soft; text: win.job ? (win.job.error || "Downloading the model for notes, " + Math.round(win.job.progress * 100) + "%") : "To write notes, LibreWispr needs a model once: " + capture.modelSize + ". You can start right away." }
+                Words { id: need; width: parent.width - 124; anchors.verticalCenter: parent.verticalCenter; font.pixelSize: 13; color: win.soft; text: win.job ? (win.job.error || (win.job.waits ? win.job.stage : "") || "Downloading the model for notes, " + Math.round(win.job.progress * 100) + "%") : "To write notes, LibreWispr needs a model once: " + capture.modelSize + ". You can start right away." }
                 Press { anchors { right: parent.right; verticalCenter: parent.verticalCenter } visible: !win.job || win.job.error !== ""; text: "Download"; height: 32; onClicked: capture.needModel() }
             }
             Row {

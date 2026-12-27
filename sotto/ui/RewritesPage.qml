@@ -39,7 +39,7 @@ Page {
             }
         }
         Progress { visible: page.model.busy; value: page.model.share; Layout.fillWidth: true; Layout.topMargin: 6 }
-        Body { visible: page.model.trouble !== ""; color: Theme.bad; text: page.model.trouble }
+        Body { visible: text !== ""; color: page.model.trouble ? Theme.bad : Theme.soft; text: page.model.trouble || page.model.waits }
     }
     Card {
         visible: page.changing !== ""; Layout.bottomMargin: 18

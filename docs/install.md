@@ -191,6 +191,7 @@ Most of the time it's a permission, the microphone or another program. Where Lib
 **It can't be installed, or the download stops**
 
 - "Smart App Control blocked an app that may be unsafe": this part of Windows 11 only lets signed programs run, and has no **Run anyway**. LibreWispr [isn't signed yet](code-signing.md). Don't switch it off just for LibreWispr. It protects you from other programs as well.
+- If the network goes away in the middle, the download waits and goes on where it stopped, also after a restart. **Stop**, or **Cancel** on the Models page, ends it.
 - The models come from huggingface.co and github.com. Some company networks block them.
 - A virus scanner may take away `llama-server`, the program that runs the models. LibreWispr then offers to download it again. Allow it in the scanner first.
 

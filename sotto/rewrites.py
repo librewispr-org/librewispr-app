@@ -304,7 +304,7 @@ class Rewrites(QObject):
     def _model(self) -> dict:
         name = locallm.recommended_for_rewriting()
         m, job = locallm.NOTES_MODELS[name], self.hub._jobs.get(name, {})
-        return {"there": self.client.can_edit, "name": m["label"], "size": f"{m['mb'] / 1000:.1f} GB", "possible": locallm.available(name), "busy": bool(job) and not job["error"], "share": job.get("progress", 0), "trouble": job.get("error", "")}
+        return {"there": self.client.can_edit, "name": m["label"], "size": f"{m['mb'] / 1000:.1f} GB", "possible": locallm.available(name), "busy": bool(job) and not job["error"], "share": job.get("progress", 0), "waits": job["stage"] if job.get("waits") else "", "trouble": job.get("error", "")}
 
     model = Property(dict, _model, notify=modelChanged)
 

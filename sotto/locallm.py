@@ -22,7 +22,7 @@ import httpx
 
 from . import children, computer
 from .debug import error, log
-from .localstt import DownloadError, _fetch, _Stopped, root
+from .localstt import DownloadError, _fetch, _patiently, _put, _Stopped, root
 from .system import LINUX, MAC, WINDOWS, memory_gb
 
 _HF = "https://huggingface.co/OpenWhispr/"
@@ -150,20 +150,23 @@ def remove(name: str) -> None:
 _unpacking = threading.Lock()
 
 
-def _fetch_engine(build: int, asset: str, sha: str, step: Callable[[int], None], stopped: Callable[[], bool]) -> None:
+def _fetch_engine(build: int, asset: str, sha: str, step: Callable[..., None], stopped: Callable[[], bool]) -> None:
     packed = root() / f"llama-b{build}-bin-{asset}"
     _fetch(f"https://github.com/ggml-org/llama.cpp/releases/download/b{build}/{packed.name}", packed, sha, step, stopped)
     tmp = root() / f"llama-b{build}.new"
-    shutil.rmtree(tmp, ignore_errors=True)
-    if asset.endswith(".zip"):
-        with zipfile.ZipFile(packed) as z:
-            z.extractall(tmp)
-    else:
-        with tarfile.open(packed) as t:
-            t.extractall(tmp, filter="data")
-    shutil.rmtree(root() / f"llama-b{build}", ignore_errors=True)
-    tmp.rename(root() / f"llama-b{build}")
-    packed.unlink()
+
+    def unpack() -> None:
+        shutil.rmtree(tmp, ignore_errors=True)
+        if asset.endswith(".zip"):
+            with zipfile.ZipFile(packed) as z:
+                z.extractall(tmp)
+        else:
+            with tarfile.open(packed) as t:
+                t.extractall(tmp, filter="data")
+    _patiently(unpack, stopped)
+    _put(tmp, root() / f"llama-b{build}", stopped)
+    with suppress(OSError):  # it's in the way of nobody
+        packed.unlink()
 
 
 def download(name: str, progress: Callable[[float, str], None], stopped: Callable[[], bool] = lambda: False) -> None:
@@ -176,10 +179,10 @@ def download(name: str, progress: Callable[[float, str], None], stopped: Callabl
         raise DownloadError(f"Not enough disk space. This needs about {(m['mb'] + mb) * 3 // 2000 + 1} GB free")
     done = 0
 
-    def step(n: int) -> None:
+    def step(n: int, stage: str = "Downloading") -> None:
         nonlocal done
         done += n
-        progress(min(0.99, done / ((m["mb"] + mb) * 1_000_000)), "Downloading")
+        progress(min(0.99, done / ((m["mb"] + mb) * 1_000_000)), stage)
 
     try:
         while not _engine(build):

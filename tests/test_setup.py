@@ -106,6 +106,56 @@ def test_stopping_before_anything_arrived_leaves_the_whole_choice(pair):
     assert pair.asked == ["cohere-nano"] * 2 and pair.config["stt_coming"] == "cohere-2b"
 
 
+@pytest.fixture
+def one(pair, monkeypatch):
+    """A computer that gets one speech model, such as a Mac with 8 GB, and what the next start of LibreWispr does there."""
+    monkeypatch.setattr(locallm, "ROOMY", False)
+    monkeypatch.setattr(locallm, "memory_gb", lambda: 8)
+    pair.config.data["stt_local"] = "cohere-nano"
+
+    def restart():
+        hub = Hub(pair.config.path.parent)  # with the settings as they are on the disk
+        hub.engine, hub.checkServer, hub._run = None, lambda: None, lambda fn: None
+        hub.goOn()
+        return hub.asked
+    pair.restart = restart
+    return pair
+
+
+def test_the_next_start_goes_on_with_what_is_still_missing(one):
+    """Only a second speech model was remembered. On a smaller computer the clean-up model never came if the line had broken once, and nothing said so."""
+    assert one.restart() == [], "nobody has asked for anything yet"
+    one.setUp()
+    assert one.restart() == ["cohere-nano"], "in the middle of the first one"
+    one.arrives("cohere-nano")
+    assert one.asked == ["cohere-nano", "text-edit-0.8b"] and one.restart() == ["text-edit-0.8b"]
+    one._set_finished("text-edit-0.8b", "The disk is full. Make some room, then try again to carry on")
+    assert one.restart() == ["text-edit-0.8b"]
+    one.config.set("cleanup", False)
+    assert one.restart() == [], "it isn't wanted any more"
+    one.config.set("cleanup", True)
+    one.arrives("text-edit-0.8b")
+    assert one.restart() == [] and one.config["coming"] == []
+
+
+def test_what_was_stopped_stays_stopped(one):
+    one.setUp()
+    one.arrives("cohere-nano")
+    one.cancelDownload("text-edit-0.8b")
+    assert one.restart() == [] and one.config["cleanup"]
+    one.useModel("text-edit-0.8b")
+    app.Hub.downloadModel(one, "qwen3.5-4b")  # the one for notes takes the longest of all
+    assert one.config["coming"] == ["qwen3.5-4b"]
+    one.config.set("coming", ["qwen3.5-4b", "a model of a later version"])
+    assert one.restart() == ["qwen3.5-4b"]
+
+
+def test_a_click_on_stop_shows_at_once(one):
+    one._jobs = {"cohere-nano": {"progress": 0.4, "stage": "Downloading", "error": ""}}
+    one.cancelDownload("cohere-nano")
+    assert one._jobs["cohere-nano"]["stage"] == "Stopping" and one._jobs["cohere-nano"]["progress"] == 0.4
+
+
 def test_the_model_in_use_goes_on_until_the_new_one_is_here(pair):
     pair.here.add("cohere")
     pair.config.data["stt_local"] = "cohere"
@@ -162,6 +212,28 @@ def test_the_first_run_says_what_to_do_next(window, monkeypatch, tmp_path):
     w.wait()
     assert len([c for c in w.items() if c.property("text") == "Not enough disk space"]) == 2 and w.find("Try again")  # on the page, and at the side
     assert w.complaints == []
+
+
+def test_a_download_that_waits_for_the_network_says_so(window, monkeypatch, tmp_path):
+    monkeypatch.setenv("SOTTO_MODELS", str(tmp_path / "none"))
+    monkeypatch.setattr(locallm, "available", lambda name="": True)
+    w = window(setup_done=False, stt_source="builtin", stt_local="ribbon", cleanup=True)
+    w.hub._set_status({"ok": False, "llm": False, "message": "The speech model isn't downloaded yet", "clean": "none"})
+    waits = f"Waiting for the network. {localstt.BY_ITSELF}"
+    w.hub._set_progress("ribbon", 0.5, waits)
+    w.wait()
+    assert len([c for c in w.items() if c.property("text") == waits]) == 2, "on the page, and at the side"
+    stopped = []
+    w.hub.cancelDownload = stopped.append
+    w.find("Stop").click()
+    assert "ribbon" in stopped
+    w.hub._set_progress("ribbon", 0.5, "Downloading")
+    w.wait()
+    assert not w.find(waits) and w.find("Downloading. You can start soon")
+    for name in ("ribbon", localstt.recommended()):
+        w.hub._set_progress(name, 0.5, waits)
+    w.page("models")
+    assert w.find(waits) and w.find("Cancel") and w.complaints == []
 
 
 def test_the_part_that_tidies_up_is_still_missing(window, monkeypatch, tmp_path):

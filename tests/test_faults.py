@@ -9,7 +9,7 @@ import pytest
 from test_paste import desk  # noqa: F401
 from test_silence import Mic
 
-from sotto import engine, faults, locallm, localstt, microphones
+from sotto import engine, faults, locallm, microphones
 from sotto.faults import Fault
 
 REAL = faults._microphone  # conftest puts something else in its place
@@ -416,17 +416,6 @@ def test_a_virus_scanner_took_the_engine_away(told, monkeypatch, tmp_path):
     assert told.engine.notice == "The program that runs the models has disappeared" and told.engine.action == "Download it again"
     told.engine.act()
     assert asked == [name]
-
-
-def test_a_download_says_when_there_is_no_way_to_the_server(monkeypatch, tmp_path):
-    import httpx
-    for error, said in ((httpx.ConnectError("no"), "Can't reach huggingface.co. Is this computer online? Some company networks block it"), (httpx.ReadTimeout("no"), "The download was interrupted. Try again to carry on")):
-        def stream(*a, error=error, **k):
-            raise error
-        monkeypatch.setattr(localstt.httpx, "stream", stream)
-        with pytest.raises(localstt.DownloadError) as e:
-            localstt._fetch("https://huggingface.co/x/model.bin", tmp_path / "model.bin", "", lambda n: None, lambda: False)
-        assert str(e.value) == said
 
 
 # --- a report about a problem ----------------------------------------------------------------------------------------------

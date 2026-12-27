@@ -62,6 +62,7 @@ This version was tested by programs that dictate at random, with slow disks, bus
 
 - **Each dictation arrives once, in its own window,** also when a program stands still, the window changes or something is copied at that moment. If a text can't be typed, it's copied, and LibreWispr says so. What you had copied before comes back.
 - **Nothing is typed twice because two copies are running.** Starting LibreWispr again, however quickly, only opens its window.
+- **A download survives a break.** If the lid is closed or the Wi-Fi drops while the models are on their way, LibreWispr says that it waits for the network, and goes on where it stopped, also after a restart. Until now the download ended there, and on smaller computers the clean-up model could be missing for good.
 - **If something fails while you talk,** the error is shown when you have finished, and what you said waits in the history. So does a dictation that was not understood. The last of the 20 minutes is announced.
 - **Damaged files no longer stop LibreWispr.** Settings come from their second copy, and of a damaged history everything that can still be read is kept. If LibreWispr can't start, it says why.
 - **Deleting for good needs a clear yes.** A shorter time to keep things first says what would go. What is deleted is also gone from the database's files.
