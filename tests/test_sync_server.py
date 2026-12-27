@@ -46,7 +46,7 @@ class Client:
         seed, challenge = seed or self.seed, self.ask("POST", "/v3/challenge")
         got = self.ask("POST", "/v3/login", (key or public(seed)) + challenge + (sig or sealed.login_proof(seed, challenge, host)), status)
         if status == 200:
-            self.token, self.run, there = sealed.split(got, 32, 8, 16)
+            self.token, self.run, there = sealed.split(got, 56, 8, 16)
             assert there == self.account
         return got
 

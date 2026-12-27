@@ -24,6 +24,7 @@ EVERY_S = 60             # look for news this often
 AT_MOST_S = 900          # and this often when the server can't be reached
 SOON_MS = 3000           # after a change here, wait for more of them before sending
 LOOK_S = 1.5             # while another device is being let in
+KEEN_S, KEEN_FOR_S = 3, 45  # and when it's in, until it shows up in the list
 NOTHING = {"on": False, "stage": "", "busy": False, "error": "", "notices": [], "warnings": [], "server": "", "name": "", "devices": [], "history": False, "recordings": False,
            "last": "", "link": "", "qr": "", "code": "", "number": "", "words": "", "replaces": False, "unwritten": False, "guest": False, "agreed": False, "lost": "", "invite": False, "before": False, "held": 0, "differ": []}
 LEFT_FOR_S = 30 * 86400  # so long does the server keep an account that was left behind
@@ -320,7 +321,7 @@ class Devices(QObject):
         self._error = self._failed = self._lost = ""  # what went wrong with the last thing that was asked for, and with syncing itself
         self._no_words()
         self._notices: list[str] = []
-        self._last = self._looked = self._wait = 0.0  # when it last worked, when it was last tried, how much longer to wait after trouble
+        self._last = self._looked = self._wait = self._keen = 0.0  # when it last worked, when it was last tried, how much longer to wait after trouble, until when to look more often
         self._invite = False
         try:
             self.sync = Sync(DATA_DIR, Styles(self.config, self._config_from_here), self._notice)
@@ -333,7 +334,7 @@ class Devices(QObject):
         while True:
             with suppress(sqlite3.Error):  # somebody else holds on to the database. The next one will do
                 self._report()
-            due = self._looked + max(EVERY_S, self._wait) if self._looked else 0
+            due = self._looked + (KEEN_S if time.monotonic() < self._keen and not self._wait else max(EVERY_S, self._wait)) if self._looked else 0
             pause = LOOK_S if self._meeting else max(0.0, due - time.monotonic()) if self.sync.on else None
             try:
                 job = self._jobs.get(timeout=pause)
@@ -398,7 +399,7 @@ class Devices(QObject):
             if e.why not in ("slow down", "busy"):
                 raise
         if self._meeting.stage == "done":
-            self._meeting, self._lost = None, ""
+            self._meeting, self._lost, self._keen = None, "", time.monotonic() + KEEN_FOR_S
             self._round()
 
     def _notice(self, text: str) -> None:

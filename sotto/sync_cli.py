@@ -177,7 +177,7 @@ def command(args: list[str]) -> int:
                 rest = []
                 print("A device is removed by leaving it behind.")
             print("This computer begins a new account with new keys, and everything that is on it goes there.\nAll your other devices are out. You join yours again, one after the other, and nothing on them is lost.\n"
-                  "A device that you don't join again gets nothing new, whoever has it. What is on it already stays on it.\n")
+                  "A device that you don't join again is out for good. It gets nothing new and can't change anything here, whoever has it. What is on it already stays on it.\n")
             if not _yes("Start over?"):
                 raise Failed("Nothing was changed")
             _show_words(_do("startover", code=rest[0] if rest else ""))

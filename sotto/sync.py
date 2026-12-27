@@ -176,7 +176,7 @@ class Server:
         self.token = b""
         if len(challenge := self.call("POST", "/v3/challenge")) != 32:
             raise Trouble(NOT_OURS, "offline")
-        token, run, there = sealed.split(self.call("POST", "/v3/login", public(seed) + challenge + sealed.login_proof(seed, challenge, _host(self.address))), 32, 8, 16)
+        token, run, there = sealed.split(self.call("POST", "/v3/login", public(seed) + challenge + sealed.login_proof(seed, challenge, _host(self.address))), 56, 8, 16)
         if account and there != account:  # somebody else on the same server knew this device's public key
             raise Trouble(SAYS["unknown"], "unknown")
         self.token = token

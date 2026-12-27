@@ -85,56 +85,6 @@ func (c *Crowd) leave(who string) {
 	}
 }
 
-// Budget is the memory that all large requests and answers together may take. An account gets a part of the whole, so that nobody can keep other people out.
-type Budget struct {
-	mu      sync.Mutex
-	free    int64
-	of      map[string]int64
-	changed chan struct{}
-}
-
-const (
-	budgetAll     = 200 << 20
-	budgetAccount = 100 << 20
-	budgetWait    = 10 * time.Second
-)
-
-// take waits for a while if there isn't enough. The answer to give is `busy` if there still isn't.
-func (b *Budget) take(account string, n int64) error {
-	over := time.After(budgetWait)
-	for {
-		b.mu.Lock()
-		if b.free >= n && b.of[account]+n <= budgetAccount {
-			b.free -= n
-			b.of[account] += n
-			b.mu.Unlock()
-			return nil
-		}
-		changed := b.changed
-		b.mu.Unlock()
-		select {
-		case <-changed:
-		case <-over:
-			return refuse(503, "busy")
-		}
-	}
-}
-
-func (b *Budget) give(account string, n int64) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.free += n
-	if b.of[account] -= n; b.of[account] <= 0 {
-		delete(b.of, account)
-	}
-	close(b.changed)
-	b.changed = make(chan struct{})
-}
-
-func newBudget() *Budget {
-	return &Budget{free: budgetAll, of: map[string]int64{}, changed: make(chan struct{})}
-}
-
 // Rooms are forgotten after ten minutes. A restart forgets them all.
 type Rooms struct {
 	mu    sync.Mutex
@@ -197,100 +147,61 @@ func (r *Rooms) say(code string, which byte, note []byte) error {
 	return nil
 }
 
-// Logins last a day. Only a hash of each token is kept, and of each device only the newest few.
-type Logins struct {
-	mu     sync.Mutex
-	tokens map[[32]byte]login
-	of     map[string][][32]byte
+// Seal marks what this server has given out, so that it knows its own again without keeping a list, which somebody could fill. It ends with the server.
+type Seal [32]byte
+
+func newSeal() (s Seal) {
+	rand.Read(s[:])
+	return s
 }
 
-type login struct {
-	account, key []byte
-	until        time.Time
+// put adds until when it counts, and the mark.
+func (s *Seal) put(what []byte, for_ time.Duration) []byte {
+	what = binary.BigEndian.AppendUint64(bytes.Clone(what), uint64(time.Now().Add(for_).Unix()))
+	return append(what, s.mark(what)...)
 }
 
-const loginFor, loginsEach = 24 * time.Hour, 16
-
-func newLogins() *Logins { return &Logins{tokens: map[[32]byte]login{}, of: map[string][][32]byte{}} }
-
-func (l *Logins) add(token, account, key []byte) {
-	h, now, who := sha256.Sum256(token), time.Now(), string(key)
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	keep := [][32]byte{}
-	for _, t := range l.of[who] {
-		if now.Before(l.tokens[t].until) {
-			keep = append(keep, t)
-		} else {
-			delete(l.tokens, t)
-		}
-	}
-	for len(keep) >= loginsEach {
-		delete(l.tokens, keep[0])
-		keep = keep[1:]
-	}
-	l.of[who] = append(keep, h)
-	l.tokens[h] = login{bytes.Clone(account), bytes.Clone(key), now.Add(loginFor)}
-}
-
-func (l *Logins) who(token []byte) (login, bool) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	v, ok := l.tokens[sha256.Sum256(token)]
-	return v, ok && time.Now().Before(v.until)
-}
-
-// Challenges are 32 bytes that a device signs to log in. The server recognises its own ones without a list, so nobody can fill its memory by asking for
-// many. Only those that were used are remembered, until they are too old anyway.
-type Challenges struct {
-	mu   sync.Mutex
-	key  [32]byte
-	used map[string]time.Time
-}
-
-const challengeFor = 2 * time.Minute
-
-func newChallenges() *Challenges {
-	c := &Challenges{used: map[string]time.Time{}}
-	rand.Read(c.key[:])
-	return c
-}
-
-func (c *Challenges) sum(head []byte) []byte {
-	m := hmac.New(sha256.New, c.key[:])
-	m.Write(head)
+func (s *Seal) mark(what []byte) []byte {
+	m := hmac.New(sha256.New, s[:])
+	m.Write(what)
 	return m.Sum(nil)[:16]
 }
 
-func (c *Challenges) make() []byte {
-	head := make([]byte, 16)
-	rand.Read(head)
-	binary.BigEndian.PutUint64(head[8:], uint64(time.Now().Unix()))
-	return append(head, c.sum(head)...)
-}
-
-func (c *Challenges) ours(ch []byte) bool {
-	if len(ch) != 32 || !hmac.Equal(c.sum(ch[:16]), ch[16:]) {
-		return false
+// open gives back what was put in, or nil if it isn't from here, or too old.
+func (s *Seal) open(raw []byte, size int) []byte {
+	if len(raw) != size+24 || !hmac.Equal(s.mark(raw[:size+8]), raw[size+8:]) || time.Now().Unix() > int64(binary.BigEndian.Uint64(raw[size:])) {
+		return nil
 	}
-	age := time.Since(time.Unix(int64(binary.BigEndian.Uint64(ch[8:16])), 0))
-	return age < challengeFor && age > -time.Minute
+	return raw[:size]
 }
 
-// use: true the first time only.
-func (c *Challenges) use(ch []byte) bool {
+const loginFor, challengeFor = 24 * time.Hour, 2 * time.Minute
+
+// Once lets everything through one time only, for as long as it's remembered, and not too many different things.
+type Once struct {
+	mu   sync.Mutex
+	most int
+	keep time.Duration
+	used map[string]time.Time
+}
+
+func newOnce(most int, keep time.Duration) *Once {
+	return &Once{most: most, keep: keep, used: map[string]time.Time{}}
+}
+
+func (o *Once) first(what []byte) bool {
 	now := time.Now()
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for k, until := range c.used {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	for k, until := range o.used {
 		if now.After(until) {
-			delete(c.used, k)
+			delete(o.used, k)
 		}
 	}
-	if _, was := c.used[string(ch)]; was {
+	if _, was := o.used[string(what)]; was || len(o.used) >= o.most {
 		return false
 	}
-	c.used[string(ch)] = now.Add(challengeFor + time.Minute)
+	o.used[string(what)] = now.Add(o.keep)
 	return true
 }
 

@@ -227,7 +227,7 @@ def test_a_login_for_another_server_is_worth_nothing_here(serve):
         challenge = who.ask("POST", "/v3/challenge", headers={"Host": name})
         return who.ask("POST", "/v3/login", public(who.seed) + challenge + sealed.login_proof(who.seed, challenge, name.split(":")[0]), status, headers={"Host": name})
     for good in ("sync.example.com", "SYNC.example.com:443", "home.example.org:8443"):
-        assert len(come(c, good)) == 56
+        assert len(come(c, good)) == 80
     assert come(c, "evil.example", 403) == "signature"
     log = s.folder.with_suffix(".log")
     assert 'knows this server as "evil.example"' in log.read_text() and "--url" in log.read_text()

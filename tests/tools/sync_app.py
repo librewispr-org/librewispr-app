@@ -236,12 +236,14 @@ except Exception as e:
 assert "old account is gone" in said(cli("joined")) and not s.state["before"]
 
 # something differed when this one joined, and another one has deleted a lot
+s._told.disconnect(s._tell)
 s._state = {**s._state, "held": 240, "differ": [{"n": 1, "mine": "Snippet “iban”: DE00 1234 5678 of the laptop", "theirs": "Snippet “iban”: DE00 1234 5678 of the tablet", "private": False},
                                                {"n": 2, "mine": "Dictation: " + "And then we went to the station, because the train was late. " * 3, "theirs": "Dictation: And then we went home", "private": False}, {"n": 3, "mine": "Style for email: formal, No emoji", "theirs": "Deleted", "private": False}]}
 s.changed.emit()
 shot("differs")
 s._state = {**s._state, "held": 0, "differ": []}
 s.changed.emit()
+s._told.connect(s._tell)
 
 s.newPhrase()
 until(lambda: s.state["stage"] == "phrase" and not s.state["busy"])

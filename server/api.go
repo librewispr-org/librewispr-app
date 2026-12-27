@@ -24,7 +24,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -34,9 +33,12 @@ const (
 	devicesMost     = 100       // in one account
 	accountsMost    = 5         // at the same time that go back to one invitation
 	endedFor        = 30 * 24 * time.Hour
-	requestsEach    = 20  // at once from one address. All devices of a house may have the same
-	requestsAccount = 12  // and from one account. On top of that, each device always gets one through, whatever the others do
-	strangersAtOnce = 600 // and from everybody who isn't logged in. The other places are for those who are
+	requestsEach    = 20        // at once from one address. All devices of a house may have the same
+	requestsAccount = 12        // and from one account. On top of that, each device always gets one through, whatever the others do
+	strangersAtOnce = 600       // and from everybody who isn't logged in. The other places are for those who are
+	large           = 1_000_000 // bytes in a request or an answer. Of those, only so many are worked on at the same time, because they need memory,
+	largeAtOnce     = 12
+	largeEach       = 4 // and so many for one account
 	slowest         = 20_000
 )
 
@@ -56,19 +58,17 @@ type Server struct {
 	accountBytes               int64
 	log, proxied               bool
 	run                        []byte // new each time. The devices see from it that a backup may have been restored
-	logins                     *Logins
-	challenges                 *Challenges
+	seal                       Seal   // of logins and challenges
+	challenges, strange        *Once  // those that were used, and names that devices have called this server by without knowing it
 	rooms                      *Rooms
 	strangers, signups         *Share // for each caller
 	devices, accounts, opening *Share // for each device, for all of an account on top of that, and for the rooms that it opens
 	crowd                      Crowd
-	budget                     *Budget
-	strange                    strangeNames
 }
 
 func newServer(store *Store, accountMB int64, log, proxied, unlimited bool, names []string) *Server {
-	s := &Server{store: store, names: names, accountBytes: accountMB * 1_000_000, log: log, proxied: proxied, run: random(8), logins: newLogins(),
-		challenges: newChallenges(), rooms: &Rooms{rooms: map[string]*room{}}, crowd: Crowd{in: map[string]int{}}, budget: newBudget()}
+	s := &Server{store: store, names: names, accountBytes: accountMB * 1_000_000, log: log, proxied: proxied, run: random(8), seal: newSeal(),
+		challenges: newOnce(100_000, challengeFor+time.Minute), strange: newOnce(5, 24*time.Hour), rooms: &Rooms{rooms: map[string]*room{}}, crowd: Crowd{in: map[string]int{}}}
 	if !unlimited {
 		s.strangers, s.signups, s.devices, s.accounts, s.opening = newShare(120, 120), newShare(10, 10), newShare(60, 60), newShare(400, 400), newShare(10, 10)
 	}
@@ -212,16 +212,16 @@ func (s *Server) enter(c *call, who string, most int) bool {
 	return true
 }
 
-// memory waits until there is enough for this many bytes, and keeps it until the answer is out.
+// memory waits for a place, if this many bytes need one, and keeps it until the answer is out.
 func (s *Server) memory(c *call, n int64) error {
-	if n < 1_000_000 {
-		return nil
+	for who, most := range map[string]int{"large": largeAtOnce, "large " + string(c.account): largeEach} {
+		for tries := 0; n >= large && !s.enter(c, who, most); tries++ {
+			if tries == 100 {
+				return refuse(503, "busy")
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
 	}
-	account := string(c.account)
-	if err := s.budget.take(account, n); err != nil {
-		return err
-	}
-	c.later = append(c.later, func() { s.budget.give(account, n) })
 	return nil
 }
 
@@ -241,7 +241,7 @@ func (s *Server) read(c *call, most int64) error {
 	if size < 0 {
 		size = most
 	}
-	if err := s.memory(c, 2*size); err != nil { // as it came, and on its way into the database
+	if err := s.memory(c, size); err != nil {
 		return err
 	}
 	into := bytes.NewBuffer(make([]byte, 0, size+bytes.MinRead))
@@ -273,19 +273,21 @@ func (s *steady) Read(into []byte) (int, error) {
 // member finds the account that is asking. An error if they aren't logged in, or it's gone since.
 func (s *Server) member(c *call) error {
 	token, _ := strict.DecodeString(strings.TrimPrefix(c.Header.Get("Authorization"), "Bearer "))
-	who, ok := s.logins.who(token)
-	if !ok {
+	if c.key = s.seal.open(token, 32); c.key == nil {
 		return refuse(401, "log in")
 	}
-	if s.devices.take(string(who.key)) != nil && s.accounts.take(string(who.account)) != nil {
-		return refuse(429, "slow down")
+	account, err := s.store.accountOf(c.key)
+	if err != nil {
+		return err
 	}
-	account, err := s.store.accountOf(who.key)
-	if err == nil && !bytes.Equal(account, who.account) {
+	if account == nil {
 		return refuse(403, "unknown")
 	}
-	c.account, c.key = who.account, who.key
-	return err
+	if s.devices.take(string(c.key)) != nil && s.accounts.take(string(account)) != nil {
+		return refuse(429, "slow down")
+	}
+	c.account = account
+	return nil
 }
 
 func (s *Server) health(c *call) ([]byte, error) {
@@ -380,7 +382,7 @@ func (s *Server) challenge(c *call) ([]byte, error) {
 	if err := s.strangers.take(c.from); err != nil {
 		return nil, err
 	}
-	return s.challenges.make(), nil
+	return s.seal.put(random(8), challengeFor), nil
 }
 
 // hostOf is the name of the server as the device wrote it, without the port. A proxy has to pass it on.
@@ -397,48 +399,28 @@ func (s *Server) isMe(host string) bool {
 	return len(s.names) == 0 || slices.Contains(s.names, strings.TrimSuffix(host, "."))
 }
 
-// strangeNames says in the log, once for each, under which other names devices of an account here have come. Whoever runs the server knows whether they are theirs.
-type strangeNames struct {
-	mu   sync.Mutex
-	told map[string]bool
-}
-
-func (t *strangeNames) tell(name string) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.told == nil {
-		t.told = map[string]bool{}
-	}
-	if len(t.told) < 5 && !t.told[name] {
-		t.told[name] = true
-		fmt.Fprintf(os.Stderr, "A device was turned away, because it knows this server as %q. If that is a name of this server, add it: --url https://sync.example.com,https://other.example.com\n", name)
-	}
-}
-
 func (s *Server) logIn(c *call) ([]byte, error) {
 	if err := s.strangers.take(c.from); err != nil {
 		return nil, err
 	}
 	key, challenge, sig, host := c.sent[:32], c.sent[32:64], c.sent[64:], hostOf(c.Request)
-	if !s.challenges.ours(challenge) || !ed25519.Verify(key, slices.Concat([]byte("sotto login 1\x00"), challenge, []byte(host)), sig) || !s.challenges.use(challenge) {
+	if s.seal.open(challenge, 8) == nil || !ed25519.Verify(key, slices.Concat([]byte("sotto login 1\x00"), challenge, []byte(host)), sig) || !s.challenges.first(challenge) {
 		return nil, refuse(403, "signature")
 	}
 	account, err := s.store.accountOf(key)
 	if err != nil {
 		return nil, err
 	}
-	if !s.isMe(host) { // it has signed for another server, which passes this on to get in here. Or this server has a name that nobody has told it
-		if account != nil {
-			s.strange.tell(host)
+	if !s.isMe(host) { // it has signed for another server, which passes this on to get in here. Or this server has a name that nobody has told it. Whoever runs it knows
+		if account != nil && s.strange.first([]byte(host)) {
+			fmt.Fprintf(os.Stderr, "A device was turned away, because it knows this server as %q. If that is a name of this server, add it: --url https://sync.example.com,https://other.example.com\n", host)
 		}
 		return nil, refuse(403, "signature")
 	}
 	if account == nil {
 		return nil, refuse(403, "unknown")
 	}
-	token := random(32)
-	s.logins.add(token, account, key)
-	return slices.Concat(token, s.run, account), s.store.sweep()
+	return slices.Concat(s.seal.put(key, loginFor), s.run, account), s.store.sweep()
 }
 
 // addDevice lets one more key log in. Whether whoever has it can read anything is not for the server to say.
@@ -489,7 +471,7 @@ func (s *Server) items(c *call) ([]byte, error) {
 	}
 	size, err := s.store.sizeAfter(c.account, after)
 	if err == nil {
-		err = s.memory(c, 2*size) // as it is stored, and as it is answered
+		err = s.memory(c, size)
 	}
 	if err != nil {
 		return nil, err

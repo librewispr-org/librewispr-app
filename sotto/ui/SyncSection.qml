@@ -136,10 +136,10 @@ ColumnLayout {
     Box {
         id: over
         visible: root.form === "over" && root.s.stage === ""; Layout.bottomMargin: 18
-        Heading { text: "Start over on this computer" }
+        Heading { text: root.loss ? "Start over on this computer" : "Start over, without the device that is gone" }
         Body { text: "1.  This computer begins a new account with new keys. Everything that is on it goes there." }
         Body { text: "2.  All your other devices are out. You join yours again, one after the other. That takes half a minute each, and nothing on them is lost." }
-        Body { text: "3.  A device that you don't join again gets nothing new, whoever has it. What is on it already stays on it." }
+        Body { text: "3.  A device that you don't join again is out for good. It gets nothing new and can't change anything here, whoever has it. What is on it already stays on it." }
         Body { visible: !root.s.history; font.pixelSize: 13; text: "History doesn't sync on this computer. What you dictated on the others comes back when they join." }
         Body { visible: root.s.invite; color: Theme.ink; text: "The server wants an invitation for the new account. Whoever runs it can make one, with \"librewispr-server invite\"." }
         Field { id: invitation; visible: root.s.invite; Layout.fillWidth: true; placeholderText: "Invitation, or its link"; onAccepted: overNow.clicked() }
@@ -240,7 +240,7 @@ ColumnLayout {
         }
         SettingRow { visible: !root.s.before; title: "Another device"; detail: "You'll compare a number on both."; Btn { text: "Connect another device"; enabled: !root.s.busy; onClicked: devices.connectDevice(true) } }
         SettingRow {
-            title: "A device is lost, stolen, or not yours any more"; detail: "Whoever has it can read and change everything here until you do this."
+            title: "A lost or stolen device"; detail: "Or one that isn't yours any more. Whoever has it can read and change everything here until you do this."
             Btn { danger: true; text: "Remove a device or start over"; onClicked: root.form = "over" }
         }
         SettingRow { title: "Words, snippets and styles"; detail: "With what LibreWispr has learned. Keys, microphones and other settings never leave this device."; Text { text: "Always"; font.family: Theme.sans; font.pixelSize: 14; color: Theme.soft } }

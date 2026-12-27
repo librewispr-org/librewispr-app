@@ -4,47 +4,31 @@ package main
 
 import (
 	"bytes"
-	"encoding/binary"
 	"net"
 	"net/http"
 	"testing"
 	"time"
 )
 
-func TestChallenges(t *testing.T) {
-	c := newChallenges()
-	a := c.make()
-	if !c.ours(a) || newChallenges().ours(a) || c.ours(a[:31]) || c.ours(nil) || bytes.Equal(a, c.make()) {
-		t.Error("a challenge is known only where it was made")
+func TestWhatTheServerHasGivenOut(t *testing.T) {
+	s, other := newSeal(), newSeal()
+	a := s.put([]byte("12345678"), time.Minute)
+	if len(a) != 32 || string(s.open(a, 8)) != "12345678" || other.open(a, 8) != nil || s.open(a[:31], 8) != nil || s.open(nil, 8) != nil || s.open(a, 9) != nil {
+		t.Error("it's known only where it was made, and for what")
 	}
 	for i := range a {
 		wrong := bytes.Clone(a)
 		wrong[i] ^= 1
-		if c.ours(wrong) {
+		if s.open(wrong, 8) != nil {
 			t.Error("changed at", i)
 		}
 	}
-	for _, age := range []time.Duration{challengeFor + time.Second, -2 * time.Minute} {
-		old := binary.BigEndian.AppendUint64(bytes.Clone(a[:8]), uint64(time.Now().Add(-age).Unix()))
-		if c.ours(append(old, c.sum(old)...)) {
-			t.Error("too old, or from the future:", age)
-		}
+	if s.open(s.put([]byte("12345678"), -2*time.Second), 8) != nil {
+		t.Error("too old")
 	}
-	if !c.use(a) || c.use(a) {
-		t.Error("each works once")
-	}
-}
-
-func TestLoginsOfOneDeviceDontPileUp(t *testing.T) {
-	l := newLogins()
-	for i := range 100 {
-		l.add([]byte{byte(i)}, []byte("account"), []byte("device"))
-	}
-	if _, ok := l.who([]byte{0}); ok || len(l.tokens) != loginsEach {
-		t.Error(len(l.tokens), "are kept")
-	}
-	if w, ok := l.who([]byte{99}); !ok || string(w.account) != "account" {
-		t.Error("the newest works")
+	o := newOnce(2, time.Minute)
+	if !o.first(a) || o.first(a) || !o.first(nil) || o.first(a[1:]) {
+		t.Error("each works once, and not too many of them")
 	}
 }
 
@@ -67,29 +51,6 @@ func TestShare(t *testing.T) {
 	}
 	if s.take("a") == nil {
 		t.Error("it's used up again")
-	}
-}
-
-func TestTheMemoryIsSharedOut(t *testing.T) {
-	b := newBudget()
-	if b.take("ann", budgetAccount) != nil || b.take("bob", budgetAll-budgetAccount) != nil {
-		t.Fatal("there is room for all of them")
-	}
-	got := make(chan error, 1)
-	go func() { got <- b.take("carl", 1<<20) }()
-	select {
-	case <-got:
-		t.Fatal("there is no more")
-	case <-time.After(50 * time.Millisecond):
-	}
-	b.give("ann", budgetAccount)
-	if <-got != nil {
-		t.Error("as soon as there is room, it goes on")
-	}
-	b.give("bob", budgetAll-budgetAccount)
-	b.give("carl", 1<<20)
-	if b.free != budgetAll || len(b.of) != 0 {
-		t.Error("it's all back", b.free, b.of)
 	}
 }
 

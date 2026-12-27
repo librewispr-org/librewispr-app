@@ -4,21 +4,17 @@ For people who want to check it, or write another app that speaks it. If you onl
 
 **This design is new and has not been independently audited.** If you find a hole, please [report it privately](../SECURITY.md).
 
-## In short
-
 - An **account** is a random number and one **content key**. The first device makes both. Another device gets them only when somebody lets it in, with a number to compare on both screens.
 - Everything that syncs is an **item**: one word, one snippet, one dictation. Each is sealed by itself with the content key. The server stores them and can't read them.
 - Every device that has the content key is a **full member**. It may read, change and delete everything.
 - **An account is never repaired. It is left behind.** Whoever loses a device begins a new account, with new keys, from what is on the device in their hands. The other devices join it again. The lost one has the keys of an account that nobody uses any more.
-- All cryptography is [libsodium](https://doc.libsodium.org)'s.
 
 ## What each party can and can't do
 
 | | Can | Can't |
 | --- | --- | --- |
 | **The server**, or whoever copies its disk, its backups or the traffic | See how many devices there are, when and from where each one syncs, how many things are stored, when they change, and their size, rounded up. Hold things back, delete them, or show an older state | Read or change anything, or put anything in |
-| **A device in the account**, also a stolen one that is unlocked | Everything: read, change, delete, fill the account, let others in, replace the 12 words, use the names of your other devices, delete the account on the server | Stop you from starting over. Read what is written after that, or put anything in |
-| **Somebody with the 12 words** | The same as a device | The same |
+| **A device in the account**, also a stolen one that is unlocked. **Whoever has the 12 words** | Everything: read, change, delete, fill the account, let others in, replace the 12 words, use the names of your other devices, delete the account on the server | Stop you from starting over. Read what is written after that, or put anything in |
 | **Somebody on the network** | See that you sync, and how much | Anything else |
 
 **What can't be noticed:** that the server hides one device's news from another. To your phone, that laptop looks like one that is switched off. "Last synced" is a hint, and a member can make it up.
@@ -27,15 +23,15 @@ For people who want to check it, or write another app that speaks it. If you onl
 
 ## Keys
 
-`H` is BLAKE2b with 32 bytes of output (`crypto_generichash`). `kdf(key, n, label)` is `crypto_kdf_derive_from_key`, with 32 bytes of output. `lock(key, text, bound)` is a random nonce of 24 bytes ‖ XChaCha20-Poly1305 of the text, with `bound` as additional data. `‖` joins bytes. `u32` and `u64` are numbers in 4 and 8 bytes, highest first. Labels that start with "sotto " end with a zero byte.
+All cryptography is [libsodium](https://doc.libsodium.org)'s. `H` is BLAKE2b with 32 bytes of output. `kdf(key, n, label)` is `crypto_kdf_derive_from_key`, with 32 bytes of output. `lock(key, text, bound)` is a random nonce of 24 bytes ‖ XChaCha20-Poly1305 of the text, with `bound` as additional data. `‖` joins bytes. `u32` and `u64` are numbers in 4 and 8 bytes, highest first. Labels that start with "sotto " end with a zero byte.
 
 ```
 account        16 random bytes
 content key    32 random bytes
-device         an Ed25519 pair, new for each account. It is only for logging in to the server
+device         an Ed25519 pair, new for each account, only for logging in to the server
 12 words       16 random bytes, written as in BIP 39 (English)
                master  = H("sotto recovery 1" ‖ 16 bytes)
-               pair    = Ed25519 from the seed kdf(master, 1, "sottorec"). It logs in like a device
+               pair    = Ed25519 from the seed kdf(master, 1, "sottorec"), for logging in like a device
                box     = lock(kdf(master, 3, "sottorec"), account ‖ content key, "sotto words 3" ‖ public key of the pair)
 ```
 
@@ -51,7 +47,7 @@ JSON     = {"kind": …, "data": {…}, "seen": {…}}, or for something deleted
 
 The id is 16 random bytes and stays with a thing for as long as it exists, also in a new account. JSON ‖ 0x80 has at most 2,000,000 bytes.
 
-A device takes an item only if it has **exactly this form**: these fields and no others, none of them twice, and all text valid Unicode. *Text* has no character 0, *line* is text without a line break and not empty, *count* a whole number from 0 up to 2⁵², *time* seconds since 1970 up to 32·10⁹, *seconds* a number between -10⁹ and 10⁹, *id* 1 to 64 of `A–Z a–z 0–9 _ -`, *yes* 0 or 1.
+A device takes an item only if it has **exactly this form**: these fields and no others, and none twice. *Text* is valid Unicode without the character 0, *line* is text without a line break and not empty, *count* a whole number from 0 to 2⁵², *time* seconds since 1970 up to 32·10⁹, *seconds* a number between -10⁹ and 10⁹, *id* 1 to 64 of `A–Z a–z 0–9 _ -`, *yes* 0 or 1.
 
 | Kind | `data` | The same thing if |
 | --- | --- | --- |
@@ -65,7 +61,7 @@ A device takes an item only if it has **exactly this form**: these fields and no
 | `history` | `ts` (time), `raw`, `text`, `app`, `folder` (texts), `words`, `latency_ms` (counts), `speech_s` (seconds), `polished` (yes), `device` (id of where it was said) | `ts`, `raw` |
 | `note` | A recording: `started` (time), `title`, `kind`, `written` (texts), `seconds` (seconds), `private` (yes: never for agents), `parts` (list of [count, seconds, raw text, text, time]), `slides` (list of [count, seconds, text, time]), both with rising counts, `device` (id) | `started` |
 | `speakers` | `started` (time), `voices` (list of [count of the part, text], rising), `names` ({text: text}), `device` (id) | `started` |
-| `device` | `id` (id), `name` (line, 1 to 60 letters), `at` (time when it last synced, noted once an hour. 0 if it isn't in this account) | `id` |
+| `device` | `id` (id), `name` (line, at most 60 letters), `at` (time when it last synced, noted once an hour. 0 if it isn't in this account) | `id` |
 
 An app leaves an item alone if it doesn't know the kind (1 to 20 letters from a to z) or the category of a style. Something new needs a new kind, because a field that an app doesn't know makes the item invalid.
 
@@ -73,7 +69,7 @@ An app leaves an item alone if it doesn't know the kind (1 to 20 letters from a 
 
 ## Newer, older, or both
 
-`seen` counts, for each device, how many of its changes are in an item: `{"rJfFDzvT": 2, "qAjb-1Fo": 1}`. A name is the first 8 letters of the device's id. There are 1 to 100 names, with numbers from 1 up to 2³². Whoever changes or deletes something, or merges two changes, adds one to its own number, and never uses a number twice for the same thing.
+`seen` counts, for each device, how many of its changes are in an item: `{"rJfFDzvT": 2, "qAjb-1Fo": 1}`. A name is the first 8 letters of the device's id. There are 1 to 100 names, with numbers from 1 to 2³²-1. Whoever changes or deletes something, or merges two changes, adds one to its own number, and never uses a number twice for the same thing.
 
 | What comes in has, compared with what is here | |
 | --- | --- |
@@ -98,9 +94,9 @@ It doesn't matter what the server says about the order. If something doesn't ope
 | Everything else | The first's |
 | Deleted here, changed there | What a person changed stays. Counts don't bring a word back, and nothing brings back a habit |
 
-If two devices added the same thing under two ids, the lower id stays, and the other is deleted. If two different kinds of things have the same id, which only a member can bring about, the one that is here gets a new id.
+If the same thing has two ids, the lower one stays, and the other is deleted. If two kinds of things have the same id, which only a member can bring about, the one that is here gets a new one.
 
-**A mass deletion is held.** If more than 20 things and more than a tenth of what is here would vanish at once, nothing happens until somebody says yes. Dictations and recordings of another device don't count in this, because that device may tidy them up. This is for accidents and for a thief in a hurry: somebody who deletes slowly, or changes things, isn't noticed.
+**A mass deletion is held.** If more than 20 things and more than a tenth of what is here would vanish at once, nothing happens until somebody says yes. Dictations and recordings of another device don't count in this, because that device may tidy them up. This is for accidents, and for a thief in a hurry: somebody who deletes slowly, or changes things, isn't noticed.
 
 ## Starting over
 
@@ -110,21 +106,15 @@ The device in your hands
 2. makes a new account number, content key, device pair and 12 words, and registers them. If it can log in to the old account, it needs no invitation. The server then marks the old account as ended: it takes no items any more, and is deleted after 30 days, or when the user says that all devices have joined,
 3. sends everything that is on it. Ids stay. What was deleted comes along, as an id without content. `seen` begins again.
 
-Nothing in this depends on what the old account holds, or on what another device or the server says about it.
+Nothing in this depends on what the old account holds, or on what another device or the server says about it. The others hear from the server that their account has ended. **That is only a hint.** It changes nothing on them. To join, they need the code from the device in the user's hands and the number on both screens.
 
-The others hear from the server that their account has ended. **That is only a hint.** It changes nothing on them. To join, they need the code from the device in the user's hands and the number on both screens.
-
-**Joining, with things on it.** The device looks at everything in the account before it sends anything:
+**Joining, with things on it.** A device sends everything that it has before it lets another one in. The new one looks at all of that before it sends anything:
 
 - What the account doesn't have is added, also what was deleted. What is the same on both is one thing.
 - If a text differs (`text`, `written`, `title`, `trigger`, `word`, `note`, `style`, `names`, `parts`, `slides`), the account's counts. The device's own stays on it, and is shown once next to the other, with "Use this one". The rest is merged as above.
 - What was deleted in the account is deleted here, unless it was changed here since the last sync.
 
-A device sends everything that it has before it lets another one in.
-
-Setting up, starting over, joining, and getting in with the 12 words are the same step on the device: it has an account and a key, and looks at everything in it.
-
-An account from version 0.9 is left behind in the same way. Nothing in it is read.
+Setting up, starting over, joining, and getting in with the 12 words are the same step on the device: it has an account and a key, and looks at everything in it. An account from version 0.9 is left behind in the same way. Nothing in it is read.
 
 ## Letting a device in
 
@@ -154,7 +144,7 @@ What is sent and answered are the bytes in this table and nothing else. The numb
 | | Send | Get |
 | --- | --- | --- |
 | `POST /v3/challenge` | | challenge 32 |
-| `POST /v3/login` | public key 32 ‖ challenge 32 ‖ signature 64 | token 32 ‖ run 8 ‖ account 16 |
+| `POST /v3/login` | public key 32 ‖ challenge 32 ‖ signature 64 | token 56 ‖ run 8 ‖ account 16 |
 | `POST /v3/accounts` | account 16 ‖ public key 32 ‖ the words' public key 32 ‖ box 88 ‖ invitation (nothing, or its 20 characters, like those of a code). With the token of the account that is left, if there is one | |
 | `GET /v3/items?after=N` * | | ended 1 ‖ more 1 ‖ newest u64, then for each item: id 16 ‖ number u64 ‖ length u32 ‖ envelope |
 | `POST /v3/items` * | for each item: id 16 ‖ over u64 ‖ length u32 ‖ envelope. At most 500 items and 9,000,000 bytes | for each item u64: its new number, 0 if something else is there now, or 2⁶⁴-1 if there's no room for it |
@@ -167,16 +157,14 @@ What is sent and answered are the bytes in this table and nothing else. The numb
 | `DELETE /v3/account` * | | |
 
 - **Logging in:** the signature is over `"sotto login 1" ‖ challenge ‖ host`, where host is the name in the `Host` header, in lower case and without the port. So one server can't use your login at another. The device checks that the account in the answer is its own. A token works for a day. A public key belongs to one account only.
-- **Numbers:** the server counts every change in an account from 1, and an item has the number of its last change. `over` is the number of what a change replaces, 0 if there is nothing. If something else is there now, it isn't taken: the device fetches that, merges, and tries again. The numbers in an answer rise, are higher than `after`, and at most `newest`. With `more`, there is at least one item, and the device asks again after the last one.
+- **Numbers:** the server counts every change in an account from 1, and an item has the number of its last change. `over` is the number of what a change replaces, 0 if there is nothing. If something else is there now, the device fetches that, merges, and tries again. The numbers in an answer rise, are higher than `after`, and at most `newest`. With `more`, there is at least one item, and the device asks again after the last one.
 - **`run`** is random, and new each time the server starts. If it has changed, a backup may have been restored. The device looks at everything again, sends what the server has lost or has in an older state, and tells the user about it.
 - **`ended`** is 1 if somebody has started over or deleted the account.
-- **New accounts:** an invitation works once. There may be 5 accounts at the same time that go back to one invitation. After that, starting over needs a new one. If the answer to a request got lost, the same request once more is fine.
+- **New accounts:** an invitation works once. There may be 5 accounts at the same time that go back to one invitation. After that, starting over needs a new one. If the answer got lost, the same request once more is fine.
 
-A refusal has another status than 200, and `{"error": …}`: `log in` (get a new token), `unknown` (this key isn't in any account: it was deleted, or the server was set up again), `signature` (the server doesn't go by that name), `invitation`, `ended` (this account takes nothing any more), `no words` (this account has no box), `too many` (it has 100 devices), `room` (no such code), `taken`, `too big`, `slow down`, `busy`, `not understood`, `server trouble`. What the server writes is never shown to people.
+A refusal has another status than 200, and `{"error": …}`: `log in` (get a new token), `unknown` (this key isn't in any account), `signature` (the server doesn't go by that name), `invitation`, `ended` (this account takes nothing any more), `no words` (it has no box), `too many` (it has 100 devices), `room` (no such code), `taken`, `too big`, `slow down`, `busy`, `not understood`, `server trouble`. What the server writes is never shown to people.
 
-**One round:** log in if there is no token, fetch everything after the last number, merge, then send what the server doesn't have.
-
-The server keeps account numbers, public keys, items, the box, hashes of invitations, and when an account has ended. Nothing else.
+**One round:** log in if there is no token, fetch everything after the last number, merge, then send what the server doesn't have. The server keeps account numbers, public keys, items, the box, hashes of invitations, and when an account has ended. Nothing else.
 
 ## Choices, and why
 
@@ -185,7 +173,5 @@ The server keeps account numbers, public keys, items, the box, hashes of invitat
 - **Joining compares numbers** and doesn't use a password protocol (PAKE), because libsodium has none and this needs only X25519 and a hash.
 - **Bytes and not JSON around the envelopes,** because two programs that read JSON don't always read the same.
 - **Not Signal's or MLS's protocol.** They also protect old messages if a key leaks later. A new device here has to read everything old.
-
-## Test vectors
 
 [sync-vectors.json](sync-vectors.json) has fixed keys and results for every step, items and requests that are fine, and many that must be refused. `tests/test_sealed.py` checks the app against it, and `server/vectors_test.go` the server. An app in another language should pass the same file.
