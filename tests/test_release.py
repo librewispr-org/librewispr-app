@@ -275,6 +275,33 @@ def test_the_files_of_the_sync_server_belong_to_a_release(signer, tmp_path):
         look({**files, "librewispr-server-windows.exe": b"nobody knows this one"})
 
 
+def test_the_release_page_has_this_version_and_no_other(tmp_path):
+    """It named the files of 0.9.3, and a version that nobody could ever get."""
+    root = Path(__file__).parents[1]
+    spec = importlib.util.spec_from_file_location("notes", root / "packaging/notes.py")
+    spec.loader.exec_module(notes := importlib.util.module_from_spec(spec))
+    from sotto import __version__, updates
+    built = {name.format(__version__) for name in notes.FILES.values()}
+    page = notes.page(f"v{__version__}", built | {"SHA256SUMS.txt"})
+    table = page[page.index("| Your computer"):].split("\n\n")[0]
+    assert {*re.findall(r"\[(\S+?)\]\(https://github.com/librewispr-org/librewispr-app/releases/download/v(\S+?)/(\S+?)\)", table)} == {(n, __version__, n) for n in built}
+    assert not page.startswith("#") and not re.search(r"^# |\[All files|0\.9\.4|0\.9\.2", page, re.M) and len(page) < 125_000, "GitHub takes no more than that"
+    assert not re.search(r"\]\((?!https://)", page), "a link inside the documentation leads nowhere from there"
+    before = page.split("\n## ")[0]
+    assert 8 <= before.count("\n- **") <= 12 and page.split("\n## ")[1].startswith("Download\n"), "what counts first, and then the files"
+    assert updates.headlines(page) == updates.headlines(notes.NOTES.read_text(encoding="utf-8")) == [re.sub(r"[.,:]$", "", b) for b in re.findall(r"^- \*\*(.+?)\*\*", before, re.M)][:updates.MOST]
+    points = re.findall(r"^- \*\*(.+?)\*\*", page, re.M)
+    assert len(points) == len({*points}), "nothing twice"
+    for tag, files, why in (("v0.0.1", built, "begins with"), (f"v{__version__}", built - {min(built)}, "Not in this release")):
+        with pytest.raises(SystemExit, match=why):
+            notes.page(tag, files)
+    build = (root / ".github/workflows/build.yml").read_text(encoding="utf-8")
+    assert build.index("packaging/notes.py") < build.index("--notes-file notes.md") and "--notes-file docs" not in build
+    made = re.sub(r"\$version|\$\{version\}|\{#Version\}", "{}", "".join((root / "packaging" / f).read_text(encoding="utf-8") for f in ("macos.sh", "linux.sh", "windows.iss")))
+    for name in notes.FILES.values():  # as the build calls them
+        assert re.sub("apple-silicon|intel", "$arch", name).removesuffix(".exe") in made, name
+
+
 def test_what_builds_a_release_is_always_the_same():
     """Tools and actions of others, by name only, are whatever is behind that name on the day. Whoever gets into one of those projects would get into a file that is then signed."""
     root = Path(__file__).parents[1]
@@ -294,6 +321,18 @@ def test_a_release_that_could_never_update_itself_is_stopped(signer, tmp_path, m
     for tag in (version, "v0.0.1", f"v{version}.1", "main"):
         with pytest.raises(SystemExit, match=f"has to be v{re.escape(version)}"):
             signer.main(["ready", tag])
+    for signed in (None, "", "false"):
+        monkeypatch.delenv("MACOS_SIGNED", raising=False) if signed is None else monkeypatch.setenv("MACOS_SIGNED", signed)
+        with pytest.raises(SystemExit, match="The certificate for macOS is missing") as why:
+            signer.main(["ready", f"v{version}"])
+        assert f'AD_HOC = "{version}"' in str(why.value), "and what to do if that's meant"
+    monkeypatch.setattr(signer, "AD_HOC", "0.0.1")
+    with pytest.raises(SystemExit, match="The certificate for macOS is missing"):  # it was meant for an earlier one
+        signer.main(["ready", f"v{version}"])
+    monkeypatch.setattr(signer, "AD_HOC", version)
+    assert signer.main(["ready", f"v{version}"]) == 0
+    monkeypatch.setattr(signer, "AD_HOC", "")
+    monkeypatch.setenv("MACOS_SIGNED", "true")
     assert signer.main(["ready", f"v{version}"]) == 0
     (tmp_path / NAME).write_bytes(DATA)
     (tmp_path / "SHA256SUMS.txt").write_bytes(listing({NAME: b"something else"}))

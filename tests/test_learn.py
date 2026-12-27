@@ -321,6 +321,16 @@ def test_what_sounds_like_a_name_in_another_alphabet():
         assert p.fix(said) == (said, []) or p.fix(said)[0] == said, said
 
 
+def test_the_beginning_of_a_sentence_is_no_name():
+    """There every word has a capital. "Я на работе" became "Яна работе" whenever somebody had a Яна in the dictionary."""
+    p = Personal([Term(w, uses=5) for w in ("Яна", "Борис", "Нина", "Марина", "Нонна", "Роза")])
+    for said in ("Я на работе.", "Борись до конца!", "Он сказал: Борись до конца.", "Ни на что не похоже.", "Но на улице дождь.", "Мы говорили о Марии на работе.", "Роса на траве."):
+        assert p.fix(said)[0] == said, said
+    taught = Personal([Term("Щербакова", ["Шербакова"]), Term("Яна")], {("борись", "Борис"): 1})
+    assert taught.fix("Шербакова звонила.")[0] == "Щербакова звонила." and taught.fix("Борись звонил.")[0] == "Борис звонил.", "what is known to be misheard is put right there, too"
+    assert taught.fix("Это Яна.")[0] == "Это Яна."
+
+
 def test_what_has_no_sound_isnt_alike():
     assert learn.alike("", "") == 0 and learn.alike("kIra", "") == 0 and learn.alike("kIra", "kIra") == 1
 

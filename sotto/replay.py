@@ -139,7 +139,7 @@ def recognize(client: Client, pcm: bytes, model: str, language: str, row: dict, 
     if same:
         other.local = client.local
     try:
-        other.away = client.away
+        other.away, other.servers = client.away, client.servers
         raw = other.transcribe(pcm)
     finally:
         own.close()

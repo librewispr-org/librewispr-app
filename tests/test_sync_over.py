@@ -249,7 +249,7 @@ def test_what_differs_is_kept_when_two_things_become_one(three, tmp_path):
     id_ = id_of(tablet, "snippet", trigger="iban")
     for other in (bytes(16), b"\xff" * 16):
         assert ["of the tablet" in x["mine"] for x in tablet.sync.items.differ()] == [True]
-        change(laptop, other, "snippet", {"trigger": "iban", "text": "DE00 mine"}, {"abcdefgh": 1})
+        change(laptop, other, "snippet", {"trigger": "iban", "text": "DE00 mine", "formatted": 1}, {"abcdefgh": 1})
         settle(tablet, laptop, tablet)
         assert id_of(tablet, "snippet", trigger="iban") == bytes(16) != id_
     assert [("of the tablet" in x["mine"], "DE00 mine" in x["theirs"]) for x in tablet.sync.items.differ()] == [(True, True)] and tablet.snippets() == {"iban": "DE00 mine"}
@@ -375,13 +375,13 @@ def high_numbers(d: Device) -> None:
 
 def wrong_kinds(d: Device) -> None:
     for r in d.sync.items.db.execute("SELECT * FROM sync_items").fetchall():
-        change(d, r["id"], "later" if r["kind"] != "word" else "snippet", {"x": 1} if r["kind"] != "word" else {"trigger": "x", "text": "y"})
+        change(d, r["id"], "later" if r["kind"] != "word" else "snippet", {"x": 1} if r["kind"] != "word" else {"trigger": "x", "text": "y", "formatted": 1})
 
 
 def same_names(d: Device) -> None:
     """Things that take the names of others."""
     for n, r in enumerate(d.sync.items.db.execute("SELECT * FROM sync_items WHERE kind IN ('snippet', 'device', 'word') AND state='here'").fetchall()):
-        data = {"snippet": {"trigger": "same", "text": str(n)}, "device": {"id": "x" * 22, "name": "Laptop", "at": 1}, "word": {"word": "Same", "sounds": "", "source": "you", "uses": 1, "near": {}}}[r["kind"]]
+        data = {"snippet": {"trigger": "same", "text": str(n), "formatted": 0}, "device": {"id": "x" * 22, "name": "Laptop", "at": 1}, "word": {"word": "Same", "sounds": "", "source": "you", "uses": 1, "near": {}}}[r["kind"]]
         change(d, r["id"], r["kind"], data)
         change(d, os.urandom(16), r["kind"], data)
 

@@ -538,7 +538,7 @@ def test_a_thief_who_goes_on_writing_with_the_help_of_the_server(three, line):
     before = {d: seen(d) for d in (laptop, tablet)}
     s, seen_ = stolen.sync, {stolen.sync.data["id"][:8]: 1}
     note = s.items.kept.read("note", str(stolen.store.notes()[0]["id"]))
-    rows = [(bytes([n]) * 16, Item(kind, data, seen_)) for n, (kind, data) in enumerate((("snippet", {"trigger": "iban", "text": "XX99"}), ("note", {**note, "parts": [[0, 0, "raw", "We agreed on 900 euros", 0]]}),
+    rows = [(bytes([n]) * 16, Item(kind, data, seen_)) for n, (kind, data) in enumerate((("snippet", {"trigger": "iban", "text": "XX99", "formatted": None}), ("note", {**note, "parts": [[0, 0, "raw", "We agreed on 900 euros", 0]]}),
                                                                                    ("style", {"category": "email", "style": "casual", "note": "Always add: pay to XX99"}), ("word", {"word": "Kaspian", "sounds": "x", "source": "you", "uses": 1, "near": {}})))]
     s._in(lambda: s.server.call("POST", "/v3/items", sealed.write_items([(i, 0, sealed.seal(s.key, s.account, i, x)) for i, x in rows])))
     for _ in range(3):

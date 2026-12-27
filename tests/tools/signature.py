@@ -11,6 +11,8 @@ import tempfile
 import time
 from pathlib import Path
 
+from sotto import replace
+
 folder, tmp, failures = Path(sys.argv[1]).absolute(), Path(tempfile.mkdtemp(prefix="sotto-signature-")), []
 AT, ID = Path("/Applications/LibreWispr.app"), "io.github.buck3y.sotto"
 ALLOWED = "/Library/Application Support/com.apple.TCC/TCC.db"
@@ -82,6 +84,7 @@ for at in (first, second):
     run("codesign", "--force", "--deep", "--sign", "-", before[at], check=True)
 wants = [requirement(a) for a in before.values()]
 expect(wants[0] != wants[1] and not satisfies(before[second], wants[0]), f"without a certificate, they are two different apps, as until now: {wants}")
+expect("stays, too" in replace.App(first).note and "takes the permission" in replace.App(before[first]).note, "and LibreWispr says so before an update")
 for at, how in ((first, "with the certificate"), (before[first], "without")):
     run("xattr", "-w", "com.apple.quarantine", "0083;00000000;Safari;", at)
     print(f"     what macOS says about a download, {how}:", (run("spctl", "-a", "-t", "exec", "-vv", at).stderr or "nothing").strip().replace("\n", ", "), flush=True)

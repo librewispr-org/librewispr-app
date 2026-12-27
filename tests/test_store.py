@@ -1,3 +1,4 @@
+import contextlib
 import sqlite3
 import time
 
@@ -353,13 +354,48 @@ def test_a_deleted_dictation_takes_its_words_along():
     assert "Wojciechowski" not in left(s) and "program" not in left(s) and "Kowalczyk" in left(s)
     s.delete_note(note)
     assert "Kowalczyk" not in left(s) and s._all("SELECT near FROM dictionary") == [{"near": "{}"}]
-    # many at once: then it's quicker to see what is still there
+    # many at once
     say(CLIENT, 310)
     s.db.execute("UPDATE history SET ts=1")
     say(other)
     s.prune(1)
     assert {r["word"] for r in s._all("SELECT word FROM seen")} == {"Ghostty", "Wojciechowski"} and "depression" not in left(s) and "program" in left(s)
     assert "mirtazapine" in {w["word"] for w in s.words()}, "it was said so often that it's in the dictionary, and can be seen and deleted there"
+
+
+def test_a_no_to_a_word_holds_as_long_as_somebody_says_it(tmp_path):
+    s = Store(tmp_path / "sotto.db")
+    drove, called, again = (s.add(t, t, "", 2, 300, True, keep=True) for t in ("We drove to Saratoga", "Sara called", "Then Sara's brother called, and Sara laughed"))
+    s.refuse("Sara", "Sarah")
+    s.delete_history(drove)
+    assert s.refused("Sara", "Sarah"), "that's another word"
+    s.delete_history(called)
+    assert s.refused("Sara", "Sarah"), "it's still in the other one"
+    note = s.new_note()
+    s.add_part(note, 0, 0, "x", "Sara explains it")
+    s.delete_history(again)
+    assert s.refused("Sara", "Sarah"), "and in a recording"
+    s.delete_note(note)
+    assert not s.refused("Sara", "Sarah") and not any(b"Sarah" in f.read_bytes() for f in tmp_path.iterdir())
+
+
+def test_deleting_much_doesnt_read_through_all_the_rest(monkeypatch):
+    """With 50,000 dictations that took 0.7 s, and the window stood still."""
+    s = Store(":memory:")
+    s.add_word("Ghostty")
+    note = s.new_note()
+    for n in range(500):
+        s.add_part(note, n, n, CLIENT, CLIENT)
+        s.add(CLIENT, CLIENT, "", 5, 300, True, keep=True)
+        s.learn_use(CLIENT)
+        s.learn_use(CLIENT)
+    read = []
+    s.db.set_trace_callback(lambda q: read.append(q) if q.startswith("SELECT raw") and "WHERE" not in q else None)
+    s.delete_note(note)
+    assert not read and {r["word"]: r["n"] for r in s._all("SELECT * FROM seen")}["mirtazapine"] == 500 and s.personal().terms[0].near["depression"] == 500
+    s.db.execute("UPDATE history SET ts=1")
+    s.prune(1)
+    assert not read and not s._all("SELECT * FROM seen") and s._all("SELECT near FROM dictionary WHERE word='Ghostty'") == [{"near": "{}"}]
 
 
 def test_what_older_versions_wrote_down_with_the_history_off_is_cleaned_up_once(tmp_path):
@@ -454,3 +490,22 @@ def test_a_damaged_database_isnt_kept_open(tmp_path, monkeypatch):
     with pytest.raises(sqlite3.DatabaseError):
         Store(tmp_path / "x.db")
     assert closed
+
+
+def test_the_snippets_of_an_earlier_version_are_letters_until_somebody_says_otherwise(tmp_path):
+    """So there they go in every program as they did in 0.9.3, whatever signs are in them."""
+    with contextlib.closing(sqlite3.connect(tmp_path / "x.db")) as old:
+        old.execute("CREATE TABLE snippets(id INTEGER PRIMARY KEY, trigger TEXT NOT NULL UNIQUE, text TEXT NOT NULL)")
+        old.execute("INSERT INTO snippets(trigger, text) VALUES('role', '**Role:** be *brief*')")
+        old.commit()
+    s = Store(tmp_path / "x.db")
+    s.add_snippet("mine", "**Sam**")
+    s.add_snippet("calendar", "https://cal.example.com/sam")
+    how = lambda: {x["trigger"]: x["formatted"] for x in s.snippets()}  # noqa: E731
+    assert how() == {"role": None, "mine": 1, "calendar": 1}
+    s = Store(tmp_path / "x.db")
+    with s.db:  # somebody goes back to 0.9.3 for a while
+        s.db.execute("INSERT INTO snippets(trigger,text) VALUES('new', '*x*') ON CONFLICT(trigger) DO UPDATE SET text=excluded.text")
+    assert how() == {"role": None, "mine": 1, "calendar": 1, "new": None}
+    s.change_snippet(s.snippets()[-1]["id"], "role", "**Role:** be *brief*", True)
+    assert how()["role"] == 1

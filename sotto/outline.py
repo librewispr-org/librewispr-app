@@ -107,11 +107,12 @@ class _Tag(_Side):
 class Outline(QObject):
     """show() puts it around a place on the screen, in the system's own numbers; hide() takes it away."""
 
-    def __init__(self, desktop, on_change: Callable[[], None]):
+    def __init__(self, desktop, on_change: Callable[[], None], on_too: Callable[[], None] = lambda: None):
         super().__init__()
-        self.desktop, self._on_change = desktop, on_change
+        self.desktop, self._on_change, self._on_too = desktop, on_change, on_too
         self._sides: list[_Side] = []
         self._label: _Tag | None = None
+        self._too: _Tag | None = None     # only there while another page is shown
         self._change: _Tag | None = None
         self._where: tuple | None = None
         self.paused = False
@@ -119,14 +120,15 @@ class Outline(QObject):
 
     @property
     def windows(self) -> list[_Side]:
-        return [*self._sides, self._label, self._change] if self._sides else []
+        return [*self._sides, self._label, self._too, self._change] if self._sides else []
 
     def _build(self) -> None:
         self._sides = [_Side() for _ in range(4)]
         self._label, self._change = _Tag("LibreWispr is taking notes"), _Tag("Change what LibreWispr takes notes of", self._on_change)
-        self._change.text = "Change"
+        self._too = _Tag("Take pictures of this page too", self._on_too)
+        self._change.text, self._too.text = "Change", "Take pictures of this page too"
 
-    def show(self, rect: tuple[int, int, int, int], text: str, paused: bool = False) -> None:
+    def show(self, rect: tuple[int, int, int, int], text: str, paused: bool = False, away: bool = False) -> None:
         if not self._sides:
             self._build()
         if paused != self.paused:
@@ -135,7 +137,10 @@ class Outline(QObject):
                 w.color = GREY if paused else GOLD
                 w.update()
         window, room = on_screen(rect)
-        label = self._label
+        label, tags = self._label, [self._label, *([self._too] if away else []), self._change]
+        if self._too.isVisible() != away:
+            self._where = None
+            away or self._too.hide()
         if text != label.text:
             wide, label.text = label.wide() if label.text else 0, text
             label.update()
@@ -146,19 +151,20 @@ class Outline(QObject):
             sides, o = around(window, room)
             for w, r in zip(self._sides, sides):
                 w.setGeometry(r)
-            a, b = label.wide(), self._change.wide()
+            wide = sum(w.wide() for w in tags)
             up = o.y() - TALL + THICK >= room.y()
-            x, y = max(room.x(), min(o.x() + (o.width() - a - b) // 2, room.right() - a - b)), o.y() - TALL + THICK if up else o.y()
-            for w, r in ((label, QRect(x, y, a, TALL)), (self._change, QRect(x + a, y, b, TALL))):
+            x, y = max(room.x(), min(o.x() + (o.width() - wide) // 2, room.right() - wide)), o.y() - TALL + THICK if up else o.y()
+            for w in tags:
                 w.up = up
-                w.setGeometry(r)
+                w.setGeometry(QRect(x, y, w.wide(), TALL))
                 w.update()
+                x += w.wide()
             self.frame = o
-        for w in self.windows:
+        for w in [*self._sides, *tags]:
             if not w.isVisible():
                 w.show()
                 self.desktop.overlay(int(w.winId()))
-                if w is self._change and hasattr(self.desktop, "click_through"):
+                if w in (self._too, self._change) and hasattr(self.desktop, "click_through"):
                     self.desktop.click_through(int(w.winId()), False)
 
     def lift(self) -> None:

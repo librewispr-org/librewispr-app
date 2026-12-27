@@ -302,6 +302,11 @@ if a.capture.running:
     tap("escape")
     expect(pump(3, lambda: not a.capture.running and not a.capture.outline.visible), "Escape throws it away, outline and all")
     expect(not list((tmp / "notes").glob("*.md")), "without a file left behind")
+    tap("shift")
+    soon = a.engine.desktop.untouched()
+    pump(1.5)
+    later = a.engine.desktop.untouched()
+    expect(0 <= soon < 1 and 1 < later < 5, f"it knows for how long nobody has used the keyboard: {soon:.2f} s after a key, {later:.2f} s a moment later")
 if other:
     begun = time.perf_counter()
     for _ in range(200):
@@ -953,6 +958,11 @@ if KEY in ("F13", "F5", "Menu", "Insert"):
         key("hot", True)
         key("hot", False)
         expect(pump(1, lambda: own in reached) and a.engine.recorder is None, "and it's the app's again")
+        repeats = lambda: bool(_d.get_keyboard_control().auto_repeats[code // 8] >> code % 8 & 1)  # noqa: E731
+        other = subprocess.Popen([sys.executable, "-c", f"import time; from sotto.desktop.x11 import KeyWatcher; KeyWatcher({KEY!r}, print).start(); time.sleep(60)"])
+        still = pump(20, lambda: not repeats())
+        other.kill()
+        expect(still and pump(3, repeats), "a LibreWispr that is killed leaves it as it was")
         a.hub.set("hotkey", KEY)
         pump(0.5)
 if KEY in ("Caps_Lock", "Control_Super"):

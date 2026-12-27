@@ -62,7 +62,7 @@ A device takes an item only if it has **exactly this form**: these fields and no
 | `ignored` | `word` (text): deleted by the user, so don't learn it again | `word` |
 | `habit` | `said` (line), `typed` (text), `kinds` (list of texts), `fixed` (count) | `said`, `typed` |
 | `unwanted` | `said` (line), `typed` (text): a habit that the user deleted | `said`, `typed` |
-| `snippet` | `trigger`, `text` (texts) | `trigger` |
+| `snippet` | `trigger`, `text` (texts), `formatted` (1: mail and documents show what the signs in it mean. 0: they are only letters. null: nobody was asked, and they are letters) | `trigger` |
 | `style` | `category` (line), `style`, `note` (texts) | `category` |
 | `history` | `ts` (time), `raw`, `text`, `app`, `folder` (texts), `words`, `latency_ms` (counts), `speech_s` (seconds), `polished` (yes), `device` (id of where it was said) | `ts`, `raw` |
 | `note` | A recording: `started` (time), `title`, `kind`, `written` (texts), `seconds` (seconds), `private` (yes: never for agents), `parts` (list of [count, seconds, raw text, text, time]), `slides` (list of [count, seconds, text, time]), both with rising counts, `device` (id) | `started` |
@@ -93,6 +93,7 @@ It doesn't matter what the server says about the order. If something doesn't ope
 | `uses`, `n` | What each side has added is added up. If they never agreed, the one further from zero |
 | `near` | The larger count for each word, and of these the 30 largest. Nothing if one side has emptied it, because its history was deleted |
 | `kinds`, `fixed`, `source`, `private`, `at` | All kinds; the higher number; the one worth more (`you`, `fixed`, `notes`, `used`); private if one says so; the later time |
+| `formatted` | The first's, if somebody was asked there |
 | Text of a snippet or a dictation | The first keeps its place. The other one is kept beside it: `sig (Laptop)`, or a dictation at the next free 0.001 seconds later |
 | `note` of a style, `written` | Both, with an empty line between them, or the longer one if it has the other in it |
 | `title` | Both, with a slash |

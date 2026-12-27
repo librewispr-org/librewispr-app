@@ -74,7 +74,7 @@ class Thief:
             id_, n, item = rng.choice(there) if there and rng.random() < 0.7 else (rng.randbytes(16), 0, None)
             if any(r[0] == id_ for r in rows):
                 continue
-            item = item or next((x for *_, x in rng.sample(there, len(there)) if x), None) or Item("snippet", {"trigger": "a", "text": "b"}, {"abcdefgh": 1})
+            item = item or next((x for *_, x in rng.sample(there, len(there)) if x), None) or Item("snippet", {"trigger": "a", "text": "b", "formatted": None}, {"abcdefgh": 1})
             whole = {"kind": item.kind, **({"gone": True} if item.data is None else {"data": item.data}), "seen": item.seen}
             do = only or rng.choice(["bytes", "json", "bent", "bent", "bent", "well-formed", "as it was"])
             if do == "bytes":

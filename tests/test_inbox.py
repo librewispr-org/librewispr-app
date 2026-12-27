@@ -3,6 +3,8 @@ import shutil
 import time
 from pathlib import Path
 
+import pytest
+
 from sotto.inbox import Inbox, called
 from sotto.store import Store
 
@@ -13,6 +15,13 @@ def arrive(folder, name, age=60.0):
     shutil.copy(SPEECH, folder / name)
     os.utime(folder / name, (time.time() - age,) * 2)
     return str(folder / name)
+
+
+def arrive_in(folder, age):
+    """What Zoom leaves of a meeting."""
+    folder.mkdir()
+    arrive(folder, "video1234567890.mp4", age)
+    return arrive(folder, "audio1234567890.m4a", age)
 
 
 def test_only_what_arrives_later_is_given_out_and_only_once(tmp_path):
@@ -67,6 +76,26 @@ def test_the_folders_that_zoom_makes(tmp_path):
     deeper.mkdir()
     arrive(deeper, "audioAna1.m4a", 90)
     assert [look() for _ in range(3)] == ["", "", ""]
+
+
+@pytest.mark.parametrize("before", ["empty", "not there"])
+def test_the_first_meeting_after_the_update(tmp_path, before):
+    """The folder was chosen in 0.9. With nothing in it, the first meeting counted as one that had always been there. And a drive that isn't connected looks empty, too."""
+    top, drive = tmp_path / "zoom", tmp_path / "drive"
+    drive.mkdir()
+    arrive_in(drive / "2026-12-01 09.00.00 Planning", age=5 * 86400)
+    if before == "empty":
+        top.mkdir()
+    box = Inbox(Store(":memory:"))
+
+    def look():
+        return box.take(box.look(str(top)))
+    assert [look() for _ in range(3)] == ["", "", ""]
+    if before == "not there":
+        drive.rename(top)
+        assert [look() for _ in range(3)] == ["", "", ""], "years of meetings can be on it"
+    sound = arrive_in(top / "2026-12-27 10.00.00 First", age=90)
+    assert [look() for _ in range(3)] == ["", sound, ""]
 
 
 def test_nothing_is_read_while_something_is_recorded(window, tmp_path):

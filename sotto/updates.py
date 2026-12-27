@@ -203,7 +203,7 @@ class Updates(QObject):
     def _detail(self) -> str:
         done, size = self._share
         return {"loading": f"{done / 1e6:.0f} of {size / 1e6:.0f} MB. You can go on dictating." if size else "You can go on dictating.",
-                "waiting": "It goes in as soon as nobody is dictating or recording. LibreWispr closes for a moment and opens again.",
+                "waiting": "It goes in as soon as nobody is dictating, recording or typing here. LibreWispr closes for a moment and opens again.",
                 "installing": ("Your computer asks for your password. " if self.way and self.way.kind == "deb" else "") + "LibreWispr closes for a moment and opens again.",
                 "failed": f"{self._why}. You still have LibreWispr {__version__}, which works as before.",
                 "hand": "LibreWispr can't ask for your password here. Copy this line into a terminal. Afterwards, quit LibreWispr and open it again.",

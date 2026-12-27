@@ -387,6 +387,8 @@ if "escape" in wanted:
     time.sleep(1.5)
     shoot("thrown-away")
     expect("Thrown away" in log() and files() == before, "says so, and leaves no file behind")
+    if player.poll() is not None:  # Escape goes to the program in front as well, and ends this one
+        player, w = film("Rivers and rocks", loop=0)
     said = sotto("capture", "rivers")
     expect("Rivers" in said and wait(outline, 6), f"`librewispr capture rivers` starts it from a terminal: {said!r}, the player {'has ended' if player.poll() is not None else 'is there'}")
     said = sotto("capture")

@@ -84,11 +84,11 @@ def test_what_is_not_even_text():
 
 
 def test_what_nobody_else_would_take_is_not_sent():
-    for data in ({"trigger": "a", "text": "\ud800"}, {"trigger": "a"}, {"trigger": "a", "text": "x" * sealed.BIGGEST}, {"trigger": "a", "text": float("nan")}):
+    for data in ({"trigger": "a", "text": "\ud800", "formatted": 0}, {"trigger": "a", "text": "b"}, {"trigger": "a", "text": "x" * sealed.BIGGEST, "formatted": 0}, {"trigger": "a", "text": float("nan"), "formatted": 0}):
         with pytest.raises(Broken):
             sealed.seal(KEY, ACCOUNT, bytes(16), Item("snippet", data, {"abcdefgh": 1}))
-    empty = len(sealed.write_item(Item("snippet", {"trigger": "a", "text": ""}, {"abcdefgh": 1})))
-    long = Item("snippet", {"trigger": "a", "text": "x" * (sealed.BIGGEST - 1 - empty)}, {"abcdefgh": 1})
+    empty = len(sealed.write_item(Item("snippet", {"trigger": "a", "text": "", "formatted": 0}, {"abcdefgh": 1})))
+    long = Item("snippet", {"trigger": "a", "text": "x" * (sealed.BIGGEST - 1 - empty), "formatted": 0}, {"abcdefgh": 1})
     assert len(sealed.write_item(long)) == sealed.BIGGEST - 1 and sealed.unseal(KEY, ACCOUNT, bytes(16), sealed.seal(KEY, ACCOUNT, bytes(16), long)) == long, "as long as it gets"
 
 

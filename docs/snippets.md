@@ -11,14 +11,18 @@ A signature can have a bold name and a link, and a checklist can be a list. Ther
 - **Paste it.** Copy your signature out of a mail and paste it into the box. Bold and slanted words, links and lists stay what they are. Colours, fonts, pictures and tables don't come along.
 - **Write it there.** Mark a word and press the button for bold (or Ctrl+B, on a Mac Command+B), for a link or for a list. If an address is on the clipboard, the link button takes it. Pasting an address over marked words makes a link of them too.
 
-The box shows the signs that stand for this, in a faint colour: `**Sam**` is bold, and `[our page](https://example.com)` is a link. This is Markdown, and you can also type it yourself. In the list below the box, you see how the snippet will arrive.
+The box shows the signs that stand for this, in a faint colour: `**Sam**` is bold, `*Sam*` is slanted, and `[our page](https://example.com)` is a link. This is Markdown, and you can also type it yourself. In the list below the box, you see how the snippet will arrive.
+
+As soon as there are such signs, there's a switch below the box. Switch it off if they are only letters, for example in a command such as `del *old* *tmp*`. The snippet then arrives letter for letter everywhere.
+
+**Snippets from before version 0.10 stay as they were,** letter for letter, whatever signs they have. To have one formatted, open it with the pen, turn that switch on and save it.
 
 What arrives depends on the program:
 
 | Where you dictate | What you get |
 | --- | --- |
 | Mail, documents, and everything else that can show it | The formatted text |
-| Programs that only have plain text, such as Notepad or a form on a web page | The same words without the signs. A link has its address behind it: "our page (https://example.com)" |
+| Programs that only have plain text, such as Notepad or a form on a web page | The same words. Bold ones lose their signs, and a link has its address behind it: "our page (https://example.com)". Single stars stay, because `*Sam*` is bold in WhatsApp and Slack |
 | Terminals, code editors, AI assistants, and chats that know Markdown, such as Discord | The text with its signs, as it stands in the box |
 
 Good to know:
@@ -31,6 +35,6 @@ Good to know:
 
 ## Snippets from other programs
 
-**Bring a list** on the Dictionary page reads snippets out of many files, also those that Wispr Flow imports. If the file says that a text is formatted, as the JSON files of Text Blaze and Beeftext do, it stays formatted. **Save mine** saves them in one file that LibreWispr can read again, with everything.
+**Bring a list** on the Dictionary page reads snippets out of many files, also those that Wispr Flow imports. If the file says that a text is formatted, as the JSON files of Text Blaze and Beeftext do, it stays formatted. In all other files, the signs stay letters. **Save mine** saves them in one file that LibreWispr can read again, with everything.
 
-On several devices, [sync](sync.md) keeps snippets the same. Before version 0.10, LibreWispr can't format them. There, a snippet with bold words or links is typed with its signs.
+On several devices, [sync](sync.md) keeps snippets the same, also whether they are formatted.

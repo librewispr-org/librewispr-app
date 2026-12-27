@@ -914,38 +914,47 @@ _BOTH = set("""none nothing nobody nowhere neither nor weder rien personne aucun
 nic nikt nikogo nikomu nigdy ani żaden żadna żadne żadnego żadnej żadnych ничего никто никого никому никогда ни нічого ніхто нікого ніколи ні τίποτα κανείς κανένα ποτέ ούτε""".split())
 _ANSWERS_NO = set("no non não nie нет ні".split())  # these are also a sentence of their own, and "no" is what people say when they correct themselves
 _AFTER_NO = set("i we you he she it they the this that these those there i'm it's that's we're they're he's she's you're i'll we'll let's let my your our no nope wait not sorry actually make scratch just and but so because".split())
+_AFTER_NO_THERE = set("ça c'est eso esto esa ese yo pero porque gracias claro espera mejor isso isto obrigado obrigada mas porém quello questo grazie però это я но потому это спасибо це але дякую".split())  # after these, it's the answer: "no no eso no es verdad"
 _NO_SPANISH = set("não um uma em você ao eu ele isso meu minha il che è non sono ho gli nie się to jest na że jak ale tak je est les et une dans der die das und ist ich het een ik".split())  # elsewhere it's an answer, "in the" or "well"
 _FRENCH = set("je vous nous les est et mais avec dans une des pas c'est".split())  # there, "non" is an answer, and "mai" is May, as in German
 _MAY = _FRENCH | set("en du début fin der die das und ist ich im am wir vom zum bis ab".split())
 _YOURS = set("the my your his her our their a that this what how if".split())
 _OR = set("or oder ou o of czy lub albo или або ή".split())
-_WRITTEN_OUT = {"can't": "can not", "won't": "will not", "shan't": "shall not", "ain't": "is not", "cant": "can not", "wont": "will not", "aint": "is not", "cannot": "can not", "w/o": "without", "idk": "i do not know", "dunno": "do not know", "np": "no problem",
+_WRITTEN_OUT = {"can't": "can not", "won't": "will not", "shan't": "shall not", "ain't": "is not", "cant": "can not", "wont": "will not", "aint": "is not", "cannot": "can not", "w/o": "without", "n't": "not", "idk": "i do not know", "dunno": "do not know", "np": "no problem",
          **{f"{w}{end}": f"{w} not" for w in "do does did is was are were have has had would could should must need".split() for end in ("n't", "nt")}}
 _FULL = {"m": "am", "re": "are", "ll": "will", "ve": "have", "d": "would"}
 _SOMEBODY = set("it you he she they we i there".split())
 _LIGHT = _GLUE | set("have has had does did can could will would should just really very too any more longer yet all been want need going think know mind".split())
 _DENIES = set("instead rather avoid avoids avoiding stop prevent unable refuse unless except lacking missing statt anstatt vermeiden vermeide außer éviter évitez lieu sauf evitar evita evite vez lugar salvo evitare invece tranne vermijd".split())
 _UMS = _HUMS | set("uhh umm yy yyy eee э ээ эм".split())
+_BETWEEN_FIGURES = re.compile(rf"[,.…\s]*(?<!\w)(?:{'|'.join(sorted(_UMS - {'um', 'er', 'ah', 'oh'}))})(?!\w)[,.…\s]*", re.I)  # "um acht" is a time in German
 _BANG = re.compile(r"(?<!\w)!(?=[\w(])|!(?==)")  # "!ready", "!="
 _STEP = re.compile(r"\bw/o\b|[^\W_]+(?:['’][^\W_]+)*|[.,;:!?…\n–—()\"«»„“”¬]")
 
 
-def _steps(t: str, nots: set[str]) -> tuple[list[str], list[str], list[int]]:
-    """The words, with ¬ for each one that says no; the same as they were said; and the number of the part of the sentence that each is in."""
+def _steps(t: str, nots: set[str]) -> tuple[list[str], list[str], list[int], dict[int, tuple[int, int]]]:
+    """The words, with ¬ for each one that says no; the same as they were said; the number of the part of the sentence that each is in; and for those that belong to a question, its first and
+    its last part."""
     heard = _STEP.findall(_BANG.sub(_NOT, t).replace("’", "'").lower())
     found = [x for w, was in zip(heard, ["", *heard]) if w not in _UMS and not (w == "," and was in _UMS) for x in _WRITTEN_OUT.get(w, w).split() or w]  # "it's um, not ready"
     words, said, part, n, ne = [], [], [], 0, -9
+    asks, since = {}, 0
 
     def add(w: str, was: str = "") -> None:
         words.append(w), said.append(was or w), part.append(n)
     for i, w in enumerate(found):
         before, after = found[i - 1] if i else ".", found[i + 1] if i + 1 < len(found) else "."
+        if w in _ANSWERS_NO and w in (before, after):  # "no no": what stands around both of them tells whether that's an answer
+            before, after = next((x for x in reversed(found[:i]) if x != w), "."), next((x for x in found[i:] if x != w), ".")
         if w == _NOT or w == "never" and after == "mind" and (found[i + 2:i + 3] or ["."])[0] not in _YOURS:  # "never mind the noise", but not "never mind, let's stay here"
             add(w)
         elif not w[0].isalnum():
+            if w == "?":
+                asks |= dict.fromkeys(range(since, n + 1), (since, n))
             n += 1
+            since = n if w in ".!?…\n" else since
         elif w in nots:
-            alone = w in _ANSWERS_NO and (not after[0].isalnum() and not before[0].isalnum() or after == "?" or w == "no" and nots is _NOTS_EN and (not after[0].isalnum() or after in _AFTER_NO or after.isdigit()))
+            alone = w in _ANSWERS_NO and (not after[0].isalnum() and not before[0].isalnum() or after == "?" or not before[0].isalnum() and after in _AFTER_NO_THERE and nots is not _NOTS_EN or w == "no" and nots is _NOTS_EN and (not after[0].isalnum() or after in _AFTER_NO or after.isdigit()))
             if not alone and before not in _OR and not (w == "mai" and before.isdigit()):
                 add(_NOT, w)
         elif w == "ne":  # people leave it out, and models put it in
@@ -955,12 +964,14 @@ def _steps(t: str, nots: set[str]) -> tuple[list[str], list[str], list[int]]:
         else:
             *first, last = w.split("'")
             for x in first:
-                if x == "n":
+                if x in nots and last == "s":  # "nothing's wrong"
+                    add(_NOT, x)
+                elif x == "n":
                     ne = len(words)
                 else:
                     add(x)
             add(_FULL.get(last, last) if first else last)
-    return words, said, part
+    return words, said, part, asks
 
 
 def _nots(raw: str) -> set[str]:
@@ -970,16 +981,75 @@ def _nots(raw: str) -> set[str]:
     return _NOTS - ({"no"} if words & _NO_SPANISH or re.search("[łąęńśźż]", raw, re.I) else set()) - ({"non"} if words & _FRENCH else set()) - ({"mai"} if words & _MAY else set())
 
 
-def turned(raw: str, clean: str, reworded: bool = False) -> bool:
+# How a question begins that is answered with yes or no, and who comes next. Where the verb asks for something, "nicht" can also be what is asked for: "Kannst du bitte nicht so laut sein?"
+_BEGINS = set("do does did is was are were am have has had can could will would shall should must need may might".split())
+_ASKED = set("du sie ihr er es wir ich man das je jij u jullie we wij ze zij hij het ik".split())
+_THING_ASKED = set("ist sind war waren wäre wären hat haben hatte hätte wird werden wurde wurden is zijn was heeft hebben had wordt werd zou".split())
+_WISHES = set("can could will would kannst könntest können könnt könnten würdest würden willst wollt wollen kun kunt kan zou zal wil wilt".split())
+_NOT_THAT = set("so mehr immer ständig dauernd zu vor bitte zo meer altijd steeds te voor alsjeblieft alstublieft".split())
+_LEADS_IN = set("and but so well hey hi hello okay ok und aber also na et mais alors y pero oye e ma allora mas en maar dus a ale i czy а но и та але чи ou ¿".split())
+_WHY = set("why what who whom whose how when where which warum wieso weshalb was wer wem wen wie wann wo welche welcher welches pourquoi comment quand qui que quoi où combien waarom hoe wat wie wanneer waar "
+           "por qué quién cómo cuándo dónde cuál perché come chi cosa quale quando dove quem dlaczego czemu co kto kiedy gdzie jak ile jaki почему зачем что кто как когда где куда сколько какой чому навіщо що хто коли де куди скільки який".split())
+_NO_VERBS = _WHY | set("""that if whether because dass daß ob weil wenn den der die das dem deren dessen denen obwohl damit bevor nachdem falls als bis seit während da sobald solange sofern si parce sûr sûre dat of omdat hoewel terwijl zodat toen
+nadat voordat""".split())  # after these comes a clause, and what isn't so there isn't so
+_PERSONS = set("tu usted ustedes él ella yo nosotros ellos ellas lei voi noi io lui loro você vocês eu ele ela nós ty pan pani my wy oni ты вы он она они мы я ти ви він вона вони ми".split())
+_VERBAL = set("no non não nie не".split())  # not in English, where that is "no lunch?"
+
+
+def _asked_politely(t: str, english: bool, words: list[str], said: list[str], part: list[int], asks: dict[int, tuple[int, int]]) -> set[int]:
+    """The words that say no, but turn nothing round, because somebody asks for something or for agreement: "Couldn't you send it tomorrow?", "Ist das nicht besser?". Not "why can't we", which asks for
+    the reason, and not "can you not", which asks that something isn't done."""
+    out, french = set(), bool(_FRENCH & {*words, *said}) and not re.search(r"\bne (?:pas|plus|jamais|rien)\b", t, re.I)
+    for i, w in enumerate(words):
+        if w != _NOT:
+            continue
+        first, last = asks.get(part[i], (0, -1))
+        asked, begin, k = last >= 0, part.index(part[i]), part.index(part[i])
+        while k < i and words[k] in _LEADS_IN:
+            k += 1
+        d, begins, whom, after = i - k, words[k], words[k + 1] if k + 1 < len(words) else "", words[i + 1] if i + 1 < len(words) and part[i + 1] == part[i] else ""
+        before = [words[j] for j in range(begin) if part[j] >= first] if asked else []  # in the same question
+        if begins in _NO_VERBS or before and before[0] in _WHY:
+            continue
+        if said[i] == "not" and begins in _BEGINS:
+            if d == 1:  # "couldn't you", but not "don't touch it" or "don't you dare"
+                fine = after in _SOMEBODY and (asked or begins != "do") or asked and begins not in ("do", "can", "could", "will", "would")
+            else:  # "is it not better"
+                fine = asked and d == 2 and whom in _SOMEBODY and begins not in _WISHES
+        elif said[i] in ("nicht", "niet"):
+            fine = asked and d > 1 and (whom in _ASKED or begins in _THING_ASKED)
+            if fine and begins in _WISHES and whom in _ASKED - {"es", "das", "het", "man"}:
+                fine = d == 2 and not _NOT_THAT & {*(words[j] for j in range(k, i)), after}
+            elif fine:
+                fine = d < 8 and not _NO_VERBS & {*words[k + 2:i]} - _ASKED
+        elif [words[j] for j in range(len(words)) if part[j] == part[i]] == ["est", "ce", _NOT]:  # n'est-ce pas
+            fine = True
+        elif english:
+            fine = False
+        else:  # here only the question mark tells a question from a statement: "No tienes buen aspecto, ¿estás bien?"
+            fine = asked and part[i] == last and (said[i] == "pas" and french and not _NO_VERBS & {*words[k:i]} or said[i] in _VERBAL and len(before) < 3 and (d == 0 or d == 1 and begins in _PERSONS))
+        if fine:
+            out.add(i)
+    return out
+
+
+def turned(raw: str, clean: str, reworded: bool = False, job: bool = False) -> bool:
     """Does something say the opposite now, because a "not" is gone, or because there's one that nobody said? Not if the words around it are gone as well: then somebody took it back, or
-    another check sees it. reworded: on purpose, so it only counts if all the words around it are still the same, and nothing else says no now."""
+    another check sees it. reworded: on purpose, so it only counts if all the words around it are still the same, and nothing else says no now. job: the new text says what is to be done,
+    so "the login doesn't work" may be "make the login work"."""
     nots = _nots(raw)
     a, b = _steps(raw, nots), _steps(clean, nots)
+    if reworded:
+        for t, steps in ((raw, a), (clean, b)):
+            for i in sorted(_asked_politely(t, nots is _NOTS_EN, *steps), reverse=True):
+                for x in steps[:3]:
+                    del x[i]
+    a, b = a[:3], b[:3]
     if a[0].count(_NOT) == b[0].count(_NOT) or reworded and ({*a[0]} ^ {*b[0]}) & _DENIES:
         return False
     for t in (a, b):
         _said_once(*t)
-    return a[0].count(_NOT) != b[0].count(_NOT) and (_lost_not(*a, b[0], reworded) or _lost_not(*b, a[0], reworded))
+    return a[0].count(_NOT) != b[0].count(_NOT) and (_lost_not(*a, b[0], reworded, job) or _lost_not(*b, a[0], reworded))
 
 
 def _said_once(words: list[str], said: list[str], part: list[int]) -> None:
@@ -993,7 +1063,11 @@ def _said_once(words: list[str], said: list[str], part: list[int]) -> None:
             i += 1
 
 
-def _lost_not(a: list[str], said: list[str], part: list[int], b: list[str], reworded: bool) -> bool:
+_FAILS = re.compile(r"(?:work|load|start|open|sav|show|appear|respond|connect|compil|build|render|sync|updat|print|play|funktionier|geh|lädt|lad|start|öffn|speicher|zeig|march|fonctionn|ouvr|funcion|carg|abr|funzion|werk|działa|работ|прац)\w*")
+_GOALS = set("so sure ensure ensures should must needs damit sodass dass sorge soll sollte muss pour que assure asegúrate debe deve zodat żeby aby чтобы щоб".split())
+
+
+def _lost_not(a: list[str], said: list[str], part: list[int], b: list[str], reworded: bool, job: bool = False) -> bool:
     to: dict[int, int] = {}  # which word of the other text it is. From the end, because what was said last is what was meant
     for i, j, n in SequenceMatcher(None, a[::-1], b[::-1], autojunk=False).get_matching_blocks():
         to.update((len(a) - 1 - i - k, len(b) - 1 - j - k) for k in range(n))
@@ -1011,6 +1085,8 @@ def _lost_not(a: list[str], said: list[str], part: list[int], b: list[str], rewo
         sides = [k for k in near if k > i and a[k] != _NOT], [k for k in near[::-1] if k < i and a[k] != _NOT]
         at = next((k for side in sides for k in side if len(a[k]) > 2 and a[k] not in _LIGHT), next(iter(sides[0] + sides[1]), None))
         if at is None or not (at in to or at == i + 1 and _one_word(a, b, to, i)):
+            continue
+        if job and _FAILS.fullmatch(a[at]) and _GOALS & {*b} and not _GOALS & {a[k] for k in near}:
             continue
         if reworded and any(k not in to and k != at and len(a[k]) > 2 and a[k] not in _LIGHT and a[k] != _NOT for k in near):
             continue
@@ -1092,6 +1168,7 @@ def _judged(a: list[str], b: list[str], n: str) -> bool:
 def misnumbered(raw: str, clean: str, known=()) -> list[str]:
     """Figures that were heard and are gone, and those that nobody said, in any language. Numbers in words aren't always worked out, and then nothing is said about them."""
     raw, clean = (t if t.isascii() else "".join(str(d) if (d := unicodedata.decimal(c, None)) is not None else c for c in t) for t in (raw, clean))  # Arabic and Hindi have figures of their own
+    raw = _BETWEEN_FIGURES.sub(" ", _drop_hums(raw) if is_english(raw) or english(_FILLER.sub(" ", raw)) else raw)  # in Portuguese "um" is one. And "sechs, ähm, fünf" is 65 as well
     items = {n for t in (raw, clean) for m in _ITEM.findall(t) for n in re.findall(r"\d+", m)}  # of a list
     raw, clean = (_ITEM.sub("", t) for t in (raw, clean))
     if not re.search(r"\d", raw + clean) or re.sub(r"\D", "", raw) == re.sub(r"\D", "", clean):
@@ -1122,6 +1199,8 @@ def misnumbered(raw: str, clean: str, known=()) -> list[str]:
             out.append(m[0])
     if not unsure:
         out += [n for n in _NUMBER.findall(clean) if not there(n, heard | said) and _bare(n) not in names | alike(raw)]
+    row = re.sub(r"\D", "", clean)
+    out += [n for whole in numbers.one_by_one(raw) if whole not in row for n in re.findall(r"\d{2,}", clean) if n in whole and n not in out]  # only a part of it
     a, b = _norm(raw), _norm(clean)
     speaks_english = speaks_english and any(w in common() for w in a)  # two words can be anything
     return [n for n in out if speaks_english or _judged(*((b, a) if n in raw else (a, b)), n)]

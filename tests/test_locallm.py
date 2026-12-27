@@ -201,7 +201,7 @@ def test_nothing_of_the_last_session_is_in_the_way(engine, monkeypatch):
     for left in ("[[999999, 999998]]", "[[1, 1]]", "rubbish", ""):
         (engine.folder / "running.json").write_text(left)
         s = engine()
-        assert s.ready("text-edit-2b", 5) and s.loaded and not s.stuck
+        assert s.ready("text-edit-2b", 5) and s.loaded and not s.stuck and not (engine.folder / "running.json").exists(), "nor does it stay behind"
         s.close()
     assert not asked
 

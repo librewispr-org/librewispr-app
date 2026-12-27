@@ -29,7 +29,7 @@ def make() -> dict:
 
     def nonce() -> bytes:
         return fixed(f"nonce {next(count)}", 24)
-    box, snippet = words.box(account, key, nonce()), Item("snippet", {"trigger": "my café", "text": "Zoë’s, 12 Quay St\nask for “Sam” ☕"}, {ME: 2, ALSO: 1})
+    box, snippet = words.box(account, key, nonce()), Item("snippet", {"trigger": "my café", "text": "Zoë’s, 12 Quay St\nask for “Sam” ☕", "formatted": 0}, {ME: 2, ALSO: 1})
 
     def envelope(i: bytes, item: Item) -> dict:
         n = nonce()
@@ -82,7 +82,7 @@ def make() -> dict:
         "words": {"entropy": b64(entropy), "phrase": sealed.phrase_of(entropy), "seed": b64(words.seed), "public": b64(words.public), "box": b64(box)},
         "words_refused": ["abandon " * 12, "abandon " * 11 + "abuot", "abandon " * 11],
         "padding": [[n, sealed.padded_size(n)] for n in (0, 1, 511, 512, 513, 1000, 1025, 5000, 65537, 1234567, 2_000_000)],
-        "envelopes": [env, *(envelope(i, x) for i, x in ((other, Item("word", None, {ALSO: 1})), (other, Item("snippet", {"trigger": "long", "text": "word " * 150}, {ALSO: 2})), *((id_, of_size(n)) for n in (510, 511, 512, 543, 544))))],
+        "envelopes": [env, *(envelope(i, x) for i, x in ((other, Item("word", None, {ALSO: 1})), (other, Item("snippet", {"trigger": "long", "text": "word " * 150, "formatted": 1}, {ALSO: 2})), *((id_, of_size(n)) for n in (510, 511, 512, 543, 544))))],
         "outer_ids": [{"id": b64(i), "outer": b64(sealed.outside(k, i)), "key": b64(k)} for i, k in ((id_, key), (other, key), (id_, fixed("the content key of a new account")), (bytes(16), key))],
         "refused": [{"why": why, "id": b64(i), "envelope": b64(e)} for why, i, e in (
             ("one bit changed", id_, flipped(raw, 40)), ("under another id", other, raw), ("cut short", id_, raw[:-1]), ("another format", id_, flipped(raw, 0)), ("nothing in it", id_, raw[:41]),
@@ -122,19 +122,19 @@ def forms() -> list[tuple]:
     seen = {ME: 1}
     device = {"id": "aB3_-x", "name": "Laptop", "at": 1766570000}
     good = {"word": WORD, "heard": HEARD | {"n": -2}, "ignored": {"word": "colour"}, "habit": {"said": "number <1>", "typed": "#<1>", "kinds": ["chat", "work"], "fixed": 3}, "unwanted": {"said": "(earlier dictations)", "typed": ""},
-            "snippet": {"trigger": "a", "text": ""}, "style": STYLE, "history": SAID, "note": NOTE | {"slides": [[1, 5.5, "Slide", 1766570005.5]]}, "speakers": PEOPLE, "device": device}
+            "snippet": {"trigger": "a", "text": "", "formatted": None}, "style": STYLE, "history": SAID, "note": NOTE | {"slides": [[1, 5.5, "Slide", 1766570005.5]]}, "speakers": PEOPLE, "device": device}
     out = [(f"a {k}", {"kind": k, "data": d, "seen": seen}, True) for k, d in good.items()]
     for k, d in good.items():
         f = next(iter(d))
         out += [(f"{k}: {f} is missing", {"kind": k, "data": {x: v for x, v in d.items() if x != f}, "seen": seen}, False), (f"{k}: a field that nobody knows", {"kind": k, "data": d | {"more": 1}, "seen": seen}, False)]
-        out += [(f"{k}: {x} is null", {"kind": k, "data": d | {x: None}, "seen": seen}, False) for x in d]
+        out += [(f"{k}: {x} is null", {"kind": k, "data": d | {x: None}, "seen": seen}, x == "formatted") for x in d]
     for k, change in (("word", {"word": ""}), ("word", {"word": "two\nlines"}), ("word", {"source": "me"}), ("word", {"uses": -1}), ("word", {"uses": 1.0}), ("word", {"uses": True}), ("word", {"uses": 1 << 53}), ("word", {"near": {"a": "1"}}), ("word", {"near": []}), ("word", {"near": {f"{n}": 1 for n in range(1001)}}), ("habit", {"kinds": ["a"] * 1001}),
-                      ("heard", {"n": 0.5}), ("heard", {"heard": "a\nb"}), ("habit", {"kinds": "chat"}), ("habit", {"kinds": [1]}), ("snippet", {"trigger": 5}), ("snippet", {"text": "\ud800"}), ("snippet", {"text": "a\0b"}), ("snippet", {"text": ["a"]}),
+                      ("heard", {"n": 0.5}), ("heard", {"heard": "a\nb"}), ("habit", {"kinds": "chat"}), ("habit", {"kinds": [1]}), ("snippet", {"trigger": 5}), ("snippet", {"text": "\ud800"}), ("snippet", {"text": "a\0b"}), ("snippet", {"text": ["a"]}), ("snippet", {"formatted": 2}), ("snippet", {"formatted": True}),
                       ("history", {"ts": -1}), ("history", {"ts": 1e300}), ("history", {"ts": "1"}), ("history", {"polished": 2}), ("history", {"device": ""}), ("history", {"device": "a b"}), ("history", {"device": "x" * 65}), ("note", {"private": True}),
                       ("note", {"parts": [[0, 0.0, "", "Hello"]]}), ("note", {"parts": [[1, 0.0, "", "a", 0], [1, 0.0, "", "b", 0]]}), ("note", {"parts": [[1, 0.0, "", "a", 0], [0, 0.0, "", "b", 0]]}), ("note", {"slides": [["1", 0.0, "a", 0]]}), ("note", {"seconds": 1e10}),
                       ("speakers", {"voices": {"0": "s1"}}), ("speakers", {"names": {"s1": 5}}), ("device", {"id": "x\n"}), ("device", {"name": ""}), ("device", {"name": "x" * 61}), ("device", {"at": 1e12})):
         out.append((f"{k}: {next(iter(change))} is {next(iter(change.values()))!r:.40}", {"kind": k, "data": good[k] | change, "seen": seen}, False))
-    s, d = {"trigger": "a", "text": "b"}, '"data":{"trigger":"a","text":"b"}'
+    s, d = {"trigger": "a", "text": "b", "formatted": 1}, '"data":{"trigger":"a","text":"b","formatted":1}'
     whole = f'{{"kind":"snippet",{d},"seen":{{"{ME}":1}}}}'
     out += [("deleted", {"kind": "snippet", "gone": True, "seen": seen}, True), ("a kind that nobody knows yet", {"kind": "later", "data": {"x": [1]}, "seen": seen}, True), ("deleted, of a kind that nobody knows yet", {"kind": "later", "gone": True, "seen": seen}, True),
             ("with room around it", whole.replace(":", " : "), True), ("numbers without a point", {"kind": "history", "data": SAID | {"ts": 5, "speech_s": 1}, "seen": seen}, True), ("changed on a hundred devices", {"kind": "snippet", "data": s, "seen": {f"{n:08}": 1 for n in range(100)}}, True),
@@ -166,9 +166,10 @@ NOTE = {"started": 1766570000.25, "title": "Call", "seconds": 60.0, "kind": "mee
 SAID = {"ts": 1766570000.25, "raw": "hello", "text": "Hello", "app": "", "words": 1, "speech_s": 1.0, "latency_ms": 5, "polished": 1, "folder": "", "device": "A"}
 PEOPLE = {"started": 1.5, "voices": [[0, "s1"], [1, "s2"]], "names": {}, "device": "A"}
 CASES = [
-    ("only the other side changed it", "snippet", {"trigger": "sig", "text": "Best"}, {}, {"text": "Cheers"}),
-    ("only this side changed it", "snippet", {"trigger": "sig", "text": "Best"}, {"text": "Regards"}, {}),
-    ("both changed a snippet", "snippet", {"trigger": "sig", "text": "Best"}, {"text": "Regards"}, {"text": "Cheers"}),
+    ("only the other side changed it", "snippet", {"trigger": "sig", "text": "Best", "formatted": None}, {}, {"text": "Cheers"}),
+    ("only this side changed it", "snippet", {"trigger": "sig", "text": "Best", "formatted": None}, {"text": "Regards", "formatted": 1}, {}),
+    ("both changed a snippet", "snippet", {"trigger": "sig", "text": "Best", "formatted": 1}, {"text": "Regards"}, {"text": "Cheers", "formatted": 0}),
+    ("both have the snippet, and nobody was asked in one of them whether it's formatted", "snippet", None, {"trigger": "sig", "text": "*Best*", "formatted": 1}, {"trigger": "sig", "text": "*Best*", "formatted": None}),
     ("both changed how it's misheard, and used it", "word", WORD, {"sounds": "quen, kwen", "uses": 7, "near": {"model": 4, "slow": 1}}, {"sounds": "queen, quen", "uses": 6, "near": {"model": 3, "fast": 2}}),
     ("one has deleted the history that near comes from", "word", WORD, {"near": {}}, {"uses": 6, "near": {"model": 4}}),
     ("only the 30 largest counts of near are kept", "word", WORD, {"near": {f"w{n:02}": n for n in range(1, 21)}}, {"near": {f"v{n:02}": n for n in range(1, 21)}}),

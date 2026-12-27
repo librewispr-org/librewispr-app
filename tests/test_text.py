@@ -623,6 +623,24 @@ def test_but_a_figure_stays_a_figure_there_too(heard, typed):
     assert text.misnumbered(heard, typed)
 
 
+@pytest.mark.parametrize("heard, typed", [
+    ("Der Code ist neun acht sieben sechs ähm fünf vier.", "Der Code ist 987654."), ("The code is nine eight seven six um five four.", "The code is 987654."), ("De code is negen acht zeven zes, eh, vijf vier.", "De code is 987654."), ("Il numero è tre tre otto, ehm, quattro.", "Il numero è 3384."),
+    ("Il a quatre-vingt-dix-huit ans, euh, je crois.", "Il a 98 ans, je crois."), ("Ça coûte soixante-dix-huit euros.", "Ça coûte 78 euros."), ("soixante dix sept personnes", "77 personnes"), ("C'est au quatre-vingt-dix-neuf.", "C'est au 99."), ("Il a quatre-vingt-onze ans.", "Il a 91 ans."),
+    ("dial nine one one um right now", "Dial 911 right now."), ("O código é três, um, dois.", "O código é 312."), ("quatre-vingt-dix euros", "90 euros"), ("quatre-vingts euros", "80 euros"), ("soixante et onze", "71"), ("dix-sept ans", "17 ans"),
+])
+def test_an_um_among_the_figures_changes_nothing(heard, typed):
+    assert text.misnumbered(heard, typed) == []
+
+
+@pytest.mark.parametrize("heard, typed", [  # what the built-in model has made of them
+    ("ça fait quatre-vingt-dix-neuf euros euh", "Ça fait 49 euros."), ("Ça coûte soixante-dix-huit euros, euh, je crois.", "Ça coûte 68 euros, je crois."), ("Il a quatre-vingt-onze ans, euh, je crois.", "Il a 49 ans, je crois."), ("Es sind achtundsiebzig Leute, ähm, da.", "Es sind 87 Leute, da."),
+    ("De code is negen acht zeven zes, eh, vijf vier.", "Decode is 7654."), ("Meine Nummer ist null eins sieben sechs, acht neun, ähm, acht neun.", "Meine Nummer ist 0176, 89."), ("meine Nummer ist null eins sieben sechs acht neun ähm acht neun vier zwo eins", "Meine Nummer ist 017689."), ("Ruf an unter null dreißig, zwölf, vierunddreißig, ähm, sechsundfünfzig.", "Ruf an unter 65, 12, 45, 65."), ("Meine Nummer ist null eins sieben sechs dreiundzwanzig.", "Meine Nummer ist 0176320."),
+    ("meine Nummer ist null eins sieben sechs dreiundzwanzig vierundfünfzig ähm achtundsiebzig", "Meine Nummer ist 01763245876."), ("het kost vijfendertig euro vijftig uh", "Het kost 55 euro."), ("Il mio numero è tre tre otto, ehm, quarantacinque, sessantasette.", "Il mio numero è 308, 415, 697."),
+])
+def test_and_a_wrong_figure_is_still_noticed(heard, typed):
+    assert text.misnumbered(heard, typed)
+
+
 def test_a_name_may_have_a_figure_in_it():
     assert text.misnumbered("ask ess four about it", "Ask S4 about it.", ["S4"]) == [] and text.misnumbered("the pee ninety five latency", "The p95 latency.", ["p95"]) == []
 
@@ -683,3 +701,83 @@ def test_a_dash_stays_where_it_means_something():
     for said in ("Москва — столица России.", "Київ — столиця України.", "Η Αθήνα — πρωτεύουσα της Ελλάδας.", "他终于来了——虽然迟到了。"):
         assert text.tidy(said) == said and text.tidy_edit(said, "Moscow is the capital.") == said
     assert text.tidy("The plan \u2014 as always \u2014 is late.") == "The plan, as always, is late."
+
+
+# --- when rewriting: a "not" that only asks politely ----------------------------------------------------------------
+
+# (kind, before, after): asking for something, or for agreement, with or without its "not". And with "prompt", what doesn't work becomes what is to be done
+POLITE = [
+    ("tidy", "Meinst du nicht, dass es Zeit ist?", "Meinst du, dass es Zeit ist?"), ("tidy", "Tom, non vieni domani?", "Tom, vieni domani?"), ("formal", "Couldn't you send it tomorrow?", "Could you send it tomorrow?"),
+    ("friendlier", "Can't you call me tomorrow?", "Hey! Could you call me tomorrow?"), ("tidy", "Didn't you get my mail?", "Did you get my mail?"), ("tidy", "didnt you get my mail", "Did you get my mail?"),
+    ("shorter", "Don't you think we should wait for the others?", "Should we wait for the others?"), ("shorter", "I don't think that we need it. Isn't it better to wait?", "We don't need it. Is it better to wait?"),
+    ("tidy", "Wouldn't it be better to wait?", "Would it be better to wait?"), ("tidy", "Hey, won't you join us on Friday?", "Hey, will you join us on Friday?"), ("tidy", "Shouldn't we ask Anna first?", "Should we ask Anna first?"),
+    ("tidy", "Isn't the deploy done yet?", "Is the deploy done yet?"), ("friendlier", "Could you send it tomorrow?", "Couldn't you send it tomorrow?"), ("tidy", "Is it not better to wait?", "Is it better to wait?"),
+    ("tidy", "Have you not seen it?", "Have you seen it?"), ("formal", "Kannst du nicht morgen vorbeikommen?", "Könnten Sie morgen vorbeikommen?"), ("friendlier", "Kannst du nicht morgen vorbeikommen?", "Hey, kannst du morgen vorbeikommen?"),
+    ("tidy", "Wäre es nicht besser zu warten?", "Wäre es besser zu warten?"), ("tidy", "Sollten wir nicht erst Anna fragen?", "Sollten wir erst Anna fragen?"), ("tidy", "Hast du meine Mail nicht bekommen?", "Hast du meine Mail bekommen?"),
+    ("tidy", "Ist der Vertrag nicht schon unterschrieben?", "Ist der Vertrag schon unterschrieben?"), ("tidy", "Das ist gut, nicht wahr?", "Das ist gut, oder?"), ("tidy", "Tu peux pas venir demain ?", "Tu peux venir demain ?"),
+    ("tidy", "Ne pourrais-tu pas l'envoyer demain ?", "Pourrais-tu l'envoyer demain ?"), ("tidy", "Ce ne serait pas mieux d'attendre ?", "Ce serait mieux d'attendre ?"),
+    ("tidy", "C'est bon pour demain, n'est-ce pas ?", "C'est bon pour demain ?"), ("tidy", "¿No puedes venir mañana?", "¿Puedes venir mañana?"), ("tidy", "¿No sería mejor esperar?", "¿Sería mejor esperar?"),
+    ("tidy", "Oye, ¿no recibiste mi correo?", "Oye, ¿recibiste mi correo?"), ("tidy", "Non puoi venire domani?", "Puoi venire domani?"), ("tidy", "Non sarebbe meglio aspettare?", "Sarebbe meglio aspettare?"),
+    ("tidy", "Não podes vir amanhã?", "Podes vir amanhã?"), ("tidy", "Não seria melhor esperar?", "Seria melhor esperar?"), ("tidy", "Kun je niet morgen langskomen?", "Kun je morgen langskomen?"),
+    ("tidy", "Zou het niet beter zijn om te wachten?", "Zou het beter zijn om te wachten?"), ("tidy", "Nie możesz przyjść jutro?", "Możesz przyjść jutro?"), ("tidy", "Czy nie lepiej poczekać?", "Czy lepiej poczekać?"),
+    ("tidy", "Ты не можешь прийти завтра?", "Ты можешь прийти завтра?"), ("tidy", "Не лучше ли подождать?", "Лучше ли подождать?"), ("tidy", "Ти не можеш прийти завтра?", "Ти можеш прийти завтра?"),
+    ("prompt", "Fix the login, it doesn't work.", "Fix the login so that it works."), ("prompt", "the export doesn't open on phones, look into it", "Make sure that the export opens on phones."),
+    ("prompt", "Die Suche funktioniert nicht, mach das heil.", "Repariere die Suche, damit sie funktioniert."),
+]
+# The opposite: something shall not be done, or why isn't it? A statement before the question, or a clause in it
+NOT_POLITE = [
+    ("tidy", "No tienes buen aspecto, ¿estás bien?", "Tienes buen aspecto, ¿estás bien?"), ("tidy", "Tu ne vas pas venir, n'est-ce pas ?", "Tu vas venir, n'est-ce pas ?"),
+    ("tidy", "Bist du sicher, dass das nicht passiert?", "Bist du sicher, dass das passiert?"), ("tidy", "Sais-tu pourquoi Tom ne vient pas ?", "Sais-tu pourquoi Tom vient ?"),
+    ("tidy", "Weet jij waarom hij niet kon komen?", "Weet jij waarom hij kon komen?"), ("tidy", "Почему ты здесь, а не в офисе?", "Почему ты здесь, а в офисе?"),
+    ("tidy", "Kennst du jemand, den du nicht magst?", "Kennst du jemand, den du magst?"), ("tidy", "What, no lunch?", "What, lunch?"), ("tidy", "Can you not park there?", "Can you park there?"),
+    ("tidy", "Could you please not call me before nine?", "Could you please call me before nine?"), ("tidy", "Why can't we ship on Friday?", "Why can we ship on Friday?"), ("tidy", "Why didn't you call me?", "Why did you call me?"),
+    ("tidy", "What if we don't pay it?", "What if we pay it?"), ("tidy", "Can we not talk about it today?", "Can we talk about it today?"), ("tidy", "Can you make sure it doesn't run on Sunday?", "Can you make sure it runs on Sunday?"),
+    ("tidy", "Did you tell him that it's not working?", "Did you tell him that it's working?"), ("tidy", "Can't we ship it without the tests?", "Can we ship it with the tests?"), ("tidy", "Don't touch it, okay?", "Touch it, okay?"),
+    ("tidy", "You're not coming tomorrow?", "You're coming tomorrow?"), ("tidy", "Couldn't you send it? It isn't urgent.", "Could you send it? It is urgent."), ("tidy", "Don't you merge it before Friday.", "You merge it before Friday."),
+    ("tidy", "Isn't it done? Don't deploy it then.", "Is it done? Deploy it then."), ("tidy", "Kannst du bitte nicht so laut sein?", "Kannst du bitte so laut sein?"),
+    ("tidy", "Könntest du das bitte nicht an Peter schicken?", "Könntest du das bitte an Peter schicken?"), ("tidy", "Kannst du nicht so laut reden?", "Kannst du so laut reden?"),
+    ("tidy", "Könnten Sie mich nicht vor neun anrufen?", "Könnten Sie mich vor neun anrufen?"), ("tidy", "Warum kannst du nicht kommen?", "Warum kannst du kommen?"),
+    ("tidy", "Hast du gesagt dass es nicht läuft?", "Hast du gesagt dass es läuft?"), ("tidy", "Kannst du nicht kommen, ruf mich an.", "Kannst du kommen, ruf mich an."),
+    ("tidy", "Können wir das ohne Peter machen?", "Können wir das mit Peter machen?"), ("tidy", "Pourriez-vous ne pas fumer ici ?", "Pourriez-vous fumer ici ?"), ("tidy", "Tu es sûr que ça marche pas ?", "Tu es sûr que ça marche ?"),
+    ("tidy", "Pourquoi tu ne viens pas ?", "Pourquoi tu viens ?"), ("tidy", "Tu ne viens pas demain.", "Tu viens demain."), ("tidy", "¿Puedes no llamarme antes de las nueve?", "¿Puedes llamarme antes de las nueve?"),
+    ("tidy", "¿Por qué no vienes?", "¿Por qué vienes?"), ("tidy", "No vengas mañana.", "Vengas mañana."), ("tidy", "Puoi non chiamarmi prima delle nove?", "Puoi chiamarmi prima delle nove?"), ("tidy", "Perché non vieni?", "Perché vieni?"),
+    ("tidy", "Podes não ligar antes das nove?", "Podes ligar antes das nove?"), ("tidy", "Kun je alsjeblieft niet zo hard praten?", "Kun je alsjeblieft zo hard praten?"), ("tidy", "Waarom kom je niet?", "Waarom kom je?"),
+    ("tidy", "Możesz nie dzwonić przed dziewiątą?", "Możesz dzwonić przed dziewiątą?"), ("tidy", "Можешь не звонить до девяти?", "Можешь звонить до девяти?"), ("tidy", "Почему ты не придёшь?", "Почему ты придёшь?"),
+    ("prompt", "fix the header, and the api must not change", "Fix the header.\n\n- The API must change."), ("prompt", "the job doesn't run on sundays, that's fine", "Ensure that the job runs on Sundays."),
+    ("prompt", "it shouldn't log the password", "It should log the password."), ("prompt", "don't open the port", "Open the port."),
+]
+
+
+@pytest.mark.parametrize("kind, before, after", POLITE)
+def test_a_polite_question_may_lose_its_not(kind, before, after):
+    assert not text.turned(before, after, reworded=True, job=kind == "prompt")
+    assert kind == "prompt" or not text.turned(after, before, reworded=True)
+
+
+@pytest.mark.parametrize("kind, before, after", NOT_POLITE)
+def test_but_no_other_sentence_may(kind, before, after):
+    assert text.turned(before, after, reworded=True, job=kind == "prompt")
+
+
+def test_the_clean_up_keeps_it_there_too():
+    """It has no business with leaving out words. In doubt, what was heard is typed."""
+    assert text.turned("Couldn't you send it tomorrow?", "Could you send it tomorrow?")
+
+
+@pytest.mark.parametrize("heard, typed", [
+    ("no no eso no es verdad", "No, eso no es verdad."), ("no no eso no es eh verdad", "Eso no es verdad."), ("non non euh ça va", "Ça va."), ("non non ça va", "Non, ça va."), ("não não isso não é verdade", "Não, isso não é verdade."),
+    ("no no yo no voy", "No, yo no voy."), ("Нет нет это не так", "Нет, это не так."), ("No no quiero eso.", "No quiero eso."), ("No, no quiero eso.", "No quiero eso."), ("yo no no quiero", "Yo no quiero."),
+    ("no no no eso no", "No, eso no."), ("Nothing's wrong with it.", "Nothing is wrong with it."), ("Nobody's there.", "Nobody is there."), ("i do n't think um that's right", "I don't think that's right."),
+    ("no no I think we should go", "I think we should go."), ("no no that's fine", "That's fine."), ("Não não quero.", "Não quero."), ("nie nie nie mam czasu", "Nie, nie mam czasu."), ("Nein nein, das geht nicht.", "Nein, das geht nicht."),
+])
+def test_no_said_twice_is_an_answer_or_a_stutter(heard, typed):
+    assert not text.turned(heard, typed)
+
+
+@pytest.mark.parametrize("heard, typed", [
+    ("no no quiero eso", "Quiero eso."), ("No no puedo venir mañana.", "Puedo venir mañana."), ("no eso no es verdad", "No, eso es verdad."), ("no no eso no es verdad", "No, eso es verdad."),
+    ("Nothing's wrong with it.", "Something's wrong with it."), ("i do n't think that's right", "I do think that's right."), ("não não quero ir", "Quero ir."), ("no sé si no viene", "No sé si viene."), ("Нет, я не приду.", "Нет, я приду."),
+    ("There is no no parking sign.", "There is parking sign."),
+])
+def test_but_a_no_that_means_not_has_to_stay(heard, typed):
+    assert text.turned(heard, typed)

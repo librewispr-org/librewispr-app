@@ -9,6 +9,7 @@ import time
 from PySide6.QtCore import Property, QObject, QTimer, Signal
 
 from . import __version__, computer, locallm, localstt
+from .client import Far
 from .engine import log
 from .system import WINDOWS, memory_gb
 
@@ -50,6 +51,7 @@ class Best(QObject):
         self._timer.timeout.connect(self.look)
         self._timer.start()
         self.engine.changed.connect(self._make_way)
+        self.engine.delivered.connect(self._remember_server)
         self.engine.delivered.connect(lambda: QTimer.singleShot(1500, self.say))  # when somebody has just waited, and the text is there
 
     # --- what there is ------------------------------------------------------------------------------------
@@ -60,7 +62,7 @@ class Best(QObject):
     def _know(self) -> None:
         chip = computer.graphics()
         if self._kept.setdefault("graphics", chip.name if chip else "") != (chip.name if chip else ""):  # another one than when it was measured
-            self._kept = {"computer": this_computer(), "graphics": chip.name if chip else "", "told": self._kept.get("told", [])}
+            self._kept = {"computer": this_computer(), "graphics": chip.name if chip else "", "told": self._kept.get("told", []), "servers": self._kept.get("servers", {})}
             self._apply()
         self.hub.met()
 
@@ -112,9 +114,26 @@ class Best(QObject):
         """After a download, and after an update: whatever is used on this computer and wasn't measured by this version, or in another way. The chosen ones first."""
         c, known = self.config, self._kept.get("models", {})
         found = [m for m in dict.fromkeys((*localstt.together(c["stt_local"]), *localstt.available())) if localstt.installed(m)] if c["stt_source"] == "builtin" else []
+        if (here := self._instead()):  # to know whether it would be faster
+            found = [m for m in localstt.together(here) if localstt.installed(m)]
         if c["cleanup"] and c["llm_source"] == "builtin":
             found += [m for m in locallm.MODELS if locallm.installed(m)]
         return [m for m in found if known.get(m, {}).get("version") != by()]
+
+    def _instead(self) -> str:
+        """The model on this computer that could take the place of a slow speech server, or ""."""
+        return self.client.stand_in() if self.config["stt_source"] == "server" and self.client.server.sentence_ms > computer.SLOW_MS else ""
+
+    def _remember_server(self) -> None:
+        """That one is slow is known after a restart, too. Otherwise the first dictation would wait for it in vain."""
+        c, known = self.config, self._kept.get("servers", {})
+        if c["stt_source"] != "server":
+            return
+        name = self.client.server_name
+        now, before = self.client.server, Far(known.get(name, ()))
+        if max(now.slow, before.slow) > 0.5 and abs(now.slow - before.slow) > 0.25 * max(now.slow, before.slow):  # up to a half, it has time enough as it is
+            self._kept = {**self._kept, "servers": {name: [list(h) for h in now.heard]}}
+            self.config.set("measured", self._kept)
 
     def _busy(self) -> bool:
         return bool(self.engine.recorder or self.engine.working or self.engine.state != "idle" or self.hub.notes.active or time.monotonic() - self.engine.last_input < QUIET_S)
@@ -166,6 +185,8 @@ class Best(QObject):
         locallm.ON_PROCESSOR.clear()
         locallm.ON_PROCESSOR.update(m for m, t in self._kept.get("models", {}).items() if t["processor"])
         self.client.short_s = localstt.short_s(self.times)
+        for name, heard in self._kept.get("servers", {}).items():
+            self.client.servers.setdefault(name, Far(heard))
         self.client.pace.sample_ms = self.times.get(locallm.SPEECH, self.client.pace.sample_ms)
 
     # --- saying so ----------------------------------------------------------------------------------------
@@ -178,10 +199,18 @@ class Best(QObject):
             other = other or localstt.faster(now, self.language, self.times)
             if other and other not in told:
                 return other, f"Dictation takes about {seconds(ms)} here", f"{localstt.MODELS[other]['label']} {'makes it faster' if other in localstt.together(now) else 'is faster'}."
+        if (here := self._instead()) and self._key(here) not in told:  # it was chosen on purpose, so this is only an offer
+            theirs, mine = self.client.server.sentence_ms, localstt.wait(here, self.times)
+            if mine and mine < min(theirs * computer.CLEARLY, max(theirs / 2, computer.SLOW_MS)):
+                return here, f"Your speech server takes about {seconds(theirs)} for a sentence", f"{localstt.MODELS[here]['label']} on this computer takes {seconds(mine)}, but it may mishear more."
         ms = self.times.get(c["llm_local"], 0)
         if c["cleanup"] and c["llm_source"] == "builtin" and ms > computer.SLOW_MS and (other := self.cleaner()) != c["llm_local"] and other not in told:
             return other, f"Tidying up takes about {seconds(ms)} here", f"{locallm.MODELS[other]['label']} is faster."
         return "", "", ""
+
+    def _key(self, name: str) -> str:
+        """For what was said already."""
+        return f"{name}, not the server" if self.config["stt_source"] == "server" and name in localstt.MODELS else name
 
     def say(self) -> None:
         """Once, with one button."""
@@ -190,6 +219,6 @@ class Best(QObject):
             return
         there, mb = (localstt.installed, localstt.MODELS) if name in localstt.MODELS else (locallm.installed, locallm.MODELS)
         size = "" if there(name) else f" It's a download of {mb[name]['mb'] / 1000:.1f} GB."
-        self._kept = {**self._kept, "told": [*self._kept.get("told", []), name]}
+        self._kept = {**self._kept, "told": [*self._kept.get("told", []), self._key(name)]}
         self.config.set("measured", self._kept)
         self.engine.offer(what, "Use it", lambda: self.hub.useModel(name), why + size)

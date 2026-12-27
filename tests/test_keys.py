@@ -21,6 +21,7 @@ class Server:
     def __init__(self):
         self.kept, self.sent, self.buttons = [], [], []
         self.first = {}  # what a key is by itself, where that isn't what it's called above
+        self.notes = {}  # and what is written on its root window
         self.taken, self.repeats = False, [255] * 32  # is the whole keyboard ours just now, as it is from when a key goes down that we asked for? And which keys repeat themselves
 
     def keysym_to_keycode(self, sym):
@@ -50,6 +51,18 @@ class Server:
 
     def change_keyboard_control(self, key, auto_repeat_mode, onerror=None):
         self.repeats[key // 8] = self.repeats[key // 8] & ~(1 << key % 8) | (auto_repeat_mode == X.AutoRepeatModeOn) << key % 8
+
+    def intern_atom(self, name):
+        return name
+
+    def get_display_name(self):
+        return ":nowhere"  # what waits for our end asks this one, and never the screen of whoever runs the tests
+
+    def change_property(self, name, kind, size, value):
+        self.notes[name] = value
+
+    def delete_property(self, name):
+        self.notes.pop(name, None)
 
     def flush(self):
         self.sent.append(len(self.kept))
@@ -181,7 +194,7 @@ def run(monkeypatch, key, steps):
     monkeypatch.setattr(x11, "select", SimpleNamespace(select=wait))
     w._sync_key()
     w.run()
-    assert not w._own_key and server.repeats == [255] * 32, "when it ends, nothing is left of it"
+    assert not w._own_key and server.repeats == [255] * 32 and not server.notes and not w._after, "when it ends, nothing is left of it"
     return said, server.kept
 
 
@@ -217,6 +230,33 @@ def test_a_key_that_does_something_by_itself_is_kept_from_the_app_in_front(monke
     shift = key != "Insert"  # Shift + Insert pastes, also when we do it
     assert seen == [(True, shift, False, False)] * 3 + [(False, False, False, True)], "it's ours, and nobody else's keys are, not even while it's held"
     assert run(monkeypatch, "Control_R", [lambda w: w._sync_key(), look])[0] == [] and not seen[-1][0], "one that does nothing by itself is watched, and that's all"
+
+
+def test_a_key_repeats_itself_again_after_a_kill(monkeypatch, tmp_path):
+    """The server leaves it as it was told for the whole session. Holding F5 or Insert did nothing any more, until LibreWispr was started and ended once more."""
+    asked = tmp_path / "asked"
+    (tmp_path / "xset").write_text(f'#!/bin/sh\necho "$@" >> "{asked}"\n')
+    (tmp_path / "xset").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    monkeypatch.setitem(CODES, "F5", 71)
+    w, server = watcher("F5")
+    w._down = False
+    w._sync_key()
+    assert server.notes == {x11._STILL: [71]} and not server.repeats[8] >> 7 & 1 and not asked.exists()
+    after = w._after
+    after.stdin.close()  # as the system does when it's killed
+    assert after.wait(5) == 0 and asked.read_text() == "-display :nowhere r 71\n"
+    w._after = None
+
+    # And if nobody was left to do that, the next one does it, whichever key it has.
+    server.screen, server.display = lambda: SimpleNamespace(root=server), server
+    server.xinput_select_events, server.get_extension_major = lambda what: None, lambda name: 0
+    server.get_full_property = lambda name, kind: SimpleNamespace(value=server.notes[name]) if name in server.notes else None
+    monkeypatch.setattr(x11.display, "Display", lambda: server)
+    monkeypatch.setattr(x11.xinput, "XIQueryVersion", lambda **_: None)
+    monkeypatch.setattr(x11.KeyWatcher, "_pretenders", lambda self: set())
+    x11.KeyWatcher("Control_R", lambda *a: None)
+    assert server.repeats == [255] * 32 and not server.notes
 
 
 def test_words_can_be_pasted_while_space_is_still_down(monkeypatch):

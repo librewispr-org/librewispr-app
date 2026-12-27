@@ -211,7 +211,7 @@ FORMS = {
     "word": {"word": _line, "sounds": _text, "source": lambda v: v in TRUST, "uses": _count, "near": _map(_count)},
     "heard": {"heard": _line, "typed": _text, "n": _whole(-TOP, TOP)}, "ignored": {"word": _text},
     "habit": {"said": _line, "typed": _text, "kinds": _list(_text), "fixed": _count}, "unwanted": {"said": _line, "typed": _text},
-    "snippet": {"trigger": _text, "text": _text}, "style": {"category": _line, "style": _text, "note": _text},
+    "snippet": {"trigger": _text, "text": _text, "formatted": lambda v: v is None or _yes(v)}, "style": {"category": _line, "style": _text, "note": _text},
     "history": {"ts": _time, "raw": _text, "text": _text, "app": _text, "folder": _text, "words": _count, "latency_ms": _count, "speech_s": _seconds, "polished": _yes, "device": _id},
     "note": {"started": _time, "title": _text, "kind": _text, "written": _text, "seconds": _seconds, "private": _yes, "device": _id,
              "parts": _list(_count, _seconds, _text, _text, _time), "slides": _list(_count, _seconds, _text, _time)},

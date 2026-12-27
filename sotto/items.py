@@ -94,6 +94,8 @@ def merge(kind: str, base: dict, mine: dict, theirs: dict) -> tuple[dict, dict |
             out[f] = _both(t, m)
         elif f == "kinds":  # of text that a habit belongs to
             out[f] = sorted({*t, *m})
+        elif f == "formatted":  # None: nobody was asked
+            out[f] = m if t is None else t
         elif f in ("fixed", "private", "at"):  # each device counts its own corrections. Not for agents: if one of them said so, it is
             out[f] = max(t, m)
         elif f == "title":
@@ -312,6 +314,8 @@ class Items:
                 return ""
             local = self.kept.back_elsewhere(id_, c.kind, c.data)  # somebody has kept it, or changed it, so it's here again with all that belongs to it
         mine = self.kept.read(c.kind, local) if local is not None else None
+        if state == "gone" and mine and mine.get("private") and not c.data["private"]:  # what was brought back elsewhere may be from before it was marked. Agents go by it, so it's never lost by chance
+            c = Item(c.kind, {**c.data, "private": 1}, c.seen)
         unsent = mine is not None and state != "gone" and (misses or bool(changed(now, mine)))
         if c.data is None:
             if unsent and by_hand(c.kind, base, mine) and not self.get("joining") or c.kind == "speakers" and local is not None and self.kept.recording(local):
@@ -407,7 +411,7 @@ class Items:
             local = row["local"] if row and row["local"] is not None else self.kept.find(r["kind"], data)
             now = self.kept.read(r["kind"], local) if local is not None else None
             with self if r["kind"] != "style" else suppress():
-                self.kept.write(r["kind"], local, now | {f: v for f, v in data.items() if f in ASKED} if now else data)
+                self.kept.write(r["kind"], local, now | {f: v for f, v in data.items() if f in ASKED or f == "formatted"} if now else data)
         self.db.execute("DELETE FROM sync_differ WHERE n=?", (n,))
 
     # --- what goes out ------------------------------------------------------------------------------------------

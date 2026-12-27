@@ -29,6 +29,7 @@ Every backend provides the same names:
                                 swap(words, target, stopped, done), only on X11: highlight exactly these words, which end at the cursor, and paste over them
                                 programs(): the names of those that have a window, and go_to(program): bring it to the front
                                 windows(), front(), place(window) and picture(window): the other windows, which is in front, where one is and what it shows
+                                untouched(): for how many seconds nobody has used the mouse or the keyboard
   permission() / ask_permission()   what the user still has to allow, if anything
 """
 import os

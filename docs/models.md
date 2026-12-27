@@ -87,7 +87,8 @@ dictation, and loads again while you start talking.
 A stronger computer with LibreWispr can do the work for this one, with [`librewispr serve`](serve.md). Otherwise, any server with OpenAI's `/v1/audio/transcriptions` works. Enter its address up to and including `/v1`, for example
 `http://192.168.1.20:8080/v1`, then choose the model. If the server can't be reached and you've also downloaded a built-in model,
 LibreWispr uses that one, so it's worth having both on a laptop. It says so once, and nobody waits: while the server is away, this computer listens at once, and LibreWispr looks in the background whether the server is back. If a server takes the
-sound but doesn't answer within 3 seconds and the length of what you said, it's left alone for a minute, and for longer if that happens again. A model that doesn't know your language never stands in: what you said is kept, to be tried again. Nothing is ever sent to another server instead.
+sound but doesn't answer within 3 seconds and the length of what you said, this computer listens instead. The server may finish what it has begun, and that decides about the next time: if its answer comes, it's only slow, and from then on it gets the time that it needs. If none comes
+within a minute, it hangs, and it's left alone until it answers again. If a model on this computer would be clearly faster than your server, LibreWispr says so once and offers to switch. A model that doesn't know your language never stands in: what you said is kept, to be tried again. Nothing is ever sent to another server instead.
 
 ### API key
 

@@ -15,12 +15,17 @@ from . import rich
 
 _ARROW = re.compile(r"[ ]{0,9}(?:->|=>|\u2192|\u21d2|\t)[ ]{0,9}|[ ]{1,9}=[ ]{1,9}")
 _OURS = ["heard", "typed", "kind"]  # the headings that write() uses: nothing has to be guessed then
+_KINDS = ("snippet", "formatted snippet")
 _BULLET = re.compile(r"^\s*(?:[-*\u2022]\s+|\d+[.)]\s+)")
 _HEARD = {"heard", "misheard", "misheard as", "sounds", "sounds like", "from", "original", "phrase", "trigger", "shortcut", "say", "find", "incorrect"}
 _TYPED = {"word", "words", "term", "replacement", "replace", "replace with", "to", "typed", "text", "snippet", "expansion", "correct", "value", "content", "dictionary"}
 _CALLED = ("name", "label", "trigger", "keyword", "shortcut", "abbreviation")  # in the files of text expanders, and what they call the text
 _SAYS = ("text", "snippet", "content", "plainText", "replace", "expansion")
 MOST = 5000  # lines; nobody has more words than this, but someone will choose the wrong file
+
+
+class Formatted(str):
+    """The text of a snippet that is formatted where it comes from. In all others, stars are only stars."""
 
 
 class Found(NamedTuple):
@@ -90,7 +95,7 @@ def _entries(there) -> list[tuple[str, str]]:
     if not page and (there.get("useHtml") is True or there.get("type") == "html") and re.search(r"</?\w+[^>]*>", value):
         page, value = value, ""
     if value or page:
-        return [(name, rich.from_html(page, value) if page else value)]
+        return [(name, Formatted(rich.from_html(page, value).strip()) if page else value.strip())]
     return [e for x in there.values() if isinstance(x, (list, dict)) for e in _entries(x) if e[1]]
 
 
@@ -109,7 +114,7 @@ def _json(text: str) -> Found | None:
             continue
         name = name.strip()
         if value.strip():
-            snippets.setdefault(name.lower(), (name, value.strip()))
+            snippets.setdefault(name.lower(), (name, value))
         else:
             words.setdefault(name.lower(), (name, ""))
     return Found(list(words.values()), list(snippets.values()))
@@ -136,8 +141,8 @@ def read(text: str) -> Found:
             b = ""
         if not re.search(r"\w", a) or len(a) > 200 or "\ufffd" in a + b:
             continue
-        if ours and row[-1] == "snippet":
-            snippets[a.lower()] = (a, b)
+        if ours and row[-1] in _KINDS:
+            snippets[a.lower()] = (a, b if row[-1] == _KINDS[0] else Formatted(b))
         elif not b or a == b:
             if ours or len(a.split()) <= 6:
                 words.setdefault(a.lower(), (a, ""))
@@ -158,5 +163,5 @@ def write(words: list[dict], snippets: list[dict]) -> str:
         for s in [s.strip() for s in w["sounds"].split(",") if s.strip()] or [w["word"]]:
             table.writerow([s, w["word"], "word"])
     for s in snippets:
-        table.writerow([s["trigger"], s["text"], "snippet"])
+        table.writerow([s["trigger"], s["text"], _KINDS[bool(s.get("formatted"))]])
     return out.getvalue()

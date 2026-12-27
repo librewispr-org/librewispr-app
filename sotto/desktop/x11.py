@@ -11,12 +11,13 @@ from __future__ import annotations
 import os
 import select
 import struct
+import subprocess
 import threading
 import time
 from collections.abc import Callable
 from contextlib import suppress
 
-from Xlib import XK, X, display, error
+from Xlib import XK, X, Xatom, display, error
 from Xlib.ext import record, shape, xinput, xtest
 from Xlib.protocol import event, rq
 
@@ -29,6 +30,7 @@ HOTKEYS = {  # keysym name -> label
     **{f"F{n}": f"F{n}" for n in range(1, 21)},
 }
 _KEPT = {name for name in HOTKEYS if not name.endswith("_R")} - {"Caps_Lock", "Control_Super"}  # these do something by themselves, so as the dictation key they don't reach the app in front
+_STILL = "_LIBREWISPR_STILL"  # the key that was told not to repeat itself, see KeyWatcher._still
 BUTTONS = {"back": 8, "forward": 9, "middle": 2}
 XK.load_keysym_group("xf86")
 XK.load_keysym_group("xkb")  # AltGr is in there
@@ -116,6 +118,7 @@ class KeyWatcher(threading.Thread):
     _mouse = _wanted = 0      # the number of the mouse button that counts as the dictation key, and the one that was chosen
     _button = False           # it's down
     _own_key = 0              # the dictation key if it's one of _KEPT
+    _after: subprocess.Popen | None = None  # waits for our end, see _still
 
     def __init__(self, hotkey: str, on_key: Callable[[str, float], None]):
         super().__init__(name="sotto-keys", daemon=True)
@@ -130,6 +133,8 @@ class KeyWatcher(threading.Thread):
         self.root.xinput_select_events([(xinput.AllMasterDevices, xinput.RawKeyPressMask | xinput.RawKeyReleaseMask
                                          | xinput.RawButtonPressMask | xinput.RawButtonReleaseMask)])
         self.d.sync()
+        if (left := self.root.get_full_property(self.d.intern_atom(_STILL), Xatom.CARDINAL)) and left.value:  # the LibreWispr before this one was killed
+            self._still(left.value[0], 0)
         self._down = False
         self._muted_until = 0.0
         self._want_escape = False
@@ -321,9 +326,27 @@ class KeyWatcher(threading.Thread):
                 if wanted and not (held == X.ShiftMask and self.key == "Insert"):
                     self.root.grab_key(wanted, held | lock, False, X.GrabModeAsync, X.GrabModeAsync, onerror=_ignore)
         # A held key says again and again that it was pressed, and each time the keyboard would be ours for a moment. So this one doesn't, as long as it's chosen: to do it with each press takes the server too long.
-        for key, mode in ((old, X.AutoRepeatModeOn), (wanted, X.AutoRepeatModeOff)):
+        self._still(old, wanted)
+
+    def _still(self, old: int, new: int) -> None:
+        """`old` repeats itself again when it's held, and `new` doesn't. The server leaves it at that for the whole session, also when LibreWispr is killed. So a shell waits for our end and puts it right,
+        and should that be killed too, or not have xset, a note on the server tells the next LibreWispr."""
+        if self._after:
+            self._after.kill()
+            self._after.stdin.close()
+            self._after.wait()
+            self._after = None
+        note = self.d.intern_atom(_STILL)
+        if new:
+            self.root.change_property(note, Xatom.CARDINAL, 32, [new])
+            with suppress(OSError):
+                self._after = subprocess.Popen(["/bin/sh", "-c", 'cat >/dev/null; exec xset -display "$0" r "$1"', self.d.get_display_name(), str(new)], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                               stderr=subprocess.DEVNULL, start_new_session=True)
+        for key, mode in ((old, X.AutoRepeatModeOn), (new, X.AutoRepeatModeOff)):
             if key:
                 self.d.change_keyboard_control(key=key, auto_repeat_mode=mode, onerror=_ignore)
+        if not new:
+            self.root.delete_property(note)
         self.d.sync()
 
     def _share(self) -> None:
@@ -960,6 +983,13 @@ class Desktop:
         except (error.XError, AttributeError):
             return None
         return {"rect": (at.x - left + a, at.y - top + c, size.width + left + right - a - b, size.height + top + bottom - c - d), "shown": open_ and here, "elsewhere": open_ and not here}
+
+    def untouched(self) -> float:
+        """For how many seconds nobody has used the mouse or the keyboard, in any program. 0 if that isn't known."""
+        try:
+            return self.root.screensaver_query_info().idle / 1000
+        except (error.XError, AttributeError):  # a server without that extension
+            return 0.0
 
     def composited(self) -> bool:
         """Are windows drawn apart from each other? If not, what lies on top of a window is in its picture."""

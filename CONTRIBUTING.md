@@ -2,7 +2,7 @@
 
 ```sh
 uv sync
-uv run pytest            # rules, learning, storage, downloads, recordings: about 10 seconds
+uv run pytest -n auto    # everything: a few minutes. One file, such as tests/test_learn.py, takes seconds
 uv run sotto             # SOTTO_DEBUG=1 prints state changes and timings, never what you said
 ```
 
@@ -55,7 +55,7 @@ uv run sotto             # SOTTO_DEBUG=1 prints state changes and timings, never
 - **Changed `engine.py` or `desktop/`?** `tests/tools/platform_e2e.py` presses real keys and pastes into a real window. Its own boxes are widgets, because the words go into LibreWispr's window without a paste. It takes over the keyboard for 20 seconds.
   On Linux, `tests/tools/nested.sh` runs it on a hidden display instead. CI runs it on all three systems.
 - **Changed capture or `playing/`?** On Linux, `tests/tools/quiet.sh tests/tools/nested.sh .venv/bin/python tests/tools/capture.py MODELS_FOLDER` plays a film in a window on a hidden display with a
-  sound system of its own, and checks the outline, the sound and the notes. `tests/tools/nested.sh .venv/bin/python tests/tools/tabs.py CHROME` opens another tab in a real browser and checks that no picture of it is kept. `tests/tools/hearing.py` checks that only the captured app is heard, and CI runs it on all three systems.
+  sound system of its own, and checks the outline, the sound and the notes. `tests/tools/quiet.sh tests/tools/nested.sh .venv/bin/python tests/tools/tabs.py CHROME` clicks on another tab and on the next video in a real browser, and checks which pictures are kept. `tests/tools/hearing.py` checks that only the captured app is heard, and CI runs it on all three systems.
 - **Changed how a dictation is played?** `tests/tools/quiet.sh .venv/bin/python tests/tools/replay.py` plays one and listens to what comes out, on a sound system of its own. CI runs it on all three systems.
 - **Changed `consent.py`?** Add the command that must stay forbidden to `tests/test_consent.py` first. `tests/tools/answers.py` tries cards and "say who" for real, with stand-in agents, on a hidden display.
 - **Changed the pill?** `tests/tools/nested.sh .venv/bin/python tests/tools/pill.py` points at it, clicks around it, drags it to every edge and measures how fast it answers. Where it goes is in `sotto/spot.py`.
@@ -72,7 +72,7 @@ uv run sotto             # SOTTO_DEBUG=1 prints state changes and timings, never
 
 ## Releasing
 
-1. Change the version in `sotto/__init__.py`, update `docs/release-notes.md`, and push a tag such as `v0.2.0`. CI builds and tests every installer and prepares a draft release. It refuses that if the [update key](#the-update-key) is missing or the tag isn't the version.
+1. Change the version in `sotto/__init__.py`, update `docs/release-notes.md`, and push a tag such as `v0.2.0`. What stands there about this version becomes the page of the release. `packaging/notes.py` puts the names of the files in, so don't write them down. CI builds and tests every installer and prepares a draft release. It refuses that, and says so within a minute, if the [update key](#the-update-key) or the [certificate for macOS](#the-certificate-for-macos) is missing, or if the tag isn't the version. A version that is meant to go out without the certificate has its number in `AD_HOC` in `packaging/sign.py`.
 2. Sign it, on your own computer, with the version in place of 0.2.0:
 
    ```sh
@@ -110,7 +110,7 @@ macOS takes each version of LibreWispr for another app, so everybody has to allo
 packaging/certificate.sh /path/to/a/folder
 ```
 
-Then run the two lines that it prints. From the next build on, everything is signed with it, and without the two secrets the build is as before. People have to allow the first version that has it once more, and none after that.
+Then run the two lines that it prints. From the next build on, everything is signed with it. Without the two secrets the build is as before, but [no release is made](#releasing). People have to allow the first version that has it once more, and none after that.
 
 - The folder is the only copy, because GitHub never shows a secret again. Keep it where the update key is. If it's lost or made anew, everybody has to allow LibreWispr once more. It's valid for 20 years.
 - Only the step that signs gets the two secrets. Pull requests and forks never do, and nothing prints them. Keep it that way: everybody can read the logs.

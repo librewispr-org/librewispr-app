@@ -3,7 +3,7 @@ import pytest
 from PySide6.QtTest import QTest
 from test_paste import desk  # noqa: F401
 from test_paste_turns import ready
-from syncing import settle
+from syncing import let_in, settle
 from test_sync import server, three  # noqa: F401
 
 from sotto import app, engine, memory, tally
@@ -199,8 +199,47 @@ def test_the_command_opens_one(w):
     w.wait()
     assert len(w.store.notes()) == 2 and area(w).property("text") == ""
 
+def test_whether_a_snippet_is_formatted_goes_everywhere(three):  # noqa: F811
+    laptop, _, phone, _ = three
+    how = lambda d: {s["trigger"]: (s["text"], s["formatted"]) for s in d.store.snippets()}  # noqa: E731
+    laptop.store.add_snippet("role", "**Role:** be brief", None)  # from before version 0.10
+    laptop.store.add_snippet("sig", "**Sam**")
+    laptop.store.add_snippet("clean", "del *old* *tmp*", False)
+    settle(laptop, phone)
+    assert how(phone) == how(laptop) == {"role": ("**Role:** be brief", None), "sig": ("**Sam**", 1), "clean": ("del *old* *tmp*", 0)}
+    phone.store.add_snippet("clean", "del *old* *tmp*", True)
+    settle(phone, laptop)
+    assert how(laptop)["clean"] == ("del *old* *tmp*", 1)
+    laptop.store.add_snippet("role", "**Role:** be brief", True)
+    phone.store.add_snippet("role", "**Role:** be very brief", None)  # at the same time
+    phone.store.add_snippet("sig", "**Sam** Rivers", False)
+    for _ in range(2):
+        settle(laptop, phone)
+    assert how(phone) == how(laptop) and how(phone)["role"] == ("**Role:** be very brief", 1) and how(phone)["sig"] == ("**Sam** Rivers", 0) and not phone.notices
+
+
+def test_the_mark_of_a_snippet_goes_with_its_text(three):  # noqa: F811
+    """When a device joins, and when something is brought back that was deleted elsewhere."""
+    laptop, _, phone, _ = three
+    how = lambda d: {s["trigger"]: (s["text"], s["formatted"]) for s in d.store.snippets()}  # noqa: E731
+    laptop.start_over()
+    laptop.store.add_snippet("sig", "*letters*", False)
+    phone.store.add_snippet("sig", "**bold**", True)
+    let_in(laptop, phone)
+    settle(phone, laptop)
+    assert how(phone) == how(laptop) == {"sig": ("*letters*", 0)}
+    phone.sync.items.choose(phone.sync.items.differ()[0]["n"], True)
+    settle(phone, laptop)
+    assert how(phone) == how(laptop) == {"sig": ("**bold**", 1)}
+    laptop.store.delete_snippet(laptop.store.snippets()[0]["id"])
+    settle(laptop, phone)
+    assert how(phone) == {}
+    phone.bring_back()
+    settle(phone, laptop)
+    assert how(phone) == how(laptop) == {"sig": ("**bold**", 1)}
+
+
 def test_a_formatted_snippet_reaches_every_device_as_it_stands_and_a_draft_none(three):  # noqa: F811
-    """Its signs are in its text. So an earlier version, which knows nothing of formatting, keeps all of it, also when somebody changes it there."""
     laptop, _, phone, _ = three
     for d in (laptop, phone):
         d.sync.switch("recordings", True)
@@ -210,7 +249,7 @@ def test_a_formatted_snippet_reaches_every_device_as_it_stands_and_a_draft_none(
     laptop.store.add_part(recorded, 0, 0, "said", "Said.")
     laptop.store.set_note(draft, written="Nobody has read this yet", private=1)
     settle(laptop, phone)
-    assert phone.snippets() == {"signature": signature} and laptop.sync.items.kept.read("snippet", "1") == {"trigger": "signature", "text": signature}
+    assert phone.snippets() == {"signature": signature} and laptop.sync.items.kept.read("snippet", "1") == {"trigger": "signature", "text": signature, "formatted": 1}
     assert [n["kind"] for n in phone.store.notes()] == ["talk"] and len(laptop.store.notes()) == 2
     laptop.store.set_note(draft, written="Nobody has read this yet, and it grows")
     settle(laptop, phone)
