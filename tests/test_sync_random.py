@@ -213,7 +213,7 @@ def test_they_agree_after_trouble(tmp_path, monkeypatch, seed):
         newest.round()
     except Trouble as e:  # it had just started over, and the answer got lost
         assert e.why == "ended"
-        newest.start_over()
+        newest.sync.begin(invitation=line.store.invite(1))  # there may be five accounts already
     for d in devices:
         if d.sync.account != newest.sync.account:
             let_in(newest, d)

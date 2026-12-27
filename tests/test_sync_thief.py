@@ -42,7 +42,7 @@ class Thief:
     """What somebody can do who has the keys, a program of their own, and time."""
 
     def __init__(self, d: Device, rng):
-        self.d, self.rng, self.sent = d, rng, 0
+        self.d, self.rng, self.sent, self.aimed = d, rng, 0, set()  # aimed: the ids of what it has put something else in the place of, as far as it knows
 
     def there(self) -> list[tuple[bytes, int, Item | None]]:
         out, more = [], True
@@ -66,8 +66,9 @@ class Thief:
             self.d.sync._in(lambda: self.d.sync.server.call("POST", "/v3/items", sealed.write_items(rows)))
             self.sent += len(rows)
 
-    def attack(self, only: str = "") -> set[bytes]:
-        """One request with anything in it. Returns the ids of what it has put something else in the place of."""
+    def attack(self, only: str = "") -> None:
+        """One request with anything in it."""
+        self.aimed = set()
         rng, there, rows = self.rng, self.there(), []
         for _ in range(rng.randint(1, 30)):
             id_, n, item = rng.choice(there) if there and rng.random() < 0.7 else (rng.randbytes(16), 0, None)
@@ -85,12 +86,13 @@ class Thief:
             elif do == "well-formed":  # but not true: numbers of others, another kind, no content, what belongs to something else
                 seen = {rng.choice([*item.seen, "zzzzzzzz"]): rng.choice([1, 2**31, sealed.MOST - 1]) for _ in range(3)}
                 other = next((x for *_, x in rng.sample(there, len(there)) if x), item)
-                e = self.seal(id_, sealed.write_item(Item(other.kind, rng.choice([None, other.data]), {**item.seen, **seen})))
+                data = rng.choice([None, other.data])
+                e = self.seal(id_, self.text({"kind": other.kind, **({"gone": True} if data is None else {"data": data}), "seen": {**item.seen, **seen}}))
             else:
-                e = self.seal(id_, sealed.write_item(item))
+                e = self.seal(id_, self.text(whole))
             rows.append((id_, n, e))
+        self.aimed = {r[0] for r in rows}
         self.put(rows)
-        return {r[0] for r in rows}
 
     @staticmethod
     def text(x) -> bytes:
@@ -142,7 +144,7 @@ def test_no_word_is_missing_and_none_arrives_from_the_thief(tmp_path, monkeypatc
         """What there is of this, before the thief puts something in its place."""
         found = set()
         for d in (*mine, stolen):
-            r = d.sync.items.known(id_)
+            r = d.sync.items.known(sealed.inside(stolen.sync.key, id_))
             if r and r["local"] is not None:
                 found |= {*re.findall(r"(?:own|by hand|thief) \d+", json.dumps(d.sync.items.kept.read(r["kind"], r["local"])))}
         return found
@@ -176,8 +178,11 @@ def test_no_word_is_missing_and_none_arrives_from_the_thief(tmp_path, monkeypatc
             return "attacks what nobody uses any more"
         else:
             before = {i: of(i) | {*re.findall(r"(?:own|by hand|thief) \d+", str(x))} for i, _, x in thief.there()}
-            for i in thief.attack() & before.keys():
-                over.update(before[i])
+            try:
+                thief.attack()
+            finally:  # also if only the answer got lost
+                for i in thief.aimed & before.keys():
+                    over.update(before[i])
             return "attacks"
         stolen.round()
         return "works with it"
