@@ -52,6 +52,7 @@ from .retouch import Retouch
 from .rows import Rows
 from .store import NO_SHOWING, Store, label
 from .system import LINUX, MAC, desktop_entry, first_name, microphones, prefers_dark, prefers_still, refresh_login, rival, start_at_login, starts_at_login, tidy
+from .tally import Tally
 from .teach import Teach
 from .updates import Updates
 
@@ -190,6 +191,7 @@ class Hub(QObject):
         self._teach.learned.connect(self.dataChanged)
         self._best = Best(self)
         self._report = Report(self)
+        self._tally = Tally(self)
         self.poll = QTimer(self, interval=30000)
         self.poll.timeout.connect(self.checkServer)
         self._sweep = QTimer(self, interval=3600_000)
@@ -858,6 +860,7 @@ class Hub(QObject):
     teach = Property(QObject, lambda s: s._teach, constant=True)
     best = Property(QObject, lambda s: s._best, constant=True)
     report = Property(QObject, lambda s: s._report, constant=True)
+    tally = Property(QObject, lambda s: s._tally, constant=True)
 
     # Those that are here, and those that are wanted and aren't: they have "away".
     mics = Property(list, lambda s: [*s._mics, *({"value": m["value"], "label": f"{m['label']} (not connected)", "away": True} for m in s.config["mics"] if m["value"] not in s._here())], notify=micsChanged)

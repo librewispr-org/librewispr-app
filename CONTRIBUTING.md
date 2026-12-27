@@ -16,6 +16,7 @@ uv run sotto             # SOTTO_DEBUG=1 prints state changes and timings, never
 | `sotto/computer.py`, `best.py` | What this computer has, how long the models take on it, and which ones are best for it. See [docs/models.md](docs/models.md) |
 | `sotto/text.py` | The clean-up prompt, and the checks on what comes back |
 | `sotto/learn.py` | Learning and correcting personal words |
+| `sotto/tally.py` | The numbers behind the one on Home, from the history that is there |
 | `sotto/teach.py` | Your own words, typed once and said once: what was heard for each of them |
 | `sotto/notes.py` | Long recordings |
 | `sotto/capture.py`, `outline.py`, `pick.py` | Taking notes of a window: which one, the outline around it, and pointing at it |

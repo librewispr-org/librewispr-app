@@ -161,11 +161,11 @@ def test_home_counts_words_and_the_banner_steps_back(window):
     w = window()
     assert not any("said, not typed" in str(c.property("text")) for c in w.items())  # nothing said yet, nothing to count
     banner = next(c for c in w.items() if c.property("known") is not None)
-    w.store.add("x", "word " * 499, "", 3, 500, True, True)
+    w.store.add("word " * 499, "word " * 499, "", 3, 500, True, True)
     w.hub.dataChanged.emit()
     w.wait()
     assert w.find("499 words said, not typed") and banner.height() == 176
-    w.store.add("x", "Hello there", "", 3, 500, True, True)
+    w.store.add("hello there", "Hello there", "", 3, 500, True, True)
     w.hub.dataChanged.emit()
     w.wait()
     line, hello = w.find("501 words said, not typed"), w.find(w.hub.greeting)

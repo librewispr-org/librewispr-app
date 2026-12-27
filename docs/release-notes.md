@@ -19,6 +19,8 @@ This version was tested by programs that dictate at random, with slow disks, bus
 - **Mute other sounds while you dictate.** A new switch in Settings. Music and videos are silent until you've finished, which also helps the speech model if you use speakers. Calls are never muted. It is off at first.
 - **Notes of a call end with the call,** also in a browser. Until now they went on until the window was closed, with whatever was opened next. They pause first, and one click goes on. What you dictate during a call is no longer in its notes. After the first call, LibreWispr asks once whether to offer notes for every call.
 - **A cancelled dictation can come back.** The keys for pasting the last one again bring it back until you dictate something else, also when the message with **Undo** is gone. It is only kept in memory.
+- **Your own numbers.** Click the number of words on Home: words a day, how fast you talk, what that saves compared with typing, which programs your words go into, and which words LibreWispr puts right most often. It's worked out from your history on this computer whenever you look, and nothing of it is stored or sent. [How it works](https://github.com/librewispr-org/librewispr-app/blob/main/docs/history.md#your-numbers)
+- **The number of words on Home counts what is in your history,** so it can be lower than before. Until now, LibreWispr also counted what you had deleted, and went on counting with the history off. It no longer does, and what it had counted that way is deleted.
 - **The search on Home also looks in recordings,** and opens them at the place where the words were said.
 - **Undo after deleting** a dictation, a word or a snippet. The dictionary has a search field, and entries can be changed.
 

@@ -93,6 +93,7 @@ DEFAULTS: dict = {
     "read_aloud": False,   # read answers aloud, with a voice that the system has
     "theme": "system",  # system | light | dark
     "name": "",
+    "typing_speed": 0,     # in words a minute, to compare with talking on the page behind the number on Home; 0 = not known, so that of the average
     "setup_done": False,
     "updates": "",         # look for a new version once a day: yes | no, or empty while nobody has been asked
     "updates_seen": {},    # when GitHub was last asked, what it said, and which version was put away

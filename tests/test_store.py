@@ -11,14 +11,16 @@ from sotto.store import Store
 def test_history_search_count_and_delete():
     s = Store(":memory:")
     s.add("um hi there", "Hi there", "Ghostty", 60, 700, True, keep=True)
-    s.add("x", "100% done", "Slack", 60, 700, True, keep=True)
-    s.add("private", "not kept", "Slack", 60, 700, True, keep=False)
+    s.add("100 percent done", "100% done", "Slack", 60, 700, True, keep=True)
+    assert s.add("private", "not kept", "Slack", 60, 700, True, keep=False) == 0
     assert [h["text"] for h in s.history()] == ["100% done", "Hi there"]
     assert [h["text"] for h in s.history("0%")] == ["100% done"]
     assert s.history()[0]["first"] and not s.history()[1]["first"]
-    assert s.words_said() == 6
+    assert s.words_said() == 4, "what isn't kept isn't counted either"
+    s.delete_history(s.history()[0]["id"])
+    assert s.words_said() == 2
     s.delete_history()
-    assert s.history() == [] and s.words_said() == 6
+    assert s.history() == [] and s.words_said() == 0
 
 
 def test_dictionary_and_snippet_upsert():

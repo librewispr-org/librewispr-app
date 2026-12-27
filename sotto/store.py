@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS history(
   app TEXT NOT NULL DEFAULT '', words INTEGER NOT NULL, speech_s REAL NOT NULL, latency_ms INTEGER NOT NULL,
   polished INTEGER NOT NULL DEFAULT 1);
 CREATE INDEX IF NOT EXISTS history_ts ON history(ts);
+CREATE INDEX IF NOT EXISTS history_words ON history(words);  -- to add them up while the window waits
 CREATE TABLE IF NOT EXISTS dictionary(id INTEGER PRIMARY KEY, word TEXT NOT NULL UNIQUE, sounds TEXT NOT NULL DEFAULT '');
 -- What was heard, what it should have been, and how often. Negative: the user undid our correction.
 CREATE TABLE IF NOT EXISTS confusions(heard TEXT NOT NULL, typed TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY(heard, typed));
@@ -50,8 +51,6 @@ CREATE TABLE IF NOT EXISTS habits(id INTEGER PRIMARY KEY, said TEXT NOT NULL, ty
 CREATE TABLE IF NOT EXISTS unwanted(said TEXT NOT NULL, typed TEXT NOT NULL, PRIMARY KEY(said, typed));  -- habits the user deleted: don't learn these again
 -- Each night that changed something here. was: the habits it changed or dropped, to undo it. upto: the newest dictation it had seen. shown: the clean-up model sees earlier corrections.
 CREATE TABLE IF NOT EXISTS nights(id INTEGER PRIMARY KEY, ts REAL NOT NULL, was TEXT NOT NULL, tested INTEGER NOT NULL, before INTEGER NOT NULL, after INTEGER NOT NULL, upto REAL NOT NULL, shown INTEGER NOT NULL);
--- Totals survive deleting history, and work when history is switched off.
-CREATE TABLE IF NOT EXISTS daily(day TEXT PRIMARY KEY, words INTEGER NOT NULL, speech_s REAL NOT NULL, count INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS devices(id TEXT PRIMARY KEY, name TEXT NOT NULL);  -- the names of synced devices, see sync.py
 """
 
@@ -111,6 +110,14 @@ def opening(text: str) -> tuple[str, str]:
     return text[:words[6]].strip().rstrip(",;:") + "\u2026", text[words[6]:].strip()
 
 
+_WORDS = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]|[^\s\u3000-\u30ff\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]+")
+
+
+def spoken(raw: str, text: str) -> int:
+    """How many words somebody said: those of a snippet, or of a text that a model wrote for them, don't count. In Chinese and Japanese it's the characters, as in word processors."""
+    return min(len(_WORDS.findall(raw)), len(_WORDS.findall(text)))
+
+
 NEXT_NOTE = "(SELECT max(coalesce((SELECT max(id) FROM notes), 0), coalesce((SELECT id FROM last_note), 0)) + 1)"  # a number that no recording has had
 SESSION_GAP_S = 90 * 60
 FEW_LETTERS = 40  # somebody who said less than this in a whole recording doesn't make it a conversation
@@ -143,6 +150,7 @@ class Store:
                 self.db.execute(f"ALTER TABLE {table} ADD COLUMN {col} {kind}")
             self.db.commit()
         self.db.execute("PRAGMA secure_delete=ON")  # what is deleted is overwritten, not only unlinked
+        self.db.execute("DROP TABLE IF EXISTS daily")  # up to 0.9, words were counted there also when nothing was to be kept, and what was deleted still counted
         memory.prepare(self.db)  # its triggers tell the index what is new, and take out what is deleted
         self._personal: Personal | None = None
         self._habits: Habits | None = None
@@ -190,16 +198,14 @@ class Store:
 
     # history -----------------------------------------------------------------
     def add(self, raw: str, text: str, app: str, speech_s: float, latency_ms: int, polished: bool, keep: bool, folder: str = "", kind: str = "", plain: str = "", about: str = "") -> int:
-        """Counts what was said and, with `keep`, puts it into the history. Its number there, or 0."""
-        words = len(text.split())
-        day = date.today().isoformat()
+        """With `keep`, it goes into the history. Without, nothing is written down, also not how many words it was. Its number there, or 0."""
+        if not keep:
+            return 0
+        words = spoken(raw, text) if speech_s else 0  # else a key was pressed and nobody said anything
         with self.db:
-            self.db.execute(
-                "INSERT INTO daily VALUES(?,?,?,1) ON CONFLICT(day) DO UPDATE SET words=words+excluded.words,"
-                " speech_s=speech_s+excluded.speech_s, count=count+1", (day, words, speech_s))
             return self.db.execute(
                 "INSERT INTO history(ts,raw,text,app,words,speech_s,latency_ms,polished,folder,kind,plain,about) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-                (time.time(), raw, text, app, words, speech_s, latency_ms, int(polished), folder, kind, plain, about)).lastrowid if keep else 0
+                (time.time(), raw, text, app, words, speech_s, latency_ms, int(polished), folder, kind, plain, about)).lastrowid
 
     def sessions(self, folder: str = "", limit: int = 40, query: str = "") -> list[dict]:
         """What was dictated into one project without a long break, newest first: the prompts of a working session.
@@ -249,7 +255,7 @@ class Store:
 
     def recovered(self, id_: int, raw: str, text: str) -> None:
         with self.db:
-            self.db.execute("UPDATE history SET raw=?, text=?, words=?, failed='', audio='' WHERE id=?", (raw, text, len(text.split()), id_))
+            self.db.execute("UPDATE history SET raw=?, text=?, words=?, failed='', audio='' WHERE id=?", (raw, text, spoken(raw, text), id_))
 
     def kept_audio(self) -> set[str]:
         return {r["audio"] for r in self._all("SELECT audio FROM history WHERE audio<>''")}
@@ -319,7 +325,8 @@ class Store:
         self._earlier = None
 
     def words_said(self) -> int:
-        return self._all("SELECT COALESCE(SUM(words),0) w FROM daily")[0]["w"]
+        """All that the history has. The rest of the numbers is in tally.py."""
+        return self._all("SELECT COALESCE(SUM(words),0) w FROM history")[0]["w"]
 
     # long recordings ------------------------------------------------------------
     def new_note(self, kind: str = "lecture") -> int:

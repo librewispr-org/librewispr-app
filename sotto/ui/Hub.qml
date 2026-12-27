@@ -19,6 +19,8 @@ Window {
     property var moment: null  // the place in a recording, or the dictation, that an answer came from: {source, n}
     property bool reporting: false  // the page for reporting a problem, in front of the one that somebody came from
     function report() { leave(); reporting = true }
+    property bool counting: false  // and the one behind the number on Home
+    onCountingChanged: stack.currentItemFade()
     function go(name) { turn(pages.findIndex(p => p[1].toLowerCase() === name)) }
     Connections {
         target: hub
@@ -47,7 +49,7 @@ Window {
     onVisibleChanged: hub.looking(visible, !!(content.item && content.item.edited))
     // A field saves what was typed when it's left. A page that is replaced and a window that is closed don't count as leaving, so do that first.
     function leave() { sheet.forceActiveFocus() }
-    function turn(n) { leave(); reporting = false; page = n }
+    function turn(n) { leave(); reporting = counting = false; page = n }
     onClosing: leave()
     Repeater { model: win.pageCount; Item { required property int index; Shortcut { sequence: "Ctrl+" + (index + 1); onActivated: win.turn(index) } } }
 
@@ -130,7 +132,7 @@ Window {
                 anchors { fill: parent; margins: 1; topMargin: 46 }
                 function currentItemFade() { fade.restart() }
                 NumberAnimation { id: fade; target: stack; property: "opacity"; from: 0; to: 1; duration: Theme.ms(180); easing.type: Easing.OutCubic }
-                Loader { id: content; anchors.fill: parent; source: (win.reporting ? "ReportPage" : win.page === 0 && !hub.settings.setup_done ? "WelcomePage" : win.pages[win.page][2]) + ".qml" }
+                Loader { id: content; anchors.fill: parent; source: (win.reporting ? "ReportPage" : win.counting ? "NumbersPage" : win.page === 0 && !hub.settings.setup_done ? "WelcomePage" : win.pages[win.page][2]) + ".qml" }
             }
             Row {
                 anchors { right: parent.right; top: parent.top; margins: 9 } spacing: 2

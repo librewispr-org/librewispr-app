@@ -19,10 +19,19 @@ Page {
         Layout.fillWidth: true; Layout.bottomMargin: 22; columnSpacing: 16; rowSpacing: 4
         columns: page.Window.width < 900 || hello.implicitWidth + count.implicitWidth + 16 > width ? 1 : 2
         Text { textFormat: Text.PlainText; id: hello; text: hub.greeting; font.family: Theme.serif; font.pixelSize: 40; color: Theme.ink; elide: Text.ElideRight; Layout.fillWidth: true; Layout.alignment: Qt.AlignBaseline }
-        Text {
+        AbstractButton {
             id: count
-            visible: page.words > 0; Layout.alignment: Qt.AlignBaseline; font.family: Theme.sans; font.pixelSize: 15; color: Theme.soft
-            text: page.words.toLocaleString(Qt.locale(), "f", 0) + (page.words === 1 ? " word" : " words") + " said, not typed"
+            objectName: "count"
+            visible: page.words > 0; Layout.alignment: Qt.AlignBaseline; baselineOffset: said.baselineOffset; focusPolicy: Qt.TabFocus
+            text: page.words.toLocaleString(Qt.locale(), "f", 0) + (page.words === 1 ? " word" : " words") + " said" + (hub.tally.span ? " in " + hub.tally.span : ", not typed")
+            Accessible.name: text + ". Show your numbers"; Keys.onReturnPressed: click(); onClicked: page.Window.window.counting = true
+            contentItem: Row {
+                spacing: 4
+                Text { id: said; text: count.text; textFormat: Text.PlainText; font.family: Theme.sans; font.pixelSize: 15; font.underline: count.hovered; color: count.hovered ? Theme.ink : Theme.soft }
+                Icon { anchors.verticalCenter: parent.verticalCenter; name: "right"; size: 14; color: count.hovered ? Theme.ink : Theme.soft }
+            }
+            background: Rectangle { x: -8; y: -5; width: parent.width + 16; height: parent.height + 10; radius: 9; color: "transparent"; border.width: count.visualFocus ? 2 : 0; border.color: Theme.ink }
+            HoverHandler { cursorShape: Qt.PointingHandCursor }
         }
     }
     Rectangle {
