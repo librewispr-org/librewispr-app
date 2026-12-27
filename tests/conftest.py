@@ -23,9 +23,12 @@ tempfile.tempdir = None
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
 
 import gc  # noqa: E402
+import socketserver  # noqa: E402
 import time  # noqa: E402
 
 import pytest  # noqa: E402
+
+socketserver.BaseServer.handle_error = lambda *_: None  # LibreWispr hangs up on the made-up servers all the time. That is no error, and by then the test's output may be closed
 
 
 def pytest_unconfigure(config):

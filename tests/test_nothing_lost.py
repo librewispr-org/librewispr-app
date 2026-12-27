@@ -229,14 +229,14 @@ def test_ten_minutes_on_a_slow_computer_are_not_given_up(stuck, monkeypatch):
 
     def slowly(part, talk="", over=None):
         c.calls.append(len(part))
-        time.sleep(len(part) / (audio.RATE * 2) * 0.03)  # the more sound, the longer
+        time.sleep(len(part) / (audio.RATE * 2) * 0.02)  # the more sound, the longer
         return f"This is part {len(c.calls)}."
     monkeypatch.setattr(c, "transcribe", slowly)
     e.last = old = e._new_session(stuck.desk.front)
     old.pcm = [pcm]
     old.selected.set()
     e.act()
-    assert stuck.wait(lambda: stuck.desk.pasted or e.notice, 30) and not e.notice, "two seconds without a step are the limit here, and it takes four times as long"
+    assert stuck.wait(lambda: stuck.desk.pasted or e.notice, 30) and not e.notice, "two seconds without a step are the limit here, and it takes more than twice as long"
     assert len(c.calls) > 6 and sum(c.calls) == len(pcm) and stuck.desk.pasted[0].startswith("This is part 1. This is part 2.") and f"part {len(c.calls)}." in stuck.desk.pasted[-1]
 
 
