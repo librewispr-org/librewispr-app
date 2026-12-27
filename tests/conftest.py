@@ -121,6 +121,7 @@ class Window:
         self.rewrites = app.Rewrites(self.hub)
         self.deck = app.Deck(self.cards, self.asking, self.fix, self.capture)
         self.retouch = app.Retouch(self.engine, self.store)
+        self.hub.doubtful.connect(self.retouch.ask)
         self.engine.wordsLearned.connect(self.hub.dataChanged)
         for name in ("engine", "hub", "notes", "asking", "devices", "capture", "cards", "fix", "deck", "rewrites"):
             self.qml.rootContext().setContextProperty(name, getattr(self, name))

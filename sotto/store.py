@@ -165,6 +165,7 @@ class Store:
         self._habits: Habits | None = None
         self._earlier: Earlier | None = None
         self._saves, self._no = True, set()  # is the history on? See `saves`
+        self.doubtful: list[tuple[str, str]] = []
         if str(path) != ":memory:":
             self.db.execute("PRAGMA journal_mode=WAL")
             self.db.execute("PRAGMA synchronous=NORMAL")  # no waiting for the disk at each dictation. The file is always whole; a power cut can cost the last few
@@ -716,8 +717,8 @@ class Store:
         self._personal = None
 
     def learn_correction(self, before: str, after: str) -> list[str]:
-        """The user edited a transcript. Returns the words learned from it."""
-        learned = []
+        """The user edited a transcript. Returns the words learned from it. `doubtful` has those that are a name or a word that others may mean: somebody has to say yes to them."""
+        learned, self.doubtful = [], []
         mine = {t.word.lower(): t.word for t in self.personal().terms}
         with self.db:
             for written, typed in changes(before, after):
@@ -729,8 +730,10 @@ class Store:
                     continue
                 if re.search(r"\d", typed) and (not re.search(r"[^\W\d_]", typed) or re.sub(r"[\W_]", "", typed.lower()) == re.sub(r"[\W_]", "", heard)):
                     continue  # "14 30", or "1GB" written "1 GB": an amount, not a word of theirs
-                if all(ordinary(w) and w in (w.lower(), w.capitalize()) for w in typed.split()) and not (" " in typed and typed == typed.title()):
-                    continue  # there/their: ordinary words, nothing personal
+                if typed.lower() not in mine and all(ordinary(w) and w in (w.lower(), w.capitalize()) for w in typed.split()) and not (" " in typed and typed == typed.title()):
+                    if self.personal().confusions.get((heard, typed), 0) <= 0:  # Sarah, for Sara
+                        self.doubtful.append((written, typed))
+                    continue
                 there = mine.get(typed.lower(), typed)
                 if sum(map(str.isupper, there)) > sum(map(str.isupper, typed)):  # small letters are quickly typed, and mean nothing
                     typed = there

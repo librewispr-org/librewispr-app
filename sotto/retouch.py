@@ -409,15 +409,32 @@ class Retouch(QObject):
             f = f._replace(known=mine)
             if (f.typed.lower(), known.get(pair[0])) in personal.confusions:
                 self.store.unlearn(f.typed, known[pair[0]])  # what they once said yes to was wrong this time
-            elif self._asked[pair] < OFTEN and not self.store.refused(f.heard, f.typed):
-                self._asked[pair] += 1
+            elif self._may_ask(f):
                 if self._waiting and self._waiting[0].heard == f.heard:  # they went on: that one was only half of the word
                     self._waiting.popleft()
                     self._since = self._shown = 0.0
                     if self._there():
                         self.engine._dismiss()
+                self._asked[pair] += 1
                 self._waiting.append(f)
         self._show()
+
+    def _may_ask(self, f: Fix) -> bool:
+        return self._asked[f.heard.lower(), f.typed] < OFTEN and not self.store.refused(f.heard, f.typed)
+
+    @Slot(str, str)
+    def ask(self, heard: str, typed: str) -> None:
+        """A word that was put right in the history or on the card: the same question."""
+        f = Fix(heard, typed)
+        if self._may_ask(f) and f not in self._waiting:
+            self._asked[heard.lower(), typed] += 1
+            self._waiting.append(f)
+            self._ask()
+
+    def _ask(self) -> None:
+        self._show()
+        if self._waiting and not self._since and self.engine.working:  # the corrected words are still on their way, and nobody says when they have arrived
+            QTimer.singleShot(300, self._ask)
 
     @Slot()
     def _show(self) -> None:

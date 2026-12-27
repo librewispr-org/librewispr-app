@@ -541,7 +541,7 @@ def worth_asking(heard: str, typed: str, said: str = "", inside: bool = True) ->
     if OTHER.search(b) and _cases(a, b):
         return False
     if not english(said, 2):  # every word may be an everyday one there, and in German most of them have a capital
-        return capital and like >= 0.87 and not (a.startswith(b) or b.startswith(a))
+        return capital and like >= 0.87 and (not (a.startswith(b) or b.startswith(a)) or bool(sound(heard)) and sound(heard) == sound(typed))  # Sarah, but not Peters
     as_words = heard == heard.lower() and all(map(everyday, old))  # not heard as a name at all
     little = as_words and all(common().get(w, 999) < 300 for w in old)  # "her" for "Harry"
     if usual and not own:

@@ -19,7 +19,7 @@ sentence whether it fits.
 ## Where it learns from
 
 1. **Your corrections.** Hold the dictation key and press J to [put the last one right](editing.md#put-the-last-one-right). For older ones, point at a dictation on the Home page and choose the pen. Fix the word and press Enter.
-   One correction is usually enough. If you undo something LibreWispr changed, it learns that too.
+   One correction is usually enough. For a name or word that others may mean, such as Sarah where Sara was heard, LibreWispr asks first, with [the same question](#when-it-asks). If you undo something LibreWispr changed, it learns that too.
    You can also correct the word where it was typed, in any app, and LibreWispr asks whether to add it to your dictionary. More on that [below](#when-it-asks).
 2. **How you talk.** An unusual word that turns up in three dictations is added by itself, as long as your history is on. With **Settings > Save what I dictate** off, no word of a dictation is written down, so none is picked up. Only in English: LibreWispr has a list of everyday English words, and in other languages it couldn't tell a name
    from a word that everybody uses.

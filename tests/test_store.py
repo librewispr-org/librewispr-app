@@ -56,6 +56,15 @@ def test_it_learns_from_corrections_and_unlearns():
     assert s.personal().fix("the cloud code region")[0] == "the cloud code region"
 
 
+def test_only_a_person_knows_whether_a_name_is_meant_from_now_on():
+    s = Store(":memory:")
+    for before, after, ask in (("Ask Sara about it", "Ask Sarah about it", ("Sara", "Sarah")), ("I talked to Jon yesterday", "I talked to John yesterday", ("Jon", "John")), ("Ruf bitte Sara an", "Ruf bitte Sarah an", ("Sara", "Sarah")),
+                               ("Send it to Bill", "Send it to Will", None), ("Tell Mark about it", "Tell Mike about it", None), ("their house is big", "there house is big", None), ("See you on Monday", "See you on Tuesday", None)):
+        assert s.learn_correction(before, after) == [] and s.doubtful == [ask] * bool(ask) and not s.words(), before
+    s.add_word("Sarah")  # it's theirs already, so only the mishearing is new
+    assert s.learn_correction("Ask Sara about it", "Ask Sarah about it") == ["Sarah"] and not s.doubtful
+
+
 def test_words_used_often_are_learned_but_not_repeated_mistakes():
     s = Store(":memory:")
     s.add_word("Qwen")
