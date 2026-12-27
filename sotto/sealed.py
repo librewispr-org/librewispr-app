@@ -185,12 +185,12 @@ def _number(low: float, high: float):
 def _list(*form):
     """Of texts, or of rows with these fields, the first of which rises."""
     if len(form) == 1:
-        return lambda v: type(v) is list and all(map(form[0], v))
+        return lambda v: type(v) is list and len(v) <= 1000 and all(map(form[0], v))
     return lambda v: type(v) is list and all(type(r) is list and len(r) == len(form) and all(f(x) for f, x in zip(form, r)) for r in v) and all(a[0] < b[0] for a, b in zip(v, v[1:]))
 
 
 def _map(form):
-    return lambda v: type(v) is dict and all(_text(k) and form(x) for k, x in v.items())
+    return lambda v: type(v) is dict and len(v) <= 1000 and all(_text(k) and form(x) for k, x in v.items())
 
 
 _count, _yes, _time, _seconds = _whole(0, TOP), _whole(0, 1), _number(0, 32e9), _number(-1e9, 1e9)

@@ -43,7 +43,7 @@ class Trouble(Exception):
 
 SAYS = {  # what the server's refusals mean. Its own words are never shown: they could tell people to type in their 12 words somewhere
     "invitation": "The server wants an invitation for a new account. Each one works once, and only for some days. Whoever runs the server can make one",
-    "ended": "One of your devices has started over, so this account has ended. Join that device again. What's on this one stays",
+    "ended": "This account has ended, because one of your devices has started over or deleted it. What's on this one stays",
     "unknown": "The server doesn't know this device any more. Join your other devices again, or start over here. What's on this one stays",
     "signature": "The server doesn't go by this address. Use the one in the link that it printed. If there's a proxy in front of it, it has to pass on the host name",
     "room": "That code isn't valid any more. Start again on the other device",

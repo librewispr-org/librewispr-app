@@ -116,6 +116,9 @@ def test_a_stolen_device_is_left_behind(three, line):
                     sealed.unseal(key, a, r["id"], r["envelope"])
             opened += 1
     assert opened > 8
+    laptop.store.edit_history(next(h["id"] for h in laptop.store.history() if h["text"] == "Said on the tablet"), "Corrected on the laptop", learn=False)
+    settle(laptop, tablet)
+    assert {h["text"]: h["from"] for h in tablet.store.history()}["Corrected on the laptop"] == "", "also when it comes back from another one"
     # And the old account can go once everybody has joined.
     laptop.sync.delete_before()
     assert not laptop.sync.data.get("before") and b" 0 items, 0.0 MB, ended" in line.server.run("accounts").stdout
@@ -193,6 +196,21 @@ def test_what_differs_is_asked(three):
     assert [p["said"] for p in laptop.store.parts(note)] == ["Speaker 1: The budget is fine, and the balcony door sticks", "Priya: Then I will call the carpenter in the morning"]
 
 
+def test_what_is_deleted_is_not_kept_as_a_difference(three):
+    laptop, tablet, _ = three
+    laptop.start_over()
+    laptop.round()
+    for text in ("Said on the laptop", "Said on the phone"):
+        tablet.store.edit_history(next(h["id"] for h in tablet.store.history() if h["text"] == text), f"Zanzibar, {text}", learn=False)
+    let_in(laptop, tablet)
+    settle(tablet)
+    assert len(tablet.sync.items.differ()) == 2 and tablet.said().count("Said on the laptop") == 1
+    tablet.store.delete_history(next(h["id"] for h in tablet.store.history() if h["text"] == "Said on the laptop"))
+    assert len(tablet.sync.items.differ()) == 1
+    tablet.store.delete_history()
+    assert not tablet.sync.items.differ() and not [f for f in tablet.folder.glob("sotto.db*") if b"Zanzibar" in f.read_bytes()]
+
+
 def test_the_same_things_under_other_ids_are_one_thing(tmp_path, line):
     """Two computers that never synced have the same words, and one of them brings a thousand along."""
     laptop, other = first(tmp_path, line), Device(tmp_path, "Other")
@@ -224,6 +242,19 @@ def test_deleted_there_and_changed_here(three):
     let_in(laptop, tablet)
     settle(tablet, laptop)
     assert laptop.snippets() == tablet.snippets() == {"b": "changed here, and nobody has seen it yet"}, "what was deleted here counts too, if nobody had changed it"
+
+
+def test_whoever_comes_first_brings_no_old_deletion(three):
+    """The tablet had deleted something, and the laptop kept it, because it had just been changed there. The tablet doesn't know that yet, and is the first one to send something to the new account."""
+    laptop, tablet, _ = three
+    tablet.store.delete_snippet(next(s["id"] for s in tablet.store.snippets() if s["trigger"] == "iban"))
+    tablet.round()
+    laptop.store.add_snippet("iban", "changed by hand")
+    laptop.round()
+    laptop.start_over()
+    let_in(laptop, tablet)
+    settle(tablet, laptop)
+    assert laptop.snippets() == tablet.snippets() == {"iban": "changed by hand"}
 
 
 def test_two_start_over_at_the_same_time(three):
@@ -393,6 +424,21 @@ def test_what_a_thief_did_to_a_late_device_with_the_help_of_the_server_is_asked(
     assert laptop.snippets()["pay to"] == "XX99 as well", "what is new comes along. The document says so"
 
 
+def test_a_login_for_another_account_counts_for_nothing(three, tmp_path, line):
+    """Whoever has let a device in knows its public key. When its account is gone, they can put that key into an account of their own."""
+    laptop, *_ = three
+    line.server.run("remove", laptop.sync.account.hex())
+    ex = first(tmp_path, line, "Ex")
+    ex.sync._in(lambda: ex.sync.server.call("POST", "/v3/devices", sealed.public(laptop.sync.seed)))
+    laptop.store.add_snippet("private", "mine")
+    laptop.again()
+    for do in (laptop.round, lambda: laptop.sync.stop(delete=True)):
+        with pytest.raises(Trouble) as e:
+            do()
+        assert e.value.why == "unknown"
+    assert len(everything(ex)) == 1 and laptop.sync.on and "private" in laptop.snippets()
+
+
 # --- a mass deletion ----------------------------------------------------------------------------------------------------------
 
 def test_a_mass_deletion_waits_for_a_yes(three):
@@ -425,6 +471,39 @@ def test_a_mass_deletion_waits_for_a_yes(three):
     laptop.sync.items.delete_held()
     settle(laptop, tablet)
     assert laptop.snippets() == tablet.snippets() == {} and laptop.sync.items.held() == 0 and laptop.stands() == tablet.stands()
+
+
+def test_what_somebody_changes_while_a_deletion_waits_stays(three, line):
+    """Whether it waits for a yes, or only for the rest of what the server has."""
+    laptop, tablet, _ = three
+    for n in range(30):
+        laptop.store.add_snippet(f"s{n}", f"text {n}")
+    settle(laptop, tablet)
+    laptop.store.delete_snippet(next(s["id"] for s in laptop.store.snippets() if s["trigger"] == "s29"))
+    laptop.round()
+    asked = []
+
+    def broken_off(s, m, path, got):
+        if (m, path) == ("GET", "/v3/items"):
+            asked.append(1)
+            if len(asked) > 1:
+                raise Trouble("lost", "offline")
+            return got[:1] + b"\1" + got[2:]
+    line.after = broken_off
+    with pytest.raises(Trouble):
+        tablet.round()
+    line.calm()
+    tablet.store.add_snippet("s29", "changed just now")
+    settle(tablet, laptop)
+    assert laptop.snippets()["s29"] == tablet.snippets()["s29"] == "changed just now"
+    for s in laptop.store.snippets():
+        laptop.store.delete_snippet(s["id"])
+    settle(laptop, tablet)
+    assert tablet.sync.items.held() == 31
+    tablet.store.add_snippet("s5", "changed at the last moment")
+    tablet.sync.items.delete_held()  # the yes was meant for the others
+    settle(tablet, laptop)
+    assert tablet.snippets() == laptop.snippets() == {"s5": "changed at the last moment"}
 
 
 def test_a_mass_deletion_waits_also_when_a_device_joins(three):

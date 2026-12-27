@@ -54,6 +54,37 @@ func TestShare(t *testing.T) {
 	}
 }
 
+func TestNobodyTakesThePlacesOfOthersForLargeThings(t *testing.T) {
+	largeWait = 50 * time.Millisecond
+	s := newServer(nil, 1, false, false, false, nil)
+	ann, bob := &call{account: []byte("ann")}, &call{account: []byte("bob")}
+	for range largeEach {
+		if s.memory(ann, large) != nil {
+			t.Fatal("there is room")
+		}
+	}
+	done := make(chan error)
+	for range 20 { // all of these wait
+		go func() { done <- s.memory(&call{account: []byte("ann")}, large) }()
+	}
+	for range largeEach {
+		if s.memory(bob, large) != nil {
+			t.Error("the places of others are free, whoever waits")
+		}
+	}
+	for range 20 {
+		if <-done == nil {
+			t.Error("one more than an account may have")
+		}
+	}
+	for _, leave := range ann.later {
+		leave()
+	}
+	if s.memory(ann, large) != nil || s.memory(ann, 100) != nil {
+		t.Error("when others are done, it goes on")
+	}
+}
+
 func TestWhoIsBehindAProxy(t *testing.T) {
 	s := &Server{proxied: true}
 	for _, x := range []struct{ peer, passed, want string }{{"127.0.0.1:5", "203.0.113.9", "203.0.113.9"}, {"172.17.0.1:5", "6.6.6.6, 203.0.113.9", "203.0.113.9"}, {"100.64.0.3:5", "203.0.113.9", "203.0.113.9"},

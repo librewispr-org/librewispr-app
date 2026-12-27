@@ -102,7 +102,7 @@ def _meet(state: dict) -> None:
         raise
 
 
-LOST = {"ended": "One of your devices has started over, so this account has ended. Join that device again: `librewispr sync join`. If none of yours did that, start over here: `librewispr sync startover`",
+LOST = {"ended": "This account has ended, because one of your devices has started over or deleted it. If it has started over, join it again: `librewispr sync join`. If none of yours did that, start over here: `librewispr sync startover`",
         "unknown": "The server doesn't know this computer any more. Join another of your devices, or start over here: `librewispr sync startover`",
         "old": "Since version 0.10, sync works in a new way, and this account from before can't be used any more. Start over on one of your computers with `librewispr sync startover`, and join the others to it with `librewispr sync join`"}
 

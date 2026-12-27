@@ -29,7 +29,7 @@ NOTHING = {"on": False, "stage": "", "busy": False, "error": "", "notices": [], 
            "last": "", "link": "", "qr": "", "code": "", "number": "", "words": "", "replaces": False, "unwritten": False, "guest": False, "agreed": False, "lost": "", "invite": False, "before": False, "held": 0, "differ": []}
 LEFT_FOR_S = 30 * 86400  # so long does the server keep an account that was left behind
 HOME = {  # what somebody has to know who doesn't look into the settings, see HomePage.qml
-    "ended": "One of your devices has started over. Join it again, and this computer syncs as before.",
+    "ended": "This account has ended, because one of your devices has started over or deleted it. Until you join that one again, nothing syncs here.",
     "unknown": "The server doesn't know this computer any more, so nothing syncs.",
     "old": "Sync works in a new way since version 0.10, and your account from before has to begin once more. Until then, nothing syncs. What is on this computer stays.",
     "held": "Another of your devices has deleted a lot at once. Nothing is deleted here until you say so.",

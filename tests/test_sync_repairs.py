@@ -150,6 +150,23 @@ def test_two_texts_never_have_the_same_number(two, line):
     assert laptop.snippets() == desktop.snippets() == {"address": "Final Road 3", "address 2": "something else"}
 
 
+def test_a_number_that_was_never_seen_again_is_not_used_again(two, line):
+    """Both write the same, and only one of them arrives. The other one may have been kept by the server, with its number."""
+    laptop, desktop = two
+    laptop.store.add_snippet("address", "Both 2")
+    line.before = lambda s, m, path, *a: (_ for _ in ()).throw(Trouble("lost", "offline")) if (m, path) == ("POST", "/v3/items") else None
+    with pytest.raises(Trouble):
+        laptop.round()
+    line.calm()
+    desktop.store.add_snippet("address", "Both 2")
+    settle(desktop, laptop)
+    me, id_ = laptop.sync.data["id"][:8], next(r["id"] for r in laptop.sync.items.db.execute("SELECT id FROM sync_items WHERE kind='snippet'"))
+    assert laptop.stands()[id_][1][me] == 1
+    laptop.store.add_snippet("address", "Three")
+    settle(laptop, desktop)
+    assert laptop.stands()[id_][1][me] == 3 and desktop.snippets() == {"address": "Three"}
+
+
 @pytest.mark.parametrize("what", ["a change", "a deletion", "something new"])
 def test_closed_just_before_it_is_sent(two, what):
     laptop, desktop = two

@@ -30,6 +30,6 @@ jobs:
       - name: Only what the devices need, without the app
         run: uv venv --python 3.12 && uv pip install httpx certifi pynacl pytest
       - name: The server with real devices, one that misbehaves, and whether anything readable leaves a device
-        run: .venv/bin/python -m pytest -q -p no:cacheprovider --noconftest tests/test_sync_server.py tests/test_server_program.py tests/test_server_attacks.py tests/test_nothing_readable.py tests/test_sync_hostile.py tests/test_sealed.py
+        run: .venv/bin/python -m pytest -q -p no:cacheprovider --noconftest tests/test_sync_server.py tests/test_server_program.py tests/test_server_attacks.py tests/test_nothing_readable.py tests/test_sync_hostile.py tests/test_sync_over.py tests/test_sync_thief.py tests/test_sealed.py
       - name: Everything the guide for self-hosting says, in containers
         run: tests/tools/selfhost.sh "$RUNNER_TEMP/host"

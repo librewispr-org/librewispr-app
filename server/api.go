@@ -42,6 +42,8 @@ const (
 	slowest         = 20_000
 )
 
+var largeWait = 10 * time.Second
+
 // Refusal: the answer is no. `why` is a word for the app.
 type Refusal struct {
 	status int
@@ -212,15 +214,16 @@ func (s *Server) enter(c *call, who string, most int) bool {
 	return true
 }
 
-// memory waits for a place, if this many bytes need one, and keeps it until the answer is out.
+// memory waits for a place, if this many bytes need one, and keeps it until the answer is out. First one of the account's own, so that nobody takes the places of others while they wait.
 func (s *Server) memory(c *call, n int64) error {
-	for who, most := range map[string]int{"large": largeAtOnce, "large " + string(c.account): largeEach} {
-		for tries := 0; n >= large && !s.enter(c, who, most); tries++ {
-			if tries == 100 {
+	most := largeEach
+	for _, who := range []string{"large " + string(c.account), "large"} {
+		for until := time.Now().Add(largeWait); n >= large && !s.enter(c, who, most); time.Sleep(largeWait / 100) {
+			if time.Now().After(until) {
 				return refuse(503, "busy")
 			}
-			time.Sleep(100 * time.Millisecond)
 		}
+		most = largeAtOnce
 	}
 	return nil
 }

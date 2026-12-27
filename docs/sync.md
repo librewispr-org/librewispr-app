@@ -52,7 +52,7 @@ Do this on any other device of yours, as soon as you can:
 
 What was already on the stolen device is still on it. LibreWispr can't delete that from a distance. A screen lock and disk encryption are what protect it.
 
-If somebody has used the device before you started over, look through your snippets and styles, because what they changed came along. If they deleted a lot at once, your other devices haven't deleted it, but ask you first.
+If somebody has used the device before you started over, look through your dictionary, snippets and styles, because what they changed came along. If they deleted a lot at once, your other devices haven't deleted it, but ask you first.
 
 - **The server wants an invitation?** Whoever runs it can make one, and you paste it in the same place.
 - **All your devices are gone?** Install LibreWispr on a new one, choose **Use the 12 words**, and enter your server's address and the words. Then start over, as above.
@@ -96,7 +96,7 @@ librewispr sync startover                               # a device was stolen
 | LibreWispr says | What it means |
 | --- | --- |
 | Can't reach the server | It's off, or this device has no internet. LibreWispr keeps trying |
-| One of your devices has started over | [Join it again](#a-device-is-lost-or-stolen). If none of yours did that, start over on this one |
+| This account has ended | One of your devices has started over, or deleted everything on the server. [Join it again](#a-device-is-lost-or-stolen). If none of yours did that, start over on this one |
 | The server doesn't know this computer any more | The server was set up again, your account was deleted, or a backup from before this device joined was restored. Join another device that still syncs. If there is none, start over here |
 | The server went back to an older state | Normal after restoring a backup: your devices put back what's missing. If nobody restored one, ask whoever runs the server |
 | … on the server were damaged | Something there isn't as your devices sent it. What this device has of that, it sends again. If it keeps happening, check the server's disk, or start over |

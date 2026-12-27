@@ -35,6 +35,8 @@ SCHEMA = (
     "CREATE INDEX IF NOT EXISTS sync_items_held ON sync_items(kind) WHERE held IS NOT NULL",
     # What this device had when it joined, where the account says something else. The user chooses.
     "CREATE TABLE IF NOT EXISTS sync_differ(n INTEGER PRIMARY KEY, id BLOB NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL)",
+    # What somebody deletes here, or what is too old, goes from there as well.
+    "CREATE TRIGGER IF NOT EXISTS sync_forget AFTER UPDATE OF state ON sync_items WHEN NEW.state='hidden' OR NEW.state='gone' AND NEW.dirty BEGIN DELETE FROM sync_differ WHERE id=NEW.id; END",
     "CREATE TABLE IF NOT EXISTS sync_meta(key TEXT PRIMARY KEY, value)")
 
 

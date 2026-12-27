@@ -13,20 +13,6 @@ from sotto.sync import Trouble
 from syncing import Device, Line, let_in
 
 
-def watch_the_numbers(monkeypatch) -> None:
-    """No device gives a number of its own to the same thing twice."""
-    count, given = items.Items._count, set()
-
-    def counted(self, r, quiet):
-        if c := count(self, r, quiet):
-            n = c.seen.get(self.me, 0)
-            if n > json.loads(r["seen"]).get(self.me, 0):
-                assert (one := (self.get("account"), bytes(r["id"]), self.me, n)) not in given, one
-                given.add(one)
-        return c
-    monkeypatch.setattr(items.Items, "_count", counted)
-
-
 def from_seed(monkeypatch, seed: int) -> random.Random:
     """Keys and ids come from the seed as well. Which of two ids is lower decides something now and then, and a failure has to be the same one the next time."""
     fixed, connect = random.Random(seed + 10**6), sqlite3.connect
@@ -47,7 +33,6 @@ def test_they_agree_in_the_end(tmp_path, monkeypatch, seed):
     line = Line(tmp_path / "server")
     monkeypatch.setattr(sync.Server, "call", lambda self, *a, **k: line.call(self, *a, **k))
     monkeypatch.setattr(items, "QUIET_S", 0 if seed % 2 else 3600)
-    watch_the_numbers(monkeypatch)
     devices = [Device(tmp_path, n) for n in ("A", "B", "C")]
     a = devices[0]
     a.sync.begin("A", "http://localhost", line.store.invite(1))

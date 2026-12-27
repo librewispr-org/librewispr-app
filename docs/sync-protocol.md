@@ -47,7 +47,7 @@ JSON     = {"kind": …, "data": {…}, "seen": {…}}, or for something deleted
 
 The id is 16 random bytes and stays with a thing for as long as it exists, also in a new account. JSON ‖ 0x80 has at most 2,000,000 bytes.
 
-A device takes an item only if it has **exactly this form**: these fields and no others, and none twice. *Text* is valid Unicode without the character 0, *line* is text without a line break and not empty, *count* a whole number from 0 to 2⁵², *time* seconds since 1970 up to 32·10⁹, *seconds* a number between -10⁹ and 10⁹, *id* 1 to 64 of `A–Z a–z 0–9 _ -`, *yes* 0 or 1.
+A device takes an item only if it has **exactly this form**: these fields and no others, and none twice. *Text* is valid Unicode without the character 0, *line* is text without a line break and not empty, *count* a whole number from 0 to 2⁵², *time* seconds since 1970 up to 32·10⁹, *seconds* a number between -10⁹ and 10⁹, *id* 1 to 64 of `A–Z a–z 0–9 _ -`, *yes* 0 or 1. A list of texts and what is in {} has at most 1,000 entries.
 
 | Kind | `data` | The same thing if |
 | --- | --- | --- |
