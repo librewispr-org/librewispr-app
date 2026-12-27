@@ -12,17 +12,17 @@ from collections import Counter
 DAYS = 30
 MOST = 300_000_000  # bytes. A thief could go on making things and deleting them. See `tidy`
 # rows: what it was, {table: [row, …]}, with everything that only this device knows of it. id: what sync calls it. Each version of a thing has a row of its own, or somebody could put rubbish in the place of something and delete that as
-# well, and then the rubbish would be here. said: when it was said, if it was. came: the higher, the later it came to this device.
-MADE = "CREATE TABLE IF NOT EXISTS aside(n INTEGER PRIMARY KEY, id BLOB NOT NULL, kind TEXT NOT NULL, at REAL NOT NULL, said REAL, came INTEGER NOT NULL, rows BLOB NOT NULL); CREATE INDEX IF NOT EXISTS aside_id ON aside(id)"
+# well, and then the rubbish would be here. seen: whose changes were in it. said: when it was said, if it was. came: the higher, the later it came to this device.
+MADE = "CREATE TABLE IF NOT EXISTS aside(n INTEGER PRIMARY KEY, id BLOB NOT NULL, kind TEXT NOT NULL, seen TEXT NOT NULL, at REAL NOT NULL, said REAL, came INTEGER NOT NULL, rows BLOB NOT NULL); CREATE INDEX IF NOT EXISTS aside_id ON aside(id)"
 
 TOO_MUCH = """SELECT n FROM (SELECT n, SUM(size) OVER (ORDER BY version, came, n) AS upto FROM
     (SELECT n, came, LENGTH(rows) AS size, ROW_NUMBER() OVER (PARTITION BY id ORDER BY n) AS version FROM aside)) WHERE upto>?"""
 
 
-def put(db: sqlite3.Connection, id_: bytes, kind: str, said: float | None, came: int, rows: dict[str, list[dict]]) -> None:
+def put(db: sqlite3.Connection, id_: bytes, kind: str, seen: dict[str, int], said: float | None, came: int, rows: dict[str, list[dict]]) -> None:
     now, raw = time.time(), json.dumps(rows).encode()
     if not db.execute("UPDATE aside SET at=? WHERE id=? AND kind=? AND rows=?", (now, id_, kind, raw)).rowcount:
-        db.execute("INSERT INTO aside(id, kind, at, said, came, rows) VALUES(?,?,?,?,?,?)", (id_, kind, now, said, came, raw))
+        db.execute("INSERT INTO aside(id, kind, seen, at, said, came, rows) VALUES(?,?,?,?,?,?,?)", (id_, kind, json.dumps(seen), now, said, came, raw))
 
 
 def clear(db: sqlite3.Connection, which: str = "1", *given) -> list[int]:

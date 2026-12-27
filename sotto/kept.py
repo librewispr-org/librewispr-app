@@ -206,7 +206,8 @@ class Kept:
         if kind == "word":
             near = {str(w): int(n) for w, n in d["near"].items()}
             if local is not None and (other := self._one("SELECT id FROM dictionary WHERE word=? AND id<>?", d["word"], local)):  # its spelling became that of another one
-                self.put_aside((self._one("SELECT id FROM sync_items WHERE kind='word' AND local=?", str(other["id"])) or {"id": random(16)})["id"], kind, str(other["id"]))
+                row = self._one("SELECT id, seen FROM sync_items WHERE kind='word' AND local=?", str(other["id"])) or {"id": random(16), "seen": "{}"}
+                self.put_aside(row["id"], kind, str(other["id"]), json.loads(row["seen"]))
             return self._set("dictionary", local, {"word": str(d["word"]), "sounds": str(d["sounds"]), "source": str(d["source"]), "uses": int(d["uses"]), "near": json.dumps(near)})
         if kind == "snippet":
             self.db.execute("UPDATE snippets SET trigger=? WHERE trigger=? AND id IS NOT ?", (self.free_name(d["trigger"]), str(d["trigger"]), local))
@@ -227,13 +228,13 @@ class Kept:
             self.db.execute("INSERT INTO slides(note, n, start, picture, text) VALUES(?,?,?,'',?) ON CONFLICT(note,n) DO UPDATE SET start=excluded.start, text=excluded.text", (local, int(n), float(at), str(text)))
         return local
 
-    def put_aside(self, id_: bytes, kind: str, local: str) -> None:
+    def put_aside(self, id_: bytes, kind: str, local: str, seen: dict[str, int]) -> None:
         """Another device has deleted this. This is the only place where that takes something away here, see aside.py. What LibreWispr has worked out by itself goes for good."""
         self.touched.add(kind)
         rows, table = self._rows(kind, local), KINDS[kind][0] if kind in KINDS else ""
         if kind not in ("device", "habit"):
             came = self._one("SELECT rowid FROM sync_items WHERE id=?", id_)
-            aside.put(self.db, id_, kind, rows[table][0][SAID[kind]] if kind in SAID else None, came[0] if came else 0, rows)
+            aside.put(self.db, id_, kind, seen, rows[table][0][SAID[kind]] if kind in SAID else None, came[0] if came else 0, rows)
             self.went[kind] = self.went.get(kind, 0) + 1
             self.fresh |= kind == "history" and time.time() - rows[table][0]["ts"] < 86400
         if kind == "style":
@@ -276,7 +277,7 @@ class Kept:
             if kind == "word":  # the other one may know more of how it's misheard
                 both = dict.fromkeys(s.strip() for s in f"{self.read(kind, there)['sounds']},{main['sounds']}".split(",") if s.strip())
                 self.db.execute("UPDATE dictionary SET sounds=? WHERE id=?", (", ".join(both), there))
-            if same or kind not in ("snippet", "history"):
+            if same or now or kind not in ("snippet", "history"):
                 return None
             self.db.execute("DELETE FROM aside WHERE n=?", (n,))
             if kind == "snippet":  # the name, or the moment, has another text by now, and this goes beside it

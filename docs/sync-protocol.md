@@ -19,7 +19,7 @@ For people who want to check it, or write another app that speaks it. If you onl
 
 **What can't be noticed:** that the server hides one device's news from another. To your phone, that laptop looks like one that is switched off. "Last synced" is a hint, and a member can make it up. Whoever comes back with only the 12 words can't tell whether the server shows everything.
 
-**What a member did before you start over comes along.** If a thief changed a snippet, the new account has it as the thief left it. And until a device has joined again, a server that helps the thief can keep the old account going for the two of them: the thief reads what is written on that device, and it gets what the thief makes. That device brings it along: what is new is added, and what differs is asked.
+**What a member did before you start over comes along.** If a thief changed a snippet, the new account has it as the thief left it. What a thief deleted is still on your devices for 30 days. And until a device has joined again, a server that helps the thief can keep the old account going for the two of them: the thief reads what is written on that device, and it gets what the thief makes. That device brings it along: what is new is added, and what differs is asked.
 
 ## Keys
 
@@ -102,11 +102,11 @@ It doesn't matter what the server says about the order. If something doesn't ope
 
 If something was deleted and made again, it has a new id. So of all that comes in at once, deletions are taken first, then what is known here, then what is new. If the same thing has two ids otherwise, the lower one stays (not the outer one), and the other is deleted. If two kinds of things have the same id, which only a member can bring about, the one that is here gets a new one.
 
-**What another device has deleted is put aside.** It goes from every list and every search at once, and stays on this device for 30 days, where somebody can bring it back. A device does nothing else with a deletion: whatever the kind, however much it is, and for whatever reason. By hand, by age, by a thief, in this account or in one that it joins. After 30 days it's gone, or when the user says so, or when it gets older than this device keeps such things. If it's more than 300 MB, what came to the device last goes first, so that nobody can push out what was there before. Only habits and the names of devices aren't put aside.
+**What another device has deleted is put aside.** It goes from every list and every search at once, and stays on this device for 30 days, where somebody can bring it back. A device does nothing else with a deletion: whatever the kind, however much it is, and for whatever reason. By hand, by age, by a thief, in this account or in one that it joins. After 30 days it's gone, or when the user says so, or when it gets older than this device keeps such things. Each version of a thing has a place of its own there, so nobody can put something else over it and delete that as well. If it's more than 300 MB, later versions go first, and then what came to the device last. So nobody can push out what was there before. Only habits and the names of devices aren't put aside.
 
 Nothing else depends on how much was deleted. If it was a lot at once, Home says so. Somebody who changes things isn't noticed.
 
-What is brought back has one more change than its deletion, so it goes to the others as well. If it was said on another device, it belongs to this one from then on, or the other one would delete it again when it's too old there.
+What is brought back is a change of this device, and goes to the others as well. The same if somebody has changed something here that another device has deleted. Neither takes over the numbers of the deletion: there may be changes in them that this device has never seen, and on a third device they would be written over. If it was said on another device, it belongs to this one from then on, or the other one would delete it again when it's too old there.
 
 ## Starting over
 

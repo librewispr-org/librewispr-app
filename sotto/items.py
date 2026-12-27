@@ -201,7 +201,8 @@ class Items:
         self._own(was)
         self.db.execute("DELETE FROM sync_items WHERE kind='device' OR state='off'")
         self.db.execute("UPDATE sync_items SET seen='{}', now='{}', used=0, there=0, bseen='{}', dirty=state<>'hidden'")
-        self.db.execute("DELETE FROM sync_meta")
+        self.db.execute("UPDATE aside SET seen='{}'")
+        self.db.execute("DELETE FROM sync_meta WHERE key<>'lot'")
         self.set("joining", 1)
 
     def scan(self, kinds: set[str] | None = None) -> None:
@@ -314,11 +315,12 @@ class Items:
         unsent = mine is not None and state != "gone" and (misses or bool(changed(now, mine)))
         if c.data is None:
             if unsent and by_hand(c.kind, base, mine) and not self.get("joining") or c.kind == "speakers" and local is not None and self.kept.recording(local):
-                self._put(id_, seen=both | {self.me: (n := max(both.get(self.me, 0), known["used"]) + 1)}, used=n)  # somebody changed it here meanwhile, so it stays, and goes back to the others. Or its recording is still here
+                # Somebody changed it here meanwhile, so it stays, and goes back to the others. Or its recording is still here. It doesn't say that it has heard of the deletion: there may have been changes in that which nobody has seen here.
+                self._put(id_, seen=ours | {self.me: (n := max(both.get(self.me, 0), known["used"]) + 1)}, used=n)
             else:
                 self._put(id_, **known | {"state": "gone", "local": None, "seen": c.seen, "now": {}, "base": {}, "dirty": 0})
                 if local is not None:
-                    self.kept.put_aside(id_, c.kind, local)
+                    self.kept.put_aside(id_, c.kind, local, ours)
             return ""
         if local is None and (local := self.kept.find(c.kind, c.data)) is not None:
             other, mine, unsent, base = self._one("SELECT * FROM sync_items WHERE kind=? AND local=?", c.kind, local), self.kept.read(c.kind, local), True, {}
@@ -377,15 +379,15 @@ class Items:
 
     # --- what somebody decides ----------------------------------------------------------------------------------
     def bring_back(self, first: float, last: float) -> None:
-        """What was put aside between these two moments. It's newer than its deletion, so it goes back to the others as well."""
+        """What was put aside between these two moments. It's a change of this device, so it goes back to the others as well. It only knows of the changes that were in it, and not of those that whoever deleted it may have seen."""
         on = bool(self._one("SELECT 1 FROM sqlite_master WHERE name='sync_items'"))
-        ids = self.db.execute("SELECT n, id, kind FROM aside WHERE at BETWEEN ? AND ? ORDER BY kind, n", (first, last)).fetchall()  # recordings before who speaks in them
+        ids = self.db.execute("SELECT n, id, kind, seen FROM aside WHERE at BETWEEN ? AND ? ORDER BY kind, n", (first, last)).fetchall()  # recordings before who speaks in them
         for at in range(0, len(ids), 100):
             for styles in (False, True):  # they are in the settings, which belong to another thread. Never hold on to the database while waiting for it
                 with suppress() if styles else self:
                     for r in ids[at:at + 100]:
                         if (r["kind"] == "style") == styles and (local := self.kept.bring_back(r["n"])) is not None and on and r["kind"] in self.kinds and not ((row := self.known(r["id"])) and row["state"] == "here"):  # another version of it may be here again, and this one is beside it
-                            self._put(r["id"], kind=r["kind"], local=local, state="here", now={}, base={}, dirty=1)
+                            self._put(r["id"], kind=r["kind"], local=local, state="here", seen=json.loads(r["seen"]), now={}, base={}, dirty=1)
 
     def differ(self) -> list[dict]:
         """What was different here when this device joined, and what counts now."""

@@ -362,7 +362,8 @@ def test_whatever_a_member_sends_the_others_go_on(tmp_path, monkeypatch):
         t.join(30)
     let_in(laptop, tablet)
     settle(tablet, laptop)
-    assert before[laptop][0] <= {*laptop.said()} and laptop.stands() == tablet.stands() and {*laptop.said()} == {*tablet.said()}
+    assert before[laptop][0] <= {*laptop.said()} | {r["text"] for (rows,) in laptop.sync.items.db.execute("SELECT rows FROM aside WHERE kind='history'") for r in json.loads(rows)["history"]}, "what it had deleted at the last moment is aside"
+    assert laptop.stands() == tablet.stands() and {*laptop.said()} == {*tablet.said()}
     laptop.store.add_snippet("pin", "after")
     settle(laptop, tablet)
     assert tablet.snippets()["pin"] == "after"

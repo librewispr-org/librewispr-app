@@ -274,6 +274,28 @@ def test_another_version_was_brought_back(three):
     assert laptop.store.forget_aside() == [], "and its sound stays, because the other version of it is there"
 
 
+@pytest.mark.parametrize("how", ["changed there as well", "brought back"])
+def test_a_deletion_does_not_hide_a_correction(three, how):
+    """One device has corrected something, and another one deletes it. A third had an older version of it, and wants that. Then the correction isn't written over: the two are beside each other."""
+    laptop, tablet, stolen = three
+    laptop.say("Said")
+    settle(laptop, tablet, stolen)
+    of = lambda d: d.store.history()[0]["id"]  # noqa: E731
+    laptop.store.edit_history(of(laptop), "Corrected on the laptop", learn=False)
+    settle(laptop, stolen)
+    if how != "brought back":
+        tablet.store.edit_history(of(tablet), "Corrected on the tablet", learn=False)
+    delete(stolen, "history")
+    settle(stolen, tablet)
+    if how == "brought back":
+        assert tablet.said() == []
+        tablet.bring_back()
+    for _ in range(3):
+        settle(tablet, laptop, stolen)
+    assert sorted(laptop.said()) == sorted(tablet.said()) == sorted(stolen.said()) == ["Corrected on the laptop", "Said" if how == "brought back" else "Corrected on the tablet"]
+    assert laptop.stands() == tablet.stands() == stolen.stands()
+
+
 @pytest.mark.parametrize("kind", ["the same", "another"])
 @pytest.mark.parametrize("small", [True, False])
 def test_nobody_can_write_over_what_was_put_aside(three, monkeypatch, kind, small):
@@ -308,6 +330,24 @@ def test_nobody_can_write_over_what_was_put_aside(three, monkeypatch, kind, smal
     laptop.bring_back()
     seen_ = seen(laptop)
     assert "Mine" in seen_["said"] and "DE00 mine" in seen_["snippets"].values() and [p for x in seen_["notes"] for p in x[2:] if "100 euros" in p]
+
+
+def test_another_version_comes_back_while_the_name_is_taken(three):
+    """The thing is here again with what another device made of it. What this device had put aside of it is something else, and stays there."""
+    laptop, tablet, stolen = three
+    laptop.store.add_snippet("sig", "Best")
+    settle(laptop, tablet, stolen)
+    tablet.store.add_snippet("sig", "of the tablet")
+    settle(tablet, stolen)
+    delete(stolen, "lists")
+    settle(stolen, tablet)
+    tablet.store.add_snippet("sig", "new on the tablet")
+    laptop.store.change_snippet(laptop.store.snippets()[0]["id"], "signature", "of the laptop")
+    for _ in range(3):
+        settle(laptop, tablet, stolen)
+    assert laptop.snippets() == tablet.snippets() == {"sig": "new on the tablet", "signature": "of the laptop"} and "of the tablet" in texts(tablet)
+    tablet.bring_back()
+    assert "of the tablet" in tablet.snippets().values()
 
 
 def test_nobody_can_push_out_what_was_here_before(three, monkeypatch):
@@ -432,6 +472,7 @@ def test_the_history_is_deleted_on_the_stolen_device_and_then_somebody_starts_ov
     stolen.round()
     laptop.start_over()
     laptop.round()
+    assert off or keep or laptop.sync.items.get("lot"), "it hears of the deletion only now, and says so"
     let_in(laptop, tablet)
     settle(tablet, laptop)
     laptop.sync.delete_before()
