@@ -1,5 +1,5 @@
 # Shared by the Wayland tests. Runs inside the container as an ordinary user.
-export XDG_RUNTIME_DIR=/tmp/run HOME=/tmp/home XDG_SESSION_TYPE=wayland LIBGL_ALWAYS_SOFTWARE=1 NO_AT_BRIDGE=1 SOTTO_DEBUG=1
+export PYTHONPATH=/src XDG_RUNTIME_DIR=/tmp/run HOME=/tmp/home XDG_SESSION_TYPE=wayland LIBGL_ALWAYS_SOFTWARE=1 NO_AT_BRIDGE=1 SOTTO_DEBUG=1
 mkdir -p -m 700 $XDG_RUNTIME_DIR $HOME/.config/sotto
 S=/src/.venv/bin/sotto P=/src/.venv/bin/python W=/src/tests/tools/wayland
 tail -c +45 /src/tests/data/speech.wav > /tmp/speech.pcm
