@@ -48,8 +48,8 @@ class _Address(ctypes.Structure):
     _fields_ = [("selector", ctypes.c_uint32), ("scope", ctypes.c_uint32), ("element", ctypes.c_uint32)]
 
 
-def mic_in_use() -> bool:
-    """Does another app record? LibreWispr itself doesn't count, and neither does what listens for "Hey Siri"."""
+def mic_in_use() -> bool | None:
+    """Does another app record? LibreWispr itself doesn't count, and neither does what listens for "Hey Siri". Before macOS 14.2, it can only be seen that somebody does, and that may be us."""
     audio = ctypes.CDLL("/System/Library/Frameworks/CoreAudio.framework/CoreAudio")
 
     def ask(obj: int, what: bytes, answer=None):
@@ -66,7 +66,7 @@ def mic_in_use() -> bool:
         recording = [a for a in apps[:many // 4] if ask(a, b"piri") and ask(a, b"ppid") != os.getpid()]  # …IsRunningInput, …PID
         return any(not n.startswith("com.apple.") or "facetime" in n.lower() for n in map(name, recording))
     mic = ask(1, b"dIn ")  # the default input device
-    return bool(mic and ask(mic, b"gone"))  # kAudioDevicePropertyDeviceIsRunningSomewhere: it can't be told for whom
+    return None if mic and ask(mic, b"gone") else False  # kAudioDevicePropertyDeviceIsRunningSomewhere
 
 
 class _Listener(NSObject):

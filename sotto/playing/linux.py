@@ -71,10 +71,24 @@ def choose(streams: list[dict], pid: int, name: str, parents: Callable[[int], li
     return [s["index"] for s in streams if mine(s)]
 
 
-def mic_in_use() -> bool:
-    ours, sources = str(os.getpid()), {s["index"]: s["name"] for s in _list("sources") or []}
+def _takes_in(recording: dict) -> bool:
+    """Is it a program that somebody talks to? Some hold a microphone open all day without that. All of this is from their source, not from what they happen to be called:
+    A filter, such as NoiseTorch or PipeWire's own, only passes it on. Whoever is heard through it has a recording of their own, from the filter. PipeWire says node.link-group for one end of such a
+    chain (module-filter-chain.c, module-loopback.c, module-echo-cancel.c). In PulseAudio, it's made by a module and not by protocol-native.c, which makes those of programs. The number
+    of a module says nothing: programs have one too. Easy Effects' filters aren't listed here at all, because they have no media.class.
+    The level meters of pavucontrol, GNOME, KDE and Cinnamon ask for PA_STREAM_PEAK_DETECT. PulseAudio then resamples with "peaks", and PipeWire says stream.monitor (pulse-server.c)."""
+    about = recording.get("properties", {})
+    return not (about.get("node.link-group") or str(recording.get("driver")).rsplit("/", 1)[-1].startswith("module-")
+                or recording.get("resample_method") == "peaks" or about.get("stream.monitor") == "true")
+
+
+def mic_in_use() -> bool | None:
+    ours, sources, recording = str(os.getpid()), _list("sources"), _list("source-outputs")
+    if sources is None or recording is None:
+        return None
+    sources = {s["index"]: s["name"] for s in sources}
     return any(not sources.get(s.get("source"), "").endswith(".monitor") and s.get("properties", {}).get("application.name") != "LibreWispr"
-               and s.get("properties", {}).get("application.process.id") != ours and not s.get("corked") for s in _list("source-outputs") or [])
+               and s.get("properties", {}).get("application.process.id") != ours and not s.get("corked") and _takes_in(s) for s in recording)
 
 
 def speakers() -> str:

@@ -123,7 +123,7 @@ class Notes(QObject):
         self._voice: Take | None = None  # the microphone during a capture
         self._mine: list[float] = []     # how loud it is
         self._files: list[Take] = []
-        self._paused = False
+        self._paused = self._held = False
         self._waiting = 0   # pieces recorded but not transcribed yet
         self._trouble = ""  # why transcription is held up
         self._unfiled: set[int] = set()  # recordings whose file couldn't be written just now
@@ -229,14 +229,14 @@ class Notes(QObject):
         if take.target.get("class", "").lower() == "sotto" and take.target.get("title") == "LibreWispr":  # started from our own window
             take.target = {}
         self._said_to[self.current] = take.target
-        self._paused = False
+        self._paused = self._held = False
         self._personal = self.store.personal()
-        self._recorder = take.recorder = audio.Recorder(source, lambda pcm: self._segment(take, pcm), self._both_levels, self._micError.emit, lambda: self._paused)
+        self._recorder = take.recorder = audio.Recorder(source, lambda pcm: self._segment(take, pcm), self._both_levels, self._micError.emit, lambda: self._paused and not self._held)
         self._recorder.start()
         if voice:
             self._voice = mine = Take(self.current)
             mine.count, take.captured, mine.captured = take.count, True, True
-            mine.recorder = audio.Recorder(voice, lambda pcm: self._segment(mine, pcm), lambda bands: setattr(self, "_mine", bands), lambda why: None, lambda: self._paused)
+            mine.recorder = audio.Recorder(voice, lambda pcm: self._segment(mine, pcm), lambda bands: setattr(self, "_mine", bands), lambda why: None, lambda: self._paused and not self._held)
             mine.recorder.start()
         self._awake = StayAwake()
         self._deaf = 0  # 1: why the microphone gives nothing is being looked up, 2: it has been said
@@ -346,10 +346,24 @@ class Notes(QObject):
         self.changed.emit()
         self.dataChanged.emit()
 
+    def hold(self) -> None:
+        """Paused, but what is heard meanwhile is kept, because nobody knows yet whether it belongs in. pause() goes on with it, and stop() throws it away."""
+        if self._recorder and not self._paused:
+            self._held = True
+            for take in filter(None, (self._take, self._voice)):
+                take.recorder.hold()
+            self._paused = True
+            self._set_bands([0.0] * audio.BANDS)
+            self.changed.emit()
+
     @Slot()
     def pause(self) -> None:
         if self._recorder:
             self._paused = not self._paused
+            if self._held:  # only now, or the recorder would take it for an ordinary pause for a moment
+                for take in filter(None, (self._take, self._voice)):
+                    take.recorder.let_in()
+                self._held = False
             self._set_bands([0.0] * audio.BANDS)
             self.changed.emit()
 

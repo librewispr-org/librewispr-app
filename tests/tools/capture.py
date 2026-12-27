@@ -1,6 +1,6 @@
 """Capture, for real: a video in a window, the real keys, the outline, the sound, the notes. On a hidden display and with a sound system of its own:
 
-  quiet.sh nested.sh python capture.py MODELS_FOLDER [lecture] [escape] [meeting] [offer] [over] [pick] [screen] [selection] [away] [screens]
+  quiet.sh nested.sh python capture.py MODELS_FOLDER [lecture] [escape] [meeting] [offer] [over] [nameless] [pick] [screen] [selection] [away] [screens]
 
 Needs ffmpeg and ffplay. The model for notes is a stand-in (stand_in.py)."""
 import json
@@ -28,7 +28,7 @@ from Xlib.protocol import event  # noqa: E402
 
 from sotto import shared  # noqa: E402
 
-wanted = sys.argv[2:] or ["lecture", "escape", "meeting", "offer", "over", "pick", "screen", "selection", "away", "screens"]
+wanted = sys.argv[2:] or ["lecture", "escape", "meeting", "offer", "over", "nameless", "pick", "screen", "selection", "away", "screens"]
 tmp = Path(tempfile.mkdtemp(prefix="sotto-capture-"))
 shots = Path(os.environ.get("SOTTO_SHOTS", tmp / "shots"))
 shots.mkdir(parents=True, exist_ok=True)
@@ -61,6 +61,7 @@ def pcm(path):
 said = (silence(1) + pcm(speech[0]) + silence(1.2) + pcm(speech[1]) + silence(1.2)) * 3
 (tmp / "film.pcm").write_bytes(said)
 (tmp / "mic.pcm").write_bytes(silence(8) + pcm(speech[1]))
+(tmp / "others.pcm").write_bytes((silence(1) + pcm(speech[0]) + silence(6)) * 4)  # what the others in a call say, with a pause in which the microphone hears somebody
 for n in range(4):
     for t in range(3):
         im = QImage(1280, 720, QImage.Format.Format_RGB32)
@@ -477,6 +478,41 @@ if "over" in wanted:
     d.sync()
     end(app)
 
+if "nameless" in wanted:
+    print("--- a call whose page says nothing about it")
+    app = run(capture_known=["lecture", "meeting"])
+    page = plain("Weekly sync | Our Meet - Google Chrome", 60, 90, 620, 400, "google-chrome")
+    activate(page)
+    time.sleep(0.5)
+    before = files()
+    move()
+    expect(wait(outline, 3), "nobody uses a microphone yet: notes like those of a lecture")
+    time.sleep(7)
+    subprocess.run(["pactl", "load-module", "module-virtual-source", "source_name=sotto_mic", "master=sotto_test.monitor"], capture_output=True)
+    joined = lambda: subprocess.Popen(["parecord", "--client-name=Chrome", "--device=sotto_mic", str(tmp / "call.wav")])  # noqa: E731
+    mic = joined()
+    expect(wait(lambda: "This looks like a call" in log(), 12), "somebody joins the call, and the pill asks")
+    time.sleep(0.6)
+    shoot("nameless")
+    move()
+    expect(wait(lambda: not outline(), 3), "the same keys end them")
+    time.sleep(1)
+    began = files()
+    move()
+    expect(wait(outline, 3), "now it's a call from the beginning")
+    others = subprocess.Popen(["pacat", "--raw", "--format=s16le", "--rate=16000", "--channels=1", "--client-name=Chrome", str(tmp / "others.pcm")])  # a single voice gets no name, so there have to be two
+    text = lambda: next((f.read_text().lower() for f in files() - began), "")  # noqa: E731
+    both = wait(lambda: re.search(r"you: .*(function|code|test)", text()) and re.search(r"call: .*report", text()), 45)
+    expect(both, "with what the user says in the notes, and what the others say" + ("" if both else f": {text()[-400:]!r}"))
+    page.set_wm_name("Inbox - Mail - Google Chrome")
+    d.sync()
+    mic.kill()
+    others.kill()
+    expect(wait(lambda: "The call is over" in log(), 60), "and it ends when the microphone is free and the page shows something else")
+    page.destroy()
+    d.sync()
+    end(app)
+
 if "pick" in wanted:
     print("--- choosing a window")
     app = run(capture_known=["lecture", "meeting"])
@@ -692,7 +728,7 @@ if "screens" in wanted:
 other.kill()
 if failures:  # what the app had to say, without the keys
     print("\n".join(line for line in log().splitlines() if " key " not in line and "portal" not in line)[-6000:])
-print(f"{len(failures)} failures: {failures}" if failures else "all good", tmp)
+print(f"{len(failures)} failures: {failures}" if failures else "all good", tmp, flush=True)  # or os._exit would lose it
 if not failures and "KEEP" not in os.environ:
     shutil.rmtree(tmp, ignore_errors=True)
 os._exit(bool(failures))

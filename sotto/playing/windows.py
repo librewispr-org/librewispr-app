@@ -335,25 +335,69 @@ def microphone_allowed() -> bool:
     return True
 
 
-def mic_in_use() -> bool:
-    """Windows keeps a list of which app used the microphone when. An app that is using it now has no end time yet."""
-    import winreg
-    base = _CONSENT
+_IAudioSessionManager2, _IAudioSessionControl2 = _GUID("{77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F}"), _GUID("{BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D}")
 
-    def names(path: str) -> list[str]:
-        try:
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as k:
-                return [winreg.EnumKey(k, i) for i in range(winreg.QueryInfoKey(k)[0])]
-        except OSError:
-            return []
-    for path in [f"{base}\\{n}" for n in names(base) if n != "NonPackaged"] + [f"{base}\\NonPackaged\\{n}" for n in names(base + r"\NonPackaged")]:
-        try:
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as k:
-                if winreg.QueryValueEx(k, "LastUsedTimeStop")[0] == 0 and winreg.QueryValueEx(k, "LastUsedTimeStart")[0] and not any(ours in path.lower() for ours in ("librewispr", "sotto")):
+
+def _count(of) -> int:
+    n = w.UINT()
+    _call(of, 3, byref(n), types=(POINTER(w.UINT),))  # GetCount, both of IMMDeviceCollection and of IAudioSessionEnumerator
+    return n.value
+
+
+def _item(of, n: int) -> c_void_p:
+    one = c_void_p()
+    _call(of, 4, n, byref(one), types=(w.UINT, POINTER(c_void_p)))  # Item, and GetSession
+    return one
+
+
+def _recording(microphone) -> bool:
+    """Does another program record from it right now?"""
+    manager, sessions = c_void_p(), c_void_p()
+    try:
+        _call(microphone, 3, byref(_IAudioSessionManager2), 23, None, byref(manager), types=(POINTER(_GUID), w.DWORD, c_void_p, POINTER(c_void_p)))  # Activate
+        _call(manager, 5, byref(sessions), types=(POINTER(c_void_p),))  # GetSessionEnumerator
+        for n in range(_count(sessions)):
+            one, more, state, pid = _item(sessions, n), c_void_p(), ctypes.c_int(), w.DWORD()
+            try:
+                _call(one, 3, byref(state), types=(POINTER(ctypes.c_int),))  # GetState
+                _call(one, 0, byref(_IAudioSessionControl2), byref(more), types=(POINTER(_GUID), POINTER(c_void_p)))  # QueryInterface
+                _call(more, 14, byref(pid), types=(POINTER(w.DWORD),))  # GetProcessId
+                if state.value == 1 and pid.value != _us:  # AudioSessionStateActive
                     return True
-        except OSError:
-            continue
-    return False
+            finally:
+                _release(more)
+                _release(one)
+        return False
+    finally:
+        _release(sessions)
+        _release(manager)
+
+
+def mic_in_use() -> bool | None:
+    """Asks the sound system for the recordings that are open. None: it doesn't say. Not the list behind Windows' privacy settings, which has a time for when each program began and ended: others
+    have found that it stays without an end after a crash (github.com/crs2007/In-a-Call-Notification/issues/8), and that newer versions of Windows 11 no longer write it (github.com/thewh1teagle/vibe/issues/1701)."""
+    begun, devices, found, unsure = _ole.CoInitializeEx(None, 0) >= 0, c_void_p(), c_void_p(), False
+    try:
+        devices = _all_devices()
+        _call(devices, 3, 1, 1, byref(found), types=(ctypes.c_int, w.DWORD, POINTER(c_void_p)))  # EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE)
+        for n in range(_count(found)):
+            microphone = c_void_p()
+            try:
+                microphone = _item(found, n)
+                if _recording(microphone):
+                    return True
+            except OSError:  # it has just been unplugged, for example
+                unsure = True
+            finally:
+                _release(microphone)
+        return None if unsure else False
+    except OSError:
+        return None
+    finally:
+        _release(found)
+        _release(devices)
+        if begun:
+            _ole.CoUninitialize()
 
 
 class Playing:

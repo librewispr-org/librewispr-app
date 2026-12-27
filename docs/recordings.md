@@ -60,10 +60,13 @@ another tab. Then it keeps no pictures until you press **Take pictures of this p
 - **The first time,** a small card asks what to take in and where to save. Your choices are remembered for lectures and for meetings, the window never is. **Change** on the outline or the pill opens the card again.
 - **Files** go to `Documents/LibreWispr`, one for each capture, with the pictures in a folder next to it. You can choose another folder, or keep everything only in LibreWispr.
 - **Another letter** instead of N: Settings, *Key for taking notes*.
+- **A call or a lecture?** It's a call if another program is using a microphone, whatever the window is called, or if the title mentions a service such as Zoom, Teams or Jitsi. Then your voice is taken in too, and the pill says so.
+  A program that cleans up the microphone, such as NoiseTorch or Easy Effects, and the level meter in the sound settings don't count on GNU/Linux. If another program on your computer keeps the microphone open all the time, everything counts as a call: then choose **Lecture** yourself.
+  If you start before you've joined, the pill asks once, as soon as another program opens a microphone: **This looks like a call. Take in your voice too?** If your system doesn't say who uses the microphone, the card asks at the start. You can always change it yourself: press **Change** and choose **Meeting** or **Lecture**.
 - **From a terminal:** `librewispr capture Zoom --to notes.md`, and `librewispr capture --stop`. With `--lecture` or `--meeting` you decide what it is.
 - **An offer when a call starts:** switch it on under Options on the Recordings page, and the pill asks once for each call. It never starts by itself. After your first call with notes, LibreWispr asks once whether you want this.
-- **The notes end with the call,** also in a browser, where the window stays. When its title no longer looks like a call and no other program has used the microphone for 20 seconds, the notes pause, and the pill says that the call seems to be over. Press **Keep going** if it isn't.
-  Otherwise they end 15 seconds later. If no microphone was in use during the call, because you only listened, LibreWispr asks and ends nothing by itself. On Wayland, which shows no windows, end the notes yourself.
+- **The notes end with the call,** also in a browser, where the window stays. When its title no longer looks like a call and no other program has used the microphone for 20 seconds, the notes pause, and the pill says that the call seems to be over. Press **Keep going** if it isn't, and what was said meanwhile is in the notes too.
+  Otherwise they end 15 seconds later, without it. If something isn't certain, LibreWispr asks and ends nothing by itself: if no microphone was in use during the call, because you only listened, if it was in use for less than a minute, as for a voice message, or if nobody has used it for two minutes but the page is still the same. On Wayland, which shows no windows, it can only ask.
 - **What you dictate during a call isn't in its notes.** Your microphone is left out while you hold the dictation key.
 
 ### The others aren't told

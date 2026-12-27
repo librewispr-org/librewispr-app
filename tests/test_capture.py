@@ -19,6 +19,15 @@ def test_meeting_or_lecture():
     assert [w for w in CALLS if kind_of(*w) != "meeting"] == [] and [w for w in LECTURES if kind_of(*w) != "lecture"] == []
 
 
+def test_a_page_that_mentions_a_call_service_is_taken_for_a_call():
+    """Zoom in a browser called its page "Launch Meeting - Zoom" or by the name of the meeting. Its notes were those of a lecture, and had nothing that the user said."""
+    for title in ("Launch Meeting - Zoom", "Weekly sync - Zoom", "Weekly sync | Zoom", "Sam Miller's Zoom Meeting", "Personal Meeting Room - Zoom", "Zoom Workplace", "Stand-up | Jitsi", "Webex Meetings", "Google Meet: Weekly sync"):
+        for app, end in (("librewolf", " — LibreWolf"), ("Google-chrome", " - Google Chrome"), ("crx_abcdefgh", "")):
+            assert kind_of(app, title + end) == "meeting", (app, title)
+    for app, title in (("librewolf", "Zoom Webinar: Rivers — LibreWolf"), ("firefox", "Zoom in 5 minutes - YouTube — Mozilla Firefox"), ("Code", "zoom.py - project - Visual Studio Code"), ("mpv", "zoom.mp4 - mpv"), ("firefox", "Inbox - Mail — Mozilla Firefox")):
+        assert kind_of(app, title) == "lecture", title
+
+
 def test_a_call_or_only_its_app():
     assert [w for w in CALLS if not in_call(*w)] == []
     for w in (("zoom", "Zoom Workplace"), ("ms-teams", "Calendar | Microsoft Teams"), ("ms-teams", "Chat | Ana | Microsoft Teams"), ("Slack", "general (Channel) - Acme - Slack"), ("firefox", "Meet — Mozilla Firefox")):
@@ -182,6 +191,7 @@ def made(qt, tmp_path, monkeypatch):
     monkeypatch.setattr(playing, "Playing", Silent)
     monkeypatch.setattr(playing, "available", lambda: True)
     monkeypatch.setattr(playing, "permission", lambda: "")
+    monkeypatch.setattr(playing, "mic_in_use", lambda: False)  # by other programs
     monkeypatch.setattr(audio, "Later", lambda open_, *_: Silent("mic"))
     monkeypatch.setattr(audio, "open_source", lambda *a: Silent("mic"))  # never the real one
     monkeypatch.setattr(StayAwake, "__init__", lambda self: setattr(self, "_proc", None))
@@ -582,6 +592,133 @@ def test_sound_and_voice(made):
     c.go()
     assert Silent.made[2].stopped and not Silent.made[1].stopped and notes._take.who == ""
     notes.stop()
+
+
+SYNC = "Weekly sync | Our Meet — LibreWolf"  # a Jitsi server with a name of its own, which no list can know
+
+
+def test_whoever_has_a_microphone_open_is_in_a_call(made, monkeypatch):
+    c, engine, notes, config, tmp = made
+    engine.desktop.here, engine.desktop.one = [window(3, "librewolf", SYNC)], 3
+    c.toggle()
+    assert c.kind == "lecture" and [s.what for s in Silent.made] == [(3, "librewolf", 3)], "nobody else uses one"
+    notes.stop()
+    monkeypatch.setattr(playing, "mic_in_use", lambda: True)
+    Silent.made = []
+    c.toggle()
+    assert c.kind == "meeting" and [s.what for s in Silent.made] == [(3, "librewolf", 3), ("mic",)] and notes._voice.who == "you" and notes._take.who == "call"
+    notes.stop()
+    c.begin(3, "lecture", clear=True)
+    assert c.kind == "lecture" and not c.voice, "said with the command, it stays what it is"
+    notes.stop()
+    c.picker.windows = [dict(window(3, "librewolf", SYNC), rect=(0, 0, 800, 600))]
+    c.picker.hot, c._said_kind, c._talking = c.picker.windows[0], "", True
+    assert c.pickVoice, "pick mode shows it at its switch"
+
+
+def test_if_nobody_can_tell_the_card_asks_once(made, monkeypatch):
+    """The sound system doesn't say who uses a microphone. A lecture that is taken for a call costs a cough, and the other way round half of the call is missing."""
+    c, engine, notes, config, tmp = made
+    monkeypatch.setattr(playing, "mic_in_use", lambda: None)
+    c.toggle()
+    assert notes.active and c.kind == "lecture", "a film is no call"
+    notes.stop()
+    engine.desktop.here, engine.desktop.one = [window(3, "librewolf", SYNC)], 3
+    c.toggle()
+    assert c.isOpen and not notes.active and c.kind == "meeting" and c.voice
+    c.set("kind", "lecture")
+    assert not c.voice
+    c.go()
+    assert notes.active and c.kind == "lecture"
+    notes.stop()
+    c.toggle()
+    assert notes.active and not c.isOpen and c.kind == "lecture", "it isn't asked again for the same page"
+    notes.stop()
+    engine.desktop.here = [window(3, "librewolf", "Another room — LibreWolf")]
+    c.toggle()
+    assert c.isOpen, "but for another one"
+    c.close()
+    c._said_kind, c._said_voice, c._talking = "", None, None
+    c._picked(dict(window(3, "librewolf", "A third room — LibreWolf"), rect=(0, 0, 800, 600)))
+    assert c.isOpen and c.kind == "meeting" and not notes.active, "in pick mode too, if nobody has touched its switch for the microphone"
+    c.close()
+
+
+def test_a_sound_system_that_hangs_holds_nothing_up(monkeypatch):
+    from sotto import calls
+    monkeypatch.setattr(calls, "ASK_S", 0.05)
+    monkeypatch.setattr(playing, "mic_in_use", lambda: time.sleep(1) or True)
+    begun = time.monotonic()
+    assert calls.Others().answer() is None and time.monotonic() - begun < 0.6
+
+
+@pytest.mark.parametrize("takes,answer", [(0.15, True), (0.15, False), (30, None)])
+def test_somebody_clicks_before_the_sound_system_has_answered(made, monkeypatch, takes, answer):
+    """In pick mode, "no answer yet" was taken for "nobody", and a call with an unknown name became a lecture."""
+    from sotto import calls
+    c, engine, notes, config, tmp = made
+    monkeypatch.setattr(calls, "ASK_S", 2 if answer is not None else 0.1)
+    monkeypatch.setattr(playing, "mic_in_use", lambda: time.sleep(takes) or answer)
+    monkeypatch.setattr(c.picker, "open", lambda windows: None)
+    engine.desktop.here, engine.desktop.one = [window(3, "librewolf", SYNC)], 3
+    pick, c._pick = c._pick, lambda among: None  # at once, and not after a moment
+    c.choose()
+    pick(None)
+    begun = time.monotonic()
+    c._picked(dict(window(3, "librewolf", SYNC), rect=(0, 0, 800, 600)))
+    assert time.monotonic() - begun < 1.5
+    if answer is None:
+        assert c.isOpen and c.kind == "meeting" and not notes.active, "nobody can tell, so the card asks"
+        c.close()
+    else:
+        assert notes.active and c.kind == ("meeting" if answer else "lecture") and c.voice == answer
+        notes.stop()
+
+
+def test_choosing_meeting_while_it_runs_takes_in_the_voice(made):
+    """It stayed off, and "Done" remembered that for all later meetings."""
+    c, engine, notes, config, tmp = made
+    c.toggle()
+    assert c.kind == "lecture" and not c.voice
+    c.change()
+    c.set("kind", "meeting")
+    assert c.voice
+    c.set("kind", "lecture")
+    assert not c.voice, "nor does it stay on for all later lectures"
+    c.set("kind", "meeting")
+    c.go()
+    assert Silent.made[-1].what == ("mic",) and notes._voice.who == "you" and config["capture"]["meeting"]["voice"] and not config["capture"]["lecture"]["voice"]
+    c.change()
+    c.set("voice", False)
+    c.go()
+    assert not c.voice and notes._voice.who == "", "whoever doesn't want that can still say so"
+    notes.stop()
+
+
+def test_what_the_command_asked_for_is_kept_until_the_window_is_chosen(made, monkeypatch):
+    from types import SimpleNamespace
+
+    from sotto import app
+    c, engine, notes, config, tmp = made
+    here, got = [window(1, "librewolf", "Zoom — LibreWolf"), window(2, "gedit", "zoom.txt")], []
+    fake = SimpleNamespace(capture=SimpleNamespace(running=False, sees=True, choose=lambda *a: got.append(a)), notes=SimpleNamespace(active=False), engine=SimpleNamespace(desktop=SimpleNamespace(windows=lambda: here)))
+    assert app.App._capture(fake, {"window": "zoom", "kind": "meeting", "to": "x.md"}) == {"text": "Click the window you mean"} and got == [([1, 2], "meeting", "x.md")]
+    monkeypatch.setattr(c, "_pick", lambda among: None)
+    c.choose([1, 2], "meeting", str(tmp / "x.md"))
+    assert c.pickVoice
+    c._picked(dict(window(2, "gedit", "zoom.txt"), rect=(0, 0, 800, 600)))
+    assert notes.active and c.kind == "meeting" and c.voice and (tmp / "x.md").exists()
+    notes.stop()
+    monkeypatch.setattr(capture, "screen_reader", lambda: True)  # the card with its list, instead of the picker
+    config.data["capture_known"] = []
+    c.choose([1, 2], "meeting")
+    c.set("window", 1)
+    assert c.isOpen and c.kind == "meeting" and c.voice, "also when another window is chosen on the card"
+    c.close()
+    c.choose([1, 2])
+    c.set("window", 1)
+    assert c.isOpen and c.kind == "lecture"
+    c.close()
 
 
 def test_nothing_is_said_about_a_microphone_that_is_off(made, monkeypatch, qt):
