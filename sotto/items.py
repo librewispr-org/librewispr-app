@@ -160,13 +160,13 @@ class Items:
         self.kinds = {k for g in groups for k in GROUPS[g]}
         before = None
         if "version" in {r["name"] for r in self.db.execute("PRAGMA table_info(sync_items)")}:  # from version 0.9. Everything keeps its id
-            before = self.db.execute("SELECT id, kind, local, CASE WHEN state IN ('gone', 'hidden') THEN state ELSE 'here' END, base FROM sync_items WHERE state<>'skipped'").fetchall()
+            before = self.db.execute("SELECT id, kind, local, CASE WHEN state IN ('gone', 'hidden') THEN state ELSE 'here' END, base, seen FROM sync_items WHERE state<>'skipped'").fetchall()
         with self:  # all of it or nothing
             if before is not None:
                 self._clear()
             for s in SCHEMA:
                 self.db.execute(s)
-            self.db.executemany("INSERT INTO sync_items(id, kind, local, state, base) VALUES(?,?,?,?,?)", before or [])
+            self.db.executemany("INSERT INTO sync_items(id, kind, local, state, base, seen) VALUES(?,?,?,?,?,?)", before or [])
             if self.get("account") != account:
                 self._enter(was)
                 self.set("account", account)
@@ -186,6 +186,9 @@ class Items:
         self.db.execute("DELETE FROM devices WHERE name<>'' AND id NOT IN (SELECT device FROM history UNION SELECT device FROM notes UNION SELECT device FROM speakers)")
         self._own(was)
         self.db.execute("DELETE FROM sync_items WHERE kind='device'")
+        for r in self.db.execute("SELECT id, seen FROM sync_items WHERE kind NOT IN ('word', 'heard') AND state='here' AND instr(seen, ?)", (was[-1][:8] if was else "-",)).fetchall():
+            if sum(json.loads(r["seen"]).values()) > 1:  # this device has changed it, and nobody can say whether the others have heard of that. So it's asked if they say something else
+                self._put(r["id"], base={})
         self.db.execute("UPDATE sync_items SET seen='{}', now='{}', used=0, there=0, bseen='{}', held=NULL, dirty=state<>'hidden'")
         self.db.execute("DELETE FROM sync_meta")
         self.set("joining", 1)
@@ -299,6 +302,10 @@ class Items:
         if c.data is None:
             if mine is None:
                 self._put(id_, **known | self._gone(c.seen))
+            elif unsent and by_hand(c.kind, base, mine) and self.get("joining"):  # what the account says counts, also here. See `differ`
+                self.db.execute("INSERT INTO sync_differ(id, kind, data) VALUES(?,?,?)", (id_, c.kind, json.dumps(mine)))
+                self._put(id_, **self._gone(c.seen))
+                self.kept.remove(c.kind, local)
             elif unsent and by_hand(c.kind, base, mine):  # somebody changed it here meanwhile, so it stays, and goes back to the others
                 self._keep(id_, c.seen)
             else:
@@ -310,7 +317,9 @@ class Items:
                 self._put(other["id"], **self._gone(json.loads(other["held"])))
             elif other and other["seen"] != "{}":
                 # The same thing was added on two devices, and both are out there already. The lower id stays, and the other one is deleted.
-                if other["id"] < id_:
+                stays, goes = sorted((other["id"], id_))
+                self.db.execute("UPDATE sync_differ SET id=? WHERE id=?", (stays, goes))  # what somebody has yet to choose stays with the thing
+                if stays != id_:
                     self._settle(other["id"], None, c, local, mine, {}, {}, unsent)
                     self._put(id_, **known, state="gone", local=None, seen=c.seen, dirty=1)
                     return ""

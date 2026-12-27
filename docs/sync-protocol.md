@@ -112,7 +112,7 @@ Nothing in this depends on what the old account holds, or on what another device
 
 - What the account doesn't have is added, also what was deleted. What is the same on both is one thing.
 - If a text differs (`text`, `written`, `title`, `trigger`, `word`, `note`, `style`, `names`, `parts`, `slides`), the account's counts. The device's own stays on it, and is shown once next to the other, with "Use this one". The rest is merged as above.
-- What was deleted in the account is deleted here, unless it was changed here since the last sync.
+- What was deleted in the account is deleted here. If this device had changed it, its version is shown in the same way.
 
 Setting up, starting over, joining, and getting in with the 12 words are the same step on the device: it has an account and a key, and looks at everything in it. An account from version 0.9 is left behind in the same way. Nothing in it is read.
 

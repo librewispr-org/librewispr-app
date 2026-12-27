@@ -211,6 +211,23 @@ def test_what_is_deleted_is_not_kept_as_a_difference(three):
     assert not tablet.sync.items.differ() and not [f for f in tablet.folder.glob("sotto.db*") if b"Zanzibar" in f.read_bytes()]
 
 
+def test_what_differs_is_kept_when_two_things_become_one(three, tmp_path):
+    """The same snippet comes under a second id, and the one that the question belonged to goes."""
+    laptop, tablet, stolen = three
+    laptop.start_over()
+    laptop.round()
+    tablet.store.add_snippet("iban", "of the tablet")
+    let_in(laptop, tablet)
+    settle(tablet)
+    id_ = id_of(tablet, "snippet", trigger="iban")
+    for other in (bytes(16), b"\xff" * 16):
+        assert ["of the tablet" in x["mine"] for x in tablet.sync.items.differ()] == [True]
+        put(laptop, (other, sealed.seal(laptop.sync.key, laptop.sync.account, other, Item("snippet", {"trigger": "iban", "text": "DE00 mine"}, {"abcdefgh": 1}))))
+        settle(tablet, laptop, tablet)
+        assert id_of(tablet, "snippet", trigger="iban") == bytes(16) != id_
+    assert [("of the tablet" in x["mine"], "DE00 mine" in x["theirs"]) for x in tablet.sync.items.differ()] == [(True, True)] and tablet.snippets() == {"iban": "DE00 mine"}
+
+
 def test_the_same_things_under_other_ids_are_one_thing(tmp_path, line):
     """Two computers that never synced have the same words, and one of them brings a thousand along."""
     laptop, other = first(tmp_path, line), Device(tmp_path, "Other")
@@ -241,7 +258,31 @@ def test_deleted_there_and_changed_here(three):
     tablet.store.delete_snippet(next(s["id"] for s in tablet.store.snippets() if s["trigger"] == "iban"))
     let_in(laptop, tablet)
     settle(tablet, laptop)
-    assert laptop.snippets() == tablet.snippets() == {"b": "changed here, and nobody has seen it yet"}, "what was deleted here counts too, if nobody had changed it"
+    assert laptop.snippets() == tablet.snippets() == {}, "what was deleted here counts too, if nobody had changed it"
+    (x,) = tablet.sync.items.differ()
+    assert "changed here" in x["mine"] and x["theirs"] == "Deleted"
+    tablet.sync.items.choose(x["n"], True)
+    settle(tablet, laptop)
+    assert laptop.snippets() == tablet.snippets() == {"b": "changed here, and nobody has seen it yet"}
+
+
+def test_changed_in_one_account_and_deleted_in_the_other(three):
+    """Two devices have started over, and go on apart for a while. The correction has arrived on the server, but not on the device that deletes the dictation."""
+    laptop, tablet, _ = three
+    laptop.start_over()
+    tablet.start_over()
+    settle(laptop)
+    settle(tablet)
+    of = lambda d, text: next(h["id"] for h in d.store.history() if h["text"] == text)  # noqa: E731
+    tablet.store.edit_history(of(tablet, "Said on the laptop"), "Corrected on the tablet", learn=False)
+    settle(tablet)
+    for text in ("Said on the laptop", "Said on the phone"):
+        laptop.store.delete_history(of(laptop, text))
+    settle(laptop)
+    let_in(laptop, tablet)
+    settle(tablet, laptop)
+    assert tablet.said() == laptop.said() == ["Said on the tablet"], "what nobody had touched is gone without a question"
+    assert [("Corrected on the tablet" in x["mine"], x["theirs"]) for x in tablet.sync.items.differ()] == [(True, "Deleted")]
 
 
 def test_whoever_comes_first_brings_no_old_deletion(three):

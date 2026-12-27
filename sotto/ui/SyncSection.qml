@@ -107,7 +107,7 @@ ColumnLayout {
     // --- off
     ColumnLayout {
         visible: !root.s.on && !root.loss && root.s.stage === ""; Layout.fillWidth: true; spacing: 10
-        Body { text: "Use the same words, snippets and styles on all your devices, through a server of your own. Everything is locked before it leaves this device, and the server never gets the key. Sync is new and hasn't been independently audited." }
+        Body { text: "Use the same words, snippets and styles on all your devices, through a server of your own. Everything is locked before it leaves this device, and the server can't open it. Sync is new and hasn't been independently audited." }
         RowLayout { spacing: 18; Link { text: "What syncs"; to: "sync.md" } Link { text: "How to run a server"; to: "self-hosting.md" } }
         Flow {
             Layout.fillWidth: true; Layout.topMargin: 6; spacing: 8

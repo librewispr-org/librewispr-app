@@ -149,7 +149,7 @@ def test_they_agree_after_trouble(tmp_path, monkeypatch, seed):
             let_in(newest, d)
         for g in ("history", "recordings"):
             d.sync.switch(g, True)
-    saved, count, said, gone, private, named, begun = None, 0, {}, set(), set(), {}, 0  # said: each text, with the dictation that it belongs to
+    saved, count, said, gone, private, named, begun = None, 0, set(), set(), set(), {}, 0
     for _ in range(130):
         d, do, count = rng.choice(devices), rng.random(), count + 1
         s, notes = d.store, d.store.notes()
@@ -176,15 +176,15 @@ def test_they_agree_after_trouble(tmp_path, monkeypatch, seed):
                 s.set_note(rng.choice(notes)["id"], title=f"T{count}")
             elif do < 0.74:
                 d.say(f"said {count}")
-                said[f"said {count}"] = f"said {count}"
+                said.add(f"said {count}")
             elif do < 0.79 and s.history():
                 h = rng.choice(s.history())
                 gone.add(h["text"])
-                said[f"said {count}"] = h["raw"]
+                said.add(f"said {count}")
                 s.edit_history(h["id"], f"said {count}", learn=False)
             elif do < 0.82 and s.history():
                 h = rng.choice(s.history())
-                gone |= {t for t, raw in said.items() if raw == h["raw"]}  # whoever deletes it in the new account may not have heard of the last correction in the old one
+                gone |= {h["text"], *(x["text"] for r in d.sync.items.db.execute("SELECT data FROM sync_differ WHERE kind='history'") if (x := json.loads(r["data"]))["raw"] == h["raw"])}  # and what was to be chosen of it
                 s.delete_history(h["id"])
             elif do < 0.85:
                 next(d.sync.items.outgoing(), None)  # counted, about to be sent, and then killed
@@ -209,6 +209,11 @@ def test_they_agree_after_trouble(tmp_path, monkeypatch, seed):
             assert e.why in ("offline", "ended") or e.why == "invitation" and begun, e
     line.calm()
     monkeypatch.setattr(items, "QUIET_S", 0)
+    try:
+        newest.round()
+    except Trouble as e:  # it had just started over, and the answer got lost
+        assert e.why == "ended"
+        newest.start_over()
     for d in devices:
         if d.sync.account != newest.sync.account:
             let_in(newest, d)
@@ -222,7 +227,7 @@ def test_they_agree_after_trouble(tmp_path, monkeypatch, seed):
         return notes, sorted(d.said()), d.stands(), d.names()
     notes, there, *_ = seen(devices[0])
     assert all(seen(d) == seen(devices[0]) for d in devices) and devices[0].names() == ["A", "B", "C", "D"]
-    assert said.keys() - gone <= {*there, *(x.get("text") for x in kept)}, "nothing that was said is missing"
+    assert said - gone <= {*there, *(x.get("text") for x in kept)}, "nothing that was said is missing"
     for started, title, on, parts in notes:
         assert on or started not in private, title
         for who, part in zip(("s1", "s2"), parts):
