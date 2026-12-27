@@ -172,6 +172,15 @@ def test_the_guides_name_settings_that_are_there():
     assert named > 30
 
 
+def test_home_leads_to_where_the_history_is_turned_on(window):
+    w = window(history=False)
+    w.find("Open Settings").click()
+    w.wait()
+    assert w.on_page() == "settings" and w.find("Save what I dictate")
+    w.hub.set("history", True)
+    assert not w.page("home").find("Open Settings") and w.complaints == []
+
+
 def test_the_keyboard_brings_what_it_reaches_into_view(window):
     w = window().page("settings/writing")
     w.win.setHeight(560)

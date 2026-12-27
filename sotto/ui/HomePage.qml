@@ -282,7 +282,8 @@ Page {
     Empty {
         visible: page.bySession ? hub.sessions.count === 0 : hub.history.count === 0 && !recorded.visible
         text: search.text.trim() ? "You haven't said '" + search.text.trim() + "' yet." : "Nothing here yet"
-        detail: search.text.trim() ? "" : hub.settings.history ? "Your dictations will show up here" + (devices.state.history ? "." : ", on this computer only.") : "History is off. You can turn it on in Settings."
+        detail: search.text.trim() ? "" : hub.settings.history ? "Your dictations will show up here" + (devices.state.history ? "." : ", on this computer only.") : "History is off, so what you dictate isn't kept."
+        Btn { visible: !search.text.trim() && !hub.settings.history; Layout.alignment: Qt.AlignHCenter; Layout.topMargin: 10; text: "Open Settings"; onClicked: hub.openPage("settings/privacy") }
     }
     // New entries come in at the top. If somebody is reading further down, what they read stays where it is.
     property Item held: null
