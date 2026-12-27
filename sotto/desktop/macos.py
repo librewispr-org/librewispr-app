@@ -333,9 +333,9 @@ class KeyWatcher(threading.Thread):
         self._escape = self._down = self._reply = self._last = False
         self._swallowed: set[int] = set()
         self._over = threading.Event()
-        self._loop = self._tap = None  # both belong to run(). Nobody else does anything with the tap
-        self._asleep = False           # macOS has said that it's switched off
-        self._off: list[float] = []    # when it was lately
+        self._loop = None            # of run(), which others may only stop. The tap itself is nowhere to be found from outside: see _watch
+        self._asleep = False         # macOS has said that the tap is switched off
+        self._off: list[float] = []  # when it was lately
         self._ask: int | None = None
         self._sign, self._does = "", {}  # what set_ask() and set_letters() were told
         self._since = math.inf  # when the dictation key went down, if no other key was pressed after it
@@ -427,7 +427,7 @@ class KeyWatcher(threading.Thread):
         """It gives the keyboard back first. Otherwise every key would go on waiting for an answer until LibreWispr is gone."""
         self._over.set()
         if self._loop:
-            Q.CFRunLoopStop(self._loop)
+            Q.CFRunLoopStop(self._loop)  # that may be done from any thread
         if self.is_alive():
             self.join(1)
 
@@ -515,16 +515,15 @@ class KeyWatcher(threading.Thread):
 
     def _watch(self, tap) -> None:
         """All that ever happens to a tap, from here to its end, in this one thread and between two turns of its loop. Never from another thread, and never from inside its own callback: macOS goes
-        on with the tap when that returns, and with one that is gone by then, or with none at all, LibreWispr crashes."""
+        on with the tap when that returns, and with one that is gone by then, or with none at all, LibreWispr crashes. So it isn't kept anywhere that others could get it from."""
         source, was, lost = Q.CFMachPortCreateRunLoopSource(None, tap, 0), bool(AX.AXIsProcessTrusted()), False
-        self._tap, self._asleep, self._off, _state["taken"] = tap, False, [], False
+        self._asleep, self._off, _state["taken"] = False, [], False
         Q.CFRunLoopAddSource(self._loop, source, Q.kCFRunLoopCommonModes)
         Q.CGEventTapEnable(tap, True)
         while not self._over.is_set() and not lost:
             with objc.autorelease_pool():
                 ended = Q.CFRunLoopRunInMode(Q.kCFRunLoopDefaultMode, _LOOK_S, False)
             lost = not self._over.is_set() and (ended == Q.kCFRunLoopRunFinished or not self._may_go_on(tap, was))  # finished: there's nothing left to wait for
-        self._tap = None
         Q.CFRunLoopRemoveSource(self._loop, source, Q.kCFRunLoopCommonModes)
         if Q.CFMachPortIsValid(tap):
             Q.CGEventTapEnable(tap, False)

@@ -144,7 +144,8 @@ class Taps:
         return self.all[-1]
 
     def enable(self, tap, on):
-        self.there(tap)
+        if self.there(tap)["thread"] != threading.get_ident():
+            self.crash("switched by another thread, and its own may be closing it at that moment")
         if tap["on"] and not on:
             self.queue.put((tap, self.quartz.kCGEventTapDisabledByUserInput, None))  # which it's told as well
         tap["on"] = on

@@ -851,17 +851,30 @@ if sys.platform == "darwin":  # what others can do to the dictation key, and whe
         pump(0.6)
         return ok
 
-    def switch_off():
-        """As macOS does it when an answer took too long. The test holds the tap for that long, so that it can't go in between."""
-        if tap := keys._tap:
+    decide, taps = keys._may_go_on, {"now": None, "off": False, "on": 0.0}
+
+    def between(tap, was):
+        """Between two turns, in the watcher's own thread, which alone may do anything with its tap."""
+        taps["now"] = tap
+        if taps["off"]:  # as macOS does it when an answer took too long. It says so in the next turn
+            taps["off"], taps["on"] = False, 0.0
             Q.CGEventTapEnable(tap, False)
-        return tap
+            return True
+        ok = decide(tap, was)
+        taps["on"] = time.monotonic() if ok and Q.CGEventTapIsEnabled(tap) else 0.0
+        return ok
+    keys._may_go_on = between
+
+    def switch_off():
+        """Ask for it, and don't wait: what comes in meanwhile is part of the test."""
+        taps["off"] = True
+        Q.CFRunLoopStop(keys._loop)
     expect(starts(), "the key works")
     switch_off()
-    expect(pump(6, lambda: keys._tap and Q.CGEventTapIsEnabled(keys._tap)) and starts(), "and again after macOS has switched the event tap off")
+    expect(pump(4, lambda: not taps["off"]) and pump(4, lambda: taps["on"]) and starts(), "and again after macOS has switched the event tap off")
     M._trusted = lambda: False  # from here on, it's as if somebody had taken LibreWispr out of the list
-    old = switch_off()
-    expect(pump(4, lambda: keys.deaf() == "taken") and not Q.CFMachPortIsValid(old) and keys._tap is None, "without the permission, LibreWispr holds up no keys")
+    switch_off()
+    expect(pump(4, lambda: keys.deaf() == "taken") and not Q.CFMachPortIsValid(taps["now"]), "without the permission, LibreWispr holds up no keys")
     box.raise_()
     box.activateWindow()
     box.setFocus()
@@ -870,7 +883,7 @@ if sys.platform == "darwin":  # what others can do to the dictation key, and whe
     tap("n")
     expect(pump(2, lambda: box.toPlainText() == "n"), f"and they reach the app in front: {box.toPlainText()!r}")
     M._trusted = trusted
-    expect(pump(4, lambda: keys.deaf() == "" and keys._tap) and starts(), "and when it's allowed again, it goes on without a restart")
+    expect(pump(4, lambda: keys.deaf() == "") and starts(), "and when it's allowed again, it goes on without a restart")
     made = 0
     for n in range(12):  # over and over, with keys coming in at that very moment
         M._trusted = lambda: False
@@ -881,7 +894,7 @@ if sys.platform == "darwin":  # what others can do to the dictation key, and whe
             tap("shift")
         gone = pump(4, lambda: keys.deaf() == "taken")
         M._trusted = trusted
-        made += bool(gone and pump(4, lambda: keys.deaf() == "" and keys._tap))
+        made += gone and pump(4, lambda: keys.deaf() == "")
     a.engine.cancel(silent=True)
     pump(1)
     expect(made == 12 and starts(), f"also after {made} of 12 times")
@@ -1012,7 +1025,7 @@ QGuiApplication.primaryScreen().grabWindow(0).save(str(shots / f"{sys.platform}-
 a.notes.shutdown()
 a.engine.shutdown()
 if sys.platform == "darwin":
-    expect(not a.engine.keys.is_alive() and a.engine.keys._tap is None, "LibreWispr has given the keyboard back before it ends")
+    expect(not a.engine.keys.is_alive() and not Q.CFMachPortIsValid(taps["now"]), "LibreWispr has given the keyboard back before it ends")
 print(f"{len(failures)} failures" if failures else "all good", flush=True)
 sys.stdout.flush()
 os._exit(bool(failures))

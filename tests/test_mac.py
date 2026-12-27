@@ -236,7 +236,7 @@ def watcher(mac, monkeypatch):
         k = m.KeyWatcher(hotkey, lambda what, at: said.append(what))
         mac.taps.turns = [*(lambda f=f: f() if callable(f) else mac.taps.says(*f) for f in do), k.stop]
         k.run()
-        assert not mac.taps.waiting and k._tap is None, "at the end, the keyboard belongs to everybody again"
+        assert not mac.taps.waiting, "at the end, the keyboard belongs to everybody again"
         return k
     down, up = ((mac.quartz.kCGEventFlagsChanged, {"flags": flags, mac.quartz.kCGKeyboardEventKeycode: 61}) for flags in (0x40, 0))
     yield type("Watcher", (), {"m": m, "said": said, "watch": staticmethod(watch), "taps": mac.taps, "down": down, "up": up})()
@@ -305,6 +305,24 @@ def test_a_mistake_of_ours_doesnt_reach_macos(mac, watcher, monkeypatch):
     assert passed == [watcher.down[1]], "and the key goes on to the app in front"
 
 
+def test_nobody_else_can_get_hold_of_the_tap(mac, watcher):
+    """Whoever switches it at the moment when its own thread closes it crashes. The end-to-end test did, on a real Mac."""
+    found = []
+
+    def look():
+        tap = mac.taps.all[-1]
+        found.append(any(v is tap for where in (keys, watcher.m, watcher.m._state) for v in (where if isinstance(where, dict) else vars(where)).values()))
+    make, keys = watcher.m.KeyWatcher.__init__, None
+
+    def init(self, *a):
+        nonlocal keys
+        make(self, *a)
+        keys = self
+    watcher.m.KeyWatcher.__init__ = init
+    watcher.watch(look, watcher.down, look)
+    assert found == [False, False]
+
+
 def test_with_real_threads_and_keys_coming_in_all_the_time(mac, monkeypatch):
     """The permission comes and goes, the tap is switched off from outside, and somebody types. On a real Mac, this ended LibreWispr."""
     import threading
@@ -333,8 +351,8 @@ def test_with_real_threads_and_keys_coming_in_all_the_time(mac, monkeypatch):
     typist.start()
     try:
         for n in range(40):
-            assert until(lambda: k._tap is not None and mac.taps.waiting), mac.taps.crashed
-            tap = k._tap
+            assert until(lambda: not k.deaf() and mac.taps.waiting), mac.taps.crashed
+            tap = mac.taps.all[-1]
             if n % 2:
                 mac.listed = mac.posts = False
             tap["on"] = False
