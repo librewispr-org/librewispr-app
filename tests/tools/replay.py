@@ -55,6 +55,11 @@ try:
 except Exception as e:
     print(f"     nothing can listen here: {e}", flush=True)
     got, end = [], lambda: None
+begun = time.monotonic()
+while not got and time.monotonic() - begun < 15:  # on a busy computer, whoever listens can need longer than a second to begin. The first words were missing then, and not because of the player
+    time.sleep(0.05)
+if got:
+    print(f"     listening after {time.monotonic() - begun:.1f} s", flush=True)
 time.sleep(1)
 begun = time.monotonic()
 try:

@@ -440,7 +440,7 @@ class Session(threading.Thread):
 
         def look(out: str) -> str:
             """For a mail or a document. Word and Writer would give it a font of their own."""
-            return rich.UTF8 + rich.styled(out, rich.font(self.html) if re.search(r"word|office|writer|pages", self.target.get("class", ""), re.I) else "") if styled else ""
+            return rich.page(rich.styled(out, rich.font(self.html) if re.search(r"word|office|writer|pages", self.target.get("class", ""), re.I) else "")) if styled else ""
         self.order = saved = self.called(instruction) or self.order  # also for the next try, should this one fail
         if not saved:
             try:
@@ -1501,7 +1501,7 @@ class Engine(QObject):
         out, place, last = result["text"], session.place, self._ended
         alone = self._spaced(out, target)
         if box := ours.box(target):
-            place = Place(*ours.around(box), time.monotonic(), target.get("window"))
+            place = Place(*ours.around(box), math.inf, target.get("window"))  # it's what is there now. The clock of Windows only ticks 64 times a second, and may not have moved since the last words
             if not self.config["fit"]:  # only a space, if one is needed
                 return alone if alone != out or fitting(out, *place[:3])[:1] != " " else f" {out}"
         start, end = out[:len(out) - len(out.lstrip())], out[len(out.rstrip()):]

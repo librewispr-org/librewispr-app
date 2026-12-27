@@ -405,7 +405,7 @@ def test_a_link_in_a_mail_survives(marked):
     marked.desk.paste = lambda target: (given.append(marked.board.mimeData().html()), paste(target))
     marked.rewrites.command("")
     assert marked.wait(lambda: given, 3) and marked.asked == [("tidy", "Please read [the plan](https://example.com/7).", [])]
-    assert given == [rich.UTF8 + 'Have a look at <a href="https://example.com/7">the plan</a>.']
+    assert given == [rich.page('Have a look at <a href="https://example.com/7">the plan</a>.')]
 
 
 def test_a_bold_name_under_a_mail_stays_a_name(marked):
@@ -416,7 +416,7 @@ def test_a_bold_name_under_a_mail_stays_a_name(marked):
     marked.desk.paste = lambda target: (given.append(marked.board.mimeData().html()), paste(target))
     marked.rewrites.command("")
     assert marked.wait(lambda: given, 3) and marked.asked[0][1].endswith("Best,\n**Sam Rivers**")
-    assert given == ['<meta charset="utf-8"><p>Hi Zoë,</p><p>could you please send it?</p><p>Best,<br><b>Sam Rivers</b></p>']
+    assert given == [rich.page("<p>Hi Zoë,</p><p>could you please send it?</p><p>Best,<br><b>Sam Rivers</b></p>")] and 'charset="utf-8"' in given[0]
     assert rich.html("**Decided**\n- a") == "<h3>Decided</h3><ul><li>a</li></ul>", "in written notes it's still a title"
 
 

@@ -417,7 +417,7 @@ class Hub(QObject):
     def copyNotes(self, markdown: str) -> None:
         """For a mail or a document, with headings and lists. Where only plain text goes, it's the Markdown."""
         data = plain(markdown)
-        data.setHtml(rich.UTF8 + rich.html(markdown))
+        data.setHtml(rich.page(rich.html(markdown)))
         QGuiApplication.clipboard().setMimeData(data)
         self.toast.emit("Copied")
 
