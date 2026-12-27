@@ -32,7 +32,7 @@ This version was tested by programs that dictate at random, with slow disks, bus
 - **The search on Home also looks in recordings,** and opens them at the place where the words were said.
 - **A lecture that goes on past midnight** is found as a whole when you ask about that day, also if you imported it late in the evening. Until now, the rest of it counted as the next day.
 - **Undo after deleting** a dictation, a word or a snippet. The dictionary has a search field, and entries can be changed.
-- **Editing by voice asks twice.** If the model refuses, repeats itself or leaves a gap such as "[Recipient]", LibreWispr asks once more before it types anything. Letters end with your name instead of "[Your Name]".
+- **Editing by voice asks twice.** If the model refuses, repeats itself or leaves a gap such as "[Recipient]", LibreWispr asks once more before it types anything. Letters end with your name instead of "[Your Name]". And it no longer says that a model on a server isn't available when clean-up is switched off.
 
 ## The text is there sooner
 
