@@ -518,7 +518,7 @@ expect(a.rewrites.title == "Rewrite what you've said" and a.rewrites.shown, "aft
 key("hot", False)
 expect(pump(12, lambda: box.toPlainText()) and box.toPlainText().strip() == "EDITED " + CLEAN.upper(), f"and only the rewritten ones are typed: {box.toPlainText()!r}")
 pump(9, lambda: not a.engine.holding)
-from PySide6.QtCore import QEvent, QObject, Qt  # noqa: E402
+from PySide6.QtCore import QAbstractNativeEventFilter, QEvent, QObject, Qt  # noqa: E402
 
 from sotto import agent, consent  # noqa: E402
 
@@ -624,6 +624,71 @@ for kind in ("formats", "plain"):
     pump(1)
 
 
+def keyboard():
+    """Whose it is, as the system sees it and as Qt does."""
+    f, item = a.engine.desktop.focused() or {}, a.window.activeFocusItem()
+    said = f"in front {f.get('class')!r} {f.get('title')!r}, ours: {f.get('pid') == os.getpid()}, window {f.get('window')} of {int(a.window.winId())}, active: {a.window.isActive()}, a box: {bool(item) and item.property('selectionStart') is not None}"
+    if sys.platform == "win32":
+        class Info(W.ctypes.Structure):
+            _fields_ = [("size", W.w.DWORD), ("flags", W.w.DWORD), *((n, W.ctypes.c_void_p) for n in ("active", "focus", "capture", "menu", "moving", "caret")), ("box", W.w.RECT)]
+        info = Info(W.ctypes.sizeof(Info))
+        W.user32.GetGUIThreadInfo(0, W.ctypes.byref(info))
+        said += f", Windows: active {info.active}, focus {info.focus}, flags {info.flags}"
+    return said
+
+
+class Everywhere(QObject):
+    """Which of our objects gets a key."""
+    def __init__(self):
+        super().__init__()
+        self.got = []
+
+    def eventFilter(self, to, e):
+        if e.type() == QEvent.Type.KeyPress or e.type() == QEvent.Type.ShortcutOverride and to.isWindowType():
+            self.got.append(f"{to.objectName() or type(to).__name__} {hex(e.key())}{'' if e.type() == QEvent.Type.KeyPress else ' (a shortcut?)'}")
+        return False
+
+
+class Native(QAbstractNativeEventFilter):
+    """What Windows itself hands to our windows: keys, letters, and who gets the keyboard."""
+    NAMES = {0x6: "activate", 0x7: "focus", 0x8: "no focus", 0x100: "down", 0x101: "up", 0x102: "letter", 0x10F: "ime"}
+
+    def __init__(self, got):
+        super().__init__()
+        self.got = got
+
+    def nativeEventFilter(self, _kind, message):
+        if sys.platform == "win32":
+            m = W.w.MSG.from_address(int(message))
+            if m.message in self.NAMES:
+                self.got.append(f"Windows: {self.NAMES[m.message]} {m.wParam or 0:#x} for {m.hWnd}")
+        return False, 0
+
+
+class Trace:
+    """Where a key goes: what our hook is told and answers (on Windows), what the system hands to our windows, and what Qt makes of it."""
+    def __enter__(self):
+        self.qt = Everywhere()
+        self.got = self.qt.got
+        self.native, keys = Native(self.got), a.engine.keys
+        a.qt.installEventFilter(self.qt)
+        a.qt.installNativeEventFilter(self.native)
+        if sys.platform == "win32":
+            handle = keys._handle
+
+            def told(message, k):
+                answer = handle(message, k)
+                self.got.append(f"hook: {message:#x} {k.vk:#x}{' KEPT' if answer else ''}")
+                return answer
+            keys._handle = told
+        return self
+
+    def __exit__(self, *_):
+        a.qt.removeEventFilter(self.qt)
+        a.qt.removeNativeEventFilter(self.native)
+        a.engine.keys.__dict__.pop("_handle", None)
+
+
 # a draft in LibreWispr's own window: dictated into twice, and changed by voice
 def inside(at):
     for c in at.childItems():
@@ -636,12 +701,24 @@ def draft():
     return next((n["written"] for n in a.store.notes() if n["kind"] == "draft"), "")
 
 
-a.hub.startDraft()
-expect(pump(6, a.window.isActive), "a new draft opens in the window, which has the keyboard")
-pump(1)
-page = next((c for c in inside(a.window.contentItem()) if c.property("placeholderText") and c.property("lineCount") is not None), None)
-tap("n")
-expect(page and pump(2, lambda: page.property("text") == "n"), f"somebody can type in it: {page and page.property('text')!r}")
+with Trace() as way:
+    a.hub.startDraft()
+    expect(pump(6, a.window.isActive), "a new draft opens in the window, which has the keyboard")
+    way.got.append(f"--- active. {keyboard()}")
+    tap("n")  # somebody types at once
+    pump(1)
+    way.got.append(f"--- a second later. {keyboard()}")
+    page = next((c for c in inside(a.window.contentItem()) if c.property("placeholderText") and c.property("lineCount") is not None), None)
+    tap("n")
+    typed = bool(page) and pump(2, lambda: page.property("text") == "nn")
+    expect(typed, f"somebody can type in it, from the first moment: {page and page.property('text')!r}")
+    if not typed:
+        for n in range(8):  # when does it begin to work?
+            pump(1)
+            way.got.append(f"--- {n + 3} seconds. {keyboard()}, in the box: {page and page.property('text')!r}")
+            tap("n")
+        pump(0.5)
+        print("     where the letters went:", *way.got[:200], sep="\n       ", flush=True)
 if page:
     page.setProperty("text", "")
 for n in (1, 2):
@@ -1063,31 +1140,6 @@ def shown(text, at=None, whole=True):
                 return c
             if got := shown(text, c, whole):
                 return got
-
-
-def keyboard():
-    """Whose it is, as the system sees it and as Qt does."""
-    f, item = a.engine.desktop.focused() or {}, a.window.activeFocusItem()
-    said = f"in front {f.get('class')!r} {f.get('title')!r}, ours: {f.get('pid') == os.getpid()}, window {f.get('window')} of {int(a.window.winId())}, active: {a.window.isActive()}, a box: {bool(item) and item.property('selectionStart') is not None}"
-    if sys.platform == "win32":
-        class Info(W.ctypes.Structure):
-            _fields_ = [("size", W.w.DWORD), ("flags", W.w.DWORD), *((n, W.ctypes.c_void_p) for n in ("active", "focus", "capture", "menu", "moving", "caret")), ("box", W.w.RECT)]
-        info = Info(W.ctypes.sizeof(Info))
-        W.user32.GetGUIThreadInfo(0, W.ctypes.byref(info))
-        said += f", Windows: active {info.active}, focus {info.focus}, flags {info.flags}"
-    return said
-
-
-class Everywhere(QObject):
-    """Which of our objects gets a key."""
-    def __init__(self):
-        super().__init__()
-        self.got = []
-
-    def eventFilter(self, to, e):
-        if e.type() == QEvent.Type.KeyPress or e.type() == QEvent.Type.ShortcutOverride and to.isWindowType():
-            self.got.append(f"{to.objectName() or type(to).__name__} {hex(e.key())}{'' if e.type() == QEvent.Type.KeyPress else ' (a shortcut?)'}")
-        return False
 
 
 def by_keys():

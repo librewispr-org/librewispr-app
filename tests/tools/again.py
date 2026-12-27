@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-MAC, program = sys.platform == "darwin", Path(sys.argv[1])
+MAC, program = sys.platform == "darwin", Path(sys.argv[1]).resolve()
 tmp, failures = Path(tempfile.mkdtemp(prefix="sotto-again-")), []
 env = os.environ | {f"XDG_{v}_HOME": str(tmp) for v in ("CONFIG", "DATA", "CACHE")}
 (tmp / "librewispr").mkdir()
@@ -100,6 +100,16 @@ else:
     print(f"     Windows keeps others from coming to the front for {wait.value} ms", flush=True)
 
 
+def left():
+    """Everything that runs from the folder of the program: which, by whom it was started, since when, and how."""
+    folder = str(program if MAC else program.parent)
+    if MAC:
+        rows = subprocess.run(["ps", "-axo", "pid=,ppid=,etime=,command="], capture_output=True, text=True).stdout.splitlines()
+        return [r.strip() for r in rows if folder in r and str(os.getpid()) not in r.split()[:1] and "again.py" not in r]
+    ask = f"Get-CimInstance Win32_Process | Where-Object {{ $_.ExecutablePath -and $_.ExecutablePath.StartsWith('{folder}', 'OrdinalIgnoreCase') }} | ForEach-Object {{ \"$($_.Name), $($_.ProcessId) by $($_.ParentProcessId), since $($_.CreationDate.ToString('HH:mm:ss')): $($_.CommandLine)\" }}"
+    return subprocess.run(["powershell", "-NoProfile", "-Command", ask], capture_output=True, text=True).stdout.split("\n")[:-1]
+
+
 def another_program():
     """Somebody works in it, and so it's in front."""
     subprocess.Popen(other)
@@ -139,8 +149,13 @@ print(f"     behind another program now: {not in_front()}", flush=True)
 open_it()
 expect(soon(in_front), "and opening it brings it back to the front")
 expect(p.poll() is None, "all of that was one and the same copy")
-p.terminate()
+print("     what runs from its folder:", *left(), sep="\n       ", flush=True)
+p.kill()  # as when it crashes, or somebody ends it by force. What it has started from its own file may not stay: nobody could delete or replace that file then
 p.wait(30)
+begun = time.monotonic()
+gone = soon(lambda: not left(), 5)
+expect(gone, f"and when it's killed, nothing of it is left after {time.monotonic() - begun:.1f} s")
+gone or print("     still there:", *left(), sep="\n       ", flush=True)
 subprocess.run(["killall", "TextEdit"] if MAC else ["taskkill", "/IM", "notepad.exe", "/F"], capture_output=True)
 print(f"{len(failures)} failures" if failures else "all good", flush=True)
 sys.exit(bool(failures))

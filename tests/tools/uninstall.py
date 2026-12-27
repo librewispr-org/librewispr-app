@@ -82,7 +82,7 @@ time.sleep(1)
 picture("asked")
 parts = windows(form) if form else []
 print("    ", [p[1:] for p in parts], flush=True)
-boxes = [p for p in parts if "CheckBox" in p[1]]
+boxes = sorted((p for p in parts if "CheckBox" in p[1]), key=lambda p: "models" in p[2])  # Windows names the last one first
 expect(len(boxes) == 2 and "MB)" in boxes[0][2] and "7 MB" in boxes[1][2], "it asks about what is ours and about the models, and says how large they are")
 expect(not any(W.user32.SendMessageW(ctypes.c_void_p(b[0]), 0x00F0, 0, 0) for b in boxes), "nothing is ticked")  # BM_GETCHECK
 for b in boxes:

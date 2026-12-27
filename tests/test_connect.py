@@ -310,10 +310,10 @@ def test_what_an_update_to_0_9_3_deleted_comes_back(home, monkeypatch):
         (home / name).unlink()
         del record.agents[key]["files"][str(home / name)]
     record.save()
-    (home / ".copilot/settings.json").unlink()  # and this one was the user
+    (home / ".codex/config.toml").unlink()  # and this one was the user
     monkeypatch.setattr(connect, "__version__", "99.0")
     connect.refresh()
-    good.pop(str(Path(".copilot/settings.json")), None)
+    good.pop(str(Path(".codex/config.toml")))
     assert look(home) == good
 
 

@@ -423,6 +423,22 @@ def _processes() -> dict[int, tuple[int, str]]:
     return out
 
 
+def _file(pid: int) -> str:
+    """Which file a program runs from, "" if Windows doesn't say."""
+    if not (proc := kernel32.OpenProcess(0x1000, False, pid)):  # PROCESS_QUERY_LIMITED_INFORMATION
+        return ""
+    size, buf = w.DWORD(1024), ctypes.create_unicode_buffer(1024)
+    ok = kernel32.QueryFullProcessImageNameW(proc, 0, buf, ctypes.byref(size))
+    kernel32.CloseHandle(proc)
+    return buf.value if ok else ""
+
+
+def running_from(file: str) -> list[int]:
+    """The numbers of all programs that run from this file, other than this one. As long as there is one, nobody can delete it."""
+    file = file.lower()
+    return [pid for pid, (_, name) in _processes().items() if name == PureWindowsPath(file).stem and pid != os.getpid() and _file(pid).lower() == file]
+
+
 _HOSTS = ("conhost", "openconsole")  # they show what runs in a console, and aren't it
 _CONSOLES = ("windowsterminal", "conhost", "openconsole", "cmd", "powershell", "pwsh")  # they paste with Ctrl+V, unlike the other terminals
 _WITH_TABS = ("windowsterminal", "alacritty", "wezterm-gui", "tabby", "hyper")

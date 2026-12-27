@@ -170,16 +170,22 @@ _CHANNELS = 24
 
 
 class FileSource:
-    """The sound in any audio or video file, as fast as it can be decoded. `path` can also be an open file. `after`: so many bytes of sound have been heard already."""
+    """The sound in any audio or video file, as fast as it can be decoded. `path` can also be an open file. `after`: so many bytes of sound have been heard already.
+
+    Windows lets nobody move or delete a file, or eject its drive, as long as somebody has it open. So whoever reads lets go of it as soon as there's nothing more to read. No other thread
+    may do that in the middle of decoding: it would crash."""
 
     def __init__(self, path, after: int = 0):
         import av
+        self._file, self._reading = None, threading.Lock()
         try:
             self._file = av.open(path, options={"format_whitelist": _FORMATS, "protocol_whitelist": "file"})
             stream = self._file.streams.audio[0]
             if not stream.codec_context or not 0 < stream.codec_context.channels <= _CHANNELS:  # no decoder knows this kind, or absurd numbers, on which the converter crashes
                 raise OSError
         except (av.FFmpegError, IndexError, OSError, ValueError) as e:
+            if self._file:  # a video without sound, for example
+                self._file.close()
             raise RuntimeError("There's no sound in that file that LibreWispr can read") from e
         self._sound = self._decode(stream)
         self._rest, self._after = b"", after
@@ -219,20 +225,32 @@ class FileSource:
                 return
 
     def read(self) -> bytes:
-        while len(self._rest) < CHUNK and not self._stopped:
-            got = next(self._sound, None)
-            self._rest += got or b""
-            if self._after:
-                self._rest, self._after = self._rest[self._after:], max(0, self._after - len(self._rest))
-            self._stopped = self._stopped or got is None  # stop() can come from another thread in between
-        out, self._rest = self._rest[:CHUNK], self._rest[CHUNK:]
-        return out.ljust(CHUNK, b"\0") if out else b""
+        with self._reading:
+            while len(self._rest) < CHUNK and not self._stopped:
+                got = next(self._sound, None)
+                self._rest += got or b""
+                if self._after:
+                    self._rest, self._after = self._rest[self._after:], max(0, self._after - len(self._rest))
+                self._stopped = self._stopped or got is None  # stop() can come from another thread in between
+            if self._stopped:
+                self._let_go()
+            out, self._rest = self._rest[:CHUNK], self._rest[CHUNK:]
+            return out.ljust(CHUNK, b"\0") if out else b""
+
+    def _let_go(self) -> None:
+        self._sound.close()
+        self._file.close()
 
     def stop(self) -> None:
         self._stopped, self._rest = True, b""
 
     def close(self) -> None:
-        self._file.close()
+        self.stop()
+        if self._reading.acquire(blocking=False):  # otherwise the one who reads does it, with this read or the next
+            try:
+                self._let_go()
+            finally:
+                self._reading.release()
 
 
 def pieces(source):

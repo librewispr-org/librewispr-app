@@ -1,3 +1,5 @@
+import gc
+import os
 import sys
 import threading
 import time
@@ -75,6 +77,96 @@ def test_a_file_with_an_unknown_kind_of_sound_is_refused(tmp_path):
     (tmp_path / "odd.wav").write_bytes(damaged)
     with pytest.raises(RuntimeError, match="no sound in that file"):
         audio.FileSource(str(tmp_path / "odd.wav"))
+
+
+def held(path):
+    """Has this process a file open? Windows then lets nobody move or delete it, or eject its drive, so there a new name is tried: the one that it has."""
+    path = os.path.realpath(path)
+    if sys.platform == "win32":
+        for _ in range(20):  # a virus scanner has it for a moment, a mistake of ours for good
+            try:
+                os.rename(path, path)
+                return False
+            except FileNotFoundError:
+                return False
+            except PermissionError:
+                time.sleep(0.05)
+        return True
+    names = []
+    for fd in os.listdir("/dev/fd"):
+        try:
+            if sys.platform == "darwin":
+                import fcntl
+                names.append(fcntl.fcntl(int(fd), fcntl.F_GETPATH, bytes(1024)).rstrip(b"\0").decode())
+            else:
+                names.append(os.readlink(f"/dev/fd/{fd}"))
+        except OSError:  # it was only the listing itself, or isn't a file
+            pass
+    return path in names
+
+
+@pytest.fixture
+def uncollected():
+    """What nobody closes stays open, and isn't closed by chance when Python tidies up."""
+    gc.disable()
+    yield
+    gc.enable()
+
+
+def without_sound(path):
+    import av
+    with av.open(str(path), "w") as film:
+        stream = film.add_stream("mpeg4", rate=5)
+        film_format = stream.codec_context
+        film_format.width = film_format.height = 64
+        film_format.pix_fmt = "yuv420p"
+        for _ in range(5):
+            film.mux(stream.encode(av.VideoFrame.from_ndarray(np.zeros((64, 64, 3), "u1"), format="rgb24")))
+        film.mux(stream.encode())
+    return str(path)
+
+
+def test_nothing_keeps_a_file_open_that_is_no_longer_read(tmp_path, uncollected):
+    path = str(tmp_path / "memo.wav")
+    Path(path).write_bytes(audio.wav_bytes(bytes(32000 * 20)))
+    s = audio.FileSource(path)
+    assert s.read() and held(path)
+    s.stop()  # from another thread, and the one that reads comes back for more
+    assert s.read() == b"" and not held(path)
+    s = audio.FileSource(path)
+    while s.read():
+        pass
+    assert not held(path), "at the end, too"
+    s.close()
+    s = audio.FileSource(path)
+    s.close()
+    assert not held(path) and s.read() == b""
+    with pytest.raises(RuntimeError, match="no sound in that file"):
+        audio.FileSource(film := without_sound(tmp_path / "film.mkv"))
+    assert not held(film)
+
+
+def test_a_file_is_not_closed_in_the_middle_of_decoding(tmp_path, uncollected):
+    """A slow drive takes its time, and closing what the decoder works on would crash. It's closed by the one who reads, as soon as the drive has answered."""
+    path, asked, answers = str(tmp_path / "memo.wav"), threading.Event(), threading.Event()
+    Path(path).write_bytes(audio.wav_bytes(bytes(32000 * 20)))
+    s = audio.FileSource(path)
+    sound = s._sound
+
+    def slow():
+        asked.set()
+        answers.wait(5)
+        yield from sound
+    s._sound = slow()
+    reads = threading.Thread(target=lambda: [None for _ in iter(s.read, b"")])
+    reads.start()
+    assert asked.wait(5)
+    begun = time.monotonic()
+    s.close()
+    assert time.monotonic() - begun < 1 and held(path), "nobody waits for the drive"
+    answers.set()
+    reads.join(5)
+    assert not reads.is_alive() and not held(path)
 
 
 def room(seconds, clicks=0):

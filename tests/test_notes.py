@@ -7,6 +7,7 @@ import time
 import numpy as np
 import pytest
 from PySide6.QtWidgets import QApplication
+from test_audio import held, uncollected, without_sound  # noqa: F401
 
 from sotto import notes as notes_module
 from sotto.client import ServerError
@@ -991,8 +992,26 @@ def test_a_slow_drive_holds_nobody_up(qt, tmp_path, monkeypatch):
     n.shutdown()
 
 
+@pytest.mark.parametrize("how", ["read to the end", "thrown away", "a video without sound"])
+def test_a_file_belongs_to_the_user_again_as_soon_as_it_is_not_read(qt, tmp_path, monkeypatch, uncollected, how):  # noqa: F811
+    from sotto import audio
+    n, read = make(tmp_path, FakeClient(), Store(":memory:")), audio.FileSource.read
+    if how == "a video without sound":
+        assert n.importFile(file := without_sound(tmp_path / "film.mkv")) == 0 and not held(file)
+    elif how == "thrown away":
+        monkeypatch.setattr(audio.FileSource, "read", lambda self: time.sleep(0.002) or read(self))
+        note = n.importFile(file := long_file(tmp_path / "memo.wav"))
+        assert spin(qt, lambda: held(file) and n._files[0].recorder.total)
+        n.delete(note)
+        assert not held(file)
+    else:
+        note = n.importFile(file := long_file(tmp_path / "memo.wav", 0.5))
+        assert spin(qt, lambda: not n._files) and not held(file) and n.store.note(note)["seconds"] == pytest.approx(28, abs=0.1)
+    n.shutdown()
+
+
 @pytest.mark.parametrize("then", ["there", "gone", "unplugged"])
-def test_a_file_that_was_being_read_when_librewispr_closed_goes_on(qt, tmp_path, monkeypatch, then):
+def test_a_file_that_was_being_read_when_librewispr_closed_goes_on(qt, tmp_path, monkeypatch, uncollected, then):  # noqa: F811
     """It stayed cut off, and looked complete."""
     from sotto import audio
     drive = tmp_path / "drive"
@@ -1008,7 +1027,9 @@ def test_a_file_that_was_being_read_when_librewispr_closed_goes_on(qt, tmp_path,
     n = make(tmp_path, FakeClient(), store, keep_audio=True)
     note = n.importFile(file)
     assert spin(qt, lambda: len(store.parts(note)) >= 2)
+    assert held(file)
     n.shutdown()
+    assert spin(qt, lambda: not held(file), 5), "on Windows, nobody could move or delete it, or eject its drive"
     spin(qt, lambda: False, 0.3)
     assert store.parts(note)[-1]["start"] < 80, "in the middle of it"
     if then == "gone":
@@ -1022,6 +1043,7 @@ def test_a_file_that_was_being_read_when_librewispr_closed_goes_on(qt, tmp_path,
         assert ("isn't there any more" in told[0]) == (then == "gone")
     m.shutdown()
     spin(qt, lambda: False, 0.1)
+    assert spin(qt, lambda: not held(file), 5)
     if then == "unplugged":
         (tmp_path / "elsewhere").rename(drive)
     if then != "gone":
