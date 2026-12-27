@@ -51,8 +51,10 @@ On Linux, slides are also kept while you're on another workspace, if your deskto
 that LibreWispr is taking notes. While the window is minimised, and on Windows and macOS also while it's on another desktop, only the sound is captured until it's back.
 
 **Another tab isn't in the notes.** All tabs of a browser are in one window, so LibreWispr goes by the window's title. If you open your mail in another tab, it keeps no pictures until you're back at the lecture or the call. Meanwhile the outline is grey and says
-**LibreWispr only takes in the sound**, and the sound goes on. The next slide, chapter or lecture of a series doesn't stop the pictures, and neither does a number of new messages in the title. If LibreWispr isn't sure, it keeps none. To go on with another page, press **Change** on the
-outline and choose the window again. If you've chosen **Screen** or **Selection**, everything that is shown there gets in.
+**LibreWispr only takes in the sound**, and the sound goes on.
+
+The pictures go on with the next slide or lecture if only the number in the title changes, and with the next video of a playlist if it begins by itself, while nobody touches the computer or while you work in another window. If you click the next video yourself, LibreWispr often can't be sure that it isn't
+another tab. Then it keeps no pictures until you press **Take pictures of this page too** on the outline. If pictures are missing for a minute or more, the notes say from when to when. If you've chosen **Screen** or **Selection**, everything that is shown there gets in.
 
 - **Pressed it by mistake?** Escape in the first 5 seconds throws everything away. A file of your own that you had chosen with `--to` stays, with exactly what was in it before.
 - **The first time,** a small card asks what to take in and where to save. Your choices are remembered for lectures and for meetings, the window never is. **Change** on the outline or the pill opens the card again.

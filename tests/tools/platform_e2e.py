@@ -302,6 +302,11 @@ if a.capture.running:
     tap("escape")
     expect(pump(3, lambda: not a.capture.running and not a.capture.outline.visible), "Escape throws it away, outline and all")
     expect(not list((tmp / "notes").glob("*.md")), "without a file left behind")
+    tap("shift")
+    soon = a.engine.desktop.untouched()
+    pump(1.5)
+    later = a.engine.desktop.untouched()
+    expect(0 <= soon < 1 and 1 < later < 5, f"it knows for how long nobody has used the keyboard: {soon:.2f} s after a key, {later:.2f} s a moment later")
 if other:
     begun = time.perf_counter()
     for _ in range(200):

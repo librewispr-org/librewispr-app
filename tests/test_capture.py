@@ -41,6 +41,7 @@ OTHER += [("Round robin - Google Docs - Google Chrome", "My notice - Google Docs
 
 def test_another_tab_is_another_page():
     assert [w for w in SAME if not still("firefox", *w)] == [] and [w for w in OTHER if still("firefox", *w)] == []
+    assert still("mpv", "intro.mp4 - mpv", "graphs.mp4 - mpv") and still("Windows Media Player", "One", "Two") and not still("okular", "CPU scheduling.pdf", "Payslip.pdf"), "a player shows nothing but films"
 
 
 def test_a_call_stays_one_whatever_it_calls_itself():
@@ -382,7 +383,7 @@ def test_no_picture_of_another_tab(made, app, title, page):
     """Somebody looks at their mail in the same window for a while. It became a slide in the notes, and was read by the model."""
     c, engine, notes, config, tmp = made
     taken, shown, look = [], [], c.outline.show
-    c.outline.show = lambda rect, text, paused=False: shown.append((text.split("  ")[0], paused)) or look(rect, text, paused)
+    c.outline.show = lambda rect, text, paused, away: shown.append((text.split("  ")[0], paused)) or look(rect, text, paused, away)
     engine.desktop.picture = lambda i: taken.append(engine.desktop.here[0]["title"])
     engine.desktop.here = [window(1, app, title)]
     c.toggle()
@@ -407,6 +408,126 @@ def test_no_picture_of_another_tab(made, app, title, page):
     notes._watch()
     assert taken[2:] == ["Exercises | Moodle - Google Chrome"], "chosen there, it counts from now on"
     notes.stop()
+
+
+FIRST, SECOND, HISTORY, MINE = (f"{t} - Google Chrome" for t in ("How vaccines work - YouTube", "Why we get fevers - YouTube", "History - YouTube", "Inbox (8) - me@example.org - Mail"))
+
+
+@pytest.fixture
+def film(made, monkeypatch):
+    """Notes of a video in a browser. show(title) is one look at the window, which says whether a picture was taken."""
+    c, engine, notes, config, tmp = made
+    d, taken, loud = engine.desktop, [], []
+    d.picture, d.untouched = lambda i: taken.append(1), lambda: 60.0
+    d.here = [window(1, "chrome", FIRST), window(2, "Code", "essay.md")]
+    monkeypatch.setattr(type(notes), "heard", property(lambda self: loud))
+    c.toggle()
+
+    def show(title, untouched=60.0, front=1):
+        taken.clear()
+        d.here[0]["title"], d.untouched, d.one = title, lambda: untouched, front
+        d.here[0] = dict(d.here[0])
+        notes._watch()
+        return bool(taken)
+    show.c, show.notes, show.loud, show.tmp = c, notes, loud, tmp
+    d.here[0] = dict(d.here[0])
+    yield show
+    notes.stop()
+
+
+def test_a_playlist_goes_on_by_itself(film):
+    """From the second video on, no slide was kept, unless the titles were numbered."""
+    assert film(FIRST) and film(FIRST)
+    assert film("YouTube - Google Chrome") and film(SECOND) and film(SECOND, untouched=0.1), "nobody has touched the computer, so nobody went to another tab"
+    assert film(FIRST, untouched=0.1), "and back"
+    assert not film(HISTORY, untouched=0.1) and not film(HISTORY), "somebody clicked. That they sit still afterwards says nothing"
+    assert not film("Inbox (9) - me@example.org - Mail - Google Chrome"), "nor does a mail that arrives while it's open"
+    assert not film("YouTube - Google Chrome", untouched=0.1) and film(SECOND, untouched=0.1)
+
+
+def test_somebody_who_works_in_another_window_does_not_change_the_page(film):
+    assert film(FIRST, untouched=0.1, front=2) and film(SECOND, untouched=0.1, front=2), "the browser is behind it"
+    assert not film(MINE, untouched=0.1, front=1), "now it's in front"
+    assert film(SECOND, untouched=0.1, front=2)
+    assert film(FIRST, untouched=0.1, front=1) and not film(MINE, untouched=0.1, front=2), "it was, a moment ago"
+
+
+def test_a_call_that_others_end(made):
+    """Teams in the browser then shows the calendar by itself. That's not the next video."""
+    c, engine, notes, config, tmp = made
+    d, taken = engine.desktop, []
+    d.picture, d.untouched, d.here = lambda i: taken.append(1), lambda: 60.0, [window(1, "chrome", "Weekly sync | Microsoft Teams - Google Chrome")]
+    c.toggle()
+    notes._watch()
+    assert c.kind == "meeting" and taken.pop() and not taken
+    d.here = [window(1, "chrome", "Kalender | Microsoft Teams - Google Chrome")]
+    notes._watch()
+    assert not taken and notes.away
+    notes.stop()
+
+
+def test_nobody_looked_for_a_while(film, monkeypatch):
+    """Paused, or the computer slept. Whatever was clicked in between is long ago."""
+    assert film(FIRST)
+    later = time.monotonic() + 60
+    monkeypatch.setattr(capture.time, "monotonic", lambda: later)
+    assert not film(MINE)
+
+
+TALK, STILL = [-25.0] * 40 + [-50.0] * 20, [-180.0] * 40  # somebody talks, and a player that stands still
+
+
+@pytest.mark.parametrize("title,before,after,same", [
+    (SECOND, TALK * 20 + STILL, STILL + TALK, True),   # the next video was clicked, and it plays
+    (HISTORY, TALK * 20, TALK * 3, False),             # another tab, and the first video is still heard
+    (HISTORY, TALK * 20 + STILL, STILL * 5, False),    # the page has no video, so it's silent
+    (MINE, TALK * 20 + STILL, STILL + TALK, False),    # not even the same site
+    (HISTORY, STILL + TALK * 30 + STILL, STILL + TALK, False),  # a video that is silent now and then, between two sentences: its silence says nothing
+], ids=["next", "history", "silent", "mail", "gated"])
+def test_the_next_video_that_somebody_clicked_begins_to_play(film, title, before, after, same):
+    film.loud += TALK + before
+    assert film(FIRST) and not film(title, untouched=0.1), "nothing is certain yet"
+    film.loud += after
+    assert film(title, untouched=0.1) is same
+    if not same:
+        film.loud += TALK * 9 + STILL + TALK
+        assert not film(title, untouched=0.1), "and it's no use waiting"
+
+
+def test_one_click_goes_on_with_another_page(film, qt):
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+    c, o = film.c, film.c.outline
+    assert film(FIRST) and not o._too.isVisible()
+    assert not film(SECOND, untouched=0.1)
+    x = [w.geometry() for w in (o._label, o._too, o._change)]
+    assert o._too.isVisible() and x[0].right() + 1 == x[1].x() and x[1].right() + 1 == x[2].x() and o.paused
+    o._too.mouseReleaseEvent(QMouseEvent(QEvent.Type.MouseButtonRelease, QPointF(5, 5), QPointF(5, 5), Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier))
+    assert not o._too.isVisible() and not o.paused and "is taking notes" in o._label.text
+    assert film(SECOND, untouched=0.1) and film(FIRST, untouched=0.1) and not film(MINE, untouched=0.1)
+    film.notes.pause()
+    c._follow()
+    assert o.paused and not o._too.isVisible()
+    film.notes.pause()
+
+
+def test_the_notes_say_where_the_pictures_are_missing(film):
+    from sotto import writer
+    notes, tmp = film.notes, film.tmp
+    notes.client.writer = ""
+    notes.store.add_part(notes.current, 0, 0, "x", "Vaccines teach the body.")
+    at = lambda s: setattr(notes._recorder, "total", s * 32000)  # noqa: E731
+    film(FIRST)
+    for title, second in ((MINE, 60), (FIRST, 75), (MINE, 750), (FIRST, 1500), (HISTORY, 1800)):
+        at(second)
+        film(title, untouched=0.1)
+    at(2400)
+    note = notes.current
+    notes.stop()
+    assert notes.without_pictures(note) == "No pictures from 12:30 to 25:00 and from 30:00 to the end: the window showed another page.", "a quarter of a minute isn't worth a word"
+    assert notes.without_pictures(note) in next((tmp / "notes").glob("*.md")).read_text()
+    notes._set_written(writer.Draft(note, "lecture", ""), "Vaccines", "## Topics\n\nThe body.", "")
+    assert notes.store.note(note)["written"].endswith("The body.\n\n" + notes.without_pictures(note))
 
 
 def test_it_ends_with_the_window(made, monkeypatch):
@@ -466,7 +587,6 @@ def test_sound_and_voice(made):
 def test_nothing_is_said_about_a_microphone_that_is_off(made, monkeypatch, qt):
     """After a minute, notes of a lecture said "Nothing comes from the microphone. Use another one, then start the recording again." """
     from sotto import audio, faults
-    from sotto import notes as notes_module
     c, engine, notes, config, tmp = made
     told, asked, why = [], [], [faults.Fault("Your microphone is muted", "Headset", "Unmute", lambda: None)]
     notes.silent.connect(told.append)

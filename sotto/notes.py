@@ -155,6 +155,7 @@ class Notes(QObject):
         self.trim = lambda picture: picture  # takes off what lies on top of a window, where that is in its picture
         self.still = lambda window, title: True  # does a window with this title now still show what was chosen?
         self.away = False            # it doesn't, so only the sound goes on
+        self._blind: dict[int, list[list[float]]] = {}  # from when to when that was so
         self.desktop = None          # set by the app: finds windows and takes their picture
         self._window: dict = {}      # the window whose slides are being kept
         self._watcher = shared.Watcher()
@@ -356,7 +357,10 @@ class Notes(QObject):
     def stop(self) -> None:
         if not self._recorder:
             return
+        if self.away and self._recorder.seconds - self._blind[self.current][-1][0] < 60:  # too short to be worth a word
+            self.set_away(False)
         rec, self._recorder = self._recorder, None
+        self.away = False
         self._tick.stop()
         tail = rec.stop()
         if self._voice:
@@ -640,6 +644,9 @@ class Notes(QObject):
         if info and info["parts"]:
             if self.config["notes_write"] and self.client.writer:
                 self._feed(note, last=True)
+            elif info["file"] and (gap := self.without_pictures(note)):
+                with suppress(OSError), open(info["file"], "a", encoding="utf-8", newline="\n") as f:
+                    f.write(f"> {gap}\n\n")
 
     # --- slides --------------------------------------------------------------------------------------------
     watching = Property(str, lambda s: s._window.get("title", ""), notify=changed)
@@ -678,11 +685,25 @@ class Notes(QObject):
 
     def watch(self, what: dict) -> None:
         """The same for a window as in desktop.windows(), or a part of the screen: {"area": …, "rect": (left, top, width, height)}."""
-        self._window, self.away = what, False
+        self.set_away(False)
+        self._window = what
         self._watcher.start_over()
         self._watcher.blurred = "jitsi meet" in what.get("title", "").lower()
         self._look.start() if self._window else self._look.stop()
         self.changed.emit()
+
+    def set_away(self, away: bool) -> None:
+        """Does the window show something else than what was chosen?"""
+        if away and not self.away:
+            self._blind.setdefault(self.current, []).append([self.seconds, math.inf])
+        elif self.away and not away:
+            self._blind[self.current][-1][1] = self.seconds
+        self.away = away
+
+    def without_pictures(self, note: int) -> str:
+        """A sentence about the minutes without any, for whoever wonders later where the slides are."""
+        there = [f"from {clock(a)} to " + (clock(b) if b < math.inf else "the end") for a, b in self._blind.get(note, []) if b - a >= 60]
+        return f"No pictures {' and '.join(there)}: the window showed another page." if there else ""
 
     def watch_named(self, name: str) -> str:
         """The same, by a part of the window's title or app. Returns its title."""
@@ -698,7 +719,9 @@ class Notes(QObject):
         area = self._window.get("area")
         if self._window and not area:  # all tabs of a browser are in one window, and its title tells which one is shown
             title = next((w["title"] for w in self.desktop.windows() if w["id"] == self._window["id"]), None)
-            self.away = title is None or not self.still(self._window, title)
+            if title is None:  # put away, or closed
+                return self.changed.emit()
+            self.set_away(not self.still(self._window, title))
         self.changed.emit()  # first the outline goes to where the window is now, or away
         if self.away:
             return
@@ -938,6 +961,11 @@ class Notes(QObject):
     def seconds(self) -> float:
         return self._recorder.seconds if self._recorder else 0.0
 
+    @property
+    def heard(self):
+        """How loud each 20 ms were."""
+        return self._recorder.loud if self._recorder else ()
+
     def set_kind(self, note: int, kind: str) -> None:
         self.store.set_note(note, kind=kind)
         if note in self._drafts:
@@ -1018,6 +1046,7 @@ class Notes(QObject):
         if trouble:
             self.failed.emit(f"No notes this time. {trouble}")
         elif info and not draft.dropped:
+            body = "\n\n".join(filter(None, (body, self.without_pictures(note))))
             try:
                 self.store.set_note(note, written=body, **({} if info["title"] or not title else {"title": title}))
                 self.store.suggest_names(note, {f"s{k.split()[1]}": v for k, v in draft.suggestions().items()})
@@ -1048,6 +1077,7 @@ class Notes(QObject):
         self._ended.pop(note, None)
         self._terms.pop(note, None)
         self._mended.pop(note, None)
+        self._blind.pop(note, None)
         self._voices.pop(note, None)
         self.store.delete_note(note)
         self.forget_audio([note])

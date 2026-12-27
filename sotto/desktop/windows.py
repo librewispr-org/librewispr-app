@@ -547,6 +547,11 @@ class Desktop:
         return {"rect": (box.left, box.top, box.right - box.left, box.bottom - box.top),
                 "shown": bool(user32.IsWindowVisible(hwnd)) and not user32.IsIconic(hwnd) and not cloaked.value}
 
+    def untouched(self) -> float:
+        """For how many seconds nobody has used the mouse or the keyboard, in any program. 0 if that isn't known."""
+        last = (w.DWORD * 2)(8)  # LASTINPUTINFO: its size, and when that was
+        return (kernel32.GetTickCount() - last[1]) % 2 ** 32 / 1000 if user32.GetLastInputInfo(ctypes.byref(last)) else 0.0
+
     def composited(self) -> bool:
         return True
 

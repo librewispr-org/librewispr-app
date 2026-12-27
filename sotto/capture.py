@@ -15,7 +15,7 @@ from PySide6.QtCore import Property, QObject, QRect, QSocketNotifier, QStandardP
 from PySide6.QtGui import QImage, QPainter
 from PySide6.QtWidgets import QFileDialog
 
-from . import audio, locallm, microphones, playing
+from . import audio, locallm, microphones, playing, slides
 from .calls import OFFER_S, SHORT_S, CallWatch
 from .notes import FULL, NO_MB, Notes
 from .outline import Outline, real
@@ -24,6 +24,7 @@ from .system import ours, screen_reader
 
 UNDO_S = 5   # Escape throws it all away for this long
 ASK_LATER_S = 6  # what is said as the notes end has to be read first
+ALONE_S = 15  # nobody has touched the computer for this long: then a page that changes has done it by itself, and not because a click took its time
 GONE_S = 4   # calls sometimes move to a new window: wait this long for it before stopping
 ASK_FIRST = "The others aren't told. Ask them first: in many places the law requires it."
 
@@ -33,6 +34,7 @@ _BROWSER_END = re.compile(_DASH + r"(Google Chrome|Chromium|Mozilla Firefox|Fire
 _CALL_APPS = {"zoom": "Zoom", "teams": "Teams", "webex": "Webex", "ciscocollab": "Webex", "slack": "Slack", "facetime": "FaceTime", "skype": "Skype", "discord": "Discord"}
 _CALL_PAGES = [("Meet", r"(Google )?Meet(\s*$|\s*[-–—:]\s)|meet\.google\.com"), ("Teams", r".*\bMicrosoft Teams\b"), ("Zoom", r"(.*" + _DASH + r")?Zoom (Meeting|Webinar)\b|Zoom\s*$"),
                ("Webex", r"(Cisco )?Webex\b"), ("Jitsi", r"(.*" + _DASH + r")?Jitsi Meet\b"), ("Slack", r"Huddle\b")]
+_PLAYER = re.compile(r"mpv|vlc|iina|celluloid|totem|smplayer|haruna|kodi|mpc-|quicktime|.*media\W?player", re.I)  # nothing but films
 _VIDEO = re.compile(_DASH + r"(YouTube|Vimeo|Twitch|Panopto|Coursera|Udemy|Netflix)\b", re.I)
 
 
@@ -98,7 +100,27 @@ def still(app: str, start: str, now: str) -> bool:
         if name not in ("Teams", "Slack", "Discord") and (not browser or in_call(app, now) and call_app(app, now) == name):
             return True
         return {*_parts(start)} <= {*_parts(now)}  # "Ana is presenting - Meet - …". Those three have calendars and chats in the same window, and call them something else in each language
-    return same_page(start, now)
+    return bool(not browser and _PLAYER.match(app)) or same_page(start, now)
+
+
+def plays_next(start: str, now: str, heard, since: int) -> bool:
+    """Two videos of one site, after a click: is it the second that plays now? Then the sound broke off when its title came, and began anew. Whoever opens another tab still hears the first.
+    Some videos have such breaks of their own, between two sentences. If there was one in the minute before, this says nothing. `heard` is how loud each 20 ms were, and `since` how many there
+    had been when the title was first seen."""
+    sites = [m and m[1].lower() for m in (_VIDEO.search(_plain(t)) for t in (start, now))]
+    if not sites[0] or sites[0] != sites[1] or not 0 <= len(heard) - since <= 150:
+        return False
+
+    def longest(part) -> int:
+        """without any sound at all: a player that stands still, and not somebody who pauses"""
+        most = run = 0
+        for db in part:
+            run = run + 1 if db <= audio.NOTHING_DB else 0
+            most = max(most, run)
+        return most
+    begun = max(0, since - 150)
+    before, around = heard[max(50, begun - 3000):begun], heard[begun:since + 50]  # on YouTube, it was silent for 0.3 seconds, and the title came half a second after the click
+    return longest(before) < 5 and max(before, default=-180) > -60 and longest(around) >= 8 and max(heard[-10:]) > -60
 
 
 def label(app: str, title: str, area: str = "") -> str:
@@ -173,7 +195,7 @@ class Capture(QObject):
         self.picker.changed.connect(self.changed)
         self._heard: tuple | None = None  # what is being heard: the window of that app, and whether everything is
         self._gone = 0.0
-        self.outline = Outline(self.desktop, self.change)
+        self.outline = Outline(self.desktop, self.change, self.this_page)
         self._look = QTimer(self, interval=getattr(self.desktop, "glance", 1000))
         self._look.timeout.connect(self._follow)
         self._moves = self._notifier = None  # X11 says when the window moves
@@ -191,7 +213,7 @@ class Capture(QObject):
         self._dictated = 0.0
         self._calling.connect(self._offer_call)
         notes.trim = self._without_us
-        notes.still = lambda window, title: still(window["app"], window["title"], title)
+        notes.still = self._same
         self.ours = lambda: []  # where the pill and the card are, set by the app
         notes.changed.connect(self._follow)
         notes.stopped.connect(self._ended)
@@ -597,7 +619,7 @@ class Capture(QObject):
             p = self._ears and self._ears.playing
             all_ = p and not p.alone and self.note and self.notes.seconds > 8  # by then it's known whether the app can be heard by itself
             doing = "Paused" if paused else "LibreWispr only takes in the sound" if away else "LibreWispr is taking notes"
-            self.outline.show(place["rect"], f"{doing}  {self.notes.elapsed}{'  all sound' if all_ else ''}", paused or away)
+            self.outline.show(place["rect"], f"{doing}  {self.notes.elapsed}{'  all sound' if all_ else ''}", paused or away, away and not paused)
             if not self._moves:  # look often while it is being moved, and rarely when it isn't
                 self._still = 0 if before != self.outline.frame else self._still + 1
                 pace = 16 if self._still < 40 else self.desktop.glance
@@ -607,6 +629,33 @@ class Capture(QObject):
                 self.outline.lift()
         else:
             self.outline.hide()
+
+    def _same(self, window: dict, title: str) -> bool:
+        """Asked before each picture: does the window still show what was chosen? With a title that doesn't say so for certain, two things tell the next video from somebody's mail. Nobody gets to
+        another tab without a click or a key, so a page that changes while nobody touches the computer, or while the window is behind others, has gone on by itself. And if somebody clicked,
+        the next video is the one that begins to play."""
+        now, front = time.monotonic(), self.desktop.front() == window["id"]
+        pages, (when, before, was_front, since) = window.setdefault("pages", [window["title"]]), window.get("last", (0.0, "", True, 0))
+        heard = self.notes.heard
+        since = since if title == before else len(heard)
+        window["last"] = now, title, front, since
+        if any(still(window["app"], page, title) for page in pages):
+            return True
+        by_itself = not self.notes.away and now - when < 2 * slides.EVERY_S + 1 and (not front and not was_front or getattr(self.desktop, "untouched", lambda: 0.0)() > ALONE_S)
+        by_itself &= not in_call(window["app"], window["title"])  # Teams goes back to the calendar when somebody else ends the call
+        if not by_itself and not plays_next(window["title"], title, heard, since):
+            return False
+        if not {*_parts(title)} <= {*_parts(window["title"])}:  # on the way to the next one, a page can be called "YouTube" for a moment
+            pages.append(title)
+        return True
+
+    def this_page(self) -> None:
+        """The button at the outline: what the window shows now belongs to it as well."""
+        looked_at = self.notes.window
+        if title := next((w["title"] for w in self.desktop.windows() if w["id"] == looked_at.get("id")), ""):
+            looked_at.setdefault("pages", [looked_at["title"]]).append(title)
+            self.notes.set_away(False)
+            self._follow()
 
     def _without_us(self, picture: QImage) -> QImage:
         """Pictures of a window don't have the outline in them. Pictures of the screen do, and those of windows on a desktop without a
