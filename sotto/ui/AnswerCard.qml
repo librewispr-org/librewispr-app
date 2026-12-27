@@ -100,8 +100,8 @@ Window {
                     id: caps
                     visible: root.v.stage === "done"; spacing: 5; height: parent.height
                     Repeater { model: root.keys; Key { required property string modelData; label: modelData; anchors.verticalCenter: parent.verticalCenter } }
-                    Words { leftPadding: 4; text: "ask on"; color: "#D9D7C8"; visible: root.keys.length > 0; anchors.verticalCenter: parent.verticalCenter }
-                    Do { visible: root.keys.length === 0; text: "Ask on"; onClicked: asking.talk() }
+                    Words { leftPadding: 4; text: "to ask more"; color: "#D9D7C8"; visible: root.keys.length > 0; anchors.verticalCenter: parent.verticalCenter }
+                    Do { visible: root.keys.length === 0; text: "Ask more"; onClicked: asking.talk() }
                 }
                 Words {
                     visible: root.v.stage !== "done"; anchors.verticalCenter: parent.verticalCenter; color: "#D9D7C8"

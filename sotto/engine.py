@@ -720,7 +720,7 @@ class Engine(QObject):
         self._live = self._sure = False  # sound is coming in; it's more than a tap
         self._free = self._editing = self._quiet = self._ending = False
         self._deaf = ""  # why nobody can be heard: "silent" for nothing at all, "quiet" for no voice
-        self._trouble = ["I can't hear you. Is the microphone on?", "", "Choose a microphone", None]  # what the warning says, more about it, its button, and why it's so, if that's known
+        self._trouble = ["Nothing can be heard. Is the microphone on?", "", "Choose a microphone", None]  # what the warning says, more about it, its button, and why it's so, if that's known
         self._mic = ""  # what the last microphone is called
         self._elsewhere = ""  # that another microphone is listening now
         self._late: set[str] = set()  # those that woke up late before
@@ -1145,7 +1145,7 @@ class Engine(QObject):
         detail = f"Listening to {name}" if name else ""
         if deaf == "gone" and rec.total:  # without the button, which would throw away what was said until then
             return ["No more sound comes from the microphone", detail, "", None]
-        return [{"silent": "The microphone is silent", "gone": "The microphone isn't ready yet"}.get(deaf, "I can't hear you. Is the microphone on?"), detail, "Choose a microphone", None]
+        return [{"silent": "The microphone is silent", "gone": "The microphone isn't ready yet"}.get(deaf, "Nothing can be heard. Is the microphone on?"), detail, "Choose a microphone", None]
 
     def _warn(self, session: Session, trouble: list) -> None:
         if session is self.session and self._deaf:

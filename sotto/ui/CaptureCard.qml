@@ -17,7 +17,8 @@ Window {
     readonly property color soft: "#B9B7A8"
     readonly property color line: "#3D3D37"
     readonly property color raised: "#2C2C27"
-    onVisibleChanged: if (visible) start.forceActiveFocus()
+    property bool more: false  // what hardly anybody changes: which sound, and where the file goes
+    onVisibleChanged: if (visible) { more = false; start.forceActiveFocus() }
     onClosing: capture.close()
 
     Shortcut { sequences: ["Return", "Enter"]; onActivated: if (capture.ready) capture.go() }
@@ -31,6 +32,7 @@ Window {
         id: pick
         property var chosen
         property string says
+        property string lead  // stands before the choice
         signal picked(var value)
         textRole: "label"; valueRole: "value"; width: parent.width; height: 40; focusPolicy: Qt.StrongFocus
         font.family: Theme.sans; font.pixelSize: 14
@@ -42,7 +44,7 @@ Window {
         onActivated: { picked(currentValue); sync() }
         Accessible.name: says + ": " + displayText
         background: Rectangle { radius: 11; color: win.raised; border.width: pick.visualFocus ? 2 : 1; border.color: pick.visualFocus ? "#FFDB80" : win.line }
-        contentItem: Words { leftPadding: 14; rightPadding: 34; text: pick.currentIndex < 0 ? "Choose a window" : pick.displayText; color: pick.currentIndex < 0 ? "#FFDB80" : win.cream; elide: Text.ElideRight; wrapMode: Text.NoWrap; verticalAlignment: Text.AlignVCenter }
+        contentItem: Words { leftPadding: 14; rightPadding: 34; text: pick.currentIndex < 0 ? "Choose a window" : pick.lead + pick.displayText; color: pick.currentIndex < 0 ? "#FFDB80" : win.cream; elide: Text.ElideRight; wrapMode: Text.NoWrap; verticalAlignment: Text.AlignVCenter }
         indicator: Icon { name: "down"; size: 15; color: win.soft; x: pick.width - 28; anchors.verticalCenter: parent.verticalCenter }
         delegate: ItemDelegate {
             id: row
@@ -140,12 +142,12 @@ Window {
                 Take { visible: capture.canSee; text: "Screen"; detail: "Only this window, also when you switch to another one"; checked: capture.screen; onToggled: capture.set("screen", checked) }
                 Take { text: "Sound"; detail: capture.hears; enabled: capture.canHear; checked: capture.sound; onToggled: capture.set("sound", checked) }
                 Either {
-                    visible: capture.choosesSound; bottomPadding: 6
+                    visible: win.more && capture.choosesSound; bottomPadding: 6
                     options: [{ value: false, label: "Only " + capture.app }, { value: true, label: "All sound" }]; chosen: capture.everything; onPicked: v => capture.set("everything", v)
                 }
                 Take { text: "My voice"; detail: capture.kind === "meeting" ? "What you say, through your microphone" : "Not needed for something you only watch"; checked: capture.voice; onToggled: capture.set("voice", checked) }
             }
-            Pick { visible: !capture.running; says: "Save to"; model: capture.folders; chosen: capture.folder; onPicked: v => capture.set("folder", v) }
+            Pick { visible: win.more && !capture.running; says: "Save to"; lead: "Save to "; model: capture.folders; chosen: capture.folder; onPicked: v => capture.set("folder", v) }
             Rectangle {
                 visible: capture.askFirst !== ""; width: parent.width; height: ask.height + 24; radius: 11; color: win.raised
                 Column {
@@ -169,11 +171,15 @@ Window {
                 Words { id: need; width: parent.width - 124; anchors.verticalCenter: parent.verticalCenter; font.pixelSize: 13; color: win.soft; text: win.job ? (win.job.error || (win.job.waits ? win.job.stage : "") || "Downloading the model for notes, " + Math.round(win.job.progress * 100) + "%") : "To write notes, LibreWispr needs a model once: " + capture.modelSize + ". You can start right away." }
                 Press { anchors { right: parent.right; verticalCenter: parent.verticalCenter } visible: !win.job || win.job.error !== ""; text: "Download"; height: 32; onClicked: capture.needModel() }
             }
-            Row {
-                width: parent.width; spacing: 8; layoutDirection: Qt.RightToLeft
-                Press { id: start; primary: true; enabled: capture.ready; text: capture.running ? "Done" : "Start"; width: 120; onClicked: capture.go() }
-                Press { visible: capture.running; text: "Stop"; onClicked: notes.stop() }
-                Words { visible: !capture.running; height: 40; verticalAlignment: Text.AlignVCenter; rightPadding: 6; color: "#8F8D80"; font.pixelSize: 13; text: "Enter starts, Esc closes" }
+            Item {
+                width: parent.width; height: 40
+                Press { visible: !capture.running || capture.choosesSound; text: win.more ? "Less" : "More"; Accessible.name: win.more ? "Fewer choices" : "More choices"; onClicked: win.more = !win.more }
+                Row {
+                    anchors.right: parent.right; spacing: 8
+                    Words { visible: !capture.running; height: 40; verticalAlignment: Text.AlignVCenter; rightPadding: 6; color: "#8F8D80"; font.pixelSize: 13; text: "Enter starts, Esc closes" }
+                    Press { visible: capture.running; text: "Stop"; onClicked: notes.stop() }
+                    Press { id: start; primary: true; enabled: capture.ready; text: capture.running ? "Done" : "Start"; width: 120; onClicked: capture.go() }
+                }
             }
         }
     }

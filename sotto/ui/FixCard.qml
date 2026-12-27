@@ -107,7 +107,7 @@ Window {
                         width: tab.implicitWidth + 14; height: 22; radius: 6; color: "#262622"
                         Rectangle { width: parent.width; height: 20; radius: 6; color: "#3A3A35"; Words { id: tab; anchors.centerIn: parent; text: "Tab"; font.pixelSize: 12; font.weight: Font.DemiBold } }
                     }
-                    Words { text: fix.unsure > 1 ? "goes to the words I'm not sure of" : "goes to the word I'm not sure of"; color: win.soft; font.pixelSize: 13; anchors.verticalCenter: parent.verticalCenter }
+                    Words { text: "goes to the word" + (fix.unsure > 1 ? "s" : "") + " that may be wrong"; color: win.soft; font.pixelSize: 13; anchors.verticalCenter: parent.verticalCenter }
                 }
                 AbstractButton {
                     id: ok
