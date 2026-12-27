@@ -143,6 +143,10 @@ class Items:
         row = self._one("SELECT value FROM sync_meta WHERE key=?", key)
         return row["value"] if row else default
 
+    def last(self) -> float:
+        """When everything last went well."""
+        return float(self.get("last", 0))
+
     def set(self, key: str, value) -> None:
         self.db.execute("INSERT OR REPLACE INTO sync_meta VALUES(?,?)", (key, value))
 

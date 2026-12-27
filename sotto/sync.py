@@ -462,6 +462,8 @@ class Sync:
         self.items.here(int(time.time()))
         self._in(lambda: (self._pull(), self._switch_as_there(), self._push()))
         self._look_at_words()
+        if not 0 <= time.time() - self.items.last() < 600:
+            self.items.set("last", time.time())
         with suppress(Trouble, Broken):  # the next round tries it again
             self._bring_over()
 

@@ -27,12 +27,14 @@ LOOK_S = 1.5             # while another device is being let in
 KEEN_S, KEEN_FOR_S = 3, 45  # and when it's in, until it shows up in the list
 NOTHING = {"on": False, "stage": "", "busy": False, "error": "", "notices": [], "warnings": [], "server": "", "name": "", "devices": [], "history": False, "recordings": False,
            "last": "", "link": "", "qr": "", "code": "", "number": "", "words": "", "replaces": False, "unwritten": False, "back": False, "guest": False, "agreed": False, "lost": "", "invite": False, "before": False, "held": 0, "differ": []}
+STALE_S = 7 * 86400      # so long may it fail before Home says so
 LEFT_FOR_S = 30 * 86400  # so long does the server keep an account that was left behind
 HOME = {  # what somebody has to know who doesn't look into the settings, see HomePage.qml
     "ended": "This account has ended, because one of your devices has started over or deleted it. Until you join that one again, nothing syncs here.",
     "unknown": "The server doesn't know this computer any more, so nothing syncs.",
     "old": "Sync works in a new way since version 0.10, and your account from before has to begin once more. Until then, nothing syncs. What is on this computer stays.",
     "back": "The server went back to a backup, and with it your earlier 12 words count again. Make new ones, or whoever has the old paper can read everything.",
+    "stale": "Nothing has synced for more than a week, so what is new on this computer isn't on your others, and the other way round. Settings says why.",
     "held": "Another of your devices has deleted a lot at once. Nothing is deleted here until you say so.",
     "differ": "When this computer joined your other devices, some things were different here. Both versions are kept until you choose."}
 
@@ -437,10 +439,12 @@ class Devices(QObject):
                "name": device_name(), "lost": "old" if s.old else self._lost, "invite": self._invite}
         if s.data:
             now |= {"server": s.data["server"], "name": s.data["name"], "history": bool(s.data["on"].get("history")), "recordings": bool(s.data["on"].get("recordings"))}
+        last = 0.0
         if s.on:
-            now |= {"on": True, "unwritten": bool(s.data.get("unwritten")), "back": s.data.get("unwritten") == "back", "last": when(self._last), "devices": [{**d, "seen": when(d["seen"])} for d in s.devices()],
+            last = self._last or s.items.last()
+            now |= {"on": True, "unwritten": bool(s.data.get("unwritten")), "back": s.data.get("unwritten") == "back", "last": when(last), "devices": [{**d, "seen": when(d["seen"])} for d in s.devices()],
                     "before": time.time() - s.data.get("before", {"at": 0})["at"] < LEFT_FOR_S, "held": s.items.held() if self._last else 0, "differ": s.items.differ()}
-        now["warnings"] = [HOME[k] for k in (now["lost"], "back" if now["back"] else "", "held" if now["held"] else "", "differ" if now["differ"] else "") if k]
+        now["warnings"] = [HOME[k] for k in (now["lost"], "back" if now["back"] else "", "stale" if now["on"] and not now["lost"] and self._failed and last and time.time() - last > STALE_S else "", "held" if now["held"] else "", "differ" if now["differ"] else "") if k]
         if m:
             now |= {"guest": isinstance(m, ComeIn), "number": f"{m.number[:3]} {m.number[3:]}" if m.stage == "check" else "", "stage": "waiting" if m.stage == "meeting" else m.stage,
                     "agreed": m.agreed}

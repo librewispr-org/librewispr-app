@@ -1,6 +1,7 @@
 """What people see of sync, in the window and in the terminal: what it says when something has happened, and what it never passes on."""
 import shlex
 import sqlite3
+import time
 
 import pytest
 
@@ -242,6 +243,26 @@ def test_what_is_wrong_stays_in_the_window_until_it_works_again(app):
     w.server.start()
     w.devices.syncNow()
     w.done(lambda: not w.state()["error"])
+
+
+def test_home_says_when_nothing_has_synced_for_a_week(app, monkeypatch):
+    """The certificate has run out, say, or the server moved. In the settings alone, nobody would see that."""
+    w = app
+    on(w)
+    w.server.stop()
+    w.devices.syncNow()
+    w.done(lambda: w.state()["error"])
+    assert not w.state()["warnings"]
+    w.devices.shutdown()
+    w.devices._thread = None
+    now = time.time
+    monkeypatch.setattr(time, "time", lambda: now() + 8 * 86400)
+    w.devices._begin()
+    w.done(lambda: w.state()["warnings"] and w.state()["error"])
+    assert "more than a week" in w.state()["warnings"][0] and w.state()["last"], "it knows when it last worked, also after it was closed"
+    w.server.start()
+    w.devices.syncNow()
+    w.done(lambda: not w.state()["error"] and not w.state()["warnings"])
 
 
 def test_an_invitation_is_asked_for_only_if_the_server_wants_one(app):
