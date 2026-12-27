@@ -24,6 +24,10 @@ from ..debug import error, log
 from ..system import folder
 from . import ASK_S, stroke
 
+# Whenever Qt raises a window on a Mac, it makes the whole program active as well, unless it's told not to (QCocoaWindow::raise). For the pill that would take the keyboard from the program in
+# front with everything it says. to_front() does it where it's wanted.
+os.environ["QT_MAC_SET_RAISE_PROCESS"] = "0"
+
 HOTKEYS = {"Alt_R": "Right Option", "Super_R": "Right Command", "Fn": "Fn", "Control_R": "Right Control", "Shift_R": "Right Shift",
            **{f"F{n}": f"F{n}" for n in range(1, 21)}}
 BUTTONS = {"back": 3, "forward": 4, "middle": 2}
@@ -780,6 +784,11 @@ class Desktop:
 
     def composited(self) -> bool:
         return True
+
+    def to_front(self, window_id: int) -> None:
+        """One of our own windows, with the keyboard."""
+        AppKit.NSApp.activateIgnoringOtherApps_(True)
+        self._window(window_id).makeKeyWindow()
 
     def back_to(self, pid: int) -> None:
         """Give the keyboard back to another app. macOS leaves it with LibreWispr after one of its windows had it."""

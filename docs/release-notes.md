@@ -72,6 +72,7 @@ This version was tested by programs that dictate at random, with slow disks, bus
 ## Nothing gets lost
 
 - **Each dictation arrives once, in its own window,** also when a program stands still, the window changes or something is copied at that moment. If a text can't be typed, it's copied, and LibreWispr says so. What you had copied before comes back.
+- **What LibreWispr shows at the pill leaves the keyboard alone on a Mac.** It took it away from the program in front, so the next words could go nowhere. And programs that need more than three seconds to take the first text now get the next one as well, not that one twice.
 - **In LibreWispr's own window, words go straight into the box,** without the clipboard. That also works on Wayland before you've allowed LibreWispr to paste. If no box has the cursor, LibreWispr says so at once.
 - **Nothing is typed twice because two copies are running.** Starting LibreWispr again, however quickly, only opens its window.
 - **A download survives a break.** If the lid is closed or the Wi-Fi drops while the models are on their way, LibreWispr says that it waits for the network, and goes on where it stopped, also after a restart. Until now the download ended there, and on smaller computers the clean-up model could be missing for good.

@@ -1,6 +1,7 @@
 """What is particular to macOS, with stand-ins for its clipboard and its list of allowed apps. The real clipboard: tests/tools/clipboard.py, on GitHub."""
 import sys
 import time
+from types import SimpleNamespace
 
 import pytest
 from PySide6.QtCore import QMimeData
@@ -101,6 +102,18 @@ class Qt:
 
     def clear(self):
         self.board.clearContents()
+
+
+def test_only_a_window_that_asks_for_it_takes_the_keyboard(mac, monkeypatch):
+    """Qt makes the whole program active whenever it raises a window. A message at the pill then took the keyboard from the program in front, and the next words went nowhere."""
+    monkeypatch.setenv("QT_MAC_SET_RAISE_PROCESS", "1")
+    m, did = mac.start(), []
+    assert m.os.environ["QT_MAC_SET_RAISE_PROCESS"] == "0"
+    m.AppKit.NSApp = SimpleNamespace(activateIgnoringOtherApps_=lambda on: did.append("active"))
+    desktop = m.Desktop.__new__(m.Desktop)
+    desktop._window = lambda id_: SimpleNamespace(makeKeyWindow=lambda: did.append(id_))
+    desktop.to_front(7)
+    assert did == ["active", 7]
 
 
 def test_our_words_are_marked_and_what_was_copied_comes_back_as_it_was(desk):
