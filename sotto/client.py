@@ -80,7 +80,7 @@ class Far:
     @property
     def hangs(self) -> bool:
         now = time.monotonic()
-        return now < self._quiet_until or any(now > late for late in tuple(self._open.values()))
+        return now < self._quiet_until or any(now > late - 0.05 for late in tuple(self._open.values()))  # whoever has just given up on it may be a tick of Windows' clock early
 
     def patience(self, seconds: float) -> float:
         """So long somebody waits for it. 0 if it hung the last time: it gets the sound, but only to find out whether it answers again."""
