@@ -1067,6 +1067,32 @@ def test_home_says_when_sync_needs_somebody(window):
     assert not w.find("One of your devices has started over")
 
 
+def test_what_sync_opens_is_in_view(window):
+    """Devices come last in Settings, and what a button opens there is above it. Somebody whose laptop was stolen mustn't think that nothing has happened."""
+    w = window()
+
+    def seen(text: str) -> bool:
+        w.wait(seconds=0.3)
+        found = w.find(text)
+        return bool(found) and 0 <= found.mapToScene(QPointF(0, 0)).y() < w.win.height() - found.height()
+
+    w.devices._state = {**w.devices._state, "on": True, "server": "https://sync.example", "warnings": ["One of your devices has started over"],
+                        "devices": [{"id": str(n), "name": f"Laptop {n}", "here": n == 0, "seen": "Today at 9:00"} for n in range(12)]}
+    w.devices.changed.emit()
+    w.page(0).find("Open Settings").click()
+    assert w.on_page() == "settings" and seen("Devices")
+    w.page(0).page("settings")
+    page = next(c for c in w.items() if c.property("keep") is not None)
+    assert page.property("contentY") == 0, "somebody who comes for something else begins at the top"
+    page.setProperty("contentY", page.property("contentHeight") - page.height())
+    assert seen("Remove a device or start over") and not seen("Devices")
+    w.find("Remove a device or start over").click()
+    assert seen("Start over, without the device that is gone") and seen("Start over now")
+    w.devices._state = {**w.devices._state, "stage": "phrase", "words": "one two three four five six seven eight nine ten eleven twelve"}
+    w.devices.changed.emit()
+    assert seen("Write these 12 words down") and seen("I've written them down") and not w.complaints
+
+
 def test_a_button_of_the_mouse_is_chosen_in_settings(window, monkeypatch):
     """Only one that nobody needs all the time, and not at all where the app in front would get it too."""
     from sotto import app, desktop

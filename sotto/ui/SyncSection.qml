@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Window
 import Sotto
 
 // Settings > Devices: the same words, snippets and styles on all of someone's devices. devices.py does the work.
@@ -25,7 +26,23 @@ ColumnLayout {
     onSChanged: {
         const now = [s.on, s.lost, s.stage, s.server].join()
         if (now !== was && form !== "") { form = ""; first.clear(); second.clear(); invitation.clear() }
+        if (now !== was && s.stage !== "") opened.restart()
         was = now
+    }
+    // What has opened may be out of view, above the button that opened it. And Home leads here when sync needs somebody.
+    onFormChanged: if (form !== "") opened.restart()
+    Timer {
+        id: opened
+        interval: 50; running: true  // everything has its place by then
+        onTriggered: {
+            const win = root.Window.window, item = root.s.stage === "phrase" ? words : root.s.stage !== "" ? meeting : root.form === "over" ? over : root.form !== "" ? filling : win.toDevices ? root : null
+            win.toDevices = false
+            if (!item) return
+            let page = root.parent
+            while (page.contentY === undefined) page = page.parent
+            const top = item.mapToItem(page.contentItem, 0, 0).y - 20
+            if (top < page.contentY || top + item.height + 40 > page.contentY + page.height) page.contentY = Math.max(0, Math.min(page.contentHeight - page.height, top))
+        }
     }
 
     component Body: Text { textFormat: Text.PlainText; font.family: Theme.sans; font.pixelSize: 14; lineHeight: 1.3; color: Theme.soft; wrapMode: Text.Wrap; Layout.fillWidth: true }
@@ -117,6 +134,7 @@ ColumnLayout {
         }
     }
     Box {
+        id: filling
         visible: root.form in root.forms && root.s.stage === ""; Layout.bottomMargin: 6
         Body { text: root.form in root.forms ? root.forms[root.form].text : "" }
         Field { id: first; Layout.fillWidth: true; placeholderText: root.form in root.forms ? root.forms[root.form].first : ""; onAccepted: go.clicked() }
@@ -153,6 +171,7 @@ ColumnLayout {
 
     // --- the 12 words, once
     Box {
+        id: words
         visible: root.s.stage === "phrase"
         Heading { text: "Write these 12 words down" }
         Body { text: "On paper, and somewhere safe. They're the only way back if you lose all your devices, and they give access to everything. They won't be shown again, and nobody can reset them for you." + (root.s.replaces && !root.s.unwritten ? " Until you say that you have them, the old ones work." : root.s.before && !root.s.replaces ? " Your old words only open the old account. Throw them away once your other devices have joined." : "") }
@@ -178,6 +197,7 @@ ColumnLayout {
 
     // --- letting a device in, on both sides
     Box {
+        id: meeting
         visible: ["waiting", "check", "finishing"].includes(root.s.stage)
         RowLayout {
             visible: root.s.stage === "waiting" && !root.s.guest; Layout.fillWidth: true; spacing: 22

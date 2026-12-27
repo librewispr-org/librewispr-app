@@ -207,7 +207,7 @@ class Devices(QObject):
 
     @Slot()
     def dropWords(self) -> None:
-        """Not written down. After the set-up a reminder stays, and otherwise the old recovery phrase goes on working."""
+        """Not written down. After the set-up a reminder stays, and otherwise the old words go on working."""
         self._ask(self._no_words)
 
     @Slot()

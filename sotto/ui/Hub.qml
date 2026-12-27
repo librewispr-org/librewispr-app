@@ -24,12 +24,13 @@ Window {
     property bool wordsFirst: false
     property int reached: 0  // how far somebody came in the first run, for when they look at another page meanwhile
     property bool counting: false  // and the one behind the number on Home
+    property bool toDevices: false  // Settings opens at its last part
     onCountingChanged: stack.currentItemFade()
     function number(name) { return pages.findIndex(p => p[1].toLowerCase() === name) }
     function go(name) { turn(number(name)) }
     Connections {
         target: hub
-        function onOpenPage(name) { win.go(name) }
+        function onOpenPage(name) { win.toDevices = name === "devices"; win.go(win.toDevices ? "settings" : name) }
         function onOpenRecording(id) { win.leave(); win.moment = null; win.recording = id; win.at(win.number("recordings")) }
         function onOpenMoment(source, ref, n) { win.leave(); win.moment = { source: source, n: n }; if (source !== "history") win.recording = ref; win.at(win.number(source === "history" ? "home" : "recordings")) }
     }

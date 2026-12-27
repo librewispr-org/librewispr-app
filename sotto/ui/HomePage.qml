@@ -92,7 +92,7 @@ Page {
         }
         RowLayout {
             Layout.topMargin: 4; spacing: 10
-            Btn { text: "Open Settings"; primary: true; onClicked: hub.openPage("settings") }
+            Btn { text: "Open Settings"; primary: true; onClicked: hub.openPage("devices") }
         }
     }
     Card {

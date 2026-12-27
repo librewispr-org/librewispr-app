@@ -152,7 +152,7 @@ What is sent and answered are the bytes in this table and nothing else. The numb
 | `GET /v3/words` * | | box 88 |
 | `POST /v3/words` * | the words' public key 32 ‖ box 88, in the place of the ones before | |
 | `POST /v3/rooms` * | code 8 | |
-| `POST /v3/room` | code 8 ‖ which 1 (1 to 6) ‖ note (at most 100). Each once | |
+| `POST /v3/room` | code 8 ‖ which 1 (1 to 6) ‖ note (at most 100). Each once, or the same again | |
 | `GET /v3/room?code=…` | | for each note: which 1 ‖ length 1 ‖ note |
 | `DELETE /v3/account` * | | |
 
