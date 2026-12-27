@@ -53,17 +53,34 @@ def first_name() -> str:
     return name[:1].upper() + name[1:]
 
 
+def _windows_memory(field: int) -> float:
+    import ctypes
+    status = (ctypes.c_ulonglong * 8)()
+    ctypes.cast(status, ctypes.POINTER(ctypes.c_ulong))[0] = ctypes.sizeof(status)  # MEMORYSTATUSEX, whose second field is the total, and the third what is free of it
+    ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status))
+    return status[field] / 2**30
+
+
 def memory_gb() -> float:
     """How much memory this computer has."""
     try:
-        if WINDOWS:
-            import ctypes
-            status = (ctypes.c_ulonglong * 8)()
-            ctypes.cast(status, ctypes.POINTER(ctypes.c_ulong))[0] = ctypes.sizeof(status)  # MEMORYSTATUSEX, whose second field is the total
-            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status))
-            return status[1] / 2**30
-        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30
+        return _windows_memory(1) if WINDOWS else os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30
     except (OSError, ValueError, AttributeError):
+        return 0.0
+
+
+def free_gb() -> float:
+    """How much of it a program could have right now without anything else having to make way. 0 if that can't be known."""
+    try:
+        if WINDOWS:
+            return _windows_memory(2)
+        if MAC:
+            import ctypes
+            percent, size = ctypes.c_int(), ctypes.c_size_t(4)
+            ctypes.CDLL(None).sysctlbyname(b"kern.memorystatus_level", ctypes.byref(percent), ctypes.byref(size), None, ctypes.c_size_t(0))
+            return memory_gb() * percent.value / 100
+        return next(int(line.split()[1]) for line in Path("/proc/meminfo").read_text().splitlines() if line.startswith("MemAvailable:")) / 2**20
+    except (OSError, ValueError, AttributeError, StopIteration):
         return 0.0
 
 

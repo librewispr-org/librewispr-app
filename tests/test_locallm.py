@@ -80,9 +80,29 @@ def test_the_best_notes_model_is_used_unless_another_was_chosen(monkeypatch):
     assert locallm.for_notes() == locallm.for_notes("qwen3.5-9b") == "qwen3.5-4b"  # the chosen one was deleted, or is still on its way
     here.add("qwen3.5-9b")
     assert locallm.for_notes() == "qwen3.5-9b" and locallm.for_notes("qwen3.5-4b") == "qwen3.5-4b"
-    for memory, best in ((16, "qwen3.5-4b"), (31, "qwen3.5-9b")):
-        monkeypatch.setattr(locallm, "memory_gb", lambda m=memory: m)
+
+
+@pytest.mark.parametrize("memory, free, best", [(16, 14, "qwen3.5-4b"), (30, 9, "qwen3.5-4b"), (31, 20, "qwen3.5-9b"), (31, 0, "qwen3.5-4b")])
+def test_the_notes_model_has_to_fit_into_what_is_free(monkeypatch, memory, free, best):
+    """Next to the models that hear and tidy up. A laptop with 30 GB, of which other programs had 21, was offered the large one."""
+    monkeypatch.setattr(locallm, "memory_gb", lambda: memory)
+    monkeypatch.setattr(locallm, "free_gb", lambda: free)
+    locallm._fits_beside.cache_clear()
+    try:
         assert locallm.recommended_for_notes() == best
+        monkeypatch.setattr(locallm, "free_gb", lambda: 20 if free < 12 else 1)
+        assert locallm.recommended_for_notes() == best, "the next page says the same, whatever was opened or closed meanwhile"
+        assert locallm.recommended_for_notes(["cohere-2b", "qwen3.5-9b"]) == "qwen3.5-9b", "somebody has chosen"
+    finally:
+        locallm._fits_beside.cache_clear()
+
+
+def test_a_full_disk_is_known_before_the_download(tmp_path, monkeypatch):
+    monkeypatch.setattr(locallm, "root", lambda: tmp_path / "not/there/yet")
+    for free, room in ((4_000_000_000, False), (6_000_000_000, True)):
+        monkeypatch.setattr(locallm.shutil, "disk_usage", lambda at, free=free: type("Disk", (), {"free": free})())
+        assert (locallm.no_room("qwen3.5-4b") == "") == room
+    assert "GB free" in locallm.no_room("qwen3.5-9b")
 
 
 # --- one clock, and more than one chance ------------------------------------------------------------------------
