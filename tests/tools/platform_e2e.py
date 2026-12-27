@@ -802,11 +802,11 @@ if sys.platform == "win32":
         for _ in range(2000):
             button(True, 0)
         return (time.perf_counter() - begun) / 2000 * 1e6
-    alone = crossing()
+    quick = crossing()
 a.hub.set("mouse", "back")
 pump(0.5)
 if sys.platform == "win32":
-    print(f"     one movement of the mouse: {alone:.0f} µs, and {crossing():.0f} µs while a button of it dictates", flush=True)
+    print(f"     one movement of the mouse: {quick:.0f} µs, and {crossing():.0f} µs while a button of it dictates", flush=True)
 for window, where in ((box, "the pointer on it"), (other, "the pointer on another window")):  # the second is how it's used: typing here, and the mouse somewhere else. The press mustn't bring that to the front
     box.setPlainText("")
     other.setPlainText("")
@@ -960,7 +960,7 @@ if KEY == "Fn":
     pump(0.5)
     expect((macos.globe(), kept()) == (2, "2"), f"and what it did before when it isn't: {macos.globe()}, {kept()!r}")
     macos.globe(globe_before)
-if alone:
+if KEY in ("F13", "F5", "Menu", "Insert"):
     own = {"F13": Qt.Key.Key_F13, "F5": Qt.Key.Key_F5, "Menu": Qt.Key.Key_Menu, "Insert": Qt.Key.Key_Insert}[KEY]
     expect(own not in reached and reached, f"the app in front never heard of {KEY}, and of {len(reached)} other keys")
     if sys.platform == "linux":
