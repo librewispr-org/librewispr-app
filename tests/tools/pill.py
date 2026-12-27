@@ -38,7 +38,31 @@ under.show()
 under.activateWindow()
 shape = next(c for c in a.pill.contentItem().childItems() if c.property("goalWidth") is not None)
 menu = a.pill.findChild(QObject, "menu")
-a.pill.afterAnimating.connect(lambda: frames.append((time.monotonic(), shape.width())))
+
+
+def parts(at):
+    for c in at.childItems():
+        yield c
+        yield from parts(c)
+
+
+voice = next(c for c in parts(shape) if c.property("gold") is not None)  # the lines
+seen = []  # with every picture: how many lines there are, and how high the highest is
+a.pill.afterAnimating.connect(lambda: (frames.append((time.monotonic(), shape.width())), seen.append((time.monotonic(), *lines()))))
+
+
+def lines():
+    now = [c.height() for c in voice.childItems() if c.property("radius") is not None and c.opacity() > 0.1] if voice.property("shown") else []
+    return len(now), max(now, default=0)
+
+
+def drawn(seconds):
+    """So many pictures are drawn, if nothing happens."""
+    frames.clear()
+    until = time.monotonic() + seconds
+    while time.monotonic() < until:
+        a.qt.processEvents(QEventLoop.ProcessEventsFlag.WaitForMoreEvents)
+    return len(frames)
 
 
 def pump(seconds, until=lambda: False):
@@ -117,9 +141,16 @@ pump(0.35)
 first, full = (next((round((t - began) * 1000) for t, w in frames if w >= least), 9999) for least in (50, shape.property("goalWidth") - 1))
 expect(first < 80 and full < 200, f"the pill grows {first} ms after the key goes down, and is all there after {full} ms")
 expect(a.engine.state == "recording" and not a.engine.live, "it says the microphone isn't on yet")
+at, n, _ = next(x for x in seen if x[0] > began and x[1])
+expect(n >= 13 and (at - began) * 1000 < first + 1, f"the lines are there with the first picture of it, {round((at - began) * 1000)} ms after the key")
 shot("starting")
 expect(pump(2, lambda: a.engine.live), f"and then that it is, {round((time.monotonic() - began) * 1000)} ms after the key")
-pump(1.5)
+seen.clear()
+begun, since = processor(), time.monotonic()
+while time.monotonic() - since < 4:
+    a.qt.processEvents(QEventLoop.ProcessEventsFlag.WaitForMoreEvents)
+heights = [h for _, _, h in seen]
+expect(min(heights) < 8 < 12 < max(heights) < 21, f"the lines follow the voice, from {min(heights):.0f} to {max(heights):.0f} pixels, with {len(seen) / 4:.0f} pictures a second and {(processor() - begun) / 4 * 100:.1f}% of one processor core")
 shot("live")
 expect(focused(), "it doesn't take the keyboard")
 key("Escape", True)
@@ -127,6 +158,16 @@ key("Escape", False)
 key("Control_R", False)
 expect(pump(1, lambda: a.engine.state == "notice" and a.engine.action == "Undo"), "Escape cancels, with a way back")
 a.engine.dismiss()
+pump(0.6)
+expect(not voice.property("shown") and drawn(2) < 3, "and then nothing is drawn any more")
+
+a.engine._set("processing")
+pump(0.7)
+expect(lines()[0] == (voice.property("count") if voice.property("kind") == 2 else 5) and voice.property("gold") > 0.98, "while the text is tidied up, the lines gather, in gold")
+shot("processing")
+a.engine._set("idle")
+pump(0.6)
+expect(shape.height() == 8 and not voice.property("shown") and drawn(2) < 3, "then it closes, and nothing is drawn any more")
 
 frames.clear()
 key("Control_R", True)
@@ -230,7 +271,7 @@ tap("h")
 film(0.45, "away")
 key("Control_R", False)
 falls = [m[1] for m in moved]
-expect(min(falls) < -2 and falls[-1] >= shape.property("below") - 1 and shape.opacity() == 0, f"the key and H: it ducks ({min(falls):.0f}) and drops out of sight ({falls[-1]:.0f})")
+expect(min(falls) < -2 and falls[-1] >= shape.property("below") - 1 and pump(0.2, lambda: shape.opacity() == 0), f"the key and H: it ducks ({min(falls):.0f}) and drops out of sight ({falls[-1]:.0f})")
 expect(pump(1, lambda: "Tap" in a.engine.detail) and not a.config["idle_pill"], f"and it says once how to get it back: {a.engine.detail}")
 a.engine._dismiss()
 pump(0.4)
@@ -404,6 +445,10 @@ frames.clear()
 key("Control_R", True)
 pump(0.2)
 expect({round(w) for _, w in frames} <= {41, 77} and shape.width() == 77, "for someone who wants less movement, it changes without growing")
+pump(1.2, lambda: a.engine.live)
+where_ = [(c.x(), c.height()) for c in voice.childItems()]
+pump(1)
+expect(where_ == [(c.x(), c.height()) for c in voice.childItems()] and not voice.property("moving") and lines()[0] == voice.property("count"), "and the lines stand still")
 key("Escape", True)
 key("Escape", False)
 key("Control_R", False)

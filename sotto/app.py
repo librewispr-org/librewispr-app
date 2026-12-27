@@ -100,6 +100,8 @@ def interface() -> QQmlApplicationEngine:
     QNetworkProxy.setApplicationProxy(QNetworkProxy(QNetworkProxy.ProxyType.HttpProxy, "", 0))
     engine = QQmlApplicationEngine()
     engine.addImportPath(str(UI))
+    kind = os.environ.get("SOTTO_PILL", "")
+    engine.rootContext().setContextProperty("pillKind", int(kind) if kind in ("1", "2", "3") else 1)  # three drawings of the voice, until one is chosen
     return engine
 
 

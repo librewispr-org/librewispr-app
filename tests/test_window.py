@@ -1048,3 +1048,82 @@ def test_no_button_is_offered_where_the_app_in_front_would_get_it_too(window, mo
     monkeypatch.setattr(app, "BUTTONS", {})
     w = window().page("settings")
     assert w.find("Dictation key") and not w.find("Mouse button")
+
+
+@pytest.fixture
+def voice():
+    """The lines in the pill by themselves, as each of the three drawings. The test turns the clock."""
+    from PySide6.QtCore import QUrl
+    from PySide6.QtQml import QQmlComponent
+    from PySide6.QtWidgets import QApplication
+
+    from sotto.app import interface
+    app, q = QApplication.instance() or QApplication([]), interface()
+    theme, made = q.singletonInstance("Sotto", "Theme"), []
+
+    def make(kind, still=False):
+        theme.setProperty("still", still)
+        c = QQmlComponent(q)
+        c.setData(f"import QtQuick; import Sotto; Item {{ width: 77; height: 30; Voice {{ x: 8; y: 5; kind: {kind}; on: false; live: false }} }}".encode(), QUrl("file:///voice.qml"))
+        root = c.create()
+        assert root, c.errorString()
+        made.append((c, root))
+        it = root.childItems()[0]
+
+        def go(ms=0, **now):
+            for name, value in now.items():
+                it.setProperty(name, value)
+            for _ in range(ms // 10):
+                it.step(10)
+            app.processEvents()
+            return [(c.x(), c.y(), c.width(), c.height(), c.opacity()) for c in it.childItems() if c.property("radius") is not None and c.opacity() > 0.02]
+        return it, go
+    yield make
+    theme.setProperty("still", False)
+
+
+@pytest.mark.parametrize("kind", [1, 2, 3])
+def test_the_voice_in_the_pill(voice, kind):
+    it, go = voice(kind)
+    quiet, whisper, loud = [0.0] * 7, [0.1, 0.15, 0.2, 0.2, 0.3, 0.3, 0.2], [0.8, 1.0, 0.7, 0.5, 0.4, 0.3, 0.2]
+    high = lambda lines: max(h for _, _, _, h, _ in lines)  # noqa: E731
+    assert not go() and not it.property("moving"), "at rest there is nothing, and nothing moves"
+    lines = go(on=True)
+    assert len(lines) >= 13 and max(a for *_, a in lines) < 0.5, "it's there at once, and dim, because the microphone isn't on yet"
+    assert go(600) and not it.property("moving"), "nothing moves for a microphone that takes its time"
+    assert min(a for *_, a in go(400, live=True, bands=quiet)) > 0.98
+    seen = [go(100) for _ in range(20)]
+    pause, moved = [high(lines) for lines in seen], [max(max(v) - min(v) for v in zip(*line)) for line in zip(*seen)]
+    assert 0.3 < max(moved) < 4 and it.property("quiet"), "a pause is alive, but calm, and is drawn less often"
+    assert high(go(60, bands=whisper)) > max(pause) + 0.4 and not it.property("quiet")
+    whispered, shouted = high(go(400)), high(go(400, bands=[1.0] * 7))
+    assert max(pause) + 1.2 < whispered < high(go(400, bands=loud)) - 3 and shouted > 12
+    for bands in (loud, [1.0] * 7, quiet, [0, 0, 0, 0, 0, 0, 1.0]):
+        for x, y, w, h, _ in go(150, bands=bands) + go(150):
+            assert -0.5 <= x and x + w <= 61.5 and y > -1 and y + h < 21.5, "it stays in the pill"
+    for wide in range(24, 70):
+        lines = go(20, wide=wide)
+        assert lines[0][0] >= -0.5 and lines[-1][0] + lines[-1][2] <= wide + 0.5 and len(lines) % 2, "and in its place there, however wide that is"
+    before = go(300, wide=61, bands=loud)
+    lines = go(700, on=True, thinking=True)
+    assert it.property("gold") > 0.98 and max(x for x, *_ in lines) - min(x for x, *_ in lines) < 0.8 * (before[-1][0] - before[0][0]), "tidying up, they gather"
+    assert kind == 2 or len(lines) == 5
+    go(20, on=False, thinking=False, live=False)
+    assert it.property("gold") > 0.98, "and go back into the pill as they are"
+    assert not go(400) and not it.property("shown") and not it.property("moving"), "and then there is nothing again"
+    go(400, on=True, live=True, bands=loud)
+    assert high(go(60, on=False, live=False)) < 8 and it.property("gold") == 0 and not go(300) and not it.property("moving"), "cancelled, they fall down"
+
+
+def test_for_somebody_who_wants_less_movement_the_voice_in_the_pill_stands_still(voice):
+    it, go = voice(1, still=True)
+    first = go(on=True)
+    assert len(first) >= 15 and max(a for *_, a in first) < 0.5 and not it.property("moving")
+    heard, nothing = go(live=True, bands=[0.9] * 7), go(live=True, bands=[0.0] * 7)
+    for _ in range(40):
+        nothing = go(bands=[0.0] * 7 if it.property("bands")[0] else [0.001] * 7)
+    assert [line[:4] for line in first] == [line[:4] for line in heard] == [line[:4] for line in nothing], "the lines stay where they are"
+    assert heard[0][4] == 1 and 0.5 < nothing[0][4] < 0.7, "how bright they are says whether a voice is heard"
+    go(thinking=True, live=False)
+    assert it.property("gold") == 1 and not it.property("moving")
+    assert not go(on=False, thinking=False)
