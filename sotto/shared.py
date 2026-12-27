@@ -2,7 +2,9 @@
 
 Apps put their panes next to each other as rectangles, on a background of one exact colour. So the window is cut along lines of that colour
 until solid rectangles are left. Faces give themselves away by moving all the time, and a gallery by being many tiles of one size. What
-remains and is large enough is the shared screen. When a window has no such panes, as when a slide fills it, all of it is kept."""
+remains and is large enough is the shared screen. When a window has no such panes, as when a slide fills it, all of it is kept.
+
+One face that fills the window has no panes either. So in a call, a picture is only kept if it was drawn, as slides, documents and programs are, and doesn't come from a camera."""
 from __future__ import annotations
 
 import re
@@ -20,7 +22,23 @@ _LARGE = 0.12     # of the window: a shared screen is at least this big
 _SAME = 0.06      # tiles of one gallery differ by less than this
 _MOVED = 0.4      # this much of a pane in motion: a face or a film
 _OFTEN = 0.45     # in motion: at least three of the last looks. A new slide, or a player's buttons that come and go, change everything once or twice
+_FLAT = 0.35      # of a drawn picture: so much of it has one of three colours. Of a camera's, about a tenth
+_WRITING = 0.006  # of a drawn picture: so many of its points are at the edge of a letter or a line. A camera's edges are soft, and a page that asks to wait has hardly any
+_ALIVE = 0.1      # of a camera's picture: so much of it changes from one look to the next, also when somebody sits still
+_STILL = 0.03     # what changes less than this isn't seen by a camera. It may be a slide with a photo behind the words, or a speaker in its corner
 Box = tuple[int, int, int, int]  # left, top, right, bottom
+
+
+def drawn(image: QImage, alive: float) -> bool | None:
+    """Was this drawn (True), or does it come from a camera (False)? None if it can't be told, as with a slide that is one large photo. `alive`: how much of it has changed lately.
+    The limits were chosen with free videos of people talking and slides of conferences, and checked with others."""
+    a = pixels(image, 1)
+    colours = np.sort(np.bincount((a[::4, ::4] // 6).reshape(-1, 3).astype(np.int64) @ (2500, 50, 1)))[::-1]
+    flat, light = colours[:3].sum() / colours.sum() >= _FLAT, a.sum(2) // 3
+    writing = (np.abs(np.diff(light, axis=1)) > 60).mean() >= _WRITING
+    if writing and alive <= (_ALIVE if flat else _STILL):
+        return True
+    return None if alive <= _ALIVE or flat and writing else False
 
 
 def _step(image: QImage) -> int:
@@ -251,6 +269,8 @@ class Watcher:
 
     def __init__(self):
         self.blurred = False               # it's an app that surrounds the shared screen with a blurred copy of it
+        self.call = False                  # then nothing is kept until something was drawn
+        self.sure = True                   # was the last one that was kept drawn, without any doubt?
         self._kept: list[tuple[np.ndarray, np.ndarray]] = []  # every slide so far, very small, and where it was visible: going back to one isn't a new slide
         self._again = False                # the slide now on the screen is one from before
         self.start_over()
@@ -263,6 +283,10 @@ class Watcher:
         self._where: Box | None = None
         self._found: Box | None = None  # the same, or None while there are only faces
         self._news = 9
+        self._drawn = False                # something was, in what is shown now
+        self._before: np.ndarray | None = None  # the same place at the last look, point by point
+        self._alive: list[float] = []      # how much of it was different at each of the last two looks
+        self._refused = False              # what is shown now wasn't kept, because it didn't look drawn. That may change: just after somebody was talking there, all of it has moved
         self._missed = 0                   # for how many looks a slide that was there can't be found, because something lies across its edge
 
     def look(self, image: QImage) -> tuple[str, QImage]:
@@ -293,8 +317,19 @@ class Watcher:
         l, t, r, b = (v * step for v in self._where)
         whole = self._where == (0, 0, size[1], size[0])
         part = image if whole else image.copy(QRect(l, t, min(r, image.width()) - l, min(b, image.height()) - t))
+        exact, last = pixels(part, step), self._before
+        self._before = exact
+        self._alive = [*self._alive[-1:], float((np.abs(exact - last).max(2) > 6).mean())] if last is not None and last.shape == exact.shape else []
         look = slides.small(part)
         what = self._slide.look(look)
+        alive = float(np.mean(self._alive)) if self._alive else 0.0
+        if what or self._refused and alive <= _ALIVE:
+            was = drawn(part, alive)
+            self._drawn = was or was is None and self._drawn
+            if self.call and not self._drawn:
+                self._refused = True
+                return "", part
+            what, self._refused, self.sure = "new" if self._refused else what, False, was is True
         visible = self._slide._seen
         if what == "new" and any(_same(k, look, seen & visible) for k, seen in self._kept):
             self._again = True

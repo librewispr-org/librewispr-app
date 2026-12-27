@@ -143,3 +143,60 @@ def test_words_on_slides_help_the_spelling():
     known = Personal(shared.terms(seen, Personal()))
     assert known.fix("this is what Dykstra said")[0] == "this is what Dijkstra said"
     assert "sched_setscheduler" in shared.spelled(seen).fix("you call sched set scheduler with a policy")
+
+
+# --- a call without slides ---------------------------------------------------------------------------------------
+
+def in_a_call(pictures):
+    w = shared.Watcher()
+    w.call = True
+    return [what for what, _ in watch(w, pictures)]
+
+
+def whole(t, n):
+    im = screens.QImage(screens.W, screens.H, screens.QImage.Format.Format_RGB32)
+    p = screens.QPainter(im)
+    screens.slide(p, im.rect(), n)
+    p.end()
+    return im
+
+
+def test_a_face_that_fills_the_window_is_no_slide():
+    """After a call with one other person, the notes were full of pictures of him: whenever he sat still for three seconds, it counted as a slide."""
+    talking = [screens.camera(t) for t in range(14)]
+    assert in_a_call(talking) == [] and in_a_call([screens.camera(t, 2, light=0.25) for t in range(14)]) == []
+    lecture = watch(shared.Watcher(), talking)
+    assert lecture, "what isn't a call stays as it is: there, a picture that nobody needs is better than a lost one"
+
+
+def test_somebody_with_the_camera_off_is_no_slide():
+    im = screens.QImage(screens.W, screens.H, screens.QImage.Format.Format_RGB32)
+    p = screens.QPainter(im)
+    screens.off(p, im.rect(), "N")
+    p.end()
+    assert in_a_call([im] * 12) == []
+
+
+def test_in_a_call_slides_are_kept_from_the_first_one_on():
+    """Also with the people beside them, with one of them in the corner, and after somebody was talking before."""
+    assert in_a_call([whole(t, t // 6) for t in range(18)]) == ["new"] * 3
+    assert in_a_call([screens.side_by_side(t, t // 8)[0] for t in range(24)]) == ["new"] * 3
+    assert in_a_call([*(screens.camera(t) for t in range(9)), *(whole(t, t // 6) for t in range(12)), *(screens.camera(t) for t in range(9))]) == ["new"] * 2
+
+
+def test_whoever_talks_in_the_corner_is_no_reason_for_a_new_picture():
+    def corner(t):
+        im = whole(t, t // 20)
+        p = screens.QPainter(im)
+        p.drawImage(screens.QRect(1040, 12, 228, 135), screens.camera(t, 0, 320, 190))
+        p.end()
+        return im
+    assert in_a_call([corner(t) for t in range(40)]) == ["new"] * 2
+
+
+def test_what_isnt_certain_is_looked_at_again():
+    """A photo that fills the window, after a slide: it may belong to the talk."""
+    photo, w = screens.camera(0), shared.Watcher()
+    w.call = True
+    assert len(watch(w, [whole(0, 0)] * 6)) == 1 and w.sure
+    assert len(watch(w, [photo] * 6)) == 1 and not w.sure

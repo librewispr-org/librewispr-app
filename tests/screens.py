@@ -3,6 +3,8 @@ panes on a plain background."""
 import random
 from pathlib import Path
 
+import numpy as np
+
 from PySide6.QtCore import QRect, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QGuiApplication, QImage, QPainter, QPainterPath
 
@@ -40,6 +42,22 @@ def face(p: QPainter, r: QRect, seed: int, t: int) -> None:
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(QColor.fromHsv(20, 90, 200))
     p.drawEllipse(QRectF(r.center().x() - r.height() * 0.2 + q.randint(-6, 6), r.y() + r.height() * 0.25 + q.randint(-4, 4), r.height() * 0.4, r.height() * 0.5))
+
+
+def camera(t: int, seed: int = 0, w: int = W, h: int = H, light: float = 1.0) -> QImage:
+    """One person who fills the window, as a camera sees them: soft edges, light that falls off, the noise of the sensor, and a head that hardly moves."""
+    q, sway = np.random.default_rng(seed * 1000 + t), np.sin(t / 9 + seed) * 3
+    y, x = np.mgrid[0:h, 0:w].astype(np.float32)
+    wall = 150 + 50 * x / w - 40 * y / h + 12 * np.sin(x / 90 + seed) + 9 * np.sin(y / 70)
+    head = ((x - w / 2 - sway) / (h * 0.17)) ** 2 + ((y - h * 0.4) / (h * 0.24)) ** 2
+    body = ((x - w / 2) / (w * 0.27)) ** 2 + ((y - h * 1.02) / (h * 0.42)) ** 2
+    out = np.stack([wall * k for k in (0.8, 0.95, 1.0)], 2)  # blue, green, red
+    for shape, colour in ((body, (90, 60, 50)), (head, (120, 150, 205))):
+        inside = np.clip((1.06 - shape) * 9, 0, 1)[..., None]
+        out = out * (1 - inside) + (np.array(colour) + 25 * np.sin(x / 60 + y / 80)[..., None]) * inside
+    out = np.clip((out + q.normal(0, 5, (h, w, 1))) * light, 0, 255).astype(np.uint8)
+    out = np.dstack([out, np.full((h, w), 255, np.uint8)]).copy()
+    return QImage(out.data, w, h, w * 4, QImage.Format.Format_RGB32).copy()
 
 
 def off(p: QPainter, r: QRect, letter: str) -> None:

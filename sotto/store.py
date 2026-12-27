@@ -187,6 +187,7 @@ class Store:
                  # What it is, the notes written from it, the Markdown file it goes to, the last part that is in there, whether agents may never have it, the device it came
                  # from, and what was in that file before: "new" if it wasn't there, otherwise its size and a hash.
                  "notes": {"kind": "TEXT NOT NULL DEFAULT 'lecture'", "written": text, "file": text, "filed": "INTEGER NOT NULL DEFAULT -1", "private": number, "device": text, "before": text},
+                 "slides": {"doubt": number},  # it may be no slide at all. Whoever can read pictures looks at it once more: notes.py
                  "snippets": {"formatted": "INTEGER"}}  # see snippets()
         have = {table: {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")} for table in later}
         return [(table, col, kind) for table, cols in later.items() for col, kind in cols.items() if col not in have[table]]
@@ -544,10 +545,10 @@ class Store:
         with self.db:
             self.db.execute("UPDATE parts SET text=? WHERE note=? AND n=?", (text, note, n))
 
-    def set_slide(self, note: int, n: int, start: float, picture: str, text: str = "") -> None:
+    def set_slide(self, note: int, n: int, start: float, picture: str, text: str = "", doubt: bool = False) -> None:
         with self.db:
             if self.has_note(note):
-                self.db.execute("INSERT OR REPLACE INTO slides(note, n, start, picture, text) VALUES(?,?,?,?,?)", (note, n, start, picture, text))
+                self.db.execute("INSERT OR REPLACE INTO slides(note, n, start, picture, text, doubt) VALUES(?,?,?,?,?,?)", (note, n, start, picture, text, int(doubt)))
                 self.db.execute("INSERT OR IGNORE INTO clocks VALUES('slide',?,?,?)", (note, n, time.time()))
 
     def drop_slide(self, note: int, n: int) -> None:
@@ -555,7 +556,7 @@ class Store:
             memory.delete(self.db, "DELETE FROM slides WHERE note=? AND n=?", note, n)
 
     def slides(self, note: int) -> list[dict]:
-        return self._timed(note, "slide", self._all("SELECT n, start, picture, text FROM slides WHERE note=? ORDER BY start", note))
+        return self._timed(note, "slide", self._all("SELECT n, start, picture, text, doubt FROM slides WHERE note=? ORDER BY start", note))
 
     def has_note(self, note: int) -> bool:
         return bool(self.db.execute("SELECT 1 FROM notes WHERE id=?", (note,)).fetchone())

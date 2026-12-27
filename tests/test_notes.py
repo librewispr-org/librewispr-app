@@ -1,8 +1,10 @@
 """Long recordings: nothing that was said may get lost."""
+import math
 import os
 import re
 import sys
 import time
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -403,6 +405,80 @@ def test_a_private_recording_is_not_typed_anywhere_by_itself(qt, tmp_path):
     n.store.set_note(note, private=1)
     assert not n.belongs_in(note, there)
     n.shutdown()
+
+
+def test_only_a_call_begins_without_pictures(qt, tmp_path):
+    n = make(tmp_path, FakeClient(), Store(":memory:"))
+    n.start(kind="lecture")
+    assert not n._watcher.call
+    n.set_kind(n.current, "meeting")  # chosen on the card, or somebody joined a call
+    assert n._watcher.call
+    n.stop()
+    n.start(kind="meeting")
+    assert n._watcher.call
+    n.stop()
+    n.shutdown()
+
+
+@pytest.fixture
+def pictured(qt, tmp_path):
+    """A call that has ended, with three pictures in its file: two faces and a slide that was read. Somebody has written a line of their own there."""
+    client = Writing()
+    store, n, note = recording(tmp_path, client)
+    store.set_note(note, kind="meeting", written="They talked.\n\n### Plans (0:00)\n\n- first")
+    path = tmp_path / "Zoom call.md"
+    n.save_to(note, str(path))
+    n.current, folder = 0, tmp_path / "recordings/slides"
+    folder.mkdir(parents=True, exist_ok=True)
+    for i, (start, words) in enumerate(((3, ""), (60, ""), (120, "# Rivers\n\n- fast"))):
+        picture = folder / f"{i}.jpg"
+        picture.write_bytes(b"picture" + bytes([i]))
+        store.set_slide(note, i, start, str(picture), words, doubt=not words)
+        n._unshown[note, i] = -math.inf
+    n._show_slides()
+    n._insert(note, "", store.note(note)["written"])
+    with open(path, "a") as f:
+        f.write("My own line, with ![a photo](Zoom%20call%20slides/mine.jpg)\n")
+    body = path.read_text()
+    assert body.count("![Slide](") == body.count("![Slide at ") == 3 and "> # Rivers" in body and len(list((tmp_path / "Zoom call slides").iterdir())) == 3
+    yield SimpleNamespace(n=n, store=store, note=note, path=path, folder=tmp_path / "Zoom call slides", client=client, kept=folder)
+    n.shutdown()
+
+
+def test_all_pictures_go_from_a_recording(pictured):
+    p = pictured
+    before = p.store.parts(p.note)
+    p.n.drop_pictures(p.note)
+    body = p.path.read_text()
+    assert p.store.slides(p.note) == [] and list(p.kept.iterdir()) == [] and not p.folder.exists()
+    assert "![Slide" not in body and "Rivers" not in body, "nothing points to a picture that is gone"
+    assert "### Plans (0:00)\n\n- first" in body and "My own line, with ![a photo](Zoom%20call%20slides/mine.jpg)" in body and p.store.parts(p.note) == before
+    assert all(part["text"] in body for part in before)
+
+
+def test_what_somebody_has_put_there_themselves_stays(pictured):
+    p = pictured
+    (p.folder / "0.03.jpg").write_bytes(b"a better photo")
+    (p.folder / "mine.jpg").write_bytes(b"mine")
+    p.path.write_text(p.path.read_text().replace("> - fast\n", "> - fast\n> - and my remark\n"))
+    p.n.drop_pictures(p.note)
+    body = p.path.read_text()
+    assert sorted(f.name for f in p.folder.iterdir()) == ["0.03.jpg", "mine.jpg"] and body.count("![Slide") == 2
+    assert "> - and my remark" in body
+
+
+def test_pictures_that_nobody_could_look_at_are_looked_at_after_the_call(pictured, qt):
+    """A model for notes came only after the call had begun, and what it would have thrown out stayed."""
+    p, asked = pictured, []
+    p.client.look = lambda jpeg, prompt: asked.append(jpeg) or "NOTHING"
+    p.n._recorder = object()
+    p.n.look_again(p.note)
+    assert spin(qt, lambda: asked, 0.3) is False, "not during a call"
+    p.n._recorder = None
+    p.n.look_again(p.note)
+    assert spin(qt, lambda: len(p.store.slides(p.note)) == 1, 3)
+    assert len(asked) == 2, "only what isn't certain"
+    assert p.path.read_text().count("![Slide") == 2 and [f.name for f in p.folder.iterdir()] == ["2.00.jpg"]
 
 
 def test_slides_are_kept_once_and_grow(qt, tmp_path, monkeypatch):

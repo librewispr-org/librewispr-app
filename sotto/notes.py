@@ -10,6 +10,7 @@ import itertools
 import json
 import os
 import math
+import filecmp
 import queue
 import re
 import shutil
@@ -223,6 +224,7 @@ class Notes(QObject):
         if to or self.config["notes_folder"] and not captured:
             self.save_to(self.current, to or self.config["notes_folder"])
         self._watcher, self._slide = shared.Watcher(), 0
+        self._watcher.call = self.store.note(self.current)["kind"] == "meeting"
         self._terms[self.current] = {}
         self._take = take = Take(self.current)
         take.target = not captured and self.desktop and self.desktop.focused() or {}
@@ -761,7 +763,7 @@ class Notes(QObject):
         folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         path = folder / f"{n:04}.jpg"
         path.write_bytes(slides.jpeg(picture))
-        self.store.set_slide(note, n, start, str(path))
+        self.store.set_slide(note, n, start, str(path), doubt=not self._watcher.sure)
         self._unshown[note, n] = time.monotonic()
         self._newest[note, n] = version = self._newest.get((note, n), 0) + 1
         self._pages.put(("slide", note, (n, start, version), path.read_bytes()))
@@ -778,10 +780,7 @@ class Notes(QObject):
                 self.store.set_slide(note, same["n"], same["start"], same["picture"], words)
                 self._unshown[note, same["n"]] = time.monotonic()
                 self._shown.setdefault(note, {})[same["n"]] = {"start": same["start"], "text": words}
-            self.store.drop_slide(note, n)
-            Path(slide["picture"]).unlink(missing_ok=True)
-            self._unshown.pop((note, n), None)
-            self._shown.get(note, {}).pop(n, None)
+            self.drop_pictures(note, {n})
         elif words:
             self.store.set_slide(note, n, slide["start"], slide["picture"], words)
             self._learn_slide(note, slide["start"], words)
@@ -789,6 +788,48 @@ class Notes(QObject):
             self._unshown[note, n] = -math.inf  # not 0: a computer that has just started counts from there
         self._show_slides(later=bool(self._recorder))
         self.dataChanged.emit()
+
+    def drop_pictures(self, note: int, which: set[int] | None = None) -> None:
+        """Take these pictures out of a recording, or all of them, with what was read from them: here, in its file and in the folder next to that. Whatever somebody has written or put there
+        themselves stays."""
+        info, gone = self.store.note(note), [s for s in self.store.slides(note) if which is None or s["n"] in which]
+        if not info or not gone:
+            return
+        path = Path(info["file"]) if info["file"] else None
+        folder, links = path and path.with_name(f"{path.stem} slides"), []
+        for s in gone:
+            if path:
+                there = folder / sheet.picture(s)
+                with suppress(OSError):
+                    if filecmp.cmp(s["picture"], there, shallow=False):
+                        there.unlink()
+                if not there.exists():
+                    links.append((re.escape(f"({urlquote(folder.name)}/{there.name})"), {"", *(line.strip() for line in s["text"].splitlines())}))
+            self.store.drop_slide(note, s["n"])
+            Path(s["picture"]).unlink(missing_ok=True)
+            for of in (self._unshown, self._newest, self._filed_slides):
+                of.pop((note, s["n"]), None)
+            self._shown.get(note, {}).pop(s["n"], None)
+        if links:
+            with suppress(OSError):  # it stays if there is anything else in it
+                folder.rmdir()
+            try:
+                body = was = path.read_text(encoding="utf-8")
+                for link, read in links:
+                    ours = lambda m, read=read: "" if all(line[1:].strip() in read for line in m[1].splitlines()) else m[1]  # noqa: E731
+                    body = re.sub(rf"\*\*[^*\n]+\*\* !\[Slide\]{link}\n\n((?:>.*\n)*\n?)", ours, body)
+                    body = re.sub(rf"!\[Slide at [^\]\n]+\]{link}\n{{0,2}}", "", body)
+                if body != was:
+                    self._replace(path, body)
+            except (OSError, UnicodeDecodeError) as e:
+                self.failed.emit(f"Couldn't change {path.name}. {getattr(e, 'strerror', '') or ''}".strip())
+
+    def look_again(self, note: int) -> None:
+        """Pictures that may be none of a slide, and that nobody could look at while they were taken, because there was no model for it. Not during a recording: that has to come first."""
+        for s in self.store.slides(note) if self.client.writer and not self._recorder else ():
+            if s["doubt"] and not s["text"]:
+                with suppress(OSError):
+                    self._pages.put(("slide", note, (s["n"], s["start"], self._newest.get((note, s["n"]), 0)), Path(s["picture"]).read_bytes()))
 
     def _known_slide(self, note: int, slide: dict, words: str) -> tuple[dict | None, bool]:
         """An earlier slide that says the same, and whether this one says more. The picture alone can't always tell: a talk is shown large, then
@@ -982,6 +1023,8 @@ class Notes(QObject):
 
     def set_kind(self, note: int, kind: str) -> None:
         self.store.set_note(note, kind=kind)
+        if note == self.current:
+            self._watcher.call = kind == "meeting"
         if note in self._drafts:
             self._drafts[note].kind = kind  # what is written from here on
         self.dataChanged.emit()
@@ -996,6 +1039,7 @@ class Notes(QObject):
         if not self.client.writer:
             self.failed.emit("Writing notes needs a larger model. Add one on the Models page")
         elif note not in self._asked and not (self._recorder and note == self.current):
+            self.look_again(note)
             self._feed(note, last=True)
 
     def _feed(self, note: int, last: bool = False) -> None:
