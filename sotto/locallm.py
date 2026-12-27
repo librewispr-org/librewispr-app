@@ -4,12 +4,10 @@ Both are downloaded when the user asks for them, checked against the checksums b
 models. The server listens on this computer only, behind a random key, and ends after a while without use."""
 from __future__ import annotations
 
-import json
 import os
 import platform
 import secrets
 import shutil
-import signal
 import socket
 import subprocess
 import tarfile
@@ -17,13 +15,13 @@ import threading
 import time
 import zipfile
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 import httpx
 
 from . import children, computer
-from .debug import log
+from .debug import error, log
 from .localstt import DownloadError, _fetch, _Stopped, root
 from .system import LINUX, MAC, WINDOWS, memory_gb
 
@@ -203,37 +201,6 @@ def download(name: str, progress: Callable[[float, str], None], stopped: Callabl
     progress(1.0, "Ready")
 
 
-def _alive(pid: int, name: str = "") -> bool:
-    """Is this process running, and is it called that?"""
-    try:
-        if WINDOWS:
-            out = subprocess.run(["tasklist", "/fi", f"PID eq {pid}", "/fo", "csv", "/nh"], capture_output=True, text=True, timeout=5, creationflags=0x08000000).stdout
-        else:
-            out = subprocess.run(["ps", "-p", str(pid), "-o", "args="], capture_output=True, text=True, timeout=5).stdout
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return bool(out.strip()) and (f'"{pid}"' in out if WINDOWS else True) and name in out
-
-
-def _started(pid: int = 0) -> None:
-    """Keep a list of our servers with the LibreWispr that started them. A crash leaves its server behind, holding gigabytes: end those."""
-    path = root() / "running.json"
-    try:
-        known = [(int(a), int(b)) for a, b in json.loads(path.read_text())]
-    except (OSError, ValueError, TypeError):
-        known = []
-    keep = []
-    for server, owner in known:
-        if owner == os.getpid() or _alive(owner):
-            keep.append((server, owner))
-        elif _alive(server, "llama-server"):
-            os.kill(server, signal.SIGTERM)
-    try:
-        path.write_text(json.dumps([*keep, *([(pid, os.getpid())] if pid else [])][-20:]))
-    except OSError:
-        pass
-
-
 class LocalServer:
     """llama-server, started when it's needed. Safe to call from several threads."""
 
@@ -284,13 +251,13 @@ class LocalServer:
         if big and not WINDOWS:
             cmd = ["nice", "-n", "10", *cmd]  # it may be writing while the lecture is still being transcribed
         self._proc = children.start(cmd, env=env, cwd=engine.parent, **quiet)
-        _started(self._proc.pid)
         begun = heard = time.monotonic()
         while time.monotonic() < min(heard + SILENT_S, begun + LOAD_S) and self._proc.poll() is None and not self._closed:
             try:
                 if httpx.get(f"http://127.0.0.1:{port}/health", timeout=1, trust_env=False).is_success:
                     if self.first and not self._asked:
-                        self.first()
+                        with suppress(Exception):  # it's there, whatever comes of its first try
+                            self.first()
                     if self._proc.poll() is None:
                         self._ready.set()
                         self.fresh = True
@@ -349,8 +316,14 @@ class LocalServer:
         """Like ensure(), but gives up waiting after a while. The start-up carries on, so the next try finds it ready."""
         if self._ready.is_set() and self.name == name and self.running:
             return self.ensure(name)
-        threading.Thread(target=self.ensure, args=(name,), daemon=True).start()
-        return self._ready.wait(wait) and self.name == name
+        over = threading.Event()
+
+        def start() -> None:
+            self.ensure(name)
+            over.set()  # also if it didn't start: waiting any longer is no use then
+        threading.Thread(target=start, daemon=True).start()
+        over.wait(wait)
+        return self._ready.is_set() and self.name == name
 
     def ensure(self, name: str) -> bool:
         """Have `name` running and ready. False if it can't be."""
@@ -374,9 +347,11 @@ class LocalServer:
                     later.start()
                 self.stuck = "" if self._launch(name, on_processor=True) else "broken"
                 return not self.stuck
-            except OSError as e:
+            except Exception as e:  # whatever it was: nothing may stay behind that is running, but that nobody can use
+                self._end()
                 self.stuck = "blocked" if getattr(e, "winerror", 0) in BLOCKED or isinstance(e, PermissionError) else "broken"
-                log("didn't start:", name, self.stuck, getattr(e, "winerror", 0) or e.errno)
+                log("didn't start:", name, self.stuck, getattr(e, "winerror", 0) or getattr(e, "errno", None) or "")
+                error(e)
                 return False
             finally:
                 self._rest()

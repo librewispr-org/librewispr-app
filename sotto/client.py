@@ -443,7 +443,7 @@ class Client:
             with os.fdopen(fd, "wb") as f:
                 f.write(audio.wav_bytes(pcm))
             cmd = [os.path.expanduser(a).replace("{wav}", path) for a in shlex.split(self.config["offline_command"])]
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+            r = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=180)
             if r.returncode:
                 raise ServerError("Can't reach the speech server")
             return r.stdout
