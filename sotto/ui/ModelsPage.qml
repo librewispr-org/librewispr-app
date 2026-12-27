@@ -128,7 +128,7 @@ Page {
         Body { text: "Your voice never leaves this computer."; Layout.leftMargin: 4 }
     }
     Card {
-        visible: page.speechTab === "server"; Layout.bottomMargin: 10
+        visible: page.speechTab === "server" && hub.voiceServer.offered; Layout.bottomMargin: 10
         Strong { text: "LibreWispr voice server" }
         Body { text: "A computer with a strong graphics card does the work for this one: speech, clean-up and notes. When it starts, it prints a link. Paste it here." }
         RowLayout {
@@ -148,7 +148,7 @@ Page {
             HoverHandler { cursorShape: Qt.PointingHandCursor }
         }
     }
-    Card { visible: page.speechTab === "server"; Strong { text: "Any other server" } Body { text: "With an OpenAI-style /v1/audio/transcriptions address: llama-swap, LocalAI, speaches, vLLM and others." } ProviderForm { which: "stt"; providers: hub.speechProviders } }
+    Card { visible: page.speechTab === "server"; Strong { visible: hub.voiceServer.offered; text: "Any other server" } Body { text: "With an OpenAI-style /v1/audio/transcriptions address: llama-swap, LocalAI, speaches, vLLM and others." } ProviderForm { which: "stt"; providers: hub.speechProviders } }
     Card { visible: page.speechTab === "api"; Body { text: "Your recordings are sent to the service you choose." } ProviderForm { which: "stt"; cloud: true; providers: hub.speechProviders.filter(p => p.key) } }
     Text { visible: !hub.server.ok && page.speechTab !== "local"; text: hub.server.message; font.family: Theme.sans; font.pixelSize: 14; color: Theme.bad; Layout.topMargin: 10 }
 

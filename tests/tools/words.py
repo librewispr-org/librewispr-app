@@ -1,6 +1,5 @@
 """Do the words arrive in programs of others? On macOS: Apple's Terminal and TextEdit, with the usual keyboard layout and with Dvorak. python words.py
 Our own windows prove nothing here: Qt hands a paste to itself, and takes shortcuts that Apple's menus don't."""
-import ctypes
 import json
 import os
 import subprocess
@@ -9,11 +8,13 @@ import tempfile
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.path[:0] = [str(Path(__file__).resolve().parents[n]) for n in (2, 0)]
 tmp = Path(tempfile.mkdtemp(prefix="sotto-words-"))
 for v in ("CONFIG", "DATA", "CACHE"):
     os.environ[f"XDG_{v}_HOME"] = str(tmp)
 import ApplicationServices as AX  # noqa: E402
+
+from layouts import choose  # noqa: E402
 
 from sotto import app, config  # noqa: E402
 from sotto.desktop import macos  # noqa: E402
@@ -70,20 +71,7 @@ def dictate(words):
 
 
 def layout(name):
-    """Choose a keyboard layout. False if this Mac doesn't have it."""
-    c, p = macos._load()[0], ctypes.c_void_p
-    c.CFStringCreateWithCString.restype, c.CFStringCreateWithCString.argtypes = p, [p, ctypes.c_char_p, ctypes.c_uint32]
-    c.CFDictionaryCreate.restype, c.CFDictionaryCreate.argtypes = p, [p, ctypes.POINTER(p), ctypes.POINTER(p), ctypes.c_long, p, p]
-    c.TISCreateInputSourceList.restype, c.TISCreateInputSourceList.argtypes = p, [p, ctypes.c_ubyte]
-    c.CFArrayGetCount.restype, c.CFArrayGetCount.argtypes = ctypes.c_long, [p]
-    c.CFArrayGetValueAtIndex.restype, c.CFArrayGetValueAtIndex.argtypes = p, [p, ctypes.c_long]
-    c.TISEnableInputSource.argtypes = c.TISSelectInputSource.argtypes = [p]
-    key, value = p.in_dll(c, "kTISPropertyInputSourceID"), p(c.CFStringCreateWithCString(None, f"com.apple.keylayout.{name}".encode(), 0x08000100))
-    found = c.TISCreateInputSourceList(c.CFDictionaryCreate(None, ctypes.byref(key), ctypes.byref(value), 1, ctypes.addressof(ctypes.c_char.in_dll(c, "kCFTypeDictionaryKeyCallBacks")), ctypes.addressof(ctypes.c_char.in_dll(c, "kCFTypeDictionaryValueCallBacks"))), 1)
-    if not found or not c.CFArrayGetCount(found):
-        return False
-    source = c.CFArrayGetValueAtIndex(found, 0)
-    ok = not c.TISEnableInputSource(source) and not c.TISSelectInputSource(source)
+    ok = choose(name)
     pump(1)
     return ok
 

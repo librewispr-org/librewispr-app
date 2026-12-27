@@ -1358,7 +1358,7 @@ class Hub(QObject):
             self._tried.emit({"said": said, "got": got or "", "ms": round((time.monotonic() - begun) * 1000)})
         self._run(work)
 
-    voiceServer = Property(dict, lambda s: s._voice, notify=modelsChanged)
+    voiceServer = Property(dict, lambda s: {**s._voice, "offered": voice.PUBLISHED or bool(s.config["server_certs"])}, notify=modelsChanged)
 
     @Slot(str)
     def connectServer(self, link: str) -> None:
@@ -1732,7 +1732,10 @@ class App:
                 self.menu.addAction(a)
         self.tray.setContextMenu(self.menu)
         self.tray.setToolTip("LibreWispr")
-        self.tray.activated.connect(lambda why: self.show() if why == QSystemTrayIcon.ActivationReason.Trigger else None)
+        if MAC:  # there, a click opens the menu, which Qt reports as a click as well. And whoever opens LibreWispr once more starts no second copy
+            QTimer.singleShot(0, lambda: self.engine.desktop.when_opened(self.show))
+        else:
+            self.tray.activated.connect(lambda why: self.show() if why == QSystemTrayIcon.ActivationReason.Trigger else None)
         self.tray.show()
 
     def _listen(self) -> None:
@@ -1870,10 +1873,14 @@ class App:
     def _open_card(self, card) -> None:
         self._place_card(card)
         card.show()
-        card.raise_()
-        card.requestActivate()
+        self._to_front(card)
+
+    def _to_front(self, window) -> None:
+        """Asking for it isn't enough where nobody has used LibreWispr just now: Windows would only let the button in the taskbar blink."""
+        window.raise_()
+        window.requestActivate()
         if hasattr(self.engine.desktop, "to_front"):
-            self.engine.desktop.to_front(int(card.winId()))
+            self.engine.desktop.to_front(int(window.winId()))
 
     def _on_us(self) -> bool:
         """Is the mouse on the pill or on one of the cards? A click there changes nothing in the app being used."""
@@ -2079,8 +2086,7 @@ class App:
     def show(self) -> None:
         self.hub.dataChanged.emit()
         self.window.show()
-        self.window.raise_()
-        self.window.requestActivate()
+        self._to_front(self.window)
         self.hub.lookAtTheme()
 
     def _home(self) -> None:

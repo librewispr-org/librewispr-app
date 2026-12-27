@@ -30,7 +30,7 @@ A lecture video, a Zoom call, a webinar: one move turns it into a transcript and
 
 <sub>A real call in Jitsi Meet, staged for this picture. [How it was made, and credits](https://librewispr.org/credits.html)</sub>
 
-**Hold the dictation key and press N** (Right Ctrl + N, or Right Option + N on a Mac). LibreWispr starts at once with the window in front: what it plays, the slides it shows, and in calls your
+**Hold the dictation key and press N** (Right Ctrl + N, or Right Option + N on a Mac, where you [hold it for a moment first](install.md#the-dictation-key)). LibreWispr starts at once with the window in front: what it plays, the slides it shows, and in calls your
 own voice too. The same again, or the pill's stop button, ends it. A minute or two later the notes are there: a summary, what was decided and what there is to do, or the key terms and what
 will be on the exam, and then the topics with their times and the slides beside them.
 

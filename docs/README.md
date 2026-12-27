@@ -20,7 +20,6 @@
 | Know what is stored, and where | [Privacy](privacy.md) |
 | Know where the files come from | [Code signing policy](code-signing.md) |
 | See what changed | [Release notes](release-notes.md) |
-| Let a computer with a strong graphics card do the work | [Your own voice server](voice-server.md) |
 | Check how sync protects your text | [The sync protocol](sync-protocol.md) |
 | Work on the code | [Contributing](../CONTRIBUTING.md) |
 

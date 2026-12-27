@@ -2,6 +2,7 @@
 
     uv run python packaging/sign.py key FILE              once: makes the key pair. FILE is the private half, locked with a passphrase
     uv run python packaging/sign.py sign FILE FOLDER      for each release: checks the files in FOLDER against its SHA256SUMS.txt, and writes SHA256SUMS.txt.sig
+    uv run python packaging/sign.py ready TAG [FOLDER]    can this be released? Asked by the workflow, which needs no private key for it. With FOLDER: would `sign` take these files?
 
 Whoever has the private half and its passphrase can put a program on every computer that runs LibreWispr. It belongs on a USB stick or in a password manager, and never in a
 repository, on GitHub, in one of its secrets, or in a chat. See CONTRIBUTING.md."""
@@ -22,7 +23,17 @@ from nacl.secret import SecretBox
 from nacl.utils import random
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
-from sotto import release  # noqa: E402
+from sotto import __version__, release  # noqa: E402
+
+SERVER = {"librewispr-server-linux-x64", "librewispr-server-linux-arm64"}  # the sync server has no version in its name, so that the address in the guide always leads to the newest one
+
+
+def ready(tag: str) -> None:
+    """What nobody could repair afterwards: a version without the key can never update itself, and one with another number than its release is never offered, or for ever."""
+    if not release.public():
+        raise SystemExit('The update key is missing: KEY in sotto/release.py is empty. A version without it can never update itself. How to make one is in CONTRIBUTING.md, under "The update key"')
+    if tag != f"v{__version__}":
+        raise SystemExit(f"The tag is {tag}, but sotto/__init__.py says {__version__}. The tag has to be v{__version__}")
 
 
 def _box(passphrase: str, salt: bytes) -> SecretBox:
@@ -61,7 +72,7 @@ def look(folder: Path) -> list[str]:
         raise SystemExit(f"The list and the folder don't have the same files: {', '.join(sorted(there ^ set(listed))) or 'there are none'}")
     if wrong := [name for name, sha in listed.items() if release.digest(folder / name) != sha]:
         raise SystemExit(f"Not what the list says: {', '.join(wrong)}. Don't publish this")
-    versions = {m[1] if (m := re.match(r"librewispr[-_]([0-9.]*[0-9])[-_]", name, re.I)) else "" for name in listed}
+    versions = {m[1] if (m := re.match(r"librewispr[-_]([0-9.]*[0-9])[-_]", name, re.I)) else "" for name in listed if name not in SERVER}
     if len(versions) != 1 or not release.number(*versions):
         raise SystemExit("These files aren't all of one version")
     return [*versions, *sorted(listed)]
@@ -92,6 +103,10 @@ def main(args: list[str]) -> int:
         print(f"LibreWispr {version}:", *names, sep="\n  ")
         sign(folder, unlock(file, getpass.getpass("\nEverything matches the list. The passphrase signs it: ")))
         print(f"Signed. Now put it next to the other files: gh release upload v{version} {folder / release.SIGNATURE}")
+        return 0
+    if len(args) in (2, 3) and args[0] == "ready":
+        ready(args[1])
+        print(f"{args[1]} can be released", *(look(Path(args[2])) if args[2:] else []), sep="\n  ")
         return 0
     print(__doc__)
     return 2

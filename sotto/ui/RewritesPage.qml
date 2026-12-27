@@ -7,7 +7,7 @@ Page {
     id: page
     property string changing: ""     // the one that is in the form, "new", or "" while there's no form
     property bool ready: false       // it came with LibreWispr, so it can be put back
-    readonly property bool byKey: engine.lastLabel !== "" && hub.settings.rewrite_key !== ""
+    readonly property bool byKey: engine.lastLabel !== "" && hub.settings.rewrite_key !== "" && !engine.typedInstead[hub.settings.rewrite_key]
     readonly property var model: rewrites.model
     function change(entry) {
         changing = entry ? entry.id : "new"; ready = !!entry && entry.changed
@@ -100,7 +100,7 @@ Page {
     }
     SettingRow {
         visible: engine.lastLabel !== ""; title: "Key for rewriting"
-        detail: "Together with the dictation key. You can also talk first and press it before you let go: then what you've just said is rewritten, and only that is typed. This works in a terminal too."
+        detail: "Together with the dictation key. You can also talk first and press it before you let go: then what you've just said is rewritten, and only that is typed. This works in a terminal too." + (engine.typedInstead[hub.settings.rewrite_key] || "")
         Dropdown {
             readonly property var taken: [hub.settings.fix_key, hub.settings.notes_key, hub.settings.ask_key, hub.settings.hide_key]
             width: 120; model: ["", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].map(l => ({ value: l.toLowerCase(), label: l || "No key" })).filter(l => !l.value || !taken.includes(l.value))

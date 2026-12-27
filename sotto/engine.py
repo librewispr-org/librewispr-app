@@ -813,15 +813,17 @@ class Engine(QObject):
     action = Property(str, lambda s: s._action, notify=changed)
     buttons = Property(bool, lambda s: s._free or bool(getattr(s.keys, "label", "")), notify=changed)  # the pill's own cancel and stop
     hotkeyLabel = Property(str, lambda s: getattr(s.keys, "label", "") or HOTKEYS.get(s.config["hotkey"], s.config["hotkey"]), notify=changed)
-    hideLabel = Property(str, lambda s: f"{s.hotkeyLabel} + {s.config['hide_key'].upper()}" if s.keys.LAST and "hide" in s._letters().values() else "", notify=changed)
-    fixLabel = Property(str, lambda s: f"{s.hotkeyLabel} + {s.config['fix_key'].upper()}" if s.keys.LAST and "fix" in s._letters().values() else "", notify=changed)  # "" where a letter can't be kept from other apps
+    hideLabel = Property(str, lambda s: s._with("hide"), notify=changed)
+    fixLabel = Property(str, lambda s: s._with("fix"), notify=changed)  # "" where a letter can't be kept from other apps
     lastLabel = Property(str, lambda s: s.keys.LAST, notify=changed)  # the keys that paste the last dictation again, "" where that isn't possible
     keepsMicrophone = Property(bool, lambda s: microphones.shared(), constant=True)  # can it stay open between dictations?
     keptFor = Property(str, lambda s: "two minutes" if audio.KEEP_S >= 120 else "half a minute", constant=True)
     handsPictures = Property(bool, lambda s: s.picture.possible, constant=True)  # can a new picture go in before the words?
     looksAround = Property(bool, lambda s: hasattr(s.desktop, "around"), constant=True)  # can it see what stands at the cursor?
     replyLabel = Property(str, lambda s: f"{s.keys.REPLY} + {s.hotkeyLabel}" if s.keys.REPLY else "", notify=changed)  # "" where there is no such key
-    askLabel = Property(str, lambda s: s.keys.ask_label if hasattr(s.keys, "ask_label") else f"{s.hotkeyLabel} + {s.config['ask_key'].upper()}" if s.config["ask_key"] else "", notify=changed)  # "" where there is none
+    askLabel = Property(str, lambda s: s.keys.ask_label if hasattr(s.keys, "ask_label") else f"{s.hotkeyLabel} + {s.config['ask_key'].upper()}" if s.config["ask_key"] and s.config["ask_key"] not in s.typedInstead else "", notify=changed)  # "" where there is none
+    typedInstead = Property("QVariantMap", lambda s: {letter: f" With {s.hotkeyLabel}, this key writes {sign} on your keyboard, so choose another one here or another dictation key." for letter, sign in s._by_option()[0].items()}, notify=changed)
+    optionSigns = Property(str, lambda s: " and ".join(s._by_option()[1][:2]), notify=changed)  # what somebody can only type with the dictation key, because that's Option on a Mac
     idlePill = Property(bool, lambda s: s.config["idle_pill"] and not s._hidden.isActive(), notify=changed)
     hiddenUntil = Property(str, lambda s: time.strftime("%I:%M %p", time.localtime(time.time() + s._hidden.remainingTime() / 1000)).lstrip("0") if s._hidden.isActive() else "", notify=changed)
     bands = Property(list, lambda s: s._bands, notify=bandsChanged)
@@ -2375,6 +2377,14 @@ class Engine(QObject):
             self._paste(words, target)
 
     # --- putting the last text right --------------------------------------------------------------------------
+    def _by_option(self) -> tuple[dict[str, str], list[str]]:
+        return getattr(self.keys, "typed", lambda: None)() or ({}, [])
+
+    def _with(self, what: str) -> str:
+        """The keys that do this, "" where a letter can't be kept from other apps, or mustn't be."""
+        letter = self.config[f"{what}_key"]
+        return f"{self.hotkeyLabel} + {letter.upper()}" if self.keys.LAST and what in self._letters().values() and letter not in self._by_option()[0] else ""
+
     def _letters(self) -> dict[str, str]:
         """The keys that do something together with the dictation key."""
         rewrite = {self.config["rewrite_key"]: "rewrite"} if self.config["rewrite_key"] and self.config["rewrites"] and self.client.can_edit else {}  # else the key belongs to the other apps
