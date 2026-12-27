@@ -699,6 +699,7 @@ class _Opened(AppKit.NSObject):
 
 
 LOOKS_MS, HELPED_MS = 150, 300  # after LibreWispr was made active: when to look whether it has a window for that, and when to look whether giving the keyboard back has helped
+ONE_S = 1.5  # a slow Mac tells of the same thing twice, a quarter of a second apart. So what comes so soon after the last time doesn't count again
 PUSHES = 5  # so often it's tried, because macOS can refuse
 FIGHTS, FORGETS_S = 2, 60  # so often in this time it's given back. A program that insists has its way then
 # Parts of macOS that may be named in a report. What else somebody uses is their business.
@@ -792,7 +793,8 @@ class Desktop:
         if self._pushes:
             if self._pushes > 1:
                 log(f"in front without a window: {how}, after {self._pushes} times")
-            self._gave.append(time.monotonic())
+            if not self._gave or time.monotonic() - self._gave[-1] > ONE_S:
+                self._gave.append(time.monotonic())
             self._pushes = 0
             self._look.stop()
 
