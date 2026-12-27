@@ -24,6 +24,8 @@ This version was tested by programs that dictate at random, with slow disks, bus
 - **The search on Home also looks in recordings,** and opens them at the place where the words were said.
 - **Undo after deleting** a dictation, a word or a snippet. The dictionary has a search field, and entries can be changed.
 
+- **Editing by voice asks twice.** If the model refuses, repeats itself or leaves a gap such as "[Recipient]", LibreWispr asks once more before it types anything. Letters end with your name instead of "[Your Name]".
+
 ## The text is there sooner
 
 - **The first word is complete.** After a dictation the microphone stays open for a while: two minutes on GNU/Linux, half a minute on macOS and Windows, and not at all if it is a wireless one. The next dictation then has the sound from the moment the key goes down, and a little from before it. Until now, up to a seventh of a second was missing. It can be turned off in Settings.

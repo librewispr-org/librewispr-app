@@ -11,6 +11,7 @@ With nothing selected, it writes at the cursor: "Write a short thank-you note to
 - It needs a general language model: one of the two under **Notes** on the Models page, Ollama, LM Studio, your own server or an API key. The small [clean-up models](models.md#clean-up) built into LibreWispr only know how to tidy dictation.
 - You can press the two keys in either order. The pill shows a pen while you're talking.
 - The names of your [rewrites](#rewrites) work here too: "Friendlier."
+- A letter ends with your name, if LibreWispr knows it from the first run. The model isn't told. It leaves a gap, and LibreWispr fills it in.
 - Didn't like it? The app's own undo (Ctrl+Z) brings your text back.
 - In a terminal the result is typed at the prompt, because a terminal can't replace what's on the screen.
 - If you select more than about 4,000 words, LibreWispr asks you to choose less.
@@ -61,8 +62,8 @@ In some apps the old text isn't marked any more after its undo. Then **Again** p
 ### Your text is safe
 
 - **Only what was marked is replaced.** If you've clicked, typed or changed the window meanwhile, LibreWispr looks once more. If something else is marked by then, the new text is only copied.
-- **What can't be right isn't used.** For the five ready ones, LibreWispr compares the answer with your text. If a link, a file name, a piece of code, a number or a name is gone, or a new one has turned up, if it's in another language, or if the model has answered your text instead of
-  rewriting it, it asks once more. If that is no better, your text stays as it was, and the pill says why. For your own instructions only the grossest mistakes can be noticed, because "Translate it" may change everything. If a link has gone, the card says so.
+- **What can't be right isn't used.** For the five ready ones, LibreWispr compares the answer with your text. If a link, a file name, a piece of code, a number or a name is gone, or a new one has turned up, if it's in another language, if "Sie" has become "du", if somebody else asks for something now than before, or if the model has answered your text instead of
+  rewriting it, it asks once more. If that is no better, your text stays as it was, and the pill says why. For your own instructions, also spoken ones, only the grossest mistakes can be noticed, because "Translate it" may change everything. If a link has gone, the card says so.
 - **Links, lists, headings and bold words** of a mail or a document stay, in programs that copy them as such. If there's a picture or a table among what you've marked, LibreWispr leaves it alone, because it would be gone.
 - **Program code** is left alone by the five ready ones. A model could change what it does. In a text, code between backticks stays as it is.
 - **Nothing is marked?** On GNU/Linux with X11, it's then about what LibreWispr typed last, if that was in the last two minutes, you haven't typed or clicked since, and it's no longer than 500 characters. It highlights its own words again, and only replaces them if every letter is the same.

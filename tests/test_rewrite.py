@@ -212,6 +212,29 @@ def test_by_voice_a_saved_name_is_the_saved_one(marked, monkeypatch):
     assert [a[0] for a in marked.asked] == ["shorter"] and spoken == ["make this shorter and funnier"]
 
 
+def test_an_answer_that_cant_be_meant_is_asked_for_again(marked, monkeypatch):
+    """With a gap for a name, or a refusal. By voice as well as with a key."""
+    monkeypatch.undo()
+    c, asked, answers = marked.client, [], []
+    c.config.data["name"] = "Sam"
+    c._general = lambda msgs, limit, heat=0: (asked.append((msgs, heat)), answers.pop(0))[1]
+    who = marked.store.personal()
+    answers[:] = ["Dear [Recipient],\nthank you.", "Thank you all.\n\nBest,\n[Your Name]"]
+    assert c.edit("write a thank you note", "", "other", who) == "Thank you all.\n\nBest,\nSam", "the name is put in here, and no model hears of it"
+    assert "[Recipient]" in str(asked[1][0]) and "Sam" not in str(asked) and asked[1][1] > asked[0][1]
+    answers[:] = ["I'm sorry, but I can't help with that.", "I can't help with that."]
+    with pytest.raises(redo.Unsure, match="didn't want to") as e:
+        c.edit("make it nicer", "Go away.", "other", who)
+    assert e.value.words == "I'm sorry, but I can't help with that."
+    asked.clear()
+    answers[:] = ["Könntest du mir ein neues schicken?", "Könnten Sie mir bitte ein neues schicken?"]
+    assert c.rewrite("friendlier", "Friendlier.", "Bitte schicken Sie mir ein neues.", who) == "Könnten Sie mir bitte ein neues schicken?"
+    assert "It addressed somebody in another way" in asked[1][0][0]["content"]
+    answers[:] = []
+    with pytest.raises(redo.Unsure, match="program code"):
+        c.rewrite("tidy", "Tidy.", "x = foo(1)\nreturn x", who)
+
+
 # --- what was just said ---------------------------------------------------------------------------------------
 
 def test_talk_first_and_only_the_new_text_is_typed(marked, monkeypatch):

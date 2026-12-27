@@ -526,11 +526,17 @@ class Client:
         return clean
 
     def edit(self, instruction: str, selection: str, category: str, personal: Personal) -> str:
-        """Carry out a spoken instruction on the selected text, or write something new."""
+        """Carry out a spoken instruction on the selected text, or write something new. redo.Unsure if what comes back can't be meant, after it was asked twice."""
         if len(selection) > text.EDIT_LIMIT:
             raise ServerError("That's too much text to edit at once")
-        msgs = text.edit_messages(personal.fix(instruction)[0], selection, category, personal.relevant(instruction, 20))
-        return text.tidy_edit(self._general(msgs, len(selection) // 2 + 900), selection)
+        wish, known, why, first = personal.fix(instruction)[0], personal.relevant(instruction, 20), "", ""
+        for heat in (0, 0.4):
+            out = text.tidy_edit(self._general(text.edit_messages(wish, selection, category, known, why), len(selection) // 2 + 900, heat), selection)
+            out = redo.signed(out, self.config["name"])
+            if not (why := redo.trouble("", selection, out, wish)):
+                return out
+            first = first or out
+        raise redo.Unsure(why, first)
 
     def rewrite(self, kind: str, order: str, words: str, personal: Personal, others: list[str] = (), halt: threading.Event | None = None) -> str:
         """Do with a text what somebody has saved for it. kind: a key of redo.READY, or "" for an instruction of their own. others: what they have seen already, and want another

@@ -146,10 +146,13 @@ Return only the text to insert. No introduction, explanation, surrounding quotat
 EDIT_LIMIT = 24_000  # characters
 
 
-def edit_messages(instruction: str, selection: str, category: str, words: list[str]) -> list[dict]:
+def edit_messages(instruction: str, selection: str, category: str, words: list[str], missing: str = "") -> list[dict]:
+    """missing: what was wrong with the first answer."""
     notes = [f"Going into: {CATEGORIES.get(category, CATEGORIES['other'])}."]
     if words:
         notes.append("Spellings the speaker uses: " + ", ".join(words))
+    if missing:
+        notes.append(f"Your last try wasn't good. {missing} Take care that this doesn't happen again.")
     notes.append(f"<instruction>{instruction}</instruction>")
     notes.append(f"<selected_text>\n{selection}\n</selected_text>" if selection else "Nothing is selected.")
     return [{"role": "system", "content": EDIT_SYSTEM}, {"role": "user", "content": "\n".join(notes)}]

@@ -433,7 +433,10 @@ class Session(threading.Thread):
             return rich.styled(out, rich.font(self.html) if re.search(r"word|office|writer|pages", self.target.get("class", ""), re.I) else "") if styled else ""
         self.order = saved = self.called(instruction) or self.order  # also for the next try, should this one fail
         if not saved:
-            out = self.client.edit(instruction, words, self.category, self.personal) if instruction else ""
+            try:
+                out = self.client.edit(instruction, words, self.category, self.personal) if instruction else ""
+            except redo.Unsure as e:
+                return self.done(self, {"error": "Left as it was" if words.strip() else "That didn't work out", "final": True, "why": str(e), "words": e.words})
             return self.done(self, {"raw": instruction, "text": out, "polished": True, "edit": True, "before": words, "html": look(out)})
         words = words if words.strip() else self.latest
         if not words:
@@ -1569,7 +1572,7 @@ class Engine(QObject):
         if "error" in result:
             if result.get("final"):
                 self._books.append(only_sound)
-                if self.rewrites and (session.order or session.others):
+                if self.rewrites and (session.order or result.get("why")):
                     return self.rewrites.failed(session, result)
                 return self._ask_for_mic(result["error"], session.fault) if result.get("mic") else show("notice", result["error"])
             self.last = session
