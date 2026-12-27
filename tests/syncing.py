@@ -134,6 +134,14 @@ class Device:
         """What it knows of each thing, to compare it with other devices."""
         return {r["id"]: (r["state"], json.loads(r["seen"])) for r in self.sync.items.db.execute("SELECT * FROM sync_items WHERE state NOT IN ('hidden', 'off') AND seen<>'{}'")}
 
+    def aside(self) -> dict[str, int]:
+        """What others have deleted, and is still here, out of sight."""
+        return {r["kind"]: r["n"] for r in self.sync.items.db.execute("SELECT kind, COUNT(*) AS n FROM aside GROUP BY kind")}
+
+    def bring_back(self) -> None:
+        self.sync.items.bring_back(0, 1e12)
+        self.store.reread()
+
     def names(self) -> list[str]:
         return sorted(d["name"] for d in self.sync.devices())
 
@@ -145,7 +153,7 @@ class Device:
         return {s["trigger"]: s["text"] for s in self.store.snippets()}
 
     def said(self) -> list[str]:
-        return [h["text"] for h in self.store.history()]
+        return [h["text"] for h in self.store.history(limit=10**6)]
 
 
 def let_in(there: Device, new: Device, by_link: bool = True) -> tuple[str, str]:
@@ -259,3 +267,19 @@ def first(folder: Path, server, name: str = "Laptop") -> Device:
     d.words12 = d.sync.begin(name, "http://localhost" if isinstance(server, Line) else server.url, server.store.invite(1) if isinstance(server, Line) else server.invite())
     d.round()
     return d
+
+
+def talked(d: Device, days: int, notes: int = 0, who: str = "Said", every: float = 1) -> None:
+    """Somebody has dictated something every hour, or every so many hours, and recorded something so many times."""
+    now = time.time()
+    with d.store.db as db:
+        db.executemany("INSERT INTO history(ts,raw,text,words,speech_s,latency_ms) VALUES(?,?,?,3,2,500)", [(now - n * 3600 * every - 60, f"raw {who} {n}", f"{who} {n}") for n in range(int(days * 24 / every))])
+        for n in range(notes):
+            note = db.execute("INSERT INTO notes(started,title,seconds) VALUES(?,?,600)", (now - n * days * 86400 / notes - 60, f"Meeting {n}")).lastrowid
+            db.execute("INSERT INTO parts(note,n,start,raw,text) VALUES(?,0,0,'x',?)", (note, f"{who} in meeting {n}"))
+
+
+def keeps(d: Device, days: int) -> None:
+    """Keep for so many days. The app deletes what is older at once, and looks again every hour."""
+    d.config.update({"keep_days": days})
+    d.store.prune(days)

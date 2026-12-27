@@ -74,17 +74,29 @@ ColumnLayout {
     }
     Text { textFormat: Text.PlainText; visible: root.s.error !== ""; text: root.s.error; Layout.fillWidth: true; Layout.topMargin: 2; Layout.bottomMargin: 10; wrapMode: Text.Wrap; lineHeight: 1.3; font.family: Theme.sans; font.pixelSize: 14; color: Theme.bad; Accessible.role: Accessible.AlertMessage }
 
-    // --- somebody has deleted a lot, or something was different when this device joined
-    Box {
-        visible: root.s.held > 0 && root.s.stage === ""; Layout.bottomMargin: 18
-        Heading { text: "Another of your devices has deleted " + root.s.held + " things" }
-        Body { text: "They're still on this computer. If that was you, or if you've just told that device to keep things for a shorter time, delete them here too. If it wasn't, keep them, and they go back to your other devices. And if somebody else may have one of your devices, start over below." }
-        Flow {
-            Layout.fillWidth: true; spacing: 8
-            Btn { primary: true; text: "Keep them"; enabled: !root.s.busy; onClicked: devices.deleteHeld(false) }
-            SureBtn { danger: true; what: "Delete them here too"; ask: "Really delete them"; enabled: !root.s.busy; onConfirmed: devices.deleteHeld(true) }
+    // --- others have deleted something, or something was different when this device joined
+    // What was put aside here, by day: at the top if it was a lot at once, and otherwise further down.
+    component Aside: ColumnLayout {
+        id: list
+        property bool open: false
+        Layout.fillWidth: true; spacing: 0
+        SettingRow {
+            title: "Deleted on your other devices"; detail: "Out of your lists and searches. This computer keeps it for 30 days, in case it wasn't you."; last: !(list.open || root.s.lot)
+            Btn { visible: !root.s.lot; text: list.open ? "Less" : "Show"; onClicked: list.open = !list.open }
         }
+        Repeater {
+            model: list.open || root.s.lot ? root.s.aside : []
+            SettingRow { id: day; required property var modelData; title: modelData.day; detail: modelData.what; Btn { text: "Bring back"; enabled: !root.s.busy; onClicked: devices.bringBack(day.modelData.first, day.modelData.last) } }
+        }
+        SettingRow { visible: list.open || root.s.lot; last: true; title: "Don't wait for 30 days"; detail: "All of this goes from this computer now."; SureBtn { danger: true; what: "Delete for good"; ask: "Really delete for good"; enabled: !root.s.busy; onConfirmed: devices.forgetAside() } }
     }
+    Rectangle {
+        visible: root.s.lot && root.s.aside.length > 0 && root.s.stage === ""
+        Layout.fillWidth: true; Layout.topMargin: 6; Layout.bottomMargin: 8; implicitHeight: Math.max(lot.implicitHeight, 32) + 28; radius: 14; color: Theme.accent
+        Btn { id: seen; anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter } text: "OK"; implicitHeight: 32; enabled: !root.s.busy; onClicked: devices.lotSeen() }
+        Text { textFormat: Text.PlainText; id: lot; anchors { left: parent.left; right: seen.left; margins: 16; verticalCenter: parent.verticalCenter } text: "Another of your devices has deleted a lot at once. If that wasn't you, bring it back here. And if somebody else may have one of your devices, start over below."; wrapMode: Text.Wrap; lineHeight: 1.3; font.family: Theme.sans; font.pixelSize: 14; color: Theme.accentInk }
+    }
+    Aside { visible: root.s.lot && root.s.aside.length > 0 && root.s.stage === ""; Layout.bottomMargin: 18 }
     Box {
         id: differ
         visible: root.s.differ.length > 0 && root.s.stage === ""; Layout.bottomMargin: 18
@@ -165,7 +177,7 @@ ColumnLayout {
         Field { id: invitation; visible: root.s.invite; Layout.fillWidth: true; placeholderText: "Invitation, or its link"; onAccepted: overNow.clicked() }
         Flow {
             Layout.fillWidth: true; Layout.topMargin: 4; spacing: 8
-            Btn { id: overNow; primary: true; enabled: !root.s.busy && (!root.s.invite || invitation.text.trim() !== ""); text: root.s.busy ? "One moment" : "Start over now"; onClicked: if (enabled) devices.startOver(invitation.text) }
+            Btn { id: overNow; primary: true; enabled: !root.s.busy && (!root.s.invite || invitation.text.trim() !== ""); text: root.s.busy ? "One moment" : root.s.without ? "Start over without them" : "Start over now"; onClicked: if (enabled) devices.startOver(invitation.text) }
             Btn { text: "Not now"; onClicked: root.form = "" }
         }
     }
@@ -266,7 +278,7 @@ ColumnLayout {
             Btn { danger: true; text: "Remove a device or start over"; onClicked: root.form = "over" }
         }
         SettingRow { title: "Words, snippets and styles"; detail: "With what LibreWispr has learned. Keys, microphones and other settings never leave this device."; Text { text: "Always"; font.family: Theme.sans; font.pixelSize: 14; color: Theme.soft } }
-        SettingRow { title: "History"; detail: "What you dictate here goes to your devices that have this on too. Deleting something then deletes it on all of them."; Toggle { checked: root.s.history; onClicked: { devices.switch("history", checked); checked = Qt.binding(() => root.s.history) } } }
+        SettingRow { title: "History"; detail: "What you dictate here goes to your devices that have this on too. What you delete goes from all of them. The others keep it for 30 days, out of sight."; Toggle { checked: root.s.history; onClicked: { devices.switch("history", checked); checked = Qt.binding(() => root.s.history) } } }
         SettingRow { title: "Recordings"; detail: "Text and notes. The sound and the pictures of slides stay on the device that recorded them."; Toggle { checked: root.s.recordings; onClicked: { devices.switch("recordings", checked); checked = Qt.binding(() => root.s.recordings) } } }
         SettingRow {
             title: "Server"; detail: root.s.server; last: !root.more
@@ -285,4 +297,5 @@ ColumnLayout {
         }
         Body { Layout.topMargin: 14; font.pixelSize: 13; color: Theme.faint; text: "Sync is new and hasn't been independently audited. It's locked on your devices, and the server can see when and roughly how much, but not what." }
     }
+    Aside { visible: !root.s.lot && root.s.aside.length > 0 && root.s.stage === ""; Layout.topMargin: 10 }
 }

@@ -15,7 +15,7 @@ For people who want to check it, or write another app that speaks it. If you onl
 | --- | --- | --- |
 | **The server**, or whoever copies its disk, its backups or the traffic | See how many devices there are, when and from where each one syncs, how many things are stored, when they change, and their size, rounded up. Hold things back, delete them, or show an older state | Read or change anything, or put anything in |
 | **A device in the account**, also a stolen one that is unlocked. **Whoever has the 12 words** | Everything: read, change, delete, fill the account, let others in, replace the 12 words, use the names of your other devices, delete the account on the server | Stop you from starting over. Read what is written after that, or put anything in |
-| **Somebody on the network** | See that you sync, and how much | Anything else |
+| **Somebody on the network** | See that you sync, and how much. Without HTTPS also use for a day what they see of a login: delete the account on the server, or put another box in the place of the one for the 12 words | Read or change anything, or put anything in |
 
 **What can't be noticed:** that the server hides one device's news from another. To your phone, that laptop looks like one that is switched off. "Last synced" is a hint, and a member can make it up. Whoever comes back with only the 12 words can't tell whether the server shows everything.
 
@@ -67,7 +67,7 @@ A device takes an item only if it has **exactly this form**: these fields and no
 | `history` | `ts` (time), `raw`, `text`, `app`, `folder` (texts), `words`, `latency_ms` (counts), `speech_s` (seconds), `polished` (yes), `device` (id of where it was said) | `ts`, `raw` |
 | `note` | A recording: `started` (time), `title`, `kind`, `written` (texts), `seconds` (seconds), `private` (yes: never for agents), `parts` (list of [count, seconds, raw text, text, time]), `slides` (list of [count, seconds, text, time]), both with rising counts, `device` (id) | `started` |
 | `speakers` | `started` (time), `voices` (list of [count of the part, text], rising), `names` ({text: text}), `device` (id) | `started` |
-| `device` | `id` (id), `name` (line, at most 60 letters), `at` (time when it last synced, noted once an hour. 0 if it isn't in this account), `keep` (count: after so many days it deletes what was said on it. 0: never) | `id` |
+| `device` | `id` (id), `name` (line, at most 60 letters), `at` (time when it last synced, noted once an hour. 0 if it isn't in this account) | `id` |
 
 An app leaves an item alone if it doesn't know the kind (1 to 20 letters from a to z) or the category of a style. Something new needs a new kind, because a field that an app doesn't know makes the item invalid.
 
@@ -100,23 +100,23 @@ It doesn't matter what the server says about the order. If something doesn't ope
 | Everything else | The first's |
 | Deleted here, changed there | What a person changed stays. Counts don't bring a word back, and nothing brings back a habit |
 
-If something was deleted and made again, it has a new id. So of all that comes in at once, deletions are taken first, and the new one takes the place of the old one, unless that was changed here. If the same thing has two ids otherwise, the lower one stays (not the outer one), and the other is deleted. If two kinds of things have the same id, which only a member can bring about, the one that is here gets a new one.
+If something was deleted and made again, it has a new id. So of all that comes in at once, deletions are taken first, then what is known here, then what is new. If the same thing has two ids otherwise, the lower one stays (not the outer one), and the other is deleted. If two kinds of things have the same id, which only a member can bring about, the one that is here gets a new one.
 
-**A mass deletion is held.** If more than 20 things of a kind, and more than a tenth of those that are here, would vanish at once, nothing happens until somebody says yes. This is for accidents, and for a thief in a hurry: somebody who deletes slowly, or changes things, isn't noticed. Two things don't count:
+**What another device has deleted is put aside.** It goes from every list and every search at once, and stays on this device for 30 days, where somebody can bring it back. A device does nothing else with a deletion: whatever the kind, however much it is, and for whatever reason. By hand, by age, by a thief, in this account or in one that it joins. After 30 days it's gone, or when the user says so, or when it gets older than this device keeps such things. If it's more than 300 MB, what came to the device last goes first, so that nobody can push out what was there before. Only habits and the names of devices aren't put aside.
 
-- Habits, because LibreWispr changes those by itself.
-- What a device deletes after `keep` days by itself, as soon as it is that old. But `keep` only counts from when nothing of that device is left here that is older, by a day. So the first time that somebody chooses "Keep for 7 days", the other devices ask once, and a thief who chooses it gets no further than one who deletes everything.
+Nothing else depends on how much was deleted. If it was a lot at once, Home says so. Somebody who changes things isn't noticed.
 
-What somebody keeps after such a question belongs to that device from then on, or the one where it was said would delete it again.
+What is brought back has one more change than its deletion, so it goes to the others as well. If it was said on another device, it belongs to this one from then on, or the other one would delete it again when it's too old there.
 
 ## Starting over
 
 The device in your hands
 
-1. fetches what is new in the old account, if that works. Only deletions aren't carried out any more, however few, because a thief may have made them,
+1. fetches all that the old account has and this device doesn't: what is new, and what it doesn't show, because that is switched off here or was too old to keep. If that doesn't work, it says so, and the user tries again or goes on without it. Nothing that the server says can keep somebody in the old account,
 2. makes a new account number, content key, device pair and 12 words, and registers them. If it can log in to the old account, it needs no invitation. The server then marks the old account as ended: it takes no items any more, and is deleted after 30 days, or when the user says that all devices have joined,
-3. sends everything that is on it. Ids stay. What was deleted comes along, as an id without content. `seen` begins again,
-4. reads through the old account, and puts what it doesn't know at all into the new one, under the new key: history, for example, if that is switched off on this device. Only when that is done does it delete the old account, and only if the user says so.
+3. sends everything that is on it, and what it has fetched in the first step. Ids stay. What was deleted comes along, as an id without content. `seen` begins again.
+
+After that, it reads nothing from the old account any more. Whoever has the old keys could go on writing there.
 
 Nothing in this depends on what the old account holds, or on what another device or the server says about it. The others hear from the server that their account has ended. **That is only a hint.** It changes nothing on them. To join, they need the code from the device in the user's hands and the number on both screens.
 
@@ -124,7 +124,7 @@ Nothing in this depends on what the old account holds, or on what another device
 
 - What the account doesn't have is added, also what was deleted. What is the same on both is one thing.
 - If a text differs (`text`, `written`, `title`, `trigger`, `word`, `note`, `style`, `names`, `parts`, `slides`), the account's counts. The device's own stays on it, and is shown once next to the other, with "Use this one". The rest is merged as above.
-- What was deleted in the account is deleted here. If this device had changed it, its version is shown in the same way.
+- What was deleted in the account is put aside here, also if this device had changed it.
 
 Setting up, starting over, joining, and getting in with the 12 words are the same step on the device: it has an account and a key, and looks at everything in it. After the 12 words, history and recordings are switched on if the account has any. An account from version 0.9 is left behind in the same way. Nothing in it is read.
 

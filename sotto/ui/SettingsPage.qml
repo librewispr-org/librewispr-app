@@ -89,7 +89,7 @@ Page {
     SettingRow { title: "Notice words I put right"; detail: "When you delete and retype a word just after a dictation, LibreWispr offers it for your dictionary. It follows the keys only while you change that text, keeps nothing without asking, and never looks at anything else you type."; opacity: page.s.learn ? 1 : 0.4; Toggle { checked: page.s.notice_fixes && page.s.learn; onClicked: hub.set("notice_fixes", checked) } }
     SettingRow { title: "Learn overnight"; detail: "While the computer is plugged in and nobody uses it, LibreWispr goes over your corrections and learns how you like things written. New things are only kept if they help. Needs your history. Early version."; Toggle { checked: page.s.overnight; onClicked: hub.set("overnight", checked) } }
     SettingRow {
-        title: "Keep for"; detail: "Older dictations and recordings are deleted automatically." + (devices.state.on && (devices.state.history || devices.state.recordings) ? " What was said on this computer then also goes from your other devices." : "")
+        title: "Keep for"; detail: "Older dictations and recordings are deleted automatically." + (devices.state.on && (devices.state.history || devices.state.recordings) ? " What was said on this computer then also goes from your other devices, which keep it for up to 30 more days, out of sight." : "")
         Dropdown { id: kept; width: 200; model: [{ value: 0, label: "Forever" }, { value: 1, label: "1 day" }, { value: 7, label: "1 week" }, { value: 30, label: "30 days" }, { value: 90, label: "90 days" }, { value: 365, label: "1 year" }]; value: page.keep < 0 ? page.s.keep_days : page.keep; onPicked: v => page.keepFor(v) }
     }
     SettingRow {  // a shorter time deletes at once and for good, so nothing is stored or deleted before a yes
@@ -104,7 +104,7 @@ Page {
     }
     SettingRow { title: "Keep the sound of long recordings"; detail: "Off deletes each piece of audio once it's been turned into text. On uses about 115 MB an hour."; Toggle { checked: page.s.keep_audio; onClicked: hub.set("keep_audio", checked) } }
     SettingRow {
-        title: "Delete history"; detail: "Removes every dictation. Long recordings stay." + (devices.state.on && devices.state.history ? " It also goes from your other devices, which ask you first if it's a lot." : "")
+        title: "Delete history"; detail: "Removes every dictation. Long recordings stay." + (devices.state.on && devices.state.history ? " It also goes from your other devices, which keep it for 30 days, out of sight." : "")
         SureBtn { danger: true; what: "Delete history"; ask: "Really delete everything"; onConfirmed: hub.clearHistory() }
     }
     SettingRow {

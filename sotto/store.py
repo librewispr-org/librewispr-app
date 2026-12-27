@@ -12,7 +12,7 @@ from contextlib import closing, contextmanager, suppress
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from . import bring, memory, rich
+from . import aside, bring, memory, rich
 from .config import DATA_DIR
 from .habits import Earlier, Example, Habit, Habits
 from .learn import WORD, Personal, Term, alike, changes, common, english, ordinary, sound, unusual, worth_asking
@@ -53,7 +53,7 @@ CREATE TABLE IF NOT EXISTS unwanted(said TEXT NOT NULL, typed TEXT NOT NULL, PRI
 -- Each night that changed something here. was: the habits it changed or dropped, to undo it. upto: the newest dictation it had seen. shown: the clean-up model sees earlier corrections.
 CREATE TABLE IF NOT EXISTS nights(id INTEGER PRIMARY KEY, ts REAL NOT NULL, was TEXT NOT NULL, tested INTEGER NOT NULL, before INTEGER NOT NULL, after INTEGER NOT NULL, upto REAL NOT NULL, shown INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS devices(id TEXT PRIMARY KEY, name TEXT NOT NULL);  -- the names of synced devices, see sync.py
-"""
+""" + aside.MADE + ";\n"
 
 
 def _around(text: str, query: str, wide: int = 70) -> str:
@@ -187,8 +187,7 @@ class Store:
                  # What it is, the notes written from it, the Markdown file it goes to, the last part that is in there, whether agents may never have it, the device it came
                  # from, and what was in that file before: "new" if it wasn't there, otherwise its size and a hash.
                  "notes": {"kind": "TEXT NOT NULL DEFAULT 'lecture'", "written": text, "file": text, "filed": "INTEGER NOT NULL DEFAULT -1", "private": number, "device": text, "before": text},
-                 # When it last synced (0: only the name is still needed, for what came from it), after how many days it says that it deletes what was said on it, and the same as it was seen to do.
-                 "devices": {"at": number, "keep": number, "clears": number}}
+                 "devices": {"at": number}}  # when it last synced. 0: only the name is still needed, for what came from it
         have = {table: {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")} for table in later}
         return [(table, col, kind) for table, cols in later.items() for col, kind in cols.items() if col not in have[table]]
 
@@ -420,6 +419,7 @@ class Store:
             self._everywhere("history", "history", "1" if id_ is None else "id=?", *([] if id_ is None else [id_]))
             if id_ is None:
                 memory.delete(self.db, "DELETE FROM history")
+                aside.clear(self.db, "kind='history'")
                 self._forget_said()
             else:
                 said = self._all("SELECT raw, plain, text, device FROM history WHERE id=?", id_)
@@ -570,9 +570,14 @@ class Store:
         return self._all("SELECT p.raw, p.text, n.device FROM parts p JOIN notes n ON n.id=p.note WHERE n.id=? AND NOT n.private", note)
 
     def prune(self, days: int, skip: int = 0) -> list[int]:
-        """Delete everything older than `days` (0 = keep forever). Returns the recordings that went."""
+        """Delete everything older than `days` (0 = keep forever), and what was put aside long enough. Returns the recordings that went."""
+        changes = self.db.total_changes
+        with self.db:
+            put_aside = aside.tidy(self.db, max(0, days))
+        if self.db.total_changes != changes:
+            memory.wipe(self.db)
         if days <= 0:
-            return []
+            return put_aside
         before = time.time() - days * 86400
         gone = [r["id"] for r in self._all("SELECT id FROM notes WHERE started<? AND id<>?", before, skip)]
         with self.db:  # what came from another device is only too old for this one: that device has its own rule
@@ -582,6 +587,13 @@ class Store:
             self.unsay(said)
         if old or gone:
             memory.wipe(self.db)
+        return gone + put_aside
+
+    def forget_aside(self) -> list[int]:
+        """What other devices have deleted goes from here as well, for good. Returns the recordings among it."""
+        with self.db:
+            gone = aside.clear(self.db)
+        memory.wipe(self.db)
         return gone
 
     def older_than(self, days: int) -> tuple[int, int]:
@@ -797,6 +809,7 @@ class Store:
     def forget_learned(self) -> None:
         with self.db:
             self.db.execute("DELETE FROM dictionary WHERE source<>'you'")
+            aside.clear(self.db, "kind IN ('word', 'heard', 'ignored', 'unwanted')")
             self._forget_said()
             for t in ("confusions", "ignored", "habits", "unwanted", "nights"):
                 self.db.execute(f"DELETE FROM {t}")

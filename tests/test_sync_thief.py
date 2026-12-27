@@ -107,8 +107,8 @@ def texts(d: Device) -> set[str]:
 
 
 def in_sight(d: Device) -> set[str]:
-    """Also what waits to be chosen."""
-    return texts(d) | {t for r in d.sync.items.db.execute("SELECT data FROM sync_differ") for t in re.findall(r"(?:own|by hand|thief) \d+", r["data"])}
+    """Also what waits to be chosen, and what others have deleted."""
+    return texts(d) | {t for r in d.sync.items.db.execute("SELECT data FROM sync_differ UNION ALL SELECT CAST(rows AS TEXT) FROM aside") for t in re.findall(r"(?:own|by hand|thief) \d+", r["data"])}
 
 
 @pytest.mark.parametrize("seed", range(int(os.environ.get("SOTTO_SEEDS", 8))))
@@ -163,14 +163,9 @@ def test_no_word_is_missing_and_none_arrives_from_the_thief(tmp_path, monkeypatc
                 over.update({row.get(trigger)} | {d.snippets().get(trigger) for d in mine})
             s.add_snippet(trigger, text("thief"))
         elif do < 0.5 and s.history():
-            row = rng.choice(s.history())
-            if not fresh:
-                over.add(row["text"])
-            s.delete_history(row["id"])
+            s.delete_history(rng.choice(s.history())["id"])  # that may be missing in the lists of the others, but not on them
         elif do < 0.55:
             s.delete_history()
-            if not fresh:
-                over.update(t for d in mine for t in d.said() if len(d.said()) < 25)
         elif fresh:
             with pytest.raises(Trouble) as e:
                 thief.attack()
@@ -235,9 +230,9 @@ def test_no_word_is_missing_and_none_arrives_from_the_thief(tmp_path, monkeypatc
         elif do < 0.90 and s.notes():
             n, t = rng.choice(s.notes()), text("by hand")
             s.set_note(n["id"], written=f"{n['written']} {t}")
-        elif do < 0.93 and d.sync.items.held():
-            d.sync.items.keep_held()
-            return "keeps what was deleted"
+        elif do < 0.93 and d.aside():
+            d.bring_back()
+            return "brings back what was deleted"
         else:
             d.again()
             return "is closed"
@@ -270,8 +265,6 @@ def test_no_word_is_missing_and_none_arrives_from_the_thief(tmp_path, monkeypatc
         for _ in range(8):
             for d in mine:
                 d.round()
-                if d.sync.items.held():
-                    d.sync.items.keep_held()
         for d in mine:
             assert {t: owner[t] for t in owner.keys() - over - texts(d) - set().union(*map(in_sight, mine))} == {}, f"missing on {d.name}"
             assert not in_sight(d) & late, f"from the thief, on {d.name}"

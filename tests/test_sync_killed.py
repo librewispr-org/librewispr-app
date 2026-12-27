@@ -151,7 +151,7 @@ def once(tmp_path, line, monkeypatch, what: str, at: int) -> bool:
     late = {"late": "from the tablet"} if what == "a backup was restored" else {}
     for d in (laptop, tablet, phone):
         assert whole(d) == {**before, "snippets": {"iban": "changed by hand"} | late | ({"gone": "soon"} if "gone" in d.snippets() and me is tablet else {})}, (at, d.name)
-        assert d.stands() == laptop.stands() and not d.sync.items.held() and not [n for n in d.notices if "older state" not in n], (at, d.notices)
+        assert d.stands() == laptop.stands() and not [n for n in d.notices if "older state" not in n], (at, d.notices)
     return killed
 
 

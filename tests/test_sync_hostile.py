@@ -237,7 +237,7 @@ def test_a_server_that_never_finishes(two, line, monkeypatch):
     with pytest.raises(Trouble, match="don't make sense"):
         phone.round()
     monkeypatch.setattr(sync, "PULL_S", 0.3)
-    monkeypatch.setattr(sync.Sync._pull, "__defaults__", (0.3, True))
+    monkeypatch.setattr(sync.Sync._pull, "__defaults__", (0.3, False))
     line.before = lambda s, m, path, body, q: b"\0\1" + (1 << 50).to_bytes(8, "big") + sealed.write_items([(os.urandom(16), q["after"] + 1, b"\3" * 553)]) if path == "/v3/items" else None
     begun = time.monotonic()
     with pytest.raises(Trouble) as e:

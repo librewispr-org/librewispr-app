@@ -1086,10 +1086,10 @@ class Notes(QObject):
         todo = handoff.mine(info, self.config["name"])
         return handoff.message(handoff.write(self.folder / str(note), info, self.as_text(note, markdown=True), todo), info, todo)
 
-    def take_back(self) -> None:
-        """Recordings that are private now: the files that agents got of them go."""
-        for r in self.store._all("SELECT id FROM notes WHERE private"):
-            for f in (self.folder / str(r["id"])).glob("*.md"):
+    def take_back(self, gone: list[int] = ()) -> None:
+        """Recordings that are private now, or were put aside: the files that agents got of them go."""
+        for n in [*(r["id"] for r in self.store._all("SELECT id FROM notes WHERE private")), *gone]:
+            for f in (self.folder / str(n)).glob("*.md"):
                 f.unlink(missing_ok=True)
 
     def as_text(self, note: int, markdown: bool = False, folder: str = "") -> str:

@@ -206,7 +206,7 @@ def test_they_agree_after_trouble(tmp_path, monkeypatch, seed):
             else:
                 d.again()
         except Trouble as e:
-            assert e.why in ("offline", "ended") or e.why == "invitation" and begun, e
+            assert e.why in ("offline", "ended", "incomplete") or e.why == "invitation" and begun, e
     line.calm()
     monkeypatch.setattr(items, "QUIET_S", 0)
     try:
@@ -227,7 +227,8 @@ def test_they_agree_after_trouble(tmp_path, monkeypatch, seed):
         return notes, sorted(d.said()), d.stands(), d.names()
     notes, there, *_ = seen(devices[0])
     assert all(seen(d) == seen(devices[0]) for d in devices) and devices[0].names() == ["A", "B", "C", "D"]
-    assert said - gone <= {*there, *(x.get("text") for x in kept)}, "nothing that was said is missing"
+    put = {r["text"] for d in devices for (rows,) in d.sync.items.db.execute("SELECT rows FROM aside WHERE kind='history'") for r in json.loads(rows)["history"]}
+    assert said - gone <= {*there, *put, *(x.get("text") for x in kept)}, "nothing that was said is missing"
     for started, title, on, parts in notes:
         assert on or started not in private, title
         for who, part in zip(("s1", "s2"), parts):
@@ -235,4 +236,4 @@ def test_they_agree_after_trouble(tmp_path, monkeypatch, seed):
     for d in devices:
         d.notices.clear()
         d.round()
-        assert not d.notices and not d.sync.items.held(), "and then it's quiet"
+        assert not d.notices, "and then it's quiet"

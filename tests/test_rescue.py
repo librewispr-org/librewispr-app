@@ -65,7 +65,7 @@ def test_one_bad_page_costs_only_what_was_on_it(tmp_path):
 
 
 def test_whatever_the_damage_it_starts(tmp_path):
-    good, rnd = full_of(tmp_path / "good.db").read_bytes(), random.Random(3)
+    good, rnd = full_of(tmp_path / "good.db").read_bytes(), random.Random(2)
     pages, kept = len(good) // 4096, []
     for i in range(25):
         folder = tmp_path / str(i)

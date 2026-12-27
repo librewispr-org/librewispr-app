@@ -13,7 +13,8 @@ from datetime import date, datetime
 import segno
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
-from . import sealed
+from . import aside, sealed
+from .aside import in_numbers
 from .config import DATA_DIR, Config
 from .kept import Styles
 from .sealed import Broken
@@ -26,7 +27,7 @@ SOON_MS = 3000           # after a change here, wait for more of them before sen
 LOOK_S = 1.5             # while another device is being let in
 KEEN_S, KEEN_FOR_S = 3, 45  # and when it's in, until it shows up in the list
 NOTHING = {"on": False, "stage": "", "busy": False, "error": "", "notices": [], "warnings": [], "server": "", "name": "", "devices": [], "history": False, "recordings": False,
-           "last": "", "link": "", "qr": "", "code": "", "number": "", "words": "", "replaces": False, "unwritten": False, "back": False, "guest": False, "agreed": False, "lost": "", "invite": False, "before": False, "held": 0, "differ": []}
+           "last": "", "link": "", "qr": "", "code": "", "number": "", "words": "", "replaces": False, "unwritten": False, "back": False, "guest": False, "agreed": False, "lost": "", "invite": False, "before": False, "without": False, "aside": [], "lot": False, "differ": []}
 STALE_S = 7 * 86400      # so long may it fail before Home says so
 LEFT_FOR_S = 30 * 86400  # so long does the server keep an account that was left behind
 HOME = {  # what somebody has to know who doesn't look into the settings, see HomePage.qml
@@ -35,7 +36,7 @@ HOME = {  # what somebody has to know who doesn't look into the settings, see Ho
     "old": "Sync works in a new way since version 0.10, and your account from before has to begin once more. Until then, nothing syncs. What is on this computer stays.",
     "back": "The server went back to a backup, and with it your earlier 12 words count again. Make new ones, or whoever has the old paper can read everything.",
     "stale": "Nothing has synced for more than a week, so what is new on this computer isn't on your others, and the other way round. Settings says why.",
-    "held": "Another of your devices has deleted a lot at once. Nothing is deleted here until you say so.",
+    "lot": "Another of your devices has deleted a lot at once. This computer still has all of it, for 30 days. If it wasn't you, bring it back in the settings.",
     "differ": "When this computer joined your other devices, some things were different here. Both versions are kept until you choose."}
 
 
@@ -51,7 +52,7 @@ def when(at: float) -> str:
 class Devices(QObject):
     """`state` is all that the interface and the command line see. stage: empty, "phrase" (show the words), "waiting" (for the other device), "check" (compare the number) or "finishing". replaces: the words that are shown
     don't count until the user has them. unwritten: nobody has said that the words are on paper. back: earlier ones count again, because the server was restored. busy: something was asked for and isn't done. lost: the account can't be used any more, because it has "ended", is "unknown" to the
-    server, or from an "old" version. invite: starting over needs an invitation. before: the account that was left behind is still there. held: so many things were deleted elsewhere at once. differ: what was different when this device joined."""
+    server, or from an "old" version. invite: starting over needs an invitation. before: the account that was left behind is still there. without: not everything could be fetched, and the next try starts over without it. aside: what others have deleted, by day, see aside.py. lot: a lot of it at once. differ: what was different when this device joined."""
     changed = Signal()
     _told = Signal(dict)
     _put = Signal(object, object)
@@ -70,7 +71,7 @@ class Devices(QObject):
         self._came.connect(self._show)
         self._soon = QTimer(self, interval=SOON_MS, singleShot=True)
         self._soon.timeout.connect(lambda: self._jobs.put(self._look_here))
-        if (DATA_DIR / "sync.json").exists():
+        if (DATA_DIR / "sync.json").exists() or aside.days(store.db):
             self._begin()
 
     state = Property(dict, lambda s: s._state, notify=changed)
@@ -120,8 +121,7 @@ class Devices(QObject):
     def _show(self, kinds: list, recordings: list) -> None:
         """Things came in from another device."""
         self.store.reread()
-        self.notes.forget_audio(recordings)
-        self.notes.take_back()
+        self.notes.take_back(recordings)
         if "gone" in kinds:
             self.hub.deleted.emit()
         self.hub.dataChanged.emit()
@@ -150,14 +150,14 @@ class Devices(QObject):
         self._ask(job)
 
     @Slot(str)
-    def startOver(self, invitation: str) -> None:
-        """Leaves this account behind, and whoever else is in it."""
+    def startOver(self, invitation: str, anyway: bool = False) -> None:
+        """Leaves this account behind, and whoever else is in it. If not everything could be fetched, the next try goes on without that."""
         def job():
             to = read_link(invitation) if invitation.strip().startswith("sotto:") else {"do": "setup", "server": "", "invite": invitation}
             if to["do"] != "setup":
                 raise Trouble("That link is for joining a device. An invitation comes from the server")
             self._break_off()
-            self._begin_anew("", to["server"], to["invite"])
+            self._begin_anew("", to["server"], to["invite"], anyway or self._without)
         self._ask(job)
 
     @Slot(str, str, str)
@@ -228,13 +228,24 @@ class Devices(QObject):
             self._go_on()
         self._ask(job)
 
-    @Slot(bool)
-    def deleteHeld(self, yes: bool) -> None:
+    @Slot(float, float)
+    def bringBack(self, first: float, last: float) -> None:
+        """What other devices have deleted, and was put aside here between these two moments."""
         def job():
-            self.sync.items.delete_held() if yes else self.sync.items.keep_held()
+            self.sync.items.bring_back(first, last)
             self._show_news()
             self._go_on()
         self._ask(job)
+
+    @Slot()
+    def forgetAside(self) -> None:
+        """For good, without waiting for 30 days."""
+        self.notes.forget_audio(self.store.forget_aside())
+        self._ask(lambda: None)
+
+    @Slot()
+    def lotSeen(self) -> None:
+        self._ask(lambda: self.sync.items.set("lot", 0))
 
     @Slot()
     def newPhrase(self) -> None:
@@ -282,11 +293,11 @@ class Devices(QObject):
         text = {k: str(q.get(k, "")) for k in ("address", "code", "name", "words")}
         if act and self._state["busy"]:
             return {**self._state, "refused": "LibreWispr is still busy with the last thing you asked for"}
-        if act and act not in ("setup", "join", "recover", "yes", "no", "written") and not on and not (self._state["lost"] and act in ("startover", "stop")):
+        if act and act not in ("setup", "join", "recover", "yes", "no", "written") and not on and act not in ("back", "forget") and not (self._state["lost"] and act in ("startover", "stop")):
             return {**self._state, "refused": "Sync isn't set up on this device"}
         {"setup": lambda: self.setUp(text["address"], text["code"], text["name"]), "join": lambda: self.join(text["address"], text["code"], text["name"]),
          "recover": lambda: self.recover(text["address"], text["words"], text["name"]), "connect": lambda: self.connectDevice(not q.get("typed")), "yes": lambda: self.answer(True),
-         "no": lambda: self.answer(False), "written": self.wordsWritten, "keep": self.dropWords, "startover": lambda: self.startOver(text["code"]), "joined": self.allJoined, "deleted": lambda: self.deleteHeld(bool(q.get("on"))), "choose": lambda: self.choose(int(q.get("n", 0)), bool(q.get("mine"))), "phrase": self.newPhrase, "now": self.syncNow, "noticed": self.noticed,
+         "no": lambda: self.answer(False), "written": self.wordsWritten, "keep": self.dropWords, "startover": lambda: self.startOver(text["code"], bool(q.get("anyway"))), "joined": self.allJoined, "back": lambda: self.bringBack(float(q.get("first", 0)), float(q.get("last", 0))), "forget": self.forgetAside, "choose": lambda: self.choose(int(q.get("n", 0)), bool(q.get("mine"))), "phrase": self.newPhrase, "now": self.syncNow, "noticed": self.noticed,
          "history": lambda: self.switch("history", bool(q.get("on"))), "recordings": lambda: self.switch("recordings", bool(q.get("on"))),
          "address": lambda: self.move(text["address"]), "stop": lambda: self.stop(bool(q.get("delete")))}.get(act, lambda: None)()
         return {**self._state, "differ": [{**d, **({"mine": "A private recording. Look at it under Settings > Devices", "theirs": ""} if d["private"] else {})} for d in self._state["differ"]]}  # an agent may be asking
@@ -310,13 +321,14 @@ class Devices(QObject):
             raise Trouble("This device already syncs. Stop that first")
         self._break_off()
 
-    def _begin_anew(self, name: str, address: str, invitation: str) -> None:
+    def _begin_anew(self, name: str, address: str, invitation: str, without: bool = False) -> None:
         try:
-            self._words = self.sync.begin(name, address, invitation)
+            self._words = self.sync.begin(name, address, invitation, without)
         except Trouble as e:
             self._invite = self._invite or e.why == "invitation" and bool(self.sync.data)
+            self._without = self._without or e.why == "incomplete"
             raise
-        self._stage, self._replaces, self._lost, self._invite = "phrase", False, "", False
+        self._stage, self._replaces, self._lost, self._invite, self._without = "phrase", False, "", False, False
         self._go_on()
 
     def _work(self) -> None:
@@ -325,7 +337,7 @@ class Devices(QObject):
         self._no_words()
         self._notices: list[str] = []
         self._last = self._looked = self._wait = self._keen = 0.0  # when it last worked, when it was last tried, how much longer to wait after trouble, until when to look more often
-        self._invite = False
+        self._invite = self._without = False
         job = None
         while why := self._start():  # everything else in LibreWispr still works
             self._done = self._asked  # it can't be done, and nobody should wait for it. The next wish tries again, and so does a minute
@@ -436,15 +448,16 @@ class Devices(QObject):
     def _report(self) -> None:
         s, m = self.sync, self._meeting
         now = {**NOTHING, "done": self._done, "error": self._error or (self._failed if s.on and not self._lost else ""), "notices": self._notices, "stage": m.stage if m else self._stage, "words": self._words, "replaces": self._replaces,
-               "name": device_name(), "lost": "old" if s.old else self._lost, "invite": self._invite}
+               "name": device_name(), "lost": "old" if s.old else self._lost, "invite": self._invite, "without": self._without,
+               "aside": [{"day": day_name(date.fromisoformat(d["day"]), date.today()), "what": in_numbers(d["kinds"]), "first": d["first"], "last": d["last"]} for d in aside.days(s.items.db)]}
         if s.data:
             now |= {"server": s.data["server"], "name": s.data["name"], "history": bool(s.data["on"].get("history")), "recordings": bool(s.data["on"].get("recordings"))}
         last = 0.0
         if s.on:
             last = self._last or s.items.last()
             now |= {"on": True, "unwritten": bool(s.data.get("unwritten")), "back": s.data.get("unwritten") == "back", "last": when(last), "devices": [{**d, "seen": when(d["seen"])} for d in s.devices()],
-                    "before": time.time() - s.data.get("before", {"at": 0})["at"] < LEFT_FOR_S, "held": s.items.held() if self._last else 0, "differ": s.items.differ()}
-        now["warnings"] = [HOME[k] for k in (now["lost"], "back" if now["back"] else "", "stale" if now["on"] and not now["lost"] and self._failed and last and time.time() - last > STALE_S else "", "held" if now["held"] else "", "differ" if now["differ"] else "") if k]
+                    "before": time.time() - s.data.get("before", {"at": 0})["at"] < LEFT_FOR_S, "lot": bool(int(s.items.get("lot", 0))), "differ": s.items.differ()}
+        now["warnings"] = [HOME[k] for k in (now["lost"], "back" if now["back"] else "", "stale" if now["on"] and not now["lost"] and self._failed and last and time.time() - last > STALE_S else "", "lot" if now["lot"] and now["aside"] else "", "differ" if now["differ"] else "") if k]
         if m:
             now |= {"guest": isinstance(m, ComeIn), "number": f"{m.number[:3]} {m.number[3:]}" if m.stage == "check" else "", "stage": "waiting" if m.stage == "meeting" else m.stage,
                     "agreed": m.agreed}

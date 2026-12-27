@@ -72,14 +72,17 @@ def test_somebody_who_wants_to_remove_a_device_is_led_to_it(monkeypatch, capsys,
 
 
 def test_choosing_in_the_terminal(monkeypatch, capsys):
-    asked = say(monkeypatch, {**STATE, "differ": [{"n": 7, "mine": "Snippet “sig”: Best", "theirs": "Snippet “sig”: Cheers"}], "held": 40, "before": True})
+    asked = say(monkeypatch, {**STATE, "differ": [{"n": 7, "mine": "Snippet “sig”: Best", "theirs": "Snippet “sig”: Cheers"}], "aside": [{"day": "Today", "what": "300 dictations and 25 recordings", "first": 5.5, "last": 7.5}, {"day": "Yesterday", "what": "1 word", "first": 1, "last": 1}], "lot": True, "before": True})
     assert sync_cli.command([]) == 0
     out = capsys.readouterr().out
-    assert "1 thing differed" in out and "deleted 40 things" in out and "30 days" in out
-    assert sync_cli.command(["differences", "use", "7"]) == sync_cli.command(["differences", "leave"]) == sync_cli.command(["deleted", "no"]) == sync_cli.command(["joined"]) == 0
+    assert "1 thing differed" in out and "deleted a lot at once" in out and "30 days" in out
+    assert sync_cli.command(["differences", "use", "7"]) == sync_cli.command(["differences", "leave"]) == sync_cli.command(["deleted", "back", "1"]) == sync_cli.command(["deleted", "forget"]) == sync_cli.command(["joined"]) == 0
     acts = [{k: v for k, v in q.items() if k != "do"} for q in asked if q.get("act")]
-    assert acts == [{"act": "choose", "n": 7, "mine": True}, {"act": "choose", "n": 0, "mine": False}, {"act": "deleted", "on": False}, {"act": "joined"}]
-    assert sync_cli.command(["differences", "use", "x"]) == sync_cli.command(["deleted"]) == 2
+    assert acts == [{"act": "choose", "n": 7, "mine": True}, {"act": "choose", "n": 0, "mine": False}, {"act": "back", "first": 5.5, "last": 7.5}, {"act": "forget"}, {"act": "joined"}]
+    capsys.readouterr()
+    assert sync_cli.command(["deleted"]) == 0 and "1. Today: 300 dictations and 25 recordings\n2. Yesterday: 1 word" in capsys.readouterr().out
+    assert sync_cli.command(["deleted", "back", "3"]) == 1 and "no such number" in capsys.readouterr().err
+    assert sync_cli.command(["differences", "use", "x"]) == sync_cli.command(["deleted", "back"]) == sync_cli.command(["deleted", "no"]) == 2
 
 
 # --- links, codes and addresses -----------------------------------------------------------------------------------------------
@@ -332,24 +335,63 @@ def test_words_that_a_backup_brings_back_in_the_window(app, tmp_path, monkeypatc
     w.done(lambda: w.state()["stage"] == "" and not w.state()["back"] and not w.state()["warnings"])
 
 
-def test_a_mass_deletion_in_the_window(app, tmp_path):
+def test_what_others_have_deleted_in_the_window(app, tmp_path, monkeypatch):
+    """Home says so if it was a lot at once. A day comes back with one click, with the sound of a recording, and all of it goes for good with another. After sync was stopped, too."""
     w = app
     on(w)
     for n in range(30):
         w.store.add_snippet(f"s{n}", "x")
+    for g in ("history", "recordings"):
+        w.devices.switch(g, True)
+        w.done()
+    note = w.store.new_note("meeting")
+    w.store.add_part(note, 0, 0, "raw", "The balcony door sticks")
+    w.store.set_note(note, title="Handover", seconds=30)
+    folder = w.notes.folder / str(note)
+    folder.mkdir(parents=True)
+    (folder / "00000000-0.wav").write_bytes(b"sound")
+    (folder / "notes.md").write_text("what an agent got")
     tablet = Device(tmp_path, "Tablet")
     joins(w, tablet)
+    for g in ("history", "recordings"):
+        tablet.sync.switch(g, True)
     settle(tablet)
+    tablet.store.delete_snippet(tablet.store.snippets()[0]["id"])
+    settle(tablet)
+    w.devices.syncNow()
+    w.done(lambda: w.state()["aside"])
+    assert [(d["day"], d["what"]) for d in w.state()["aside"]] == [("Today", "1 snippet")] and not w.state()["lot"] and not w.state()["warnings"]
+    w.page("settings")
+    assert w.find("Deleted on your other devices") and not w.find("Bring back")
     for s in tablet.store.snippets():
         tablet.store.delete_snippet(s["id"])
+    tablet.store.delete_note(tablet.store.notes()[0]["id"])
     tablet.round()
     w.devices.syncNow()
-    w.done(lambda: w.state()["held"] == 30)
-    assert "deleted a lot at once" in w.state()["warnings"][0] and len(w.store.snippets()) == 30
-    w.devices.deleteHeld(False)
-    w.done(lambda: not w.state()["held"])
+    w.done(lambda: w.state()["lot"])
+    assert "deleted a lot at once" in w.state()["warnings"][0] and w.state()["aside"][0]["what"] == "1 recording and 30 snippets" and not w.store.snippets() + w.store.notes()
+    assert (folder / "00000000-0.wav").exists() and not (folder / "notes.md").exists()
+    assert w.find("OK") and w.find("1 recording and 30 snippets") and not w.complaints
+    w.find("Bring back").click()
+    w.done(lambda: not w.state()["aside"])
     tablet.round()
-    assert len(tablet.snippets()) == 30
+    assert len(tablet.snippets()) == len(w.store.snippets()) == 30 and w.store.notes()[0]["id"] == note and not w.state()["warnings"]
+    tablet.store.delete_note(tablet.store.notes()[0]["id"])
+    tablet.round()
+    w.devices.syncNow()
+    w.done(lambda: w.state()["aside"] and w.state()["lot"])
+    w.devices.lotSeen()
+    w.done(lambda: not w.state()["warnings"])
+    w.devices.stop(False)
+    w.done(lambda: not w.state()["on"])
+    assert w.state()["aside"]
+    w.devices.shutdown()
+    w.devices._thread = None
+    again = devices.Devices(w.config, w.store, w.notes, w.hub)
+    assert w.wait(lambda: again.state["aside"], 5), "also when it's opened again without sync"
+    again.forgetAside()
+    assert w.wait(lambda: not again.state["aside"], 5) and not folder.exists()
+    again.shutdown()
 
 
 def test_an_agent_hears_nothing_of_a_private_recording(app, monkeypatch):

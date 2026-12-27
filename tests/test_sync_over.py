@@ -42,6 +42,9 @@ def three(tmp_path, line):
     settle(laptop, tablet, stolen)
     laptop.store.delete_snippet(next(s["id"] for s in laptop.store.snippets() if s["trigger"] == "old"))
     settle(laptop, tablet, stolen)
+    for d in (tablet, stolen):
+        assert d.aside() == {"snippet": 1}
+        d.store.forget_aside()
     return laptop, tablet, stolen
 
 
@@ -283,11 +286,10 @@ def test_deleted_there_and_changed_here(three):
     let_in(laptop, tablet)
     settle(tablet, laptop)
     assert laptop.snippets() == tablet.snippets() == {}, "what was deleted here counts too, if nobody had changed it"
-    (x,) = tablet.sync.items.differ()
-    assert "changed here" in x["mine"] and x["theirs"] == "Deleted"
-    tablet.sync.items.choose(x["n"], True)
+    assert tablet.aside() == {"snippet": 2} and not tablet.sync.items.differ()
+    tablet.bring_back()
     settle(tablet, laptop)
-    assert laptop.snippets() == tablet.snippets() == {"b": "changed here, and nobody has seen it yet"}
+    assert laptop.snippets() == tablet.snippets() == {"a": "one", "b": "changed here, and nobody has seen it yet"} and tablet.aside() == {}
 
 
 @pytest.mark.parametrize("before", [False, True])
@@ -309,7 +311,10 @@ def test_changed_in_one_account_and_deleted_in_the_other(three, before):
     let_in(laptop, tablet)
     settle(tablet, laptop)
     assert tablet.said() == laptop.said() == ["Said on the tablet"], "what nobody had touched is gone without a question"
-    assert [("Corrected on the tablet" in x["mine"], x["theirs"]) for x in tablet.sync.items.differ()] == [(True, "Deleted")]
+    assert tablet.aside() == {"history": 2} and not tablet.sync.items.differ()
+    tablet.bring_back()
+    settle(tablet, laptop)
+    assert sorted(tablet.said()) == sorted(laptop.said()) == ["Corrected on the tablet", "Said on the phone", "Said on the tablet"]
 
 
 def test_whoever_comes_first_brings_no_old_deletion(three):
@@ -376,7 +381,7 @@ def wrong_kinds(d: Device) -> None:
 def same_names(d: Device) -> None:
     """Things that take the names of others."""
     for n, r in enumerate(d.sync.items.db.execute("SELECT * FROM sync_items WHERE kind IN ('snippet', 'device', 'word') AND state='here'").fetchall()):
-        data = {"snippet": {"trigger": "same", "text": str(n)}, "device": {"id": "x" * 22, "name": "Laptop", "at": 1, "keep": 0}, "word": {"word": "Same", "sounds": "", "source": "you", "uses": 1, "near": {}}}[r["kind"]]
+        data = {"snippet": {"trigger": "same", "text": str(n)}, "device": {"id": "x" * 22, "name": "Laptop", "at": 1}, "word": {"word": "Same", "sounds": "", "source": "you", "uses": 1, "near": {}}}[r["kind"]]
         change(d, r["id"], r["kind"], data)
         change(d, os.urandom(16), r["kind"], data)
 
@@ -430,6 +435,11 @@ def test_leaving_works_in_every_state(three, tmp_path, line, state):
             laptop.start_over()
         assert e.value.why == "invitation" and has(laptop) == was
         laptop.words12 = laptop.sync.begin(invitation=line.store.invite(1))
+    elif state == "the server says nonsense":
+        with pytest.raises(Trouble, match="don't make sense.*start over without them") as e:
+            laptop.start_over()
+        assert e.value.why == "incomplete" and has(laptop) == was
+        laptop.words12 = laptop.sync.begin(without=True)  # nothing that the server says may keep anybody there
     else:
         laptop.start_over()
     line.calm()
@@ -509,175 +519,6 @@ def test_a_login_for_another_account_counts_for_nothing(three, tmp_path, line):
 
 # --- a mass deletion ----------------------------------------------------------------------------------------------------------
 
-def test_a_mass_deletion_waits_for_a_yes(three):
-    laptop, tablet, stolen = three
-    for n in range(40):
-        tablet.store.add_snippet(f"s{n}", f"text {n}")
-    settle(tablet, laptop, stolen)
-    for s in stolen.store.snippets():
-        stolen.store.delete_snippet(s["id"])
-    stolen.round()
-    tablet.store.add_snippet("s1", "changed meanwhile")
-    settle(laptop, tablet)
-    assert len(laptop.snippets()) == 41 == len(tablet.snippets()) and laptop.sync.items.held() == 40 and tablet.sync.items.held() == 40, "what was changed isn't among them"
-    laptop.store.add_word("GoesOn")
-    laptop.again()
-    settle(laptop, tablet)
-    assert laptop.sync.items.held() == 40 and "GoesOn" in tablet.words() and laptop.snippets()["s1"] == "changed meanwhile"
-    laptop.store.add_snippet("s2", "changed while it waits")  # that one is decided
-    laptop.store.delete_snippet(next(s["id"] for s in laptop.store.snippets() if s["trigger"] == "s3"))
-    settle(laptop)
-    assert laptop.sync.items.held() == 38
-    tablet.sync.items.keep_held()
-    settle(tablet, laptop, stolen)
-    assert laptop.sync.items.held() == tablet.sync.items.held() == 0 and laptop.snippets() == tablet.snippets() == stolen.snippets() and laptop.snippets().keys() == {"iban", *(f"s{n}" for n in range(40) if n != 3)}, "only the one that somebody deleted by hand is gone"
-    assert laptop.snippets()["s2"] == "changed while it waits"
-    for s in tablet.store.snippets():  # and once more, for real
-        tablet.store.delete_snippet(s["id"])
-    settle(tablet, laptop)
-    assert laptop.sync.items.held() == 40
-    laptop.sync.items.delete_held()
-    settle(laptop, tablet)
-    assert laptop.snippets() == tablet.snippets() == {} and laptop.sync.items.held() == 0 and laptop.stands() == tablet.stands()
-
-
-def test_made_again_while_a_deletion_waits(three):
-    """Nobody has said yet whether the old one may go, so both stay."""
-    laptop, tablet, stolen = three
-    for n in range(40):
-        laptop.store.add_snippet(f"s{n}", "x")
-    settle(laptop, tablet, stolen)
-    for s in stolen.store.snippets():
-        stolen.store.delete_snippet(s["id"])
-    settle(stolen, tablet)
-    assert tablet.sync.items.held() == 41
-    stolen.store.add_snippet("iban", "of the thief")
-    settle(stolen, tablet)
-    assert {k: v for k, v in tablet.snippets().items() if "iban" in k} == {"iban": "of the thief", "iban (Tablet)": "DE00 mine"} and tablet.sync.items.held() == 40
-
-
-def test_what_somebody_changes_while_a_deletion_waits_stays(three, line):
-    """Whether it waits for a yes, or only for the rest of what the server has."""
-    laptop, tablet, _ = three
-    for n in range(30):
-        laptop.store.add_snippet(f"s{n}", f"text {n}")
-    settle(laptop, tablet)
-    laptop.store.delete_snippet(next(s["id"] for s in laptop.store.snippets() if s["trigger"] == "s29"))
-    laptop.round()
-    asked = []
-
-    def broken_off(s, m, path, got):
-        if (m, path) == ("GET", "/v3/items"):
-            asked.append(1)
-            if len(asked) > 1:
-                raise Trouble("lost", "offline")
-            return got[:1] + b"\1" + got[2:]
-    line.after = broken_off
-    with pytest.raises(Trouble):
-        tablet.round()
-    line.calm()
-    tablet.store.add_snippet("s29", "changed just now")
-    settle(tablet, laptop)
-    assert laptop.snippets()["s29"] == tablet.snippets()["s29"] == "changed just now"
-    for s in laptop.store.snippets():
-        laptop.store.delete_snippet(s["id"])
-    settle(laptop, tablet)
-    assert tablet.sync.items.held() == 31
-    tablet.store.add_snippet("s5", "changed at the last moment")
-    tablet.sync.items.delete_held()  # the yes was meant for the others
-    settle(tablet, laptop)
-    assert tablet.snippets() == laptop.snippets() == {"s5": "changed at the last moment"}
-
-
-def test_a_mass_deletion_waits_also_when_a_device_joins(three):
-    """Somebody has emptied the new account before the tablet joined it."""
-    laptop, tablet, _ = three
-    for n in range(40):
-        tablet.store.add_snippet(f"s{n}", f"text {n}")
-    settle(tablet, laptop)
-    laptop.start_over()
-    laptop.round()
-    for s in laptop.store.snippets():
-        laptop.store.delete_snippet(s["id"])
-    laptop.round()
-    let_in(laptop, tablet)
-    for _ in range(2):
-        settle(tablet, laptop)
-        assert len(tablet.snippets()) == 41 and tablet.sync.items.held() == 41 and laptop.snippets() == {}
-        tablet.again()
-    tablet.sync.items.keep_held()
-    settle(tablet, laptop)
-    assert len(laptop.snippets()) == 41 == len(tablet.snippets()) and laptop.stands() == tablet.stands()
-
-
-def talked(d: Device, days: int) -> None:
-    """Somebody has dictated something every hour, and recorded something three times a day."""
-    now = time.time()
-    with d.store.db as db:
-        db.executemany("INSERT INTO history(ts,raw,text,words,speech_s,latency_ms) VALUES(?,?,?,3,2,500)", [(now - n * 3600 - 60, f"raw {n}", f"Said {n}") for n in range(days * 24)])
-        for n in range(days * 3):
-            note = db.execute("INSERT INTO notes(started,title,seconds) VALUES(?,?,600)", (now - n * 8 * 3600 - 60, f"Meeting {n}")).lastrowid
-            db.execute("INSERT INTO parts(note,n,start,raw,text) VALUES(?,0,0,'x',?)", (note, f"what was decided in meeting {n}"))
-
-
-def keeps(d: Device, days: int) -> None:
-    """Keep for so many days. The app deletes what is older at once, and looks again every hour."""
-    d.config.update({"keep_days": days})
-    d.store.prune(days)
-
-
-def test_what_goes_by_age_is_asked_once(three, monkeypatch):
-    laptop, tablet, _ = three
-    talked(laptop, 10)
-    settle(laptop, tablet)
-    assert len(tablet.said()) == 243 and len(tablet.store.notes()) == 31
-    keeps(laptop, 7)
-    settle(laptop, tablet)
-    assert tablet.sync.items.held() == 72 + 9 and len(tablet.said()) == 243, "the first time"
-    tablet.sync.items.delete_held()
-    settle(tablet, laptop)
-    assert len(tablet.said()) == 171 and len(tablet.store.notes()) == 22
-    now = time.time
-    for days in (3, 6):  # nobody was here for the weekend, so three days go at once
-        monkeypatch.setattr(time, "time", lambda: now() + days * 86400)
-        laptop.store.prune(7)
-        settle(laptop, tablet)
-        assert len(tablet.said()) == 171 - 24 * days and len(tablet.store.notes()) == 22 - 3 * days and not tablet.sync.items.held() and laptop.stands() == tablet.stands()
-    keeps(laptop, 30)  # longer needs no question, and doesn't make one later
-    settle(laptop, tablet)
-    monkeypatch.setattr(time, "time", lambda: now() + 40 * 86400)
-    laptop.store.prune(30)
-    settle(laptop, tablet)
-    assert not tablet.sync.items.held() and len(tablet.said()) == 2 and len(tablet.store.notes()) == 1, "only what was said on the others"
-
-
-@pytest.mark.parametrize("how", ["history", "recordings", "days"])
-@pytest.mark.parametrize("used_to", [0, 30])
-def test_a_thief_who_deletes_everything_that_was_said(three, how, used_to):
-    """With nothing but the window of LibreWispr. The sound of a recording is only on the stolen device, so its text is all that is left of it."""
-    laptop, tablet, stolen = three
-    stolen.config.update({"keep_days": used_to})
-    talked(stolen, 10)
-    settle(stolen, laptop, tablet)
-    before = has(laptop)
-    assert len(before["said"]) == 243 and len(before["notes"]) == 31
-    if how == "history":
-        stolen.store.delete_history()
-    elif how == "recordings":
-        for n in stolen.store.notes():
-            stolen.store.delete_note(n["id"])
-    else:
-        keeps(stolen, 1)
-    settle(stolen, laptop, tablet)
-    for d in (laptop, tablet):
-        assert has(d) == before and d.sync.items.held() >= {"history": 243, "recordings": 31, "days": 200}[how], "also on the second one, although the first one has it from the thief"
-    laptop.start_over()
-    laptop.round()
-    let_in(laptop, tablet)
-    settle(tablet, laptop)
-    assert has(laptop) == has(tablet) == before
-
-
 def test_all_devices_are_gone(three, tmp_path):
     """The guide says: use the 12 words, then start over. That is all that somebody has."""
     laptop, *_ = three
@@ -731,7 +572,7 @@ def test_the_line_goes_right_after_the_12_words(tmp_path, line, do):
         laptop.round()
         assert laptop.said() == []
     else:
-        old.start_over()
+        old.sync.begin(without=True)
         assert old.sync.data["on"] == {"history": False, "recordings": False}
     assert old.said() == ["Said long ago"]
 
@@ -752,10 +593,9 @@ def test_what_only_the_old_account_has_goes_along(three, tmp_path, line, trouble
         dice = random.Random(3)
         line.after = lambda s, m, path, got: (setattr(line, "lose", lambda: dice.random() < 0.25)) if path == "/v3/accounts" else None
     work.start_over()
+    assert work.sync.items.carried() == {"history": 2, "note": 1, "speakers": 1} and work.sync.items.db.execute("SELECT COUNT(*) FROM sync_carry").fetchone()[0] == 5, "with the one that was deleted"
+    work.again()
     if trouble == "no room":
-        work.sync._bring_over, bring = (lambda *a: None), work.sync._bring_over
-        work.round()
-        work.sync._bring_over = bring
         line.after = lambda s, m, path, got: no * (len(got) // 8) if (m, path) == ("POST", "/v3/items") else None
     for _ in range(30):
         try:
@@ -764,13 +604,15 @@ def test_what_only_the_old_account_has_goes_along(three, tmp_path, line, trouble
             assert trouble == "the line"
     assert work.said() == [] and not work.store.notes()
     if trouble == "no room":
-        assert "no room for what only the old one has: 2 dictations and 1 recording" in work.notices[-1]
-        with pytest.raises(Trouble, match="still has 2 dictations and 1 recording that didn't get into the new one"):
+        assert "no room left on the server for" in work.notices[-1]
+        with pytest.raises(Trouble, match="2 dictations and 1 recording from the old account didn't get into the new one yet. There's no room"):
             work.sync.delete_before()
         assert work.sync.data["before"]
     else:
-        assert [n for n in work.notices if "now has 2 dictations and 1 recording from the old one" in n] and work.sync.data["before"]["all"]
+        assert work.sync.items.carried() == {} and not work.sync.items.waiting()
     line.calm()
+    line.server.stop()
+    line.server.start()
     work.sync.delete_before()
     assert "before" not in work.sync.data
     new = Device(tmp_path, "New")
@@ -782,59 +624,6 @@ def test_what_only_the_old_account_has_goes_along(three, tmp_path, line, trouble
     let_in(work, tablet)
     settle(tablet, new)
     assert has(tablet) == before and not tablet.sync.items.differ()
-
-
-def test_starting_over_deletes_nothing(three):
-    """A few are deleted without a question. But whoever starts over may do that because of the one who deletes."""
-    laptop, tablet, stolen = three
-    laptop.store.add_snippet("mine", "deleted on the tablet")
-    settle(laptop, tablet, stolen)
-    before = has(laptop)
-    stolen.store.delete_history()
-    for s in stolen.store.snippets():
-        if s["trigger"] != "mine":
-            stolen.store.delete_snippet(s["id"])
-    for n in stolen.store.notes():
-        stolen.store.delete_note(n["id"])
-    stolen.store.delete_word(stolen.store.words()[0]["id"])
-    stolen.config.update({"style_notes": {}})
-    stolen.round()
-    tablet.store.delete_snippet(next(s["id"] for s in tablet.store.snippets() if s["trigger"] == "mine"))
-    laptop.start_over()
-    laptop.round()
-    assert has(laptop) == before and not laptop.sync.items.held()
-    let_in(laptop, tablet)
-    settle(tablet, laptop)
-    del before["snippets"]["mine"]
-    assert has(laptop) == has(tablet) == before, "what the user has deleted is deleted all the same"
-
-
-def test_what_is_kept_is_not_deleted_again_by_age(three, monkeypatch):
-    laptop, tablet, stolen = three
-    talked(laptop, 10)
-    settle(laptop, tablet)
-    before = has(tablet)
-    keeps(laptop, 7)
-    settle(laptop, tablet)
-    tablet.sync.items.keep_held()
-    now = time.time
-    for hours in range(4):
-        monkeypatch.setattr(time, "time", lambda: now() + hours * 3600)
-        settle(tablet, laptop, stolen)
-        laptop.store.prune(7)
-        settle(laptop, tablet, stolen)
-        assert has(tablet)["notes"] == before["notes"] and len(tablet.said()) >= len(before["said"]) - hours and not tablet.sync.items.held() + stolen.sync.items.held()
-    assert len(laptop.said()) < 175, "here it's too old all the same"
-
-
-def test_a_few_are_deleted_without_a_question(three):
-    laptop, tablet, _ = three
-    talked(laptop, 10)
-    settle(laptop, tablet)
-    for h in laptop.store.history(limit=20):
-        laptop.store.delete_history(h["id"])
-    settle(laptop, tablet)
-    assert len(tablet.said()) == 223 and not tablet.sync.items.held()
 
 
 def test_a_recording_that_stays_keeps_who_said_what(three):

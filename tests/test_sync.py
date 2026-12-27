@@ -258,7 +258,7 @@ def test_history_that_was_off_for_a_while(three):
     settle(desktop, laptop, phone)
     all_ = sorted({f"Dictation {n}" for n in range(12)} - {"Dictation 3", "Dictation 7", "Dictation 8"} | {"Corrected", "Corrected just before", "Corrected while it was off", "Said on the desktop", "Said while it was off"})
     assert sorted(laptop.said()) == sorted(desktop.said()) == sorted(phone.said()) == all_ and laptop.stands() == desktop.stands()
-    assert not desktop.sync.items.differ() and not laptop.sync.items.held()
+    assert not desktop.sync.items.differ() and laptop.aside() == {}
 
 
 @pytest.mark.parametrize("asleep", [False, True])
@@ -287,7 +287,7 @@ def test_deleted_and_made_again(three, asleep):
     settle(laptop, desktop, phone)
     assert same(laptop, desktop, phone) and phone.snippets() == {f"sig{n}": "New text" for n in range(8)} and phone.config["style_notes"]["chat"] == "Always write in German"
     assert phone.words() == {f"Kaspian{n}": "caspian" for n in range(8)} | {f"Stays{n}": "stays" for n in range(8)} | {"Stays3": "stays, stace"}
-    assert not desktop.sync.items.clashes and not desktop.sync.items.held()
+    assert not desktop.sync.items.clashes and {**desktop.aside(), "word": 15, "snippet": 8} == desktop.aside()
 
 
 def test_leaving_and_coming_back_makes_no_doubles(three, server):
@@ -616,6 +616,9 @@ def test_what_another_device_deletes_is_gone_from_the_index_at_once(three):
     for d, m in found.items():  # before anybody asks, and so before the index looks for news
         left = [m.db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] for table in ("moments", "said", "unread", "vocabulary")]
         assert left == [0, 0, 0, 0], d.name
+        if d is desktop:  # it keeps that for 30 days, in one place
+            assert d.aside() == {"history": 1, "note": 1} and d.sync.items.bring_back(0, 0) is None
+            assert d.store.forget_aside() == [1]
         held = b"".join(f.read_bytes().lower() for f in d.folder.glob("sotto.db*"))
         assert not [w for w in (b"zeppelin", b"balalaika", b"xylophone", b"theodora", b"orchestra") if w in held], f"{d.name}: nor anywhere in its files"
         m.close()

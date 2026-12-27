@@ -355,7 +355,7 @@ def test_what_others_said_or_wrote_cannot_make_the_window_ask_the_network(window
     s.db.execute("INSERT INTO devices(id, name) VALUES('d', ?)", (f"Laptop {img}",))
     s.db.execute("UPDATE notes SET device='d'")
     w.devices._state = {**w.devices._state, "on": True, "error": f"Trouble {img}", "notices": [f"Notice {img}"], "warnings": [f"Warning {img}"], "server": img, "code": img,
-                        "devices": [{"id": "d", "name": f"Laptop {img}", "here": False, "seen": ""}], "differ": [{"n": 1, "mine": f"Mine {img}", "theirs": f"Theirs {img}", "private": False}], "held": 3}
+                        "devices": [{"id": "d", "name": f"Laptop {img}", "here": False, "seen": ""}], "differ": [{"n": 1, "mine": f"Mine {img}", "theirs": f"Theirs {img}", "private": False}], "lot": True, "aside": [{"day": f"Day {img}", "what": f"What {img}", "first": 1, "last": 2}]}
     w.devices.changed.emit()
     w.hub._lists = {**w.hub._lists, "stt_error": f"Models {img}"}
     w.hub.modelsChanged.emit()

@@ -15,7 +15,6 @@ import socket
 import ssl
 import threading
 import time
-from collections import Counter
 from contextlib import suppress
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
@@ -24,13 +23,16 @@ import certifi
 import httpx
 
 from . import __version__, sealed
+from .aside import in_numbers
 from .items import GROUPS, Items, Styles
 from .sealed import BIGGEST, NO_ROOM, Broken, Words, b64, public, unb64
 from .system import HERE
 
 TOO_SLOW_S = 60      # for one request, however slowly the answer trickles in
 ANSWER = 12_000_000  # bytes in one answer
+AT_ONCE = 16_000_000 # and about so many are worked on together
 PULL_S = 900         # after this long, go on in the next round
+FETCH_S = 300        # and so long at most before starting over. Somebody may be in a hurry, and the server may be on the side of a thief
 
 
 class Trouble(Exception):
@@ -185,15 +187,6 @@ class Server:
         return b64(run), there
 
 
-def in_numbers(kinds: dict[str, int]) -> str:
-    """{"history": 30, "note": 1}: 30 dictations and 1 recording"""
-    names = {"history": "dictation", "note": "recording", "word": "word", "snippet": "snippet"}
-    all_ = [f"{n} {name}{'s' * (n != 1)}" for k, name in names.items() if (n := kinds.get(k))]
-    if more := sum(n for k, n in kinds.items() if k not in names and k != "speakers"):
-        all_.append(f"{more} other thing{'s' * (more != 1)}")
-    return " and ".join([", ".join(all_[:-1]), all_[-1]] if len(all_) > 1 else all_)
-
-
 def _sensible(fn):
     """What the server says is checked everywhere. If it fails a check, that's trouble with the server."""
     @functools.wraps(fn)
@@ -287,21 +280,21 @@ class Sync:
 
     # --- a new account, and the 12 words ------------------------------------------------------------------------
     @_sensible
-    def begin(self, name: str = "", address: str = "", invitation: str = "") -> str:
+    def begin(self, name: str = "", address: str = "", invitation: str = "", without: bool = False) -> str:
         """Makes a new account from what is on this device. It may be its first one, or the one that it leaves another one behind for. Returns the 12 words, which aren't kept anywhere.
-        Nothing here depends on what the old account holds: if it can't be read, or the server doesn't know it, this goes on. And nothing is deleted here because of it: somebody else may have done that. If it was one of
-        the user's own devices, the deletion comes along when that one joins."""
+        All that is in the old account is fetched before, and nothing is read from it after that: whoever has the old keys could go on writing there. without: start over although not everything could be fetched, because
+        nothing that the server says may keep somebody in an account that a thief is in."""
         server, before = Server(check_address(address) if address else self.data["server"]), None
-        if self.on:
+        if self.on and not without:
             try:
-                self._in(lambda: self._pull(60, delete=False))
+                self._fetch_all()
             except Exception as e:  # whatever it is
-                if getattr(e, "why", "") != "ended":  # then all was fetched that there is
-                    self.notice("The newest changes of your other devices couldn't be fetched before starting over. If something is missing here, they bring it along when they join again")
+                if getattr(e, "why", "") != "unknown":  # that account is gone, and there's nothing to fetch
+                    raise Trouble(f"{e if isinstance(e, Trouble) else 'Something went wrong'}. So the newest changes of your other devices may be missing here. Try again. If that doesn't help, start over without them", "incomplete") from None
         if self.data:
             try:
                 server.log_in(self.seed, self.account)
-                before = {"server": server.address, "account": b64(self.account), "sign": b64(self.seed), "at": int(time.time()), **({"key": b64(self.key)} if self.on else {})}
+                before = {"server": server.address, "account": b64(self.account), "sign": b64(self.seed), "at": int(time.time())}
             except Trouble as e:
                 if e.why not in ("unknown", "signature"):
                     raise
@@ -318,14 +311,12 @@ class Sync:
 
     @_sensible
     def delete_before(self) -> None:
-        """All devices have joined, so nobody needs the account any more that was left behind. It only goes if nothing is left that the new one doesn't have."""
-        if (b := self.data["before"]).get("left"):  # there may be room for it now
-            self._set(before={k: v for k, v in b.items() if k not in ("after", "all", "left")})
+        """All devices have joined, so nobody needs the account any more that was left behind."""
+        self.round()
+        if left := self.items.carried():
+            raise Trouble(f"{in_numbers(left) or 'Something'} from the old account didn't get into the new one yet. " + ("There's no room for it on the server" if self._no_room else "Try again in a minute"))
+        b = self.data["before"]
         try:
-            self._bring_over(PULL_S)
-            b = self.data["before"]
-            if "key" in b and (not b.get("all") or b.get("left")):
-                raise Trouble(f"The old account still has {in_numbers(b.get('left', {})) or 'things'} that didn't get into the new one. " + ("There's no room for that. Ask whoever runs the server for more" if b.get("left") else "Try again in a minute"))
             server = Server(b["server"])
             server.log_in(unb64(b["sign"], 32), unb64(b["account"], 16))
             server.call("DELETE", "/v3/account")
@@ -359,39 +350,16 @@ class Sync:
             self._set(look=None, on={g: was or bool(there & {*GROUPS[g]}) for g, was in look.items()})
             self._watch(self.data)
 
-    def _bring_over(self, seconds: float = 60) -> None:
-        """The account that was left behind may have things that this device doesn't know, for example history and recordings, if they are off here. They go into the new one as they are."""
-        if not (b := self.data.get("before", {})).get("key") or b.get("all"):
-            return
-        old, account, key, end, more, went = Server(b["server"]), unb64(b["account"], 16), unb64(b["key"], 32), time.monotonic() + seconds, True, Counter()
+    @_sensible
+    def _fetch_all(self) -> None:
+        """Before leaving: what is new, and what this device doesn't show, for example a history that is switched off here."""
+        if not self.items.shows_all():
+            self.items.set("cursor", 0)
         try:
-            old.log_in(unb64(b["sign"], 32), account)
+            self._in(lambda: self._pull(FETCH_S, True))
         except Trouble as e:
-            if e.why != "unknown":
+            if e.why != "ended":  # then it was fetched all the same
                 raise
-            more = False  # it's gone
-        while more:
-            if time.monotonic() > end:
-                return  # it goes on in the next round
-            after, kinds, rows, left = b.get("after", 0), [], [], Counter(b.get("left", {}))
-            _, more, there = sealed.read_items(old.call("GET", "/v3/items", after=after), after)
-            for id_, _, envelope in there:
-                with suppress(Broken):
-                    c = sealed.unseal(key, account, id_, envelope)
-                    if c.kind != "device" and not self.items.known(id_ := sealed.inside(key, id_)):
-                        rows.append((new := sealed.outside(self.key, id_), 0, sealed.seal(self.key, self.account, new, sealed.Item(c.kind, c.data, {self.items.me: 1}))))
-                        kinds.append(c.kind if c.data else "")
-            if rows:
-                numbers = sealed.read_taken(self._in(lambda: self.server.call("POST", "/v3/items", sealed.write_items(rows))), len(rows))
-                left.update(k for k, n in zip(kinds, numbers) if n == NO_ROOM and k)
-                went.update(k for k, n in zip(kinds, numbers) if n != NO_ROOM and k and k not in self.items.kinds)  # 0: it's there already, perhaps because an answer got lost
-            b = {**b, "after": there[-1][1] if there else after, "left": left}
-            self._set(before=b)
-        self._set(before={**b, "all": True})
-        if went:
-            self.notice(f"The new account now has {in_numbers(went)} from the old one. That doesn't show up here, because it's switched off on this device")
-        if b.get("left"):
-            self.notice(f"The new account has no room for what only the old one has: {in_numbers(b['left'])}. Ask whoever runs the server for more, and choose \"All have joined\" then. The old account is deleted after 30 days")
 
     @_sensible
     def new_words(self, phrase: str) -> None:
@@ -464,17 +432,21 @@ class Sync:
         self._look_at_words()
         if not 0 <= time.time() - self.items.last() < 600:
             self.items.set("last", time.time())
-        with suppress(Trouble, Broken):  # the next round tries it again
-            self._bring_over()
 
-    def _pull(self, seconds: float = PULL_S, delete: bool = True) -> None:
+    def _pull(self, seconds: float = PULL_S, leaving: bool = False) -> None:
         i, end, joining = self.items, time.monotonic() + seconds, self.items.get("joining")
-        more, said = True, []
-        while more:
-            if time.monotonic() > end:
-                raise Trouble(SAYS["slow down"], "slow down")
-            after = int(i.get("cursor", 0))
-            ended, more, rows = sealed.read_items(self.server.call("GET", "/v3/items", after=after), after)
+        more, said, trouble = True, [], None
+        while more and not trouble:
+            rows = []
+            while more and not trouble and sum(len(e) for *_, e in rows) < AT_ONCE:  # as much as possible at once: somebody may have deleted something and made it again, and the two can be on different pages
+                after = rows[-1][1] if rows else int(i.get("cursor", 0))
+                try:
+                    if time.monotonic() > end:
+                        raise Trouble(SAYS["slow down"], "slow down")
+                    ended, more, page = sealed.read_items(self.server.call("GET", "/v3/items", after=after), after)
+                    rows += page
+                except (Trouble, Broken) as e:
+                    trouble = e  # first comes what has arrived
             opened, styles = [], []
             for there, number, envelope in rows:
                 try:
@@ -483,16 +455,22 @@ class Sync:
                     c = None
                 # Styles are in the settings, which belong to the interface's thread. Never hold on to the database while waiting for it.
                 (styles if c and c.kind == "style" else opened).append((sealed.inside(self.key, there), number, c))
-            for all_ in (opened, styles):  # deletions first: somebody may have deleted something and made it again
-                all_.sort(key=lambda x: bool(x[2] and x[2].data))
+            # Deletions first, then what is known here, then what is new: somebody may have deleted or renamed something and made it again. And recordings before who speaks in them.
+            for all_ in (opened, styles):
+                all_.sort(key=lambda x: (bool(x[2] and x[2].data), bool(x[2]) and x[2].kind == "speakers", not i.known(x[0])))
             for at in range(0, len(opened), 100):  # in small steps, so that the app never waits long for the database
                 with i:
                     said += [i.take(*x) for x in opened[at:at + 100]]
             said += [i.take(*x) for x in styles]
             if rows:
                 with i:
+                    if leaving:
+                        for id_, _, c in opened + styles:
+                            i.carry(id_, c)
                     i.set("cursor", rows[-1][1])
-        older, damaged = said.count("older") + i.seen_all(delete), said.count("damaged")
+        if trouble:
+            raise trouble
+        older, damaged = said.count("older") + i.seen_all(), said.count("damaged")
         if older and not joining:
             self.notice(f"The server went back to an older state, as it does when a backup is restored. This device is putting back {older} thing{'s' * (older != 1)}. If you didn't restore a backup, find out why")
         if damaged:
@@ -528,6 +506,8 @@ class Sync:
                         elif number:
                             i.sent(id_, number, c)
                             freed = freed or not c.data
+                        else:
+                            i.taken(id_)
                     if done == [int(i.get("cursor", 0)) + 1 + n for n in range(len(done))] != []:  # nobody else wrote meanwhile, so there's nothing to fetch
                         i.set("cursor", done[-1])
                 behind = behind or 0 in numbers

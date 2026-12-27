@@ -17,11 +17,11 @@ USAGE = """usage: librewispr sync [command]
   recover ADDRESS                    get back in with the 12 words. It asks for them
   history on|off, recordings on|off  sync these too. Each device has its own switch
   now                                sync right away
-  startover [INVITATION]             a device was lost or stolen: leave everybody behind, with new keys, and join your other devices again.
-                                     It needs an invitation only if the server asks for one
+  startover [INVITATION] [--anyway]  a device was lost or stolen: leave everybody behind, with new keys, and join your other devices again.
+                                     It needs an invitation only if the server asks for one. --anyway: also if not everything could be fetched
   joined                             all of them have joined again, so delete the old account on the server
   differences [use N | leave]        what was different on this device when it joined: show it, use number N, or leave the rest as it is
-  deleted yes|no                     another device has deleted a lot at once: delete it here too, or keep it and send it back
+  deleted [back N | forget]          what your other devices have deleted in the last 30 days, by day: show it, bring back number N, or delete all of it here for good
   words                              make new 12 words. The old ones stop working
   address ADDRESS                    the server has moved
   stop [--delete]                    stop on this device. With --delete, everything on the server goes too
@@ -124,8 +124,8 @@ def _status(s: dict) -> None:
                        "You haven't written down your 12 words yet. Without them, nobody can get your things back if you lose your devices") + ". `librewispr sync words` shows you new ones")
     if s["before"]:
         print("\nYour other devices have to join again: `librewispr sync connect`. When all are in, `librewispr sync joined` deletes the old account. The server does it by itself after 30 days")
-    if s["held"]:
-        print(f"\nAnother of your devices has deleted {s['held']} things at once. They're still here. `librewispr sync deleted yes` deletes them here too, and `librewispr sync deleted no` keeps them")
+    if s["aside"]:
+        print("\n" + ("Another of your devices has deleted a lot at once. " if s["lot"] else "") + "What your other devices have deleted stays on this computer for 30 days, out of your lists: `librewispr sync deleted` shows how much, and brings it back")
     if s["differ"]:
         print(f"\n{len(s['differ'])} thing{'s' * (len(s['differ']) != 1)} differed when this device joined: `librewispr sync differences`")
     for n in s["notices"]:
@@ -173,7 +173,8 @@ def command(args: list[str]) -> int:
                   "Off. What's already on the server and your other devices stays there")
         elif cmd == "now" and not rest:
             _status(_do("now"))
-        elif cmd == "remove" or cmd == "startover" and len(rest) < 2:
+        elif cmd == "remove" or cmd == "startover" and len([x for x in rest if x != "--anyway"]) < 2:
+            anyway, rest = "--anyway" in rest, [x for x in rest if x != "--anyway"]
             if cmd == "remove":  # as it was called until version 0.9
                 rest = []
                 print("A device is removed by leaving it behind.")
@@ -181,7 +182,7 @@ def command(args: list[str]) -> int:
                   "A device that you don't join again is out for good. It gets nothing new and can't change anything here, whoever has it. What is on it already stays on it.\n")
             if not _yes("Start over?"):
                 raise Failed("Nothing was changed")
-            _show_words(_do("startover", code=rest[0] if rest else ""))
+            _show_words(_do("startover", code=rest[0] if rest else "", anyway=anyway))
             print("Done. The old words only open the old account. Now join your other devices again: `librewispr sync connect` here, and `librewispr sync join` there")
         elif cmd == "joined" and not rest:
             _do("joined")
@@ -192,9 +193,20 @@ def command(args: list[str]) -> int:
             for d in (left := _do()["differ"]):
                 print(f"{d['n']}. {d['mine']}\n   Your other devices: {d['theirs']}\n" if d["theirs"] else f"{d['n']}. {d['mine']}\n")
             print("Theirs counts. `librewispr sync differences use N` takes the one from here, and `librewispr sync differences leave` gives up what is only here" if left else "Nothing differs any more")
-        elif cmd == "deleted" and rest in (["yes"], ["no"]):
-            _do("deleted", on=rest == ["yes"])
-            print("They're gone here too" if rest == ["yes"] else "They stay, and go back to your other devices")
+        elif cmd == "deleted" and (rest in ([], ["forget"]) or len(rest) == 2 and rest[0] == "back" and rest[1].isdecimal()):
+            all_ = _do()["aside"]
+            if rest == ["forget"]:
+                _do("forget")
+                print("It's gone from this computer for good")
+            elif rest:
+                if not 0 < int(rest[1]) <= len(all_):
+                    raise Failed("There is no such number. `librewispr sync deleted` shows them")
+                _do("back", first=all_[int(rest[1]) - 1]["first"], last=all_[int(rest[1]) - 1]["last"])
+                print("It's back, and goes to your other devices as well")
+            else:
+                for n, d in enumerate(all_, 1):
+                    print(f"{n}. {d['day']}: {d['what']}")
+                print("\n`librewispr sync deleted back N` brings a day back. Everything goes by itself after 30 days, or now with `librewispr sync deleted forget`" if all_ else "Your other devices haven't deleted anything in the last 30 days")
         elif cmd in ("words", "phrase") and not rest:
             try:
                 if not _show_words(_do("phrase")):

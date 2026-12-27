@@ -8,7 +8,7 @@ The server keeps LibreWispr [the same on all your devices](sync.md). It only pas
 
 ## What you need
 
-- **A computer that stays on:** a home server, a Raspberry Pi with a 64-bit system, an LXC container or a rented server. The server uses about 30 MB of memory.
+- **A computer that stays on:** a home server, a Raspberry Pi with a 64-bit system, an LXC container or a rented server. The server uses about 30 MB of memory, and more for a moment while a lot is sent.
 - **A domain name, if you want to sync from everywhere.** It has to point to the server, and ports 80 and 443 have to be open. The server then gets its own certificate for HTTPS. At home, or with [Tailscale](self-hosting-https.md#with-tailscale), you don't need one.
 
 ## Docker

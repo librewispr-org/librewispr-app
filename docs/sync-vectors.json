@@ -269,7 +269,7 @@
   },
   {
    "why": "a device",
-   "json": "{\"kind\":\"device\",\"data\":{\"id\":\"aB3_-x\",\"name\":\"Laptop\",\"at\":1766570000,\"keep\":7},\"seen\":{\"rJfFDzvT\":1}}",
+   "json": "{\"kind\":\"device\",\"data\":{\"id\":\"aB3_-x\",\"name\":\"Laptop\",\"at\":1766570000},\"seen\":{\"rJfFDzvT\":1}}",
    "fine": true
   },
   {
@@ -589,32 +589,27 @@
   },
   {
    "why": "device: id is missing",
-   "json": "{\"kind\":\"device\",\"data\":{\"name\":\"Laptop\",\"at\":1766570000,\"keep\":7},\"seen\":{\"rJfFDzvT\":1}}",
+   "json": "{\"kind\":\"device\",\"data\":{\"name\":\"Laptop\",\"at\":1766570000},\"seen\":{\"rJfFDzvT\":1}}",
    "fine": false
   },
   {
    "why": "device: a field that nobody knows",
-   "json": "{\"kind\":\"device\",\"data\":{\"id\":\"aB3_-x\",\"name\":\"Laptop\",\"at\":1766570000,\"keep\":7,\"more\":1},\"seen\":{\"rJfFDzvT\":1}}",
+   "json": "{\"kind\":\"device\",\"data\":{\"id\":\"aB3_-x\",\"name\":\"Laptop\",\"at\":1766570000,\"more\":1},\"seen\":{\"rJfFDzvT\":1}}",
    "fine": false
   },
   {
    "why": "device: id is null",
-   "json": "{\"kind\":\"device\",\"data\":{\"id\":null,\"name\":\"Laptop\",\"at\":1766570000,\"keep\":7},\"seen\":{\"rJfFDzvT\":1}}",
+   "json": "{\"kind\":\"device\",\"data\":{\"id\":null,\"name\":\"Laptop\",\"at\":1766570000},\"seen\":{\"rJfFDzvT\":1}}",
    "fine": false
   },
   {
    "why": "device: name is null",
-   "json": "{\"kind\":\"device\",\"data\":{\"id\":\"aB3_-x\",\"name\":null,\"at\":1766570000,\"keep\":7},\"seen\":{\"rJfFDzvT\":1}}",
+   "json": "{\"kind\":\"device\",\"data\":{\"id\":\"aB3_-x\",\"name\":null,\"at\":1766570000},\"seen\":{\"rJfFDzvT\":1}}",
    "fine": false
   },
   {
    "why": "device: at is null",
-   "json": "{\"kind\":\"device\",\"data\":{\"id\":\"aB3_-x\",\"name\":\"Laptop\",\"at\":null,\"keep\":7},\"seen\":{\"rJfFDzvT\":1}}",
-   "fine": false
-  },
-  {
-   "why": "device: keep is null",
-   "json": "{\"kind\":\"device\",\"data\":{\"id\":\"aB3_-x\",\"name\":\"Laptop\",\"at\":1766570000,\"keep\":null},\"seen\":{\"rJfFDzvT\":1}}",
+   "json": "{\"kind\":\"device\",\"data\":{\"id\":\"aB3_-x\",\"name\":\"Laptop\",\"at\":null},\"seen\":{\"rJfFDzvT\":1}}",
    "fine": false
   },
   {
@@ -789,27 +784,22 @@
   },
   {
    "why": "device: id is 'x\\n'",
-   "json": "{\"kind\":\"device\",\"data\":{\"id\":\"x\\n\",\"name\":\"Laptop\",\"at\":1766570000,\"keep\":7},\"seen\":{\"rJfFDzvT\":1}}",
+   "json": "{\"kind\":\"device\",\"data\":{\"id\":\"x\\n\",\"name\":\"Laptop\",\"at\":1766570000},\"seen\":{\"rJfFDzvT\":1}}",
    "fine": false
   },
   {
    "why": "device: name is ''",
-   "json": "{\"kind\":\"device\",\"data\":{\"id\":\"aB3_-x\",\"name\":\"\",\"at\":1766570000,\"keep\":7},\"seen\":{\"rJfFDzvT\":1}}",
+   "json": "{\"kind\":\"device\",\"data\":{\"id\":\"aB3_-x\",\"name\":\"\",\"at\":1766570000},\"seen\":{\"rJfFDzvT\":1}}",
    "fine": false
   },
   {
    "why": "device: name is 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-   "json": "{\"kind\":\"device\",\"data\":{\"id\":\"aB3_-x\",\"name\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"at\":1766570000,\"keep\":7},\"seen\":{\"rJfFDzvT\":1}}",
+   "json": "{\"kind\":\"device\",\"data\":{\"id\":\"aB3_-x\",\"name\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"at\":1766570000},\"seen\":{\"rJfFDzvT\":1}}",
    "fine": false
   },
   {
    "why": "device: at is 1000000000000.0",
-   "json": "{\"kind\":\"device\",\"data\":{\"id\":\"aB3_-x\",\"name\":\"Laptop\",\"at\":1000000000000.0,\"keep\":7},\"seen\":{\"rJfFDzvT\":1}}",
-   "fine": false
-  },
-  {
-   "why": "device: keep is -1",
-   "json": "{\"kind\":\"device\",\"data\":{\"id\":\"aB3_-x\",\"name\":\"Laptop\",\"at\":1766570000,\"keep\":-1},\"seen\":{\"rJfFDzvT\":1}}",
+   "json": "{\"kind\":\"device\",\"data\":{\"id\":\"aB3_-x\",\"name\":\"Laptop\",\"at\":1000000000000.0},\"seen\":{\"rJfFDzvT\":1}}",
    "fine": false
   },
   {

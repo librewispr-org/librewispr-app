@@ -6,8 +6,10 @@ from __future__ import annotations
 
 import json
 import sqlite3
-import time
 
+from nacl.utils import random
+
+from . import aside
 from .config import DEFAULTS, Config
 from .store import NEXT_NOTE, Store
 
@@ -16,8 +18,14 @@ KINDS = {  # kind -> its table, and what tells its rows apart. Styles are in the
     "habit": ("habits", "{}.id"), "unwanted": ("unwanted", "{0}.said || char(10) || {0}.typed"),
     "snippet": ("snippets", "{}.id"), "history": ("history", "{}.id"), "note": ("notes", "{}.id"), "speakers": ("speakers", "{}.id")}
 
-SAID = {"history": "ts", "note": "started", "speakers": "started"}  # what was said, and when. "Keep for" is about these
-CLOCK_S = 3600  # so far may the clocks of two devices be apart
+ASKED = ("text", "written", "title", "trigger", "word", "note", "style", "names", "parts", "slides")  # what a person wrote or said. If it differs when this device joins, they choose
+SAID = {"history": "ts", "note": "started", "speakers": "started"}  # what was said, and when
+
+
+def _same(kind: str, rows: dict[str, list[dict]], now: dict) -> bool:
+    """Does it still say what somebody said or wrote in it when it was put aside?"""
+    main = rows[KINDS[kind][0] if kind in KINDS else ""][0]
+    return all((json.loads(main[f]) if f == "names" else main[f]) == now[f] for f in ASKED if f in main) and [(p["n"], p["text"]) for p in rows.get("parts", [])] == [(p[0], p[3]) for p in now.get("parts", [])]
 
 
 def in_words(kind: str, d: dict) -> str:
@@ -61,12 +69,16 @@ class Kept:
     def __init__(self, db: sqlite3.Connection, styles: Styles):
         self.db, self.styles, self.me, self.name, self.busy = db, styles, "", "", lambda: set()
         self.touched: set[str] = set()  # kinds that were changed from outside since someone last looked
-        self.notes_gone: list[int] = []  # recordings that were deleted elsewhere: their sound has to go too
+        self.notes_gone: list[int] = []  # recordings that were deleted elsewhere
+        self.went: dict[str, int] = {}  # how many of each kind, since somebody last looked
         self.said_gone = False  # and so do the words of whatever was said, from the files of the database
         self.unsaid: list[dict] = []  # what it was, for the words that were counted in it
 
     def _one(self, q: str, *a) -> sqlite3.Row | None:
         return self.db.execute(q, a).fetchone()
+
+    def _all(self, q: str, *a) -> list[dict]:
+        return [dict(r) for r in self.db.execute(q, a)]
 
     def all(self, kind: str) -> list[str]:
         """The names of everything of this kind that's here."""
@@ -99,25 +111,6 @@ class Kept:
             if on:
                 self.db.execute(f"CREATE TRIGGER sync_{rule} BEGIN {do} END")
 
-    @property
-    def keep(self) -> int:
-        """After so many days, what was said on this device is deleted. 0: never."""
-        return int(self.styles.config["keep_days"])
-
-    def cleared(self, kind: str) -> set[str]:
-        """What was said on another device so long ago that it is known to delete that by itself."""
-        return {r[0] for r in self.db.execute(f"SELECT CAST(t.id AS TEXT) FROM {KINDS[kind][0]} t JOIN devices d ON d.id=t.device WHERE clears>0 AND {SAID[kind]}<?-clears*86400", (time.time() + CLOCK_S,))} if kind in SAID else set()
-
-    def look_at_clearing(self) -> None:
-        """Another device says that it deletes what is older than some days. That counts from when nothing older is left here. So the first time, a lot may vanish at once, and somebody is asked."""
-        older = " OR ".join(f"EXISTS(SELECT 1 FROM {KINDS[k][0]} WHERE device=devices.id AND {at}<?-(keep+1)*86400)" for k, at in SAID.items())
-        self.db.execute(f"UPDATE devices SET clears=keep WHERE clears<>keep AND (keep=0 OR clears BETWEEN 1 AND keep OR NOT ({older}))", [time.time()] * len(SAID))
-
-    def adopt(self, kind: str, local: str) -> None:
-        """Somebody wants to keep this here, although the device where it was said has deleted it. So it's this one's from now on, or that one would do it again."""
-        if kind in SAID:
-            self.db.execute(f"UPDATE {KINDS[kind][0]} SET device='' WHERE id=? AND device<>''", (local,))
-
     def read(self, kind: str, local: str) -> dict | None:
         """The row as it goes into an envelope. None if it isn't there, or there's nothing to send of it yet. See also `unfinished`."""
         if kind == "style":
@@ -139,7 +132,7 @@ class Kept:
         if kind == "habit":
             return {"said": d["said"], "typed": d["typed"], "kinds": sorted(json.loads(d["kinds"])), "fixed": d["fixed"]}
         if kind == "device":
-            return {f: d[f] for f in ("id", "name", "at", "keep")} if d["name"] else None
+            return {"id": d["id"], "name": d["name"], "at": d["at"]} if d["name"] else None
         if kind == "snippet":
             return {"trigger": d["trigger"], "text": d["text"]}
         if kind == "history":
@@ -195,7 +188,7 @@ class Kept:
             return d["category"]
         if kind == "device":
             # No name: that was this computer itself, before it was set up again.
-            self.db.execute("INSERT INTO devices(id, name, at, keep) VALUES(:id,:name,:at,:keep) ON CONFLICT(id) DO UPDATE SET name=excluded.name, at=excluded.at, keep=excluded.keep WHERE devices.name<>''", d)
+            self.db.execute("INSERT INTO devices(id, name, at) VALUES(:id,:name,:at) ON CONFLICT(id) DO UPDATE SET name=excluded.name, at=excluded.at WHERE devices.name<>''", d)
             return d["id"]
         if kind == "heard":
             self.db.execute("INSERT INTO confusions(heard, typed, n) VALUES(?,?,?) ON CONFLICT(heard,typed) DO UPDATE SET n=excluded.n", (str(d["heard"]), str(d["typed"]), int(d["n"])))
@@ -210,8 +203,8 @@ class Kept:
             return self._set("habits", local, {"said": str(d["said"]), "typed": str(d["typed"]), "kinds": json.dumps(sorted({str(k) for k in d["kinds"]})), "fixed": int(d["fixed"])})
         if kind == "word":
             near = {str(w): int(n) for w, n in d["near"].items()}
-            if local is not None and self._one("SELECT 1 FROM dictionary WHERE word=? AND id<>?", d["word"], local):
-                self.db.execute("DELETE FROM dictionary WHERE word=? AND id<>?", (d["word"], local))  # its spelling became that of another one
+            if local is not None and (other := self._one("SELECT id FROM dictionary WHERE word=? AND id<>?", d["word"], local)):  # its spelling became that of another one
+                self.put_aside((self._one("SELECT id FROM sync_items WHERE kind='word' AND local=?", str(other["id"])) or {"id": random(16)})["id"], kind, str(other["id"]))
             return self._set("dictionary", local, {"word": str(d["word"]), "sounds": str(d["sounds"]), "source": str(d["source"]), "uses": int(d["uses"]), "near": json.dumps(near)})
         if kind == "snippet":
             self.db.execute("UPDATE snippets SET trigger=? WHERE trigger=? AND id IS NOT ?", (self.free_name(d["trigger"]), str(d["trigger"]), local))
@@ -232,25 +225,71 @@ class Kept:
             self.db.execute("INSERT INTO slides(note, n, start, picture, text) VALUES(?,?,?,'',?) ON CONFLICT(note,n) DO UPDATE SET start=excluded.start, text=excluded.text", (local, int(n), float(at), str(text)))
         return local
 
-    def remove(self, kind: str, local: str) -> None:
+    def put_aside(self, id_: bytes, kind: str, local: str) -> None:
+        """Another device has deleted this. This is the only place where that takes something away here, see aside.py. What LibreWispr has worked out by itself goes for good."""
         self.touched.add(kind)
+        rows, table = self._rows(kind, local), KINDS[kind][0] if kind in KINDS else ""
+        if kind not in ("device", "habit"):
+            came = self._one("SELECT rowid FROM sync_items WHERE id=?", id_)
+            aside.put(self.db, id_, kind, rows[table][0][SAID[kind]] if kind in SAID else None, came[0] if came else 0, rows)
+            self.went[kind] = self.went.get(kind, 0) + 1
         if kind == "style":
             self.styles.write(local, DEFAULTS["styles"].get(local, ""), "")
-        elif kind == "heard":
-            self.db.execute("DELETE FROM confusions WHERE heard=? AND typed=?", local.split("\n", 1))
-        elif kind == "ignored":
-            self.db.execute("DELETE FROM ignored WHERE word=?", (local,))
-        elif kind == "unwanted":
-            self.db.execute("DELETE FROM unwanted WHERE said=? AND typed=?", local.split("\n", 1))
-        else:
-            self.said_gone |= kind in ("history", "note")
-            if kind == "note":  # who speaks in it goes with it, by a trigger in store.py, and that counts for all devices
-                self.db.execute("UPDATE sync_items SET state='gone', local=NULL, dirty=1 WHERE kind='speakers' AND local=CAST((SELECT s.id FROM speakers s JOIN notes n USING(started) WHERE n.id=?) AS TEXT)", (local,))
-                self.notes_gone.append(int(local))
-                self.unsaid += Store.reading(self.db).said_in(int(local))
-            elif kind == "history":
-                self.unsaid += map(dict, self.db.execute("SELECT raw, plain, text, device FROM history WHERE id=?", (local,)))
-            self.db.execute(f"DELETE FROM {KINDS[kind][0]} WHERE id=?", (local,))
+            return
+        self.said_gone |= kind in ("history", "note")
+        if kind == "note":  # who speaks in it goes with it, by a trigger in store.py, and that counts for all devices
+            self.db.execute("UPDATE sync_items SET state='gone', local=NULL, dirty=1 WHERE kind='speakers' AND local=CAST((SELECT s.id FROM speakers s JOIN notes n USING(started) WHERE n.id=?) AS TEXT)", (local,))
+            self.notes_gone.append(int(local))
+            self.unsaid += Store.reading(self.db).said_in(int(local))
+        elif kind == "history":
+            self.unsaid += rows[table]
+        self.db.execute(f"DELETE FROM {table} WHERE {KINDS[kind][1].format(table)}=?", (local,))
+
+    def _rows(self, kind: str, local: str) -> dict[str, list[dict]]:
+        """All that is here of one thing, also what isn't sent: {table: [row, …]}"""
+        if kind == "style":
+            return {"": [self.styles.read(local)]}
+        table, key = KINDS[kind]
+        rows = {table: self._all(f"SELECT * FROM {table} WHERE {key.format(table)}=?", local)}
+        if kind == "note":
+            rows |= {t: self._all(f"SELECT * FROM {t} WHERE note=?", int(local)) for t in ("parts", "slides", "clocks")} | {"speakers": self._all("SELECT * FROM speakers WHERE started=?", rows[table][0]["started"])}
+        return rows
+
+    def bring_back(self, id_: bytes, now: dict | None = None) -> str | None:
+        """Into the lists again, as it was. Returns its name there, or None. It only leaves the place where it was put aside if what somebody said or wrote in it is really to be seen again: now is what it says on other
+        devices, if one of them has brought it back. If somebody chooses it here and it's from a device that deletes what is too old, that one would do it again. So it's this one's from then on, and its "Keep for" only puts it
+        away here."""
+        if not (r := self._one("SELECT kind, rows FROM aside WHERE id=?", id_)):
+            return None
+        kind, rows, table = r["kind"], json.loads(r["rows"]), KINDS[r["kind"]][0] if r["kind"] in KINDS else ""
+        main, there = rows[table][0], self.find(kind, rows[table][0])
+        if same := now is None and there is None or _same(kind, rows, now or self.read(kind, there)):
+            self.db.execute("DELETE FROM aside WHERE id=?", (id_,))
+        self.touched.add(kind)
+        if there is not None:
+            if kind == "word":  # the other one may know more of how it's misheard
+                both = dict.fromkeys(s.strip() for s in f"{self.read(kind, there)['sounds']},{main['sounds']}".split(",") if s.strip())
+                self.db.execute("UPDATE dictionary SET sounds=? WHERE id=?", (", ".join(both), there))
+            if same or kind not in ("snippet", "history"):
+                return None
+            self.db.execute("DELETE FROM aside WHERE id=?", (id_,))
+            if kind == "snippet":  # the name, or the moment, has another text by now, and this goes beside it
+                main["trigger"] = self.free_name(main["trigger"])
+            while kind == "history" and self.find(kind, main) is not None:
+                main["ts"] += 0.001
+        if kind == "style":
+            self.styles.write(main["category"], main["style"], main["note"])
+            return main["category"]
+        if now is None and main.get("device"):
+            main["device"] = self.me
+        for t, all_ in rows.items():
+            fields = {c["name"] for c in self.db.execute(f"PRAGMA table_info({t})")}  # an update may have come in between
+            for row in all_:
+                row = {f: v for f, v in row.items() if f in fields}
+                if "id" in row and self._one(f"SELECT 1 FROM {t} WHERE id=?", row["id"]):  # its number was given to something else. A recording's never is
+                    del row["id"]
+                self.db.execute(f"INSERT OR IGNORE INTO {t}({','.join(row)}) VALUES({','.join('?' * len(row))})", list(row.values()))
+        return self.find(kind, main)
 
     def free_name(self, trigger: str) -> str:
         name, n = f"{trigger} ({self.name})", 1

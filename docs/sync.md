@@ -48,12 +48,13 @@ Do this on any other device of yours, as soon as you can:
 1. Open **Settings > Devices** and choose **Remove a device or start over**, then **Start over now**. This device begins a new account with new keys, and everything that is on it goes there. **From that moment, the stolen device gets nothing new from this one and can change nothing on it,** whatever it or the server does.
 2. Write down the 12 new words. The old ones only open the old account.
 3. Your other devices say that their account has ended. Choose **Connect another device** on the first one and **Join again** on each of them. It takes half a minute each, and nothing on them is lost. Do it soon: until a device has joined again, it still uses the old keys. If whoever has the stolen device also controls the server, they could go on reading what you dictate there.
-4. When all have joined, choose **All have joined**. That deletes the old account on the server. Otherwise the server does it after 30 days. If the old account had something that isn't on this device, such as a history that is switched off here, LibreWispr has taken it along into the new one.
+4. When all have joined, choose **All have joined**. That deletes the old account on the server. Otherwise the server does it after 30 days. What wasn't on this device, such as a history that is switched off here, has gone along into the new one.
 
 What was already on the stolen device is still on it. LibreWispr can't delete that from a distance. A screen lock and disk encryption are what protect it.
 
-If somebody has used the device before you started over, look through your dictionary, snippets and styles, because what they changed came along. If they deleted a lot at once, your other devices haven't deleted it, but ask you first.
+If somebody has used the device before you started over, look through your dictionary, snippets and styles, because what they changed came along. If they deleted something, your other devices still have it for 30 days: choose **Bring back** under **Deleted on your other devices**.
 
+- **"The newest changes … may be missing"?** LibreWispr fetches everything from the old account before it leaves it, and that didn't work. Try again. If it still doesn't, choose **Start over without them**. What only the old account has is lost then after 30 days, unless one of your other devices has it.
 - **The server wants an invitation?** Whoever runs it can make one, and you paste it in the same place.
 - **All your devices are gone?** Install LibreWispr on a new one, choose **Use the 12 words**, and enter your server's address and the words. Everything comes back, also your history and your recordings if you had switched them on. Then start over, as above.
 - **You give a device away?** Choose **Stop on this device** there before. If you forgot, start over.
@@ -61,8 +62,8 @@ If somebody has used the device before you started over, look through your dicti
 ## Good to know
 
 - **Offline** everything works as usual. LibreWispr catches up when it can.
-- **Deleting** something deletes it on all devices that sync it, and on the server. Backups of the server still have the sealed copy. If more than 20 dictations, recordings, words or snippets, and more than a tenth of them, vanish at once because of another device, LibreWispr asks before it deletes them here. So if you delete your whole history, you confirm that once on each of your other devices.
-- **"Keep for"** counts for what you dictate on that device. After that time it's deleted everywhere, without a question. Only when you choose a shorter time, and a lot is older already, do your other devices ask once. What came from other devices then goes from this device only.
+- **Deleting** something deletes it on this device for good, and takes it out of the lists and searches of all others and from the server. Backups of the server still have the sealed copy. **The others keep it for 30 days,** in case it wasn't you. **Settings > Devices** shows how much that is. You can bring it back there, day by day, or delete it for good at once. If it's a lot, Home says so.
+- **"Keep for"** counts for what you dictate on that device. After that time it goes from all of them, and the others keep it for up to 30 more days, out of sight. What came from other devices goes from this device only. If you want something to be gone everywhere after a week, choose a week on all of them: what a device puts aside doesn't get older than that either.
 - **If you change the same thing on two devices** while one is offline, no text is lost. Two different texts for one snippet or dictation both stay, a snippet with the device's name behind it. If one of them deletes what the other changes by hand, it stays. Of small things only one counts: the name of a speaker, formal or casual, and how a word is spelled. [All the rules](sync-protocol.md#newer-older-or-both)
 - **"Last synced"** is what a device says of itself, about once an hour.
 - **Forget what you've learned** works on all devices, but each goes on counting what it hears. So choose it on every one of them, or a word is learned again the next time you say it there.

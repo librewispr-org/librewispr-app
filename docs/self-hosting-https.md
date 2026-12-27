@@ -9,7 +9,7 @@ How your devices reach [your server](self-hosting.md).
 | Everywhere, with a domain name | [`--domain`](#with-a-domain-name) |
 | nginx, Caddy, Traefik or a NAS already uses ports 80 and 443 | [`--url`](#behind-a-proxy) |
 
-What you say is sealed on your device in every case. Without HTTPS, somebody in the same network could see when you sync, but not what. LibreWispr accepts addresses without HTTPS only inside of private networks.
+What you say is sealed on your device in every case. Without HTTPS, somebody in the same network could see when you sync, but not what. If they mean harm, they could also delete your account on the server, or make your 12 words useless. Your devices keep everything. LibreWispr accepts addresses without HTTPS only inside of private networks.
 
 ## With Tailscale
 
