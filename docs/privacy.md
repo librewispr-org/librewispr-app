@@ -53,7 +53,10 @@ stops halfway, that copy stays so you can try again from the history, until you 
 
 **The microphone** is opened when you press the dictation key. It stays open for two minutes after a dictation on GNU/Linux, and for half a minute on macOS and Windows, so that the next one starts at once and its first word is complete. Your system shows it as in use during that time. In between, LibreWispr keeps only the last second of sound in memory, overwrites it all the time, and uses a fifth of a second of it when you press the key again. It isn't saved, recognized or sent. To close the microphone after every dictation, turn off **Keep the microphone ready** in Settings. With Bluetooth headphones it is always closed at once.
 
-**The programs that run.** While the welcome page is open, LibreWispr looks at the names of the running programs to see whether Wispr Flow is one of them, and asks you to quit it. The list isn't kept.
+**The programs that run.** During the first run, LibreWispr looks at the names of the running programs to see whether Wispr Flow is one of them, and asks you to quit it. On the last page of the first run, and of **Settings > Practise**, it looks once at which programs have a window, and offers up to four in which
+people write, so that you can go on there. It only asks what the programs are called, not what is written on their windows. Neither list is kept.
+
+**The first tries.** While you check the key and the microphone in the first run, what you say is neither transcribed nor kept. The three tries after that are ordinary dictations and stand in your history. How fast you talked is worked out on this computer for the last page, and forgotten when you leave it.
 
 **Your own words, said once.** In the first run, or on the Dictionary page, you can say your name and a few words. LibreWispr compares what the speech model wrote with what you typed, and keeps only that: the word, and what was heard for it. The sound is deleted
 as soon as it has become text, and doesn't go into your history. The name is suggested from the account on your computer, and isn't kept unless you go on with it.

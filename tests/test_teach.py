@@ -89,7 +89,7 @@ def fields(w):
 
 @pytest.fixture
 def step(window, monkeypatch):
-    """The first run, right after the first dictation."""
+    """The first run, right after the tries."""
     monkeypatch.setattr(teach, "account_name", lambda: "Kyra Nguyen")
     monkeypatch.setattr(teach, "microphone", lambda chosen: "USB headset")
     asked = []
@@ -98,17 +98,14 @@ def step(window, monkeypatch):
     w = window(setup_done=False, name="")
     w.asked = asked
     assert w.wait(lambda: w.hub.teach.accountName, 2)
-    w.store.add("um hello", "Hello.", "", 3, 600, True, True)
-    w.engine.delivered.emit()
-    w.wait()
-    w.find("Next").click()
-    w.wait()
+    w.hub._set_status({"ok": True, "llm": True, "message": "", "clean": ""})
+    w.first("words")
     return w
 
 
 def test_the_first_run_teaches_a_name(step, monkeypatch, tmp_path):
     w = step
-    assert w.find("Now your own words") and fields(w)[0].property("text") == "Kyra Nguyen" and w.find("Skip this")
+    assert w.find("Now your own words") and fields(w)[0].property("text") == "Kyra Nguyen" and w.find("Skip the rest")
     w.type("Kubernetes, Priya")
     assert w.find("Kyra, Nguyen, Kubernetes, Priya") and w.find("Add them without saying them")
     pasted = []
@@ -116,17 +113,20 @@ def test_the_first_run_teaches_a_name(step, monkeypatch, tmp_path):
     speak(w, monkeypatch, "Kira, Win, Cooper Netties, Priya.", tmp_path)
     assert w.find('Heard "Kira". From now on it writes Kyra.') and w.find('Heard "Cooper Netties". From now on it writes Kubernetes.') and w.find("Priya came out right.")
     assert any(str(c.property("text")).startswith('Heard "Win". It now writes Nguyen where the sentence fits') for c in w.items())
-    assert pasted == [] and [h["text"] for h in w.store.history()] == ["Hello."]  # nothing typed, nothing kept
+    assert pasted == [] and w.store.history() == []  # nothing typed, nothing kept
     assert {x["word"] for x in w.store.words()} == {"Kyra", "Nguyen", "Kubernetes", "Priya"} and w.config["name"] == "Kyra"
+    w.find("Next").click()
+    w.wait()
     w.find("Start using LibreWispr").click()
     w.wait()
     assert w.config["setup_done"] and w.asked == [True] and w.find(w.hub.greeting) and w.hub.greeting.endswith(", Kyra") and w.complaints == []
 
 
 def test_one_click_skips_it_and_keeps_nothing(step):
-    toggle = next(c for c in step.items() if c.property("checked") is True)
-    toggle.click()
-    step.find("Skip this").click()
+    step.find("Skip the rest").click()
+    step.wait()
+    next(c for c in step.items() if c.property("checked") is True).click()  # and it doesn't start at login
+    step.find("Start using LibreWispr").click()
     step.wait()
     assert step.config["setup_done"] and step.store.words() == [] and step.config["name"] == "" and step.asked == [False]
 
@@ -134,6 +134,8 @@ def test_one_click_skips_it_and_keeps_nothing(step):
 def test_words_can_be_added_without_saying_them(step):
     step.type("Kubernetes")
     step.find("Add them without saying them").click()
+    step.wait()
+    step.find("Start using LibreWispr").click()
     step.wait()
     assert [w["word"] for w in step.store.words()] == ["Kubernetes", "Kyra", "Nguyen"] and step.config["name"] == "Kyra" and step.config["setup_done"]
 
@@ -231,4 +233,4 @@ def test_two_quick_answers_both_belong_to_the_lesson(step):
     w.engine.session = None
     assert all(s.as_heard for s, _ in sessions) and [lesson._take(*s) for s in sessions] == [True, True]
     other = type("Session", (), {"as_heard": False})()
-    assert not lesson._take(other, {"raw": "Hello"}) and not w.store.history()[1:]
+    assert not lesson._take(other, {"raw": "Hello"}) and not w.store.history()

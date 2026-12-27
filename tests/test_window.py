@@ -164,7 +164,7 @@ def test_home_counts_words_and_the_banner_steps_back(window):
     w.store.add("x", "word " * 499, "", 3, 500, True, True)
     w.hub.dataChanged.emit()
     w.wait()
-    assert w.find("499 words said, not typed") and banner.height() == 176
+    assert w.find("499 words said, not typed") and banner.height() > 170 and w.find("<a href='practise'>Practise the three ways to dictate</a>")
     w.store.add("x", "Hello there", "", 3, 500, True, True)
     w.hub.dataChanged.emit()
     w.wait()
@@ -208,16 +208,21 @@ def test_the_history_shows_what_was_dropped_below_the_clean_sentence(window):
     assert w.complaints == []
 
 
-def test_the_first_run_crosses_out_once_the_text_has_landed(window):
+@pytest.mark.parametrize("still", [False, True])
+def test_the_first_run_crosses_out_once_the_text_has_landed(window, still):
     w = window(setup_done=False)
-    w.store.add("um can you send me the draft by friday no wait thursday", "Can you send me the draft by Thursday?", "", 3, 600, True, True)
-    w.engine.delivered.emit()
+    w.still = still
+    w.hub.lookAtTheme()
+    w.wait(lambda: w.hub.still == still, 2)
+    w.first("hold")
+    said = type("Session", (), {"as_heard": False, "editing": False, "released": time.monotonic() - 0.6, "seconds": 3.0})()
+    assert not w.engine.lesson(said, {"raw": "um can you send me the draft by friday no wait thursday", "text": "Can you send me the draft by Thursday?"})
     w.wait()
-    heard = next(c for c in w.items() if c.property("groups") is not None)
-    assert heard.property("done") == 0
+    assert not any(c.property("groups") is not None for c in w.items())
     next(c for c in w.items() if c.property("placeholderText")).setProperty("text", "Can you send me the draft by Thursday?")
-    w.wait(seconds=0.3)
-    assert heard.property("done") == 0  # a moment to read it first
+    w.wait(seconds=0.25)
+    heard = next(c for c in w.items() if c.property("groups") is not None)
+    assert heard.property("done") == (2 if still else 0)  # a moment to read it first, and no movement for somebody who wants none
     assert w.wait(lambda: heard.property("done") == 2, 1.2)
     assert w.find("Typed 0.6 seconds after you let go.") and w.complaints == []
 

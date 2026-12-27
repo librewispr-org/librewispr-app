@@ -505,6 +505,21 @@ class Desktop:
             return None
         return ("", "", "") if not at and str(ask("AXPlaceholderValue") or "\0").startswith(after or "\1") else (before, after, marked)
 
+    def programs(self) -> list[dict]:
+        """[{"id", "app"}] of the programs that have a window, the one used last first. Only their names are asked for, not what is written on the windows."""
+        out = []
+        for w in Q.CGWindowListCopyWindowInfo(Q.kCGWindowListOptionOnScreenOnly | Q.kCGWindowListExcludeDesktopElements, Q.kCGNullWindowID) or []:
+            if w.get("kCGWindowLayer", 1) == 0 and w.get("kCGWindowOwnerName") and w.get("kCGWindowOwnerPID"):
+                out.append({"id": int(w["kCGWindowOwnerPID"]), "app": str(w["kCGWindowOwnerName"])})
+        return out
+
+    def go_to(self, program: int) -> None:
+        """Bring one of those to the front."""
+        app = AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(program)
+        if app and hasattr(AppKit.NSApp, "yieldActivationToApplication_"):  # since macOS 14, the one in front has to agree
+            AppKit.NSApp.yieldActivationToApplication_(app)
+        self.back_to(program)
+
     def windows(self) -> list[dict]:
         """[{"id", "app", "title", "pid"}] of the windows someone could be showing slides in, the one in front first. Titles need the Screen Recording permission."""
         out = []

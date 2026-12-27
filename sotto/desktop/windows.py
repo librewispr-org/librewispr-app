@@ -444,6 +444,25 @@ class Desktop:
         from .uia import around
         return around()
 
+    def programs(self) -> list[dict]:
+        """[{"id", "app"}] of the programs that have a window, the one used last first. Only their names are asked for, not what is written on the windows."""
+        out = []
+
+        @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+        def each(hwnd, _):
+            at = ctypes.c_void_p(hwnd)
+            if user32.IsWindowVisible(at) and user32.GetWindowTextLengthW(at) and not user32.GetWindowLongW(at, -20) & 0x80 and (app := _program(hwnd)[0]):
+                out.append({"id": int(hwnd), "app": app})
+            return True
+        user32.EnumWindows(each, None)
+        return out
+
+    def go_to(self, program: int) -> None:
+        """Bring one of those to the front."""
+        if user32.IsIconic(ctypes.c_void_p(program)):
+            user32.ShowWindow(ctypes.c_void_p(program), 9)  # SW_RESTORE
+        self.to_front(program)
+
     def windows(self) -> list[dict]:
         """[{"id", "app", "title", "pid"}] of the windows someone could be showing slides in, the one in front first."""
         out = []

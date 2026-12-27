@@ -8,9 +8,10 @@ import Sotto
 ColumnLayout {
     id: root
     property bool withName: true
+    property var before: null  // the same fields, filled in earlier
     readonly property var teach: hub.teach
     readonly property bool said: teach.rows.length > 0
-    readonly property bool typed: others.text.trim() !== "" || withName && name.text.trim() !== teach.accountName
+    readonly property bool typed: fields.typed
     readonly property bool held: teach.stage === "hearing"
     Layout.fillWidth: true; spacing: 14
 
@@ -24,7 +25,7 @@ ColumnLayout {
     readonly property real below: stage.y  // the fields end here
     Connections { target: root.teach; function onChanged() { if (root.teach.rows.length || root.teach.trouble) Qt.callLater(root.answered) } }
 
-    function prepare() { teach.prepare(withName ? name.text : "", others.text) }
+    function prepare() { teach.prepare(withName ? fields.name : "", fields.others) }
     function sentence(row) {
         const heard = "Heard \"" + row.heard + "\". "
         return row.how === "right" ? row.word + " came out right."
@@ -34,24 +35,11 @@ ColumnLayout {
             : row.word + " wasn't understood. Hold the key and say them once more."
     }
     Binding { target: root.teach; property: "on"; value: root.visible && root.Window.active; restoreMode: Binding.RestoreNone }
-    Component.onCompleted: { hub.emptyBin(); teach.begin(); prepare(); others.forceActiveFocus() }
+    Component.onCompleted: { hub.emptyBin(); teach.begin(); if (before && before.typed) { fields.name = before.name; fields.others = before.others } prepare(); fields.begin() }
     Component.onDestruction: teach.on = false
 
-    component Label: Text { font.family: Theme.sans; font.pixelSize: 13; font.weight: Font.DemiBold; color: Theme.soft }
     component Line: Text { textFormat: Text.PlainText; wrapMode: Text.Wrap; lineHeight: 1.3; font.family: Theme.sans; font.pixelSize: 15; color: "#FDFCF0"; Layout.fillWidth: true }
-    GridLayout {
-        Layout.fillWidth: true; columns: root.withName && root.width > 560 ? 2 : 1; columnSpacing: 12; rowSpacing: 12
-        ColumnLayout {
-            visible: root.withName; spacing: 6; Layout.preferredWidth: 2; Layout.fillWidth: true
-            Label { text: "Your name" }
-            Field { id: name; Layout.fillWidth: true; label: "Your name"; text: root.teach.accountName; placeholderText: "First and last name"; onTextChanged: root.prepare(); onAccepted: others.forceActiveFocus() }
-        }
-        ColumnLayout {
-            spacing: 6; Layout.preferredWidth: 3; Layout.fillWidth: true
-            Label { text: root.withName ? "A few words you use often" : "Words that are often misheard" }
-            Field { id: others; Layout.fillWidth: true; label: "Words, with commas in between"; placeholderText: "Names, places, products: Priya, Kubernetes"; onTextChanged: root.prepare() }
-        }
-    }
+    WordFields { id: fields; withName: root.withName; onEdited: root.prepare() }
     Rectangle {
         id: stage
         Layout.fillWidth: true; implicitHeight: inside.implicitHeight + 52; radius: 20; color: Theme.green

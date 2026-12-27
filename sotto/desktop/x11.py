@@ -852,6 +852,21 @@ class Desktop:
         except (error.XError, AttributeError):
             return {"class": "", "title": "", "terminal": False}
 
+    def programs(self) -> list[dict]:
+        """[{"id", "app"}] of the programs that have a window, the one used last first. Only their names are asked for, not what is written on the windows."""
+        out = []
+        with suppress(error.XError):
+            ids = next(filter(None, (self.root.get_full_property(self.d.intern_atom(n), X.AnyPropertyType) for n in ("_NET_CLIENT_LIST_STACKING", "_NET_CLIENT_LIST"))), None)
+            for i in reversed(ids.value) if ids else []:
+                with suppress(error.XError):
+                    if cls := self.d.create_resource_object("window", i).get_wm_class():
+                        out.append({"id": int(i), "app": cls[1]})
+        return out
+
+    def go_to(self, program: int) -> None:
+        """Bring one of those to the front."""
+        self.to_front(program)
+
     def windows(self) -> list[dict]:
         """[{"id", "app", "title", "pid"}] of the windows someone could be showing slides in, the one used last first."""
         out = []

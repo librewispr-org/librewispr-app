@@ -51,6 +51,7 @@ Page {
                 width: parent.width; wrapMode: Text.Wrap; lineHeight: 1.35; font.family: Theme.sans; font.pixelSize: 15; color: "#C9DDD6"
                 text: (banner.known ? "" : "Let go, and clean text lands wherever your cursor is. ") + "Double-tap for hands-free. Add Space for a long recording" + (engine.fixLabel ? ", " + hub.settings.fix_key.toUpperCase() + " to fix a word." : ".")
             }
+            LinkText { visible: !banner.known && hub.server.ok; width: implicitWidth; topPadding: 2; linkColor: "#FFDB80"; text: "<a href='practise'>Practise the three ways to dictate</a>"; label: "Practise the three ways to dictate"; onFollowed: page.Window.window.practise() }
         }
         Bars {
             id: wave

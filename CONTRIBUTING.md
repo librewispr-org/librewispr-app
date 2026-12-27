@@ -16,6 +16,7 @@ uv run sotto             # SOTTO_DEBUG=1 prints state changes and timings, never
 | `sotto/computer.py`, `best.py` | What this computer has, how long the models take on it, and which ones are best for it. See [docs/models.md](docs/models.md) |
 | `sotto/text.py` | The clean-up prompt, and the checks on what comes back |
 | `sotto/learn.py` | Learning and correcting personal words |
+| `sotto/tries.py` | The first tries: what was said, how fast, and which open programs to go on with |
 | `sotto/teach.py` | Your own words, typed once and said once: what was heard for each of them |
 | `sotto/notes.py` | Long recordings |
 | `sotto/capture.py`, `outline.py`, `pick.py` | Taking notes of a window: which one, the outline around it, and pointing at it |
@@ -49,7 +50,7 @@ uv run sotto             # SOTTO_DEBUG=1 prints state changes and timings, never
   sound system of its own, and checks the outline, the sound and the notes. `tests/tools/hearing.py` checks that only the captured app is heard, and CI runs it on all three systems.
 - **Changed `consent.py`?** Add the command that must stay forbidden to `tests/test_consent.py` first. `tests/tools/answers.py` tries cards and "say who" for real, with stand-in agents, on a hidden display.
 - **Changed the pill?** `tests/tools/nested.sh .venv/bin/python tests/tools/pill.py` points at it, clicks around it, drags it to every edge and measures how fast it answers. Where it goes is in `sotto/spot.py`.
-- **Changed the first run?** `tests/tools/firstrun.py` goes through it, from an empty computer to the first dictation.
+- **Changed the first run?** `tests/tools/firstrun.py` goes through it, from an empty computer to the first dictation into another program. `platform_e2e.py` does the part after the download on all three systems. `tests/tools/shots.py` has a picture of each step.
 - **Changed anything for Wayland?** `tests/tools/wayland/run.sh MODELS_FOLDER kde gnome sway` goes through a first dictation on each desktop, system dialogs included, in a Docker container. `SOTTO_SHOTS=folder` keeps the
   pictures. The models folder is LibreWispr's own, with Parakeet small in it.
 - **Changed anything about updates?** `release.py` decides what gets installed on other people's computers: add the way in to `tests/test_release.py` first. `uv sync --group build` and `tests/tools/update.py build FOLDER` make

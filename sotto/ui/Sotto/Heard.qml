@@ -40,11 +40,12 @@ Said {
         })
         lines = out
     }
-    function mark() { hub.fade(textDocument, groups, faded); measure() }
-    onHeardChanged: Qt.callLater(mark)  // later, when the text and the comparison are both the new ones
-    onWroteChanged: Qt.callLater(mark)
-    onContentSizeChanged: Qt.callLater(measure)
-    onWidthChanged: Qt.callLater(measure)
+    property bool other: true  // it's about another text now
+    Timer { id: soon; interval: 0; onTriggered: { if (root.other) hub.fade(root.textDocument, root.groups, root.faded); root.other = false; root.measure() } }  // when the text and the comparison are both the new ones. Unlike Qt.callLater, it goes with the page
+    onHeardChanged: { other = true; soon.restart() }
+    onWroteChanged: { other = true; soon.restart() }
+    onContentSizeChanged: soon.restart()
+    onWidthChanged: soon.restart()
     Repeater {
         model: root.lines
         Rectangle {

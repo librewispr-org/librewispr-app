@@ -5,10 +5,10 @@ You already know how this works: hold a key, talk, let go. This page is for the 
 ## The first ten minutes
 
 1. **[Install LibreWispr](install.md)** and open it. There's no account.
-2. Choose the language you speak and press **Download**. This is the part Flow does in the cloud, and it's why LibreWispr works without internet afterwards.
-3. **Set your key.** On a Mac, Flow uses Fn and LibreWispr starts with Right Option. To keep Fn, choose it under **Settings > Dictation key**, and in the Mac's own settings set
+2. Choose the language you speak and press **Download**. This is the part Flow does in the cloud, and it's why LibreWispr works without internet afterwards. While it downloads, hold the key and say something: the window shows whether the key and the microphone work.
+3. **Set your key,** on the same page or later. On a Mac, Flow uses Fn and LibreWispr starts with Right Option. To keep Fn, choose it there or under **Settings > Dictation key**, and in the Mac's own settings set
    **Keyboard > Press 🌐 key to** to **Do Nothing**. On Windows and Linux, LibreWispr uses Right Ctrl.
-4. **Say one sentence, and then your own words.** Type your name and a few words you use often, and say them once. LibreWispr compares what it heard with what you typed. If it heard "kira", it writes "Kyra" from then on.
+4. **Three short tries,** which you can skip: you know them all, but not how LibreWispr does them. Then **your own words.** Type your name and a few words you use often, and say them once. LibreWispr compares what it heard with what you typed. If it heard "kira", it writes "Kyra" from then on.
    This doesn't train the speech model, for which a few sentences are far too little. It fills your dictionary.
 5. **Bring your words.** Open **Dictionary**, press **Bring a list** at the bottom, and paste them in or choose a file. The two files that Flow imports work as they are: the CSV for the dictionary, and the JSON for snippets.
    So do other layouts: one word per line, `btw -> by the way`, or a table. Words go to the dictionary, and longer replacements become snippets.

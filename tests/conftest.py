@@ -139,6 +139,14 @@ class Window:
         self.wait()
         return self
 
+    def first(self, step: str):
+        """The first run, at one of its steps: check, hold, free, talk, words or end."""
+        root = next(c for c in self.items() if c.property("steps") is not None)
+        steps = root.property("steps")
+        root.turn((steps.toVariant() if hasattr(steps, "toVariant") else steps).index(step))
+        self.wait()
+        return root
+
     def press(self, key, modifiers=None) -> None:
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest

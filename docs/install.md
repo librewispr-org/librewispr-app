@@ -24,6 +24,19 @@ curl -fsSL https://raw.githubusercontent.com/librewispr-org/librewispr-app/main/
 This downloads the right file, checks it against `SHA256SUMS.txt`, and installs it in your home folder without root. It offers the `.deb` where there is apt, and to [connect your coding agents](connect.md). Run it again to update, or with
 `| sh -s -- --uninstall` to take LibreWispr away. [The script](../packaging/install.sh) is short, if you'd like to read it first.
 
+## The first minutes
+
+1. Choose the language you speak and press **Download**. How much that is depends on your computer. You can start once the first part is here, after 0.5 to 1 GB. If you have a [server](voice-server.md) or an API key, choose **Choose something else** instead.
+2. **The key and the microphone.** While it downloads, hold the dictation key and say something. The window shows whether the key arrives and whether the microphone hears you. If one of them doesn't, choose another one right there. Nothing you say on this page is written down.
+3. **Three short tries:** hold the key and talk, tap it twice for hands-free, and just talk and let LibreWispr tidy up. Say what you like.
+4. **Your name and a few words you use often,** typed and said once, so that they come out right from the first day. You can type them while you wait for the download.
+5. At the end you see how fast you talked, in words a minute. One click brings a program to the front that is open, so that you can go on there.
+
+Apart from the download, this takes a few minutes. **Skip the rest** ends it at any time. **Settings > Practise** has the three tries again.
+
+The number for typing on the last page, 52 words a minute, is the average of [168,000 people who copied sentences](https://userinterfaces.aalto.fi/136Mkeystrokes/) in a typing test on the internet. They took part by choice, so it may be different for others. A word is counted there as five characters. Your
+own number is all the words that were heard in the tries, divided by how long the microphone listened, with every pause. It isn't kept.
+
 ## New versions
 
 If you let it, LibreWispr looks once a day whether there is a new version, and Home shows **Update available**. [What is sent](privacy.md#new-versions)
@@ -58,7 +71,7 @@ paste the text yourself from LibreWispr's history.
 1. Open the DMG and drag LibreWispr to Applications.
 2. Open it. If macOS says it can't check the app, go to **System Settings > Privacy & Security**, scroll down, and choose
    **Open Anyway**.
-3. Let LibreWispr notice your dictation key and paste for you, when asked. Every app with a key that works everywhere needs this permission. It is in
+3. Let LibreWispr notice your dictation key and paste for you. It asks for this on the page where you try the key, while the download runs, and notices by itself when it's done. Every app with a key that works everywhere needs this permission. It is in
    **System Settings > Privacy & Security**, and its name depends on your macOS:
 
    | macOS | The permission | What to do |
@@ -69,7 +82,7 @@ paste the text yourself from LibreWispr's history.
 
    On 27.3 and later, **Choose Apps** isn't enough. LibreWispr then is in the list, but macOS keeps the dictation key from it. The red warning says what an app with this
    permission could do. What LibreWispr does with it is in [Privacy](privacy.md), and its source is public.
-4. Allow the **microphone** the first time you dictate.
+4. Allow the **microphone**. macOS asks for it the first time you hold the key. If you said no, LibreWispr says so and opens the right page of the settings: **Privacy & Security > Microphone**.
 
 The dictation key is **Right Option**, because MacBooks have no right Ctrl. [Other keys](#the-dictation-key) can be chosen, such as Fn. LibreWispr lives in the menu bar.
 

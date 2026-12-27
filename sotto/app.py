@@ -39,7 +39,9 @@ from .engine import Engine, plain
 from .fix import Fix
 from .habits import Habits
 from .learn import study
+from .microphones import forbidden as mic_forbidden
 from .microphones import for_now as mic_for_now
+from .microphones import open_settings as open_mic_settings
 from .microphones import order as mics_in_order
 from .microphones import saved as mics_saved
 from .microphones import use as use_mic
@@ -52,6 +54,7 @@ from .rows import Rows
 from .store import NO_SHOWING, Store, label
 from .system import LINUX, MAC, desktop_entry, first_name, microphones, prefers_dark, prefers_still, refresh_login, rival, start_at_login, starts_at_login, tidy
 from .teach import Teach
+from .tries import Tries
 from .updates import Updates
 
 UI = Path(__file__).parent / "ui"
@@ -132,6 +135,7 @@ class Hub(QObject):
     agentsChanged = Signal()
     _agents_found = Signal(list)
     _handed = Signal(str, str)
+    _allowed = Signal(str)
 
     def __init__(self, config: Config, store: Store, client: Client, engine: Engine, notes: Notes):
         super().__init__()
@@ -145,7 +149,8 @@ class Hub(QObject):
         self._dark = prefers_dark() if config["theme"] == "system" else False
         self._still = False
         self._scheme.connect(self._set_scheme)
-        self._server = {"ok": True, "message": "", "llm": True, "clean": ""}
+        here = config["setup_done"] or config["stt_source"] != "builtin" or localstt.installed(config["stt_local"])
+        self._server = {"ok": here, "message": "", "llm": True, "clean": ""}  # until it's known. A new computer has nothing, and that shouldn't look like something for a moment
         self._local: dict = {}
         self._lists: dict = {"stt": [], "llm": [], "stt_error": "", "llm_error": ""}
         self._jobs: dict[str, dict] = {}  # downloads in progress: {name: {"progress", "stage", "error"}}
@@ -187,6 +192,8 @@ class Hub(QObject):
         self._updates = Updates(config, self)
         self._teach = Teach(config, store, engine, self)
         self._teach.learned.connect(self.dataChanged)
+        self._tries = Tries(engine, self)
+        self._allowed.connect(self._set_permission)
         self._best = Best(self)
         self._report = Report(self)
         self.poll = QTimer(self, interval=30000)
@@ -855,6 +862,7 @@ class Hub(QObject):
     version = Property(str, lambda s: __version__, constant=True)
     updates = Property(QObject, lambda s: s._updates, constant=True)
     teach = Property(QObject, lambda s: s._teach, constant=True)
+    tries = Property(QObject, lambda s: s._tries, constant=True)
     best = Property(QObject, lambda s: s._best, constant=True)
     report = Property(QObject, lambda s: s._report, constant=True)
 
@@ -989,6 +997,24 @@ class Hub(QObject):
         for ms in (1500, 5000, 15000):  # notice soon when it has been granted
             QTimer.singleShot(ms, self.checkServer)
 
+    @Slot()
+    def lookAtPermission(self) -> None:
+        """Somebody is most likely granting it right now, and waits for the window to notice."""
+        self._run(lambda: self._allowed.emit(permission_needed()))
+
+    def _set_permission(self, needed: str) -> None:
+        if needed != self._permission:
+            self._permission = needed
+            self.statusChanged.emit()
+
+    @Slot(result=bool)
+    def micForbidden(self) -> bool:
+        return mic_forbidden()
+
+    @Slot()
+    def openMicSettings(self) -> None:
+        open_mic_settings()
+
     # --- models -------------------------------------------------------------------------------------------
     server = Property(dict, lambda s: s._server, notify=statusChanged)
     speechProviders = Property(list, lambda s: providers.SPEECH, constant=True)
@@ -1052,9 +1078,15 @@ class Hub(QObject):
 
     loading = property(lambda s: any(not j["error"] for j in s._jobs.values()))
 
+    def _served(self) -> bool:
+        """Does a server hear for this computer? Then only the part that tidies up can be missing."""
+        return self.config["stt_source"] != "builtin" and self._server["ok"]
+
     @Slot()
     def setUp(self) -> None:
         """The first run: download what suits this computer, a speech model first, because that is enough to try it. If there's a more accurate one, it comes last and takes over then."""
+        if self._served():
+            return self.useModel(locallm.recommended())
         speech, cleaner = self.config["stt_coming"] or self.config["stt_local"], locallm.recommended()
         first, *rest = localstt.together(speech)
         now = speech if localstt.installed(speech) else first
@@ -1115,13 +1147,15 @@ class Hub(QObject):
         self.configure({"setup_done": True})
 
     def _setup(self) -> dict:
-        """The first run's downloads as one: GB still to come, with how many of them it can be tried, how far it is, and what went wrong."""
-        speech = localstt.together(self.config["stt_coming"] or self.config["stt_local"])
+        """The first run's downloads as one: GB still to come, with how many of them it can be tried, how far it is, from which share on it can be tried and tidies up, and what went wrong."""
+        speech = [] if self._served() else localstt.together(self.config["stt_coming"] or self.config["stt_local"])
         parts = [(name, localstt) for name in speech] + ([(locallm.recommended(), locallm)] if locallm.available() else [])
         size = {name: kind.MODELS[name]["mb"] for name, kind in parts}
         job = {name: self._jobs.get(name, {}) for name in size}
         there = {name: 1.0 if kind.installed(name) else job[name].get("progress", 0.0) for name, kind in parts}
-        return {"gb": sum(size[name] for name, kind in parts if not kind.installed(name)) / 1000, "first": size[speech[0]] / 1000 if len(speech) > 1 else 0, "share": sum(size[n] * there[n] for n in size) / sum(size.values()),
+        whole, others = sum(size.values()) or 1, sum(size[n] * there[n] for n in speech[1:])  # what is there of the more accurate one, which comes last
+        return {"gb": sum(size[name] for name, kind in parts if not kind.installed(name)) / 1000, "first": size[speech[0]] / 1000 if len(speech) > 1 else 0, "share": sum(size[n] * there[n] for n in size) / whole,
+                "start": (size[speech[0]] + others + sum(size[n] * there[n] for n in size if n not in speech)) / whole if speech else 0, "tidy": 1 - sum(size[n] * (1 - there[n]) for n in speech[1:]) / whole,
                 "busy": any(j and not j["error"] for j in job.values()), "trouble": next((j["error"] for j in job.values() if j and j["error"]), "")}
 
     setup = Property(dict, _setup, notify=modelsChanged)
@@ -1208,7 +1242,7 @@ class Hub(QObject):
         self._voice = {"busy": False, "error": error, "said": said}
         if settings:
             still = {a: c for a, c in self.config["server_certs"].items() if settings.get("llm_url", self.config["llm_url"]).startswith(a + "/")}
-            self.configure({**settings, "server_certs": {**still, **settings["server_certs"]}, "setup_done": True})
+            self.configure({**settings, "server_certs": {**still, **settings["server_certs"]}})  # and whoever is still in the first run goes on there
         self.modelsChanged.emit()
 
     def _set_status(self, s: dict) -> None:
@@ -1217,6 +1251,8 @@ class Hub(QObject):
             debug.log("models:", "ready" if s["ok"] else debug.own(s["message"]), *(["not allowed yet:", debug.own(allowed)] if allowed else []))
         self._permission, self._server = allowed, s
         self.statusChanged.emit()
+        if s["ok"] != before["ok"]:
+            self.modelsChanged.emit()  # what is left to download
 
     def _set_found(self, f: dict) -> None:
         self._local = f

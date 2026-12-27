@@ -42,14 +42,10 @@ Page {
         Btn { visible: page.changing > 0; text: "Cancel"; onClicked: page.change(null) }
         Btn { text: page.changing ? "Save" : "Add word"; primary: true; enabled: word.text.trim() !== ""; onClicked: form.add() }
     }
-    Text {
-        visible: !page.saying && hub.server.ok; Layout.topMargin: -6; Layout.bottomMargin: 24; Layout.fillWidth: true; wrapMode: Text.Wrap
-        textFormat: Text.StyledText; linkColor: Theme.ink; font.family: Theme.sans; font.pixelSize: 14; color: Theme.soft
+    LinkText {
+        visible: !page.saying && hub.server.ok; Layout.topMargin: -6; Layout.bottomMargin: 24; Layout.fillWidth: true
         text: "Does a word keep coming out wrong? <a href='say'>Say it once</a>, and LibreWispr remembers what it heard."
-        onLinkActivated: page.saying = true
-        activeFocusOnTab: true; Accessible.role: Accessible.Link; Accessible.name: "Say your words once"; Keys.onReturnPressed: page.saying = true; Accessible.onPressAction: page.saying = true
-        Rectangle { visible: parent.activeFocus; anchors { fill: parent; margins: -4 } radius: 7; color: "transparent"; border.color: Theme.ink }
-        HoverHandler { cursorShape: Qt.PointingHandCursor }
+        label: "Say your words once"; onFollowed: page.saying = true
     }
     Loader { id: lesson; active: page.saying; visible: active; Layout.fillWidth: true; Layout.bottomMargin: 14; sourceComponent: SayWords { withName: false } }
     Btn { visible: page.saying; Layout.bottomMargin: 24; text: lesson.item && lesson.item.typed && !lesson.item.said ? "Add them without saying them" : "Done"; primary: lesson.item !== null && lesson.item.said; onClicked: { if (lesson.item.typed) hub.teach.save(); page.saying = false } }
