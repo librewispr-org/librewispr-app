@@ -497,6 +497,17 @@ def test_undo_never_hits_something_else(marked, what):
     assert not marked.undone and marked.wait(lambda: marked.board.text() == TEXT, 1) and e.notice.startswith("Your old text is copied")
 
 
+def test_somebody_types_while_undo_waits_for_a_key_to_come_up(marked):
+    e, r, down = marked.engine, marked.rewrites, [True]
+    r.command("")
+    assert marked.wait(lambda: r.card and not e._pasting, 3)
+    marked.desk.modifiers_down = lambda: down[0]
+    r.undo()
+    e._moved(False)
+    down[0] = False
+    assert marked.wait(lambda: e.notice.startswith("Your old text is copied"), 2) and not marked.undone
+
+
 def test_again_in_other_words(marked):
     e, r = marked.engine, marked.rewrites
     marked.answers[:] = ["Short.", "Brief.", "Terse."]
