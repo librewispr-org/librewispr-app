@@ -275,17 +275,23 @@ class Store:
         """These dictations or parts of recordings were deleted just now, inside `with db`. What was counted when they were said goes with them, as far as that can be known. Words in the
         dictionary stay until they are deleted there."""
         said = [r for r in said if not r.get("device")]  # another device has counted its own
-        if len(said) > 300:
-            self._only_said(self._words_kept())
-            return
         near: dict[str, Counter] = {}
-        for r in said:
-            whole = " ".join((r["raw"], r.get("plain", ""), r["text"]))
-            self.db.executemany("UPDATE seen SET n=n-1 WHERE word=?", {(w,) for w in WORD.findall(whole)})
-            self.db.execute("DELETE FROM refused WHERE instr(?, heard)", (whole.lower(),))
+        noted, refused, gone = {r["word"] for r in self._all("SELECT word FROM seen")}, {r["heard"] for r in self._all("SELECT DISTINCT heard FROM refused")}, Counter()
+        lost: set[str] = set()
+        for r in said:  # all of it here, because one by one in the database a long recording takes too long
+            words = WORD.findall(" ".join((r["raw"], r.get("plain", ""), r["text"])))
+            gone.update(noted.intersection(words))
+            if refused:
+                row = f" {' '.join(words).lower()} "
+                lost |= {heard for heard in refused if f" {heard} " in row}
             for t, _, around in self._used(r["text"]):
                 near[t.word] = near.get(t.word, Counter(t.near)) - around
+        self.db.executemany("UPDATE seen SET n=n-? WHERE word=?", [(n, w) for w, n in gone.items()])
         self.db.execute("DELETE FROM seen WHERE n<1")
+        for heard in lost:  # a no to a word holds as long as anything that was said has it
+            if not any(f" {heard} " in f" {' '.join(WORD.findall(r['said'])).lower()} " for r in self.db.execute(
+                    "SELECT raw || ' ' || text AS said FROM history WHERE instr(folded(raw || ' ' || text), ?) UNION ALL SELECT raw || ' ' || text FROM parts WHERE instr(folded(raw || ' ' || text), ?)", (heard.casefold(),) * 2)):
+                self.db.execute("DELETE FROM refused WHERE heard=?", (heard,))
         self.db.executemany("UPDATE dictionary SET near=? WHERE word=?", [(json.dumps(dict(n)), w) for w, n in near.items()])
         self._personal = None
 
@@ -699,10 +705,10 @@ class Store:
         for i in range(len(words)):
             for n in range(1, 7):
                 spots.setdefault(" ".join(words[i:i + n]), []).append(i)
-        out = []
-        for t in self.personal().terms:
-            if at := sorted(set(spots.get(t.word, ()))):
-                n = len(t.word.split())
+        out, terms = [], {t.word: t for t in self.personal().terms}
+        for word in spots.keys() & terms.keys():
+            if at := sorted(set(spots[word])):
+                t, n = terms[word], len(word.split())
                 out.append((t, len(at), Counter(w for i in at for w in {w for w in low[max(0, i - 8):i] + low[i + n:i + n + 8] if 100 < common().get(w, 0)})))
         return out
 
