@@ -318,11 +318,13 @@ def test_it_can_be_known_when_the_first_times_are_over(practising, monkeypatch):
     while c.practising and time.monotonic() < end:
         time.sleep(0.005)
     assert told == [13 + len(clients.PRACTICE)] and not c.practising
+    monkeypatch.setattr(clients, "MAKE_WAY_S", 60)
     c._talked = time.monotonic()
     c.nobody_talks()
-    begun = time.monotonic()
-    c.practise()
-    assert time.monotonic() - begun < 0.29, "nobody dictates into another program at the moment, so it needn't make way"
+    again = threading.Thread(target=c.practise, daemon=True)
+    again.start()
+    again.join(20)
+    assert not again.is_alive() and len(told) == 2, "nobody dictates into another program at the moment, so it needn't make way"
 
 
 def test_nobody_practises_with_a_model_that_was_started_anew(practising, monkeypatch):
