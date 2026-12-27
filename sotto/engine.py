@@ -72,8 +72,8 @@ BLOCK_LETTERS = 240   # the same for languages that don't put spaces between wor
 BLOCK_WORDS = 30      # long dictations are cleaned up in blocks while the speaker is still talking
 
 
-NOT_ALLOWED = "Windows keeps the microphone from LibreWispr"
-HOW_TO_ALLOW = ["Turn on “Let desktop apps access your microphone” there, and what is above it.", "Open settings"]
+NOT_ALLOWED = "macOS keeps the microphone from LibreWispr" if MAC else "Windows keeps the microphone from LibreWispr"
+HOW_TO_ALLOW = ["Switch LibreWispr on there." if MAC else "Turn on “Let desktop apps access your microphone” there, and what is above it.", "Open settings"]
 
 class Caret(NamedTuple):
     """What we typed last, for as long as nobody has typed or clicked anything since: it ends where the cursor is."""

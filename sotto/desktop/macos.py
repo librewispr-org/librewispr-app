@@ -185,6 +185,15 @@ def microphones() -> list[bytes]:
     return out
 
 
+def microphone_allowed() -> bool:
+    """False once somebody has said no. As long as nobody was asked, macOS asks by itself with the first sound."""
+    try:
+        objc.loadBundle("AVFoundation", {}, "/System/Library/Frameworks/AVFoundation.framework")
+        return objc.lookUpClass("AVCaptureDevice").authorizationStatusForMediaType_("soun") not in (1, 2)  # restricted, denied
+    except Exception:  # in doubt it isn't that
+        return True
+
+
 def microphone_goes_by(name: str) -> str:
     """How a microphone is connected, in the four letters that macOS has for it: "bltn" is in the computer, "usb " and "blue" speak for themselves. Without a name, the default one."""
     import objc

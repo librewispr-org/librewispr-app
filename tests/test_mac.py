@@ -5,7 +5,7 @@ import pytest
 from PySide6.QtCore import QMimeData
 
 import fakemac
-from sotto import engine
+from sotto import engine, microphones
 
 
 @pytest.fixture
@@ -232,3 +232,19 @@ def test_a_button_of_the_mouse_dictates_too(mac):
     assert said[-2:] == ["reply", "up"]
     k.set_mouse("")
     assert not button(3, True) and not button(3, False)
+
+
+def test_what_macos_says_about_the_microphone(mac, monkeypatch):
+    m, said = mac.start(), [0]
+    m.objc.loadBundle = lambda *a: None
+    m.objc.lookUpClass = lambda name: type("Device", (), {"authorizationStatusForMediaType_": staticmethod(lambda kind: said[0])})
+    for said[0], allowed in ((0, True), (1, False), (2, False), (3, True)):  # not asked yet, restricted, denied, authorized
+        assert m.microphone_allowed() == allowed
+    del m.objc.lookUpClass
+    assert m.microphone_allowed(), "in doubt it isn't that"
+    said[0] = 2
+    m.objc.lookUpClass = lambda name: type("Device", (), {"authorizationStatusForMediaType_": staticmethod(lambda kind: said[0])})
+    for name, value in (("MAC", True), ("LINUX", False), ("WINDOWS", False)):
+        monkeypatch.setattr(microphones, name, value)
+    monkeypatch.setattr(sys.modules["sotto.desktop"], "macos", m, raising=False)
+    assert microphones.forbidden()
