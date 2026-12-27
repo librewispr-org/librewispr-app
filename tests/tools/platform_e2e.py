@@ -3,6 +3,7 @@ Runs on CI for macOS, Windows and Linux. Takes over the keyboard for about 20 se
 
 usage: platform_e2e.py [model folder]   with a folder, speech recognition is the real built-in model
 SOTTO_TEST_KEY: another dictation key than the usual one: Caps_Lock or Control_Super (not on macOS), F13 (only on Windows), or Fn (only on macOS)"""
+import faulthandler
 import json
 import os
 import sys
@@ -12,6 +13,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+faulthandler.enable(all_threads=True)  # if it crashes, it says where, in all threads
 here = Path(__file__).resolve().parent
 tmp = Path(tempfile.mkdtemp(prefix="sotto-platform-"))
 for v in ("CONFIG", "DATA", "CACHE"):
@@ -801,25 +803,61 @@ if sys.platform == "win32":  # Windows can take the hook away without a word. No
     print(f"     this test runs as administrator: {W._as_administrator(os.getpid())}, so the program in front refuses its keys: {a.engine.desktop.refuses(front)!r}. Watched: {a.engine.keys.deaf()!r}", flush=True)
     expect(a.engine.desktop.refuses(front) == "", "no program in front of us is above us here")
 if sys.platform == "darwin":  # what others can do to the dictation key, and whether it comes back
+    import objc
     from sotto import faults
     from sotto.desktop import macos as M
     a.window.hide()
+    if KEY == "Fn":  # the test before this has gone back to the usual key
+        CODES["hot"], FLAGS["hot"] = 61, Q.kCGEventFlagMaskAlternate | 0x40
     pump(1)
-    print(f"     in the list: {bool(M.AX.AXIsProcessTrusted())}, and really: {M._trusted()}. The microphone: {M.microphone_access()!r}. Lid closed: {M.lid_closed()}. Paste refused: {a.engine.desktop.refuses({})!r}", flush=True)
+    print(f"     in the list: {bool(M.AX.AXIsProcessTrusted())}, and really: {M._trusted()}. Lid closed: {M.lid_closed()}. Paste refused: {a.engine.desktop.refuses({})!r}", flush=True)
+    M.microphone_access()
+    print(f"     the microphone: {M.microphone_access()!r}, which macOS says as {objc.lookUpClass('AVCaptureDevice').authorizationStatusForMediaType_('soun')}", flush=True)
+    keys, trusted, M._PAUSE_S, M._LOOK_S = a.engine.keys, M._trusted, 0.2, 1.0
 
-    def starts(seconds=1.5):
+    def starts(seconds=2):
         key("hot", True)
         ok = pump(seconds, lambda: a.engine.state == "recording")
         a.engine.cancel(silent=True)
         key("hot", False)
         pump(0.6)
         return ok
-    tap_, M._LOOK_S = a.engine.keys._tap, 1.0
-    Q.CGEventTapEnable(tap_, False)
-    expect(pump(6, lambda: a.engine.keys._tap is not None and Q.CGEventTapIsEnabled(a.engine.keys._tap)) and starts(), "the key works again after macOS has switched the event tap off")
-    a.engine.keys._let_go()  # as when the permission is taken away
-    expect(a.engine.keys.deaf() == "taken" and not Q.CFMachPortIsValid(tap_), "taken away, LibreWispr holds up no keys")
-    expect(pump(8, lambda: a.engine.keys.deaf() == "") and starts(), "and when it's allowed again, it goes on without a restart")
+
+    def switch_off():
+        """As macOS does it when an answer took too long. The test holds the tap for that long, so that it can't go in between."""
+        if tap := keys._tap:
+            Q.CGEventTapEnable(tap, False)
+        return tap
+    expect(starts(), "the key works")
+    switch_off()
+    expect(pump(6, lambda: keys._tap and Q.CGEventTapIsEnabled(keys._tap)) and starts(), "and again after macOS has switched the event tap off")
+    M._trusted = lambda: False  # from here on, it's as if somebody had taken LibreWispr out of the list
+    old = switch_off()
+    expect(pump(4, lambda: keys.deaf() == "taken") and not Q.CFMachPortIsValid(old) and keys._tap is None, "without the permission, LibreWispr holds up no keys")
+    box.raise_()
+    box.activateWindow()
+    box.setFocus()
+    box.setPlainText("")
+    pump(1)
+    tap("n")
+    expect(pump(2, lambda: box.toPlainText() == "n"), f"and they reach the app in front: {box.toPlainText()!r}")
+    M._trusted = trusted
+    expect(pump(4, lambda: keys.deaf() == "" and keys._tap) and starts(), "and when it's allowed again, it goes on without a restart")
+    made = 0
+    for n in range(12):  # over and over, with keys coming in at that very moment
+        M._trusted = lambda: False
+        key("hot", True)
+        switch_off()
+        key("hot", False)
+        for _ in range(4):
+            tap("shift")
+        gone = pump(4, lambda: keys.deaf() == "taken")
+        M._trusted = trusted
+        made += bool(gone and pump(4, lambda: keys.deaf() == "" and keys._tap))
+    a.engine.cancel(silent=True)
+    pump(1)
+    expect(made == 12 and starts(), f"also after {made} of 12 times")
+    M._PAUSE_S, M._LOOK_S = 1.5, 2.0
     holds = subprocess.Popen([sys.executable, "-c", "import ctypes, time; c = ctypes.CDLL('/System/Library/Frameworks/Carbon.framework/Carbon'); print(c.EnableSecureEventInput(), flush=True); time.sleep(60)"], stdout=subprocess.PIPE, text=True)
     print("     another program keeps the keyboard to itself:", holds.stdout.readline().strip(), flush=True)
     pump(1)
@@ -875,6 +913,7 @@ def to_us():
 app.start_at_login, app.rival = lambda on: None, lambda: ""
 if KEY == "Fn":
     a.hub.set("hotkey", "Fn")
+    CODES["hot"], FLAGS["hot"] = 63, Q.kCGEventFlagMaskSecondaryFn
 if sys.platform == "darwin":
     (tmp / "letter.txt").write_text("")
     subprocess.run(["open", "-g", "-a", "TextEdit", str(tmp / "letter.txt")], check=True)
@@ -935,6 +974,8 @@ box.show()
 QGuiApplication.primaryScreen().grabWindow(0).save(str(shots / f"{sys.platform}-screen.png"))
 a.notes.shutdown()
 a.engine.shutdown()
+if sys.platform == "darwin":
+    expect(not a.engine.keys.is_alive() and a.engine.keys._tap is None, "LibreWispr has given the keyboard back before it ends")
 print(f"{len(failures)} failures" if failures else "all good", flush=True)
 sys.stdout.flush()
 os._exit(bool(failures))

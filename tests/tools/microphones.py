@@ -112,7 +112,13 @@ for m in found[1:]:
             for what, value in ((b"mute", ctypes.c_uint32(on)), *([(b"volm", ctypes.c_float(0))] if on else [])):
                 where = part._Address(int.from_bytes(what, "big"), int.from_bytes(b"inpt", "big"), 0)
                 coreaudio.AudioObjectSetPropertyData(ctypes.c_uint32(device), ctypes.byref(where), 0, None, ctypes.c_uint32(4), ctypes.byref(value))
-    was = microphones.off(name)
+    if microphones.off(name):  # some made-up devices are turned down to nothing from the beginning
+        print(f"     {name!r} is muted already", flush=True)
+        microphones.switch_on(name)
+        time.sleep(0.3)
+        if microphones.off(name):
+            print(f"     NOT PROVEN: {name!r} can't be switched on", flush=True)
+            continue
     try:
         mute(True)
     except OSError as e:
@@ -123,7 +129,7 @@ for m in found[1:]:
         print(f"     NOT PROVEN: {name!r} has no switch for that", flush=True)
         continue
     said = faults.microphone(name, m["label"])
-    expect(not was and said and said.button == "Unmute", f"{m['label']!r} is muted, and that's noticed: {said and said.said}")
+    expect(said and said.button == "Unmute", f"{m['label']!r} is muted, and that's noticed: {said and said.said}")
     microphones.switch_on(name)
     time.sleep(0.3)
     expect(not microphones.off(name), "and the button switches it on again")
