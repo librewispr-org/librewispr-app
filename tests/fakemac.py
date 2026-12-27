@@ -6,6 +6,7 @@ import sys
 import threading
 import time
 import types
+import weakref
 from pathlib import Path
 
 
@@ -85,6 +86,28 @@ class Board:
             i = Item()
             i.forms = dict(forms)
             self.writeObjects_([i])
+
+
+class AppleEvents:
+    """NSAppleEventManager: who is told when somebody opens the program that is running already. It holds on to nobody, and when the event loop begins, AppKit's own answers replace what was set before that."""
+
+    def __init__(self):
+        self.table = {}
+
+    def sharedAppleEventManager(self):
+        return self
+
+    def setEventHandler_andSelector_forEventClass_andEventID_(self, handler, selector, kind, event):
+        self.table[kind.to_bytes(4, "big") + event.to_bytes(4, "big")] = weakref.ref(handler), selector
+
+    def loop_begins(self):
+        self.table[b"aevtrapp"] = lambda: None, ""
+
+    def opened_again(self):
+        """Finder, Spotlight, the Dock, or `open -a`."""
+        who, selector = self.table[b"aevtrapp"]
+        if handler := who():
+            getattr(handler, selector.replace(":", "_"))("the event", "the reply")
 
 
 class Constants(types.ModuleType):
@@ -198,7 +221,7 @@ class Taps:
 
 
 def load(monkeypatch, tmp_path, listed=True, version="26.4"):
-    mac = types.SimpleNamespace(listed=listed, posts=listed, board=Board(), version=version, prefs={}, calls=[])
+    mac = types.SimpleNamespace(listed=listed, posts=listed, board=Board(), version=version, prefs={}, calls=[], events=AppleEvents())
     ax, objc, appkit, quartz = types.ModuleType("ApplicationServices"), types.ModuleType("objc"), types.ModuleType("AppKit"), Constants("Quartz")
     mac.taps = Taps(mac, quartz)
     ax.AXIsProcessTrusted = lambda: mac.listed or mac.taps.stale
@@ -212,6 +235,7 @@ def load(monkeypatch, tmp_path, listed=True, version="26.4"):
     quartz.CGEventGetFlags, quartz.CGEventGetIntegerValueField = (lambda e: e["flags"]), lambda e, field: e.get(field, 0)
     appkit.NSObject, objc.protocolNamed = NSObject, lambda name: name
     appkit.NSPasteboard, appkit.NSPasteboardItem = mac.board, Item
+    appkit.NSAppleEventManager = mac.events
     appkit.NSPasteboardTypeString = "public.utf8-plain-text"
     appkit.NSData = types.SimpleNamespace(data=lambda: b"")
     cf = types.ModuleType("CoreFoundation")

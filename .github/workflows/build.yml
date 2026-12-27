@@ -207,6 +207,10 @@ jobs:
           /Applications/LibreWispr.app/Contents/MacOS/LibreWispr selftest tests/data/speech.wav
           echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' | /Applications/LibreWispr.app/Contents/MacOS/LibreWispr mcp | tee /dev/stderr | grep -q '"name": "sotto"'
 
+      - name: Opened while it runs, its window is there (macOS)
+        if: runner.os == 'macOS'
+        run: uv run python -u tests/tools/again.py /Applications/LibreWispr.app
+
       - name: The installer script with these files, and the packaged app connecting an agent
         if: runner.os != 'Windows'
         env: { APPIMAGE_EXTRACT_AND_RUN: "1", CI_HOME: "${{ runner.temp }}/home" }
@@ -277,6 +281,9 @@ jobs:
           if ($LASTEXITCODE -or -not (Test-Path "$env:USERPROFILE\.pi\agent\extensions\sotto\index.ts")) { exit 1 }
           & "$env:LOCALAPPDATA\Programs\LibreWispr\sotto-cli.exe" disconnect
           if (Test-Path "$env:USERPROFILE\.pi") { exit 1 }
+      - name: Opened while it runs, its window is there (Windows)
+        if: runner.os == 'Windows'
+        run: uv run python -u tests/tools/again.py "$LOCALAPPDATA/Programs/LibreWispr/LibreWispr.exe"
       - name: Update from Sotto, as it was called until 0.9
         if: runner.os == 'Windows'
         shell: pwsh

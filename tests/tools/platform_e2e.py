@@ -960,6 +960,19 @@ def to_us():
     return pump(4, a.window.isActive)
 
 
+if sys.platform != "linux":  # somebody closes the window, goes on in another program, and opens LibreWispr once more. With the installed app: again.py
+    def opened():
+        """What the Start menu does: another copy. macOS starts none and sends an event, here to ourselves, because only an app can be opened."""
+        if sys.platform == "win32":
+            return subprocess.Popen([sys.executable, "-m", "sotto"], cwd=here.parents[1])
+        from AppKit import NSAppleEventDescriptor as D
+        D.appleEventWithEventClass_eventID_targetDescriptor_returnID_transactionID_(0x61657674, 0x72617070, D.currentProcessDescriptor(), -1, 0).sendEventWithOptions_timeout_error_(1, 5, None)  # 1: no answer needed
+    for closed in (True, False):
+        a.window.close() if closed else None
+        to_front()
+        expect(pump(2, lambda: a.window.isVisible() != closed and not a.window.isActive()), f"LibreWispr's window is {'closed' if closed else 'behind another one'}")
+        opened()
+        expect(pump(15, lambda: a.window.isVisible() and a.window.isActive()), f"opening it shows the window: {a.window.isVisible()}, with the keyboard: {a.window.isActive()}, in front: {(a.engine.desktop.focused() or {}).get('title')!r}")
 app.start_at_login, app.rival = lambda on: None, lambda: ""
 if KEY == "Fn":
     a.hub.set("hotkey", "Fn")

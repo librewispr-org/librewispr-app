@@ -581,8 +581,23 @@ class _Words(AppKit.NSObject, protocols=_protocol("NSPasteboardItemDataProvider"
         item.setString_forType_(self.words.html() if kind == HTML else self.words.fetched(), kind)
 
 
+class _Opened(AppKit.NSObject):
+    def handleReopen_withReplyEvent_(self, _event, _reply):
+        try:
+            self.do()
+        except Exception as e:  # macOS can't do anything with a mistake of ours, and would end LibreWispr
+            error(e, "opened again")
+
+
 class Desktop:
     sees_windows = True  # can other windows be looked at here?
+
+    def when_opened(self, do: Callable[[], None]) -> None:
+        """Somebody opens LibreWispr while it's running: in Finder, Spotlight or the Dock, or with `open -a`. macOS then starts no second copy, it only sends an event, of which Qt says no more than
+        that LibreWispr is active. Only once the event loop runs: macOS sets its own answers when that begins, and they'd take the place of this one."""
+        self._opened = _Opened.alloc().init()  # macOS doesn't hold on to it
+        self._opened.do = do
+        AppKit.NSAppleEventManager.sharedAppleEventManager().setEventHandler_andSelector_forEventClass_andEventID_(self._opened, "handleReopen:withReplyEvent:", 0x61657674, 0x72617070)  # "aevt", "rapp"
 
     def focused(self) -> dict | None:
         app = AppKit.NSWorkspace.sharedWorkspace().frontmostApplication()
