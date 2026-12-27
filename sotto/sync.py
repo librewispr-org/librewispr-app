@@ -508,7 +508,7 @@ class Sync:
                             freed = freed or not c.data
                         else:
                             i.taken(id_)
-                    if done == [int(i.get("cursor", 0)) + 1 + n for n in range(len(done))] != []:  # nobody else wrote meanwhile, so there's nothing to fetch
+                    if done == [int(i.get("cursor", 0)) + 1 + n for n in range(len(done))] != [] and all(i.known(id_) or c.kind not in i.kinds for id_, c, _ in rows):  # nobody else wrote meanwhile, so there's nothing to fetch
                         i.set("cursor", done[-1])
                 behind = behind or 0 in numbers
             if not behind:

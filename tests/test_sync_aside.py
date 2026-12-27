@@ -357,6 +357,48 @@ def test_a_recording_that_is_here_in_two_versions_keeps_its_sound(three):
     assert aside.tidy(db) == [n] and laptop.aside() == {}
 
 
+def test_history_is_switched_on_while_it_goes_along(tmp_path, line):
+    """History was off on the device that starts over, so it only brings it into the new account. And somebody switches it on before that is done."""
+    laptop, tablet = group(tmp_path, line, "Laptop", "Tablet")
+    laptop.sync.switch("history", False)
+    talked(tablet, 1)
+    settle(tablet)
+    laptop.start_over()
+    assert not laptop.said() and laptop.sync.items.carried() == {"history": 24}
+    laptop.sync.switch("history", True)
+    settle(laptop)
+    assert len(laptop.said()) == 24 and not laptop.sync.items.carried()
+
+
+def test_an_answer_gets_lost_while_things_go_along(tmp_path, line):
+    """The new account has them already, and somebody has corrected one there. That isn't written over."""
+    laptop, tablet = group(tmp_path, line, "Laptop", "Tablet")
+    laptop.say("Meet at nine")
+    settle(laptop, tablet)
+    laptop.sync.switch("history", False)
+    laptop.start_over()
+    line.after = lambda s, m, path, got: (_ for _ in ()).throw(Trouble("lost", "offline")) if (m, path) == ("POST", "/v3/items") else None
+    with pytest.raises(Trouble):
+        laptop.round()
+    line.calm()
+    let_in_without_a_round(laptop, tablet)
+    tablet.round()
+    tablet.store.edit_history(tablet.store.history()[0]["id"], "Meet at ten", learn=False)
+    tablet.round()
+    settle(laptop, tablet)
+    assert tablet.said() == ["Meet at ten"] and not tablet.notices and not laptop.sync.items.carried()
+    laptop.sync.switch("history", True)
+    settle(laptop, tablet)
+    assert laptop.sync.items.differ() or laptop.said() == ["Meet at ten"]
+
+
+def let_in_without_a_round(there: Device, new: Device) -> None:
+    """As if the first device had been offline since then."""
+    seed = b"7" * 32
+    there.sync._in(lambda: there.sync.server.call("POST", "/v3/devices", sealed.public(seed)))
+    new.sync._enter(there.sync.server.address, new.name, there.sync.account, there.sync.key, seed)
+
+
 def test_what_goes_along_is_not_left_in_the_files(tmp_path, line):
     """A device with History off brings it into the new account, and shows nothing of it."""
     laptop, tablet = group(tmp_path, line, "Laptop", "Tablet")

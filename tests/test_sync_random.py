@@ -135,8 +135,9 @@ def test_they_agree_in_the_end(tmp_path, monkeypatch, seed):
 
 @pytest.mark.parametrize("seed", range(int(os.environ.get("SOTTO_SEEDS", 8))))
 def test_they_agree_after_trouble(tmp_path, monkeypatch, seed):
-    """The same with what may go wrong around it: LibreWispr is killed, the server is restored from a backup or starts again, and one after the other starts over, which leaves the others behind until they join again. Private stays private,
-    names stay with the voices that they were given to, and no word is missing. What differs when somebody joins is still there for them to choose."""
+    """The same with what may go wrong around it: LibreWispr is killed, the server is restored from a backup or starts again, one after the other starts over, which leaves the others behind until they join again, or stops and joins again, also
+    before it has seen everything, and History is switched off for a while. Private stays private, names stay with the voices that they were given to, and no word is missing. What differs when somebody joins is still there for them to
+    choose."""
     rng = from_seed(monkeypatch, seed)
     line = Line(tmp_path / "server")
     monkeypatch.setattr(sync.Server, "call", lambda self, *a, **k: line.call(self, *a, **k))
@@ -151,7 +152,7 @@ def test_they_agree_after_trouble(tmp_path, monkeypatch, seed):
             d.sync.switch(g, True)
     saved, count, said, gone, private, named, begun = None, 0, set(), set(), set(), {}, 0
     for _ in range(130):
-        d, do, count = rng.choice(devices), rng.random(), count + 1
+        d, do, count = rng.choice([d for d in devices if d.sync.on]), rng.random(), count + 1
         s, notes = d.store, d.store.notes()
         line.lose = lambda: rng.random() < 0.06
         try:
@@ -203,6 +204,18 @@ def test_they_agree_after_trouble(tmp_path, monkeypatch, seed):
             elif do < 0.97 and d is not newest and d.sync.account != newest.sync.account:
                 line.lose = lambda: False
                 let_in(newest, d)
+            elif do < 0.98:
+                d.sync.switch("history", not d.sync.data["on"]["history"])
+            elif do < 0.99 and d is not newest and not d.sync.items.differ():
+                for _ in range(rng.choice([1, 2])):
+                    d.sync.stop()
+                    line.lose, saved = lambda: False, None
+                    let_in(newest, d)
+                    line.lose = lambda: True  # so the second time it stops before it has seen anything
+                    with pytest.raises(Trouble):
+                        d.round()
+                    line.lose = lambda: False
+                d.sync.switch("recordings", True)
             else:
                 d.again()
         except Trouble as e:
@@ -215,8 +228,10 @@ def test_they_agree_after_trouble(tmp_path, monkeypatch, seed):
         assert e.why == "ended"
         newest.sync.begin(invitation=line.store.invite(1))  # there may be five accounts already
     for d in devices:
-        if d.sync.account != newest.sync.account:
+        if d.sync.account != newest.sync.account or not d.sync.on:
             let_in(newest, d)
+        for g in ("history", "recordings"):
+            d.sync.switch(g, True)
     for _ in range(8):
         for d in devices:
             d.round()
@@ -224,9 +239,9 @@ def test_they_agree_after_trouble(tmp_path, monkeypatch, seed):
 
     def seen(d: Device):
         notes = sorted((n["started"], n["title"], n["private"], [p["said"] for p in d.store.parts(n["id"])]) for n in d.store.notes())
-        return notes, sorted(d.said()), d.stands(), d.names()
+        return notes, sorted(d.said()), d.stands(), {*d.names()}  # one that couldn't say goodbye is there twice, and only itself knows that this was the same
     notes, there, *_ = seen(devices[0])
-    assert all(seen(d) == seen(devices[0]) for d in devices) and devices[0].names() == ["A", "B", "C", "D"]
+    assert all(seen(d) == seen(devices[0]) for d in devices) and seen(devices[0])[3] == {"A", "B", "C", "D"}
     put = {r["text"] for d in devices for (rows,) in d.sync.items.db.execute("SELECT rows FROM aside WHERE kind='history'") for r in json.loads(rows)["history"]}
     assert said - gone <= {*there, *put, *(x.get("text") for x in kept)}, "nothing that was said is missing"
     for started, title, on, parts in notes:

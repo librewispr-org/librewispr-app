@@ -472,8 +472,11 @@ class Items:
                         break
                     there, id_ = ids.pop()
                     r = self.known(id_)
-                    if c := r and self._count(r, quiet) or self._carried(id_):
-                        batch.append((id_, there, max(0, r["there"]) if r else 0, c))
+                    c, over = r and self._count(r, quiet), max(0, r["there"]) if r else 0
+                    if not c:  # if the account has it by now, it isn't taken any more, see `taken`
+                        c, over = self._carried(id_), 0
+                    if c:
+                        batch.append((id_, there, over, c))
                         weight += len(dumps(c.data))
             if batch:
                 yield batch
