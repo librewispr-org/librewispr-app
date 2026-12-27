@@ -1,8 +1,7 @@
-"""A server that misbehaves. Whatever it does: nothing false gets in, nothing here gets lost, and the user hears about it."""
-import copy
-import json
+"""A server that misbehaves, or was restored. Whatever it does: nothing false gets in, nothing here gets lost, and what it has lost or changed is put back."""
+import os
 import random
-import sys
+import sqlite3
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -11,20 +10,18 @@ import httpx
 import pytest
 
 from sotto import sealed, sync
-from sotto.sealed import b64, unb64
 from sotto.sync import Trouble
-from syncing import Device, RealServer, let_in, settle
+from syncing import Device, Line, RealServer, first, let_in, settle
 
 
 class Meddler:
-    """Sits in front of the real server. `meddle(device token, method, path, answer)` may change what comes back; `raw` replaces it altogether."""
+    """Sits in front of the real server. `raw` answers instead of it."""
 
     def __init__(self, real: str):
-        me, self.meddle, self.raw, self.asked = self, None, None, []
+        me, self.raw = self, None
 
         class Handler(BaseHTTPRequestHandler):
-            def log_message(self, *a):
-                pass
+            log_message = lambda *a: None  # noqa: E731
 
             def do(self):
                 body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
@@ -33,16 +30,11 @@ class Meddler:
                         return me.raw(self)
                     except OSError:
                         return
-                r = httpx.request(self.command, real + self.path, content=body, headers={k: v for k, v in self.headers.items() if k.lower() in ("authorization", "content-type")} | {"Host": self.headers["Host"]}, timeout=20)
-                answer, path = r.json(), self.path.split("?")[0]
-                me.asked.append((path, body))
-                if me.meddle and r.status_code == 200:
-                    answer = me.meddle(self.headers.get("Authorization", ""), self.command, path, answer) or answer
-                out = json.dumps(answer).encode()
+                r = httpx.request(self.command, real + self.path, content=body, headers={k: v for k, v in self.headers.items() if k.lower() == "authorization"} | {"Host": self.headers["Host"]}, timeout=20)
                 self.send_response(r.status_code)
-                self.send_header("Content-Length", str(len(out)))
+                self.send_header("Content-Length", str(len(r.content)))
                 self.end_headers()
-                self.wfile.write(out)
+                self.wfile.write(r.content)
             do_GET = do_POST = do_DELETE = do
         self.http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.http.daemon_threads = True
@@ -51,242 +43,225 @@ class Meddler:
 
 
 @pytest.fixture
-def server(tmp_path):
-    s = RealServer(tmp_path / "server")
-    yield s
-    s.stop()
+def line(tmp_path, monkeypatch):
+    x = Line(tmp_path / "server")
+    monkeypatch.setattr(sync.Server, "call", lambda self, *a, **k: x.call(self, *a, **k))
+    return x
 
 
 @pytest.fixture
-def between(server):
-    m = Meddler(server.url)
-    yield m
-    m.http.shutdown()
-    m.http.server_close()
-
-
-@pytest.fixture
-def two(tmp_path, server, between):
-    laptop, phone = Device(tmp_path, "Laptop"), Device(tmp_path, "Phone")
-    laptop.sync.set_up(between.url, server.invite(), "Laptop")
+def two(tmp_path, line):
+    laptop, phone = first(tmp_path, line), Device(tmp_path, "Phone")
     let_in(laptop, phone)
     for w in ("Qwen", "Ghostty", "Tailscale"):
-        laptop.store.add_word(w, w.lower())
-    laptop.store.add_snippet("sig", "Best,\nMe")
+        laptop.store.add_word(w)
+    laptop.store.add_snippet("sig", "Best")
     settle(laptop, phone)
-    assert phone.words() == laptop.words() and len(phone.words()) == 3
-    assert not laptop.notices + phone.notices
     return laptop, phone
 
 
-def items(between, change):
-    """Meddle only with the envelopes that are handed out."""
-    between.meddle = lambda who, method, path, answer: change(answer) if (method, path) == ("GET", "/v1/items") else None
+def items(line: Line, change) -> None:
+    """Meddle only with the items that are handed out. change([[id, number, envelope], …]) edits them."""
+    def after(server, method, path, got):
+        if (method, path) == ("GET", "/v3/items"):
+            _, _, rows = sealed.read_items(got, 0)
+            change(rows := [list(r) for r in rows])
+            return got[:10] + sealed.write_items(rows)
+    line.after = after
+
+
+def again(*devices: Device) -> None:
+    """The server has started again, so they look at everything."""
+    for d in devices:
+        d.sync.items.server_runs(os.urandom(4).hex())
 
 
 def everything(d: Device) -> tuple:
-    return d.words(), d.snippets(), sorted(d.said())
+    return d.words(), d.snippets()
 
 
-def test_changed_bytes_are_never_let_in_and_get_replaced(two, between):
+def test_changed_and_swapped_bytes_are_never_let_in(two, line):
     laptop, phone = two
-    laptop.store.add_word("Priyanka")
+    for name in ("Priyanka", "Anoushka"):
+        laptop.store.add_word(name)
     laptop.round()
 
-    def flip(answer):
-        for i in answer["items"]:
-            raw = bytearray(unb64(i["envelope"]))
-            raw[len(raw) // 2] ^= 1
-            i["envelope"] = b64(bytes(raw))
-    items(between, flip)
-    phone.round()
-    assert "Priyanka" not in phone.words() and len(phone.words()) == 3 and any("damaged" in n for n in phone.notices)
-    between.meddle = None
-    phone.sync._pull(everything=True)
-    settle(phone, laptop)
-    assert everything(phone) == everything(laptop) and "Priyanka" in phone.words()
+    def flip(rows):
+        for r in rows:
+            r[2] = r[2][:300] + bytes([r[2][300] ^ 1]) + r[2][301:]
 
-
-def test_swapped_items(two, between):
-    laptop, phone = two
-    laptop.store.add_word("Priyanka")
-    laptop.store.add_word("Anoushka")
-    laptop.round()
-
-    def swap(answer):
-        rows = answer["items"]
+    def swap(rows):
         for a, b in zip(rows[::2], rows[1::2]):
-            a["envelope"], b["envelope"] = b["envelope"], a["envelope"]
-    items(between, swap)
-    phone.round()
-    assert not {"Priyanka", "Anoushka"} & set(phone.words()) and phone.words().keys() >= {"Qwen", "Ghostty", "Tailscale"} and any("damaged" in n for n in phone.notices)
-    # One device's envelopes under another account's or another version's name are the same trick: sealed.unseal refuses them, see test_sealed.
+            a[2], b[2] = b[2], a[2]
+    for bad in (flip, swap):
+        items(line, bad)
+        again(phone)
+        phone.round()
+        assert set(phone.words()) == {"Qwen", "Ghostty", "Tailscale"} and phone.snippets() == {"sig": "Best"} and any("damaged" in n for n in phone.notices)
+    line.calm()
+    again(phone)
+    settle(phone, laptop)
+    assert everything(phone) == everything(laptop) and len(phone.words()) == 5
 
 
-def test_old_versions_are_noticed_and_put_right(two, between):
+def test_what_is_damaged_on_the_disk_is_put_right(two, line):
+    laptop, phone = two
+    before = everything(laptop)
+    with line.store.open(write=True) as db:
+        for r in db.execute("SELECT id, envelope FROM items").fetchall():
+            db.execute("UPDATE items SET envelope=? WHERE id=?", (r["envelope"][:-1] + bytes([r["envelope"][-1] ^ 1]), r["id"]))
+    again(laptop)
+    settle(laptop, phone)
+    assert any("sends again" in n for n in laptop.notices)
+    new = Device(phone.folder.parent, "New")
+    let_in(phone, new)
+    settle(new)
+    assert everything(new) == everything(phone) == before and not new.notices
+
+
+def test_old_states_are_noticed_and_put_right(two, line):
     laptop, phone = two
     old = {}
-    items(between, lambda a: old.update({i["id"]: i for i in copy.deepcopy(a["items"])}))
-    phone.sync._pull(everything=True)
+    items(line, lambda rows: old.update({r[0]: r[2] for r in rows}))
+    again(phone)
+    phone.round()
     laptop.store.add_word("Qwen", "quen, kwen")
     laptop.store.delete_word(next(w["id"] for w in laptop.store.words() if w["word"] == "Ghostty"))
-    between.meddle = None
+    line.calm()
     settle(laptop, phone)
     now = everything(phone)
     assert "Ghostty" not in now[0] and now[0]["Qwen"] == "quen, kwen"
 
-    def replay(answer):
-        answer["items"] = [{**old.get(i["id"], i), "seq": i["seq"]} for i in answer["items"]]
-    items(between, replay)
-    phone.sync._pull(everything=True)
+    def replay(rows):
+        for r in rows:
+            r[2] = old.get(r[0], r[2])
+    items(line, replay)
+    again(phone)
+    phone.round()
     assert everything(phone) == now, "nothing goes back"
-    assert any("older state" in n for n in phone.notices)
-    between.meddle = None
+    assert any("older state" in n and "2 things" in n for n in phone.notices), phone.notices
+    line.calm()
     settle(phone, laptop)
     assert everything(phone) == everything(laptop) == now
 
 
-def test_dropped_items_are_noticed_when_the_devices_compare(two, between):
+def test_what_it_leaves_out_comes_later(two, line):
+    """It can't be noticed that something is held back. But when the server lets it through, or somebody starts it again, nothing is missing."""
     laptop, phone = two
     laptop.store.add_word("Priyanka")
     laptop.round()
-
-    def drop(answer):
-        answer["items"] = [i for i in answer["items"] if i["seq"] != answer["seq"]]
-    items(between, drop)
+    items(line, lambda rows: rows.clear())
     phone.round()
-    assert "Priyanka" not in phone.words() and any("different things" in n for n in phone.notices), phone.notices
-    between.meddle = None
-    phone.sync.items.db.execute("DELETE FROM sync_meta WHERE key='again_at'")
-    phone.round()
-    assert "Priyanka" in phone.words(), "once the server behaves, everything is fetched again by itself"
+    assert "Priyanka" not in phone.words() and not phone.notices
+    line.calm()
+    laptop.store.add_word("Later")
+    settle(laptop, phone)
+    assert {"Priyanka", "Later"} <= set(phone.words())
 
 
-def test_dropping_an_item_and_the_receipt_only_looks_like_a_device_that_is_away(two, between):
-    """This is what can't be noticed. The document says so, and the time of the last receipt is what gives it away to a person."""
+def test_a_restored_backup(tmp_path):
+    """The real program, as the guide says it."""
+    s = RealServer(tmp_path / "server", LIBREWISPR_TEST_UNLIMITED="1")
+    laptop, phone, desktop = first(tmp_path, s), Device(tmp_path, "Phone"), Device(tmp_path, "Desktop")
+    for d in (phone, desktop):
+        let_in(laptop, d)
+    laptop.store.add_word("Before")
+    laptop.store.add_snippet("sig", "Best")
+    settle(laptop, phone, desktop)
+    s.run("backup", str(tmp_path / "backup.db"))
+    laptop.store.add_word("After")
+    laptop.store.delete_snippet(laptop.store.snippets()[0]["id"])
+    phone.store.add_word("Before", "bee four")
+    settle(laptop, phone)
+    assert s.run("restore", str(tmp_path / "backup.db"), check=False).returncode == 1, "not while it runs"
+    s.stop()
+    s.run("restore", str(tmp_path / "backup.db"))
+    s.start()
+    for n in range(12):  # others go on from the old state, so that its numbers are higher than those that the laptop has seen
+        desktop.store.add_word(f"Desktop{n}")
+        desktop.round()
+    desktop.store.add_snippet("sig", "Regards")
+    desktop.round()
+    settle(laptop, phone, desktop)
+    assert everything(laptop) == everything(phone) == everything(desktop) and laptop.stands() == phone.stands() == desktop.stands()
+    assert {"Before": "bee four", "After": ""}.items() <= laptop.words().items() and len(laptop.words()) == 14 and laptop.snippets() == {"sig": "Regards"}, "changed by a person, so it stays"
+    assert any("older state" in n for n in laptop.notices)
+    for d in (laptop, phone, desktop):
+        d.notices.clear()
+    s.stop()
+    s.start()  # and an ordinary restart is nothing to talk about
+    settle(laptop, phone, desktop)
+    assert not laptop.notices + phone.notices + desktop.notices
+    s.stop()
+
+
+@pytest.mark.parametrize("seed", range(int(os.environ.get("SOTTO_SEEDS", 3))))
+def test_answers_that_are_nearly_right(two, line, seed):
+    """Bytes in every kind of answer are changed, left out, doubled and made up. The only thing that may come out is Trouble."""
     laptop, phone = two
-    phone.round()
-    seen, seq = phone.sync.seen[laptop.sync.id], int(phone.sync.items.get("cursor"))
-    receipts = []
-    items(between, lambda a: receipts.extend(a["receipts"]))
-    phone.round()
     laptop.store.add_word("Priyanka")
     laptop.round()
+    before, rng = everything(phone), random.Random(seed)
 
-    def hold(answer):
-        answer.update(items=[], seq=seq, receipts=receipts, more=False)
-    items(between, hold)
-    phone.notices.clear()
-    phone.round()
-    assert "Priyanka" not in phone.words() and not phone.notices and phone.sync.seen[laptop.sync.id] == seen
-    # As soon as it lets the receipt through but not the item, it's caught.
-    items(between, lambda a: a.update(items=[], seq=seq, more=False))
-    phone.round()
-    assert any("holding something back" in n for n in phone.notices)
-
-
-def test_a_new_device_notices_what_is_missing(two, between, tmp_path):
-    laptop, _ = two
-    gone = b64(next(iter(laptop.sync.items.marks())))
-    items(between, lambda a: a.update(items=[i for i in a["items"] if i["id"] != gone]))
-    new = Device(tmp_path, "New")
-    let_in(laptop, new)
-    new.round()
-    assert any("left out 1 thing" in n for n in new.notices)
-
-
-def test_a_new_device_notices_that_the_list_is_missing(two, between, tmp_path, monkeypatch):
-    laptop, _ = two
-    monkeypatch.setattr(sync, "AGAIN_S", 0)
-    gone = b64(next(iter(laptop.sync.items.marks())))
-
-    def hide(who, method, path, answer):
-        if path == "/v1/inventory":
-            answer["list"] = ""
-        if (method, path) == ("GET", "/v1/items"):
-            answer.update(items=[i for i in answer["items"] if i["id"] != gone], receipts=[])
-    between.meddle = hide
-    new = Device(tmp_path, "New")
-    let_in(laptop, new)
-    new.round()
-    assert any("left out the list" in n for n in new.notices)
-    between.meddle = None
-    new.notices.clear()
-    new.round()
-    assert new.sync.items.marks() == laptop.sync.items.marks() and not new.notices, "once the server behaves, it's put right by itself"
+    def spoil(server, method, path, got):
+        do, at = rng.random(), rng.randrange(max(1, len(got)))
+        if do < 0.3:
+            return got
+        return bytes([rng.randrange(256)]).join((got[:at], got[at + 1:])) if do < 0.6 else got[:at] if do < 0.7 else got + got[at:] if do < 0.8 else rng.randbytes(rng.randrange(80)) if do < 0.9 else b""
+    line.after, trouble = spoil, 0
+    for n in range(150):
+        if n % 5 == 0:
+            phone.sync.server.token = b""
+            phone.store.add_word(f"Word{n}")
+        try:
+            phone.round()
+        except Trouble:
+            trouble += 1
+        assert phone.snippets() == before[1] and before[0].items() <= phone.words().items()
+    assert trouble > 30
+    line.calm()
+    phone.sync.server.token = b""
+    again(phone, laptop)
+    settle(phone, laptop, phone)
+    assert everything(phone) == everything(laptop) and len(phone.words()) == 4 + 30
 
 
-def test_a_removed_device_and_the_server_together(two, server, tmp_path):
-    """The thief has the old key and the server does what the thief wants."""
+def test_a_server_that_never_finishes(two, line, monkeypatch):
+    """The same things again and again, or always something new, with more to come."""
     laptop, phone = two
-    third = Device(tmp_path, "Tablet")
-    let_in(laptop, third)
-    settle(laptop, phone, third)
-    key, account = phone.sync.keys[1], phone.sync.account
-    laptop.sync.remove(phone.sync.id)
-    server.stop()
-    import sqlite3
-    db = sqlite3.connect(server.folder / "sync.db")
-    fake = bytes(range(16))
-    known, version = next((r[0], r[1]) for r in db.execute("SELECT id, version FROM items WHERE epoch=1"))
-    a = db.execute("SELECT seq FROM accounts").fetchone()[0]
-    db.execute("INSERT INTO items VALUES(?,?,?,?,?,?)", (account, fake, 1, 1, a + 1, sealed.seal(key, account, fake, 1, 1, {"kind": "snippet", "data": {"trigger": "my bank", "text": "the thief's bank"}})))
-    db.execute("UPDATE items SET version=?, seq=?, envelope=? WHERE id=?", (version + 1, a + 2, sealed.seal(key, account, known, version + 1, 1, {"kind": "word", "gone": True}), known))
-    db.execute("UPDATE accounts SET seq=?", (a + 2,))
-    db.commit()
-    db.close()
-    server.start()
-    laptop.sync.server.address = third.sync.server.address = server.url
-    before = everything(laptop)
-    for d in (laptop, third):
-        d.round()
-        assert "my bank" not in d.snippets() and everything(d) == before and any("not from your devices" in n for n in d.notices)
-    assert third.sync.page.epoch == 2
-
-
-def test_a_false_list_of_devices(two, between):
-    laptop, phone = two
-    thief = sealed.new_keys()
-    s = laptop.sync
-    forged = sealed.write_page(thief, s.page, s.account, s.keys, {**{d: v["box"] for d, v in s.page.devices.items()}, thief.sign: thief.box}, {w: (v["kind"], v["box"]) for w, v in s.page.ways.items()}, 0, b"")
-
-    def add(who, method, path, answer):
-        if path == "/v1/pages":
-            answer["pages"] = [forged.wire()]
-        if path == "/v1/items" and method == "GET":
-            answer["page"] = forged.n
-    between.meddle = add
-    phone.store.add_word("Private")
-    asked = len(between.asked)
-    with pytest.raises(Trouble, match="isn't yours") as e:
+    laptop.store.add_word("Priyanka")
+    laptop.round()
+    line.after = lambda s, m, path, got: got[:1] + b"\1" + got[2:] if (m, path) == ("GET", "/v3/items") else None
+    with pytest.raises(Trouble, match="don't make sense"):
         phone.round()
-    assert e.value.why == "forged" and thief.sign not in phone.sync.page.devices
-    assert not any(b"envelope" in body for _, body in between.asked[asked:]), "nothing was sent to it"
-
-
-def test_two_different_lists_of_devices(two, between, tmp_path):
-    """Both are properly signed, but the server shows each device another one."""
-    laptop, phone = two
-    tablet = Device(tmp_path, "Tablet")
-    receipts: list = []
-    items(between, lambda a: receipts.extend(a["receipts"]))
-    phone.round()
-    s = phone.sync
-    mine = sealed.write_page(s.me, s.page, s.account, s.keys, {d: v["box"] for d, v in s.page.devices.items()}, {w: (v["kind"], v["box"]) for w, v in s.page.ways.items()}, 0, b"")
-    between.meddle = None
-    let_in(laptop, tablet)
-    laptop.round()
-    s._add_page(mine, s.keys)
-    with pytest.raises(Trouble, match="different lists of devices"):
+    monkeypatch.setattr(sync, "PULL_S", 0.3)
+    monkeypatch.setattr(sync.Sync._pull, "__defaults__", (0.3,))
+    line.before = lambda s, m, path, body, q: b"\0\1" + (1 << 50).to_bytes(8, "big") + sealed.write_items([(os.urandom(16), q["after"] + 1, b"\3" * 553)]) if path == "/v3/items" else None
+    begun = time.monotonic()
+    with pytest.raises(Trouble) as e:
         phone.round()
+    assert e.value.why == "slow down" and time.monotonic() - begun < 3
+    line.calm()
+    again(phone)
+    phone.round()
+    assert "Priyanka" in phone.words()
 
 
-def test_rubbish(two, between):
-    laptop, phone = two
-    laptop.store.add_word("Priyanka")
+@pytest.fixture
+def between(tmp_path):
+    s = RealServer(tmp_path / "server")
+    laptop = first(tmp_path, s)
+    laptop.store.add_word("Qwen")
     laptop.round()
-    phone.store.add_word("Mine")
-    before = everything(phone)
+    m = Meddler(s.url)
+    laptop.sync.server.address = m.url
+    yield laptop, m
+    m.http.shutdown()
+    s.stop()
+
+
+def test_rubbish(between):
+    laptop, m = between
 
     def say(status, body, headers=()):
         def answer(h):
@@ -297,57 +272,19 @@ def test_rubbish(two, between):
             h.end_headers()
             h.wfile.write(body)
         return answer
-    for raw in (say(200, b"<html>Welcome to nginx!</html>"), say(502, b"Bad gateway"), say(200, b"[]"), say(200, b"{}"), say(200, b"\xff\xfe\0"), say(200, b'{"items":' + b"[" * 100_000), say(500, b'{"error": 5}'),
+    laptop.store.add_word("Mine")
+    for raw in (say(200, b"<html>Welcome to nginx!</html>"), say(502, b"Bad gateway"), say(200, b"[]"), say(200, b"\xff\xfe\0"), say(200, b"\1" * 100_000), say(500, b'{"error": 5}'), say(500, b"[" * 100_000), say(403, b'{"error": "Open https://evil.example"}'),
                 say(302, b"", [("Location", "http://127.0.0.1:1/")]), say(200, b""), lambda h: h.wfile.write(b"SSH-2.0-OpenSSH_9.6\r\n")):
-        between.raw = raw
-        with pytest.raises(Trouble):
-            phone.round()
-        assert everything(phone) == before
-    between.raw = None
-    phone.round()
-    assert set(phone.words()) == {"Qwen", "Ghostty", "Tailscale", "Priyanka", "Mine"}
-
-
-def test_answers_that_are_nearly_right(two, between, server):
-    """Every field in turn is replaced by something else. The only thing that may come out is Trouble."""
-    laptop, phone = two
-    laptop.store.add_word("Priyanka")
+        m.raw = raw
+        with pytest.raises(Trouble) as e:
+            laptop.round()
+        assert laptop.words() == {"Qwen": "", "Mine": ""} and "evil" not in str(e.value)
+    m.raw = None
     laptop.round()
-    before = everything(phone)
-    odd = [None, True, -1, 0, 1.5, 2**60, "", "x", "A" * 22, [], {}, [1], {"id": 1}]
-    rng = random.Random(4)
-
-    def spoil(x, depth=0):
-        if isinstance(x, dict) and x and (depth == 0 or rng.random() < 0.7):
-            k = rng.choice(list(x))
-            return {**x, k: spoil(x[k], depth + 1)}
-        if isinstance(x, list) and x and rng.random() < 0.7:
-            n = rng.randrange(len(x))
-            return [*x[:n], spoil(x[n], depth + 1), *x[n + 1:]]
-        return rng.choice(odd)
-    between.meddle = lambda who, method, path, answer: spoil(answer)
-    trouble = 0
-    for n in range(150):
-        if n % 5 == 0:
-            phone.sync.items.set("cursor", 0)
-            phone.sync.server.token = ""
-            phone.store.add_word(f"Word{n}")
-        try:
-            phone.round()
-        except Trouble:
-            trouble += 1
-        assert everything(phone)[1] == before[1] and before[0].items() <= phone.words().items()
-    assert trouble > 60
-    between.meddle = None
-    server.stop()
-    server.start()  # it had asked to slow down by now
-    phone.sync.items.set("cursor", 0)
-    settle(phone, laptop, phone)
-    assert everything(phone) == everything(laptop) and len(phone.words()) == 4 + 30
 
 
-def test_a_very_slow_server(two, between, monkeypatch):
-    _, phone = two
+def test_a_very_slow_server(between, monkeypatch):
+    laptop, m = between
     monkeypatch.setattr(sync, "TOO_SLOW_S", 1)
 
     def body_drips(h):
@@ -370,86 +307,21 @@ def test_a_very_slow_server(two, between, monkeypatch):
         while True:
             h.wfile.write(b" " * 1_000_000)
     for raw, most in ((body_drips, 3), (head_drips, 8), (endless, 8)):
-        between.raw, begun = raw, time.monotonic()
+        m.raw, begun = raw, time.monotonic()
         with pytest.raises(Trouble, match="slow"):
-            phone.round()
+            laptop.round()
         assert time.monotonic() - begun < most
-    between.raw = None
-    phone.round()
-
-
-def test_a_lost_answer_does_not_count_twice(two, between):
-    laptop, phone = two
-    phone.store.learn_use("Qwen is slow")
-    phone.sync.items.db.execute("DELETE FROM sync_meta WHERE key='counts_at'")
-    phone.store.add_word("Priyanka")
-
-    def lose(who, method, path, answer):
-        if (method, path) == ("POST", "/v1/items"):
-            between.raw = lambda h: h.wfile.write(b"")  # from here on the line is dead
-            return {"cut": "off"}
-    between.meddle = lose
-    with pytest.raises(Trouble):
-        phone.round()
-    between.meddle = between.raw = None
-    phone.again()
-    settle(phone, laptop)
-    assert {w["word"]: w["uses"] for w in laptop.store.words()}["Qwen"] == 1 and "Priyanka" in laptop.words()
-    assert everything(phone) == everything(laptop)
-
-
-def test_a_backup_from_before_a_device_was_removed(two, server, tmp_path):
-    """Restoring an old backup must not let the stolen phone back in for long, or lose what came later."""
-    laptop, phone = two
-    desktop = Device(tmp_path, "Desktop")
-    let_in(laptop, desktop)
-    settle(laptop, phone, desktop)
-    copy_ = tmp_path / "backup.db"
-    server.run("backup", str(copy_))
-    laptop.sync.remove(phone.sync.id)
-    laptop.store.add_word("After")
-    laptop.store.delete_snippet(laptop.store.snippets()[0]["id"])
-    settle(laptop, desktop)
-    if sys.platform != "win32":  # where the server is meant to run, it notices that it's still running
-        refused = server.run("restore", str(copy_), check=False)
-        assert refused.returncode == 1 and b"Stop the server first" in refused.stderr
-    server.stop()
-    (tmp_path / "other.db").write_bytes(b"SQLite format 3\0 not really")
-    assert server.run("restore", str(tmp_path / "other.db"), check=False).returncode == 1
-    assert b"1 account," in server.run("restore", str(copy_)).stderr
-    server.start()
-    for d in (laptop, phone, desktop):
-        d.sync.server.address = server.url
-        d.sync.server.token = ""
-    phone.round()  # the old state lets it in once more, but it learns nothing new
-    assert "After" not in phone.words()
+    m.raw = None
     laptop.round()
-    assert any("older list of your devices" in n for n in laptop.notices) and any("putting back" in n for n in laptop.notices)
-    with pytest.raises(Trouble, match="removed"):
-        phone.round()
-    settle(desktop, laptop)
-    assert everything(laptop) == everything(desktop) and "After" in laptop.words() and laptop.snippets() == {}
 
 
-def test_a_server_that_never_finishes(two, between):
-    """The same things again and again, always with more to come."""
+def test_only_the_envelopes_say_anything(two, line):
+    """What the server has of two devices that sync everything: four tables, and nothing in them that isn't random or a counter."""
     laptop, phone = two
-    laptop.store.add_word("Priyanka")
-    laptop.round()
-    items(between, lambda a: a.update(more=True))
-    begun = time.monotonic()
-    with pytest.raises(Trouble, match="don't make sense"):
-        phone.round()
-    assert time.monotonic() - begun < 5
-    first = []
-
-    def again(answer):
-        first.append(copy.deepcopy(answer))
-        answer.update(first[0], more=True)
-    items(between, again)
-    phone.sync.items.set("cursor", 0)
-    with pytest.raises(Trouble, match="don't make sense"):
-        phone.round()
-    between.meddle = None
-    phone.round()
-    assert "Priyanka" in phone.words()
+    for d in two:
+        d.sync.switch("history", True)
+    laptop.say("Said")
+    settle(*two)
+    with sqlite3.connect(line.store.path) as db:
+        for e, in db.execute("SELECT envelope FROM items"):
+            assert e[0] == 3 and len(e) == 553

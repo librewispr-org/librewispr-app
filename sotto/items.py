@@ -33,7 +33,7 @@ SCHEMA = (
     "CREATE UNIQUE INDEX IF NOT EXISTS sync_items_local ON sync_items(kind, local) WHERE local IS NOT NULL",
     "CREATE INDEX IF NOT EXISTS sync_items_out ON sync_items(id) WHERE dirty OR seen<>bseen",
     # What this device had when it joined, where the account says something else. The user chooses.
-    "CREATE TABLE IF NOT EXISTS sync_differ(id BLOB PRIMARY KEY, kind TEXT NOT NULL, data TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS sync_differ(n INTEGER PRIMARY KEY, id BLOB NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS sync_meta(key TEXT PRIMARY KEY, value)")
 
 
@@ -272,20 +272,21 @@ class Items:
             self._put(id_, **known, held=None)
             return "older" if c.seen != ours else ""
         both = together(ours, c.seen)
+        misses = clash or lacks(c.seen, ours)  # whoever made this hadn't heard of all that is here
         if clash or lacks(c.seen, bseen):
-            base = {}  # it didn't come from what we had in common
+            base = {}  # nor did it come from what we had in common
         if state == "gone" and c.data:
-            if (row["dirty"] or ours != bseen) and not by_hand(c.kind, base, c.data):  # deleted here, and only counted there
+            if (row["dirty"] or misses) and not by_hand(c.kind, base, c.data):  # deleted here, and only counted there
                 self._put(id_, **known, seen=both, dirty=1)
                 return ""
             local = None
         mine = self.kept.read(c.kind, local) if local is not None else None
-        unsent = mine is not None and (ours != bseen or clash or bool(changed(now, mine)))
+        unsent = mine is not None and (misses or bool(changed(now, mine)))
         if c.data is None:
             if mine is None:
                 self._put(id_, **known, state="gone", local=None, seen=c.seen, now={}, held=None, dirty=0)
             elif unsent and by_hand(c.kind, base, mine):  # somebody changed it here meanwhile, so it stays, and goes back to the others
-                self._put(id_, **known, seen=both, now={}, held=None, dirty=1)
+                self._keep(id_, c.seen)
             else:
                 self._put(id_, held=c.seen)  # see `settle`
             return ""
@@ -302,12 +303,12 @@ class Items:
         return ""
 
     def _settle(self, id_: bytes, known: dict | None, c: Item, local: str | None, mine: dict | None, base: dict, both: dict, unsent: bool) -> None:
-        """What is here and what came in become one. known: what to remember of what the server has, None if that belongs to another id."""
+        """What is here and what came in become one. unsent: there is something here that whoever made that didn't know. known: what to remember of what the server has, None if that belongs to another id."""
         merged, spare = c.data, None
         if mine and unsent and self.get("joining"):
             merged = merge(c.kind, {}, mine, c.data)[0] | {f: v for f, v in c.data.items() if f in ASKED}
             if any(mine[f] and mine[f] != v for f, v in c.data.items() if f in ASKED):
-                self.db.execute("INSERT OR REPLACE INTO sync_differ VALUES(?,?,?)", (id_, c.kind, json.dumps(mine)))
+                self.db.execute("INSERT INTO sync_differ(id, kind, data) VALUES(?,?,?)", (id_, c.kind, json.dumps(mine)))
         elif mine and unsent:
             merged, spare = merge(c.kind, base, mine, c.data)
         if not mine or changed(agreed(mine), merged):
@@ -350,8 +351,9 @@ class Items:
             styles = []
             with self:
                 for r in map(self.known, ids[at:at + 100]):
-                    if r["kind"] == "speakers" and r["local"] and self.kept.recording(r["local"]):  # that stays with its recording, and goes back to the others
-                        self._keep(r)
+                    here = r["local"] is not None and self.kept.read(r["kind"], r["local"])
+                    if here and (self._touched(r, here) or r["kind"] == "speakers" and self.kept.recording(r["local"])):
+                        self._keep(r["id"], json.loads(r["held"]))  # somebody has changed it since, or its recording is still here
                         continue
                     self._put(r["id"], state="gone", local=None, seen=json.loads(r["held"]), bseen=json.loads(r["held"]), now={}, base={}, held=None, dirty=0)
                     if r["kind"] == "style":
@@ -361,34 +363,40 @@ class Items:
             for s in styles:  # they are in the settings, which belong to another thread. Never hold on to the database while waiting for it
                 self.kept.remove("style", s)
 
-    def _keep(self, r: sqlite3.Row) -> None:
-        self._put(r["id"], seen=together(json.loads(r["seen"]), json.loads(r["held"])), bseen=json.loads(r["held"]), base={}, now={}, held=None, dirty=1)
+    def _touched(self, r: sqlite3.Row, data: dict) -> bool:
+        """Has a person changed this since it was last in step with the others? A device that has just joined was so with those of the old account."""
+        return bool(by_hand(r["kind"], json.loads(r["now"]) or json.loads(r["base"]), data))
+
+    def _keep(self, id_: bytes, gone: dict) -> None:
+        """It stays although it was deleted elsewhere, and goes back to the others. gone: whose changes are in the deletion."""
+        r = self.known(id_)
+        n = max(gone.get(self.me, 0), r["used"]) + 1
+        self._put(id_, seen=together(json.loads(r["seen"]), gone) | {self.me: n}, used=n, held=None)
 
     def keep_held(self) -> None:
         """They go back to the others."""
         with self:
-            for r in self.db.execute("SELECT * FROM sync_items WHERE held IS NOT NULL").fetchall():
-                self._keep(r)
+            for r in self.db.execute("SELECT id, held FROM sync_items WHERE held IS NOT NULL AND state='here'").fetchall():
+                self._keep(r["id"], json.loads(r["held"]))
 
     def differ(self) -> list[dict]:
         """What was different here when this device joined, and what counts now."""
         out = []
-        for r in self.db.execute("SELECT * FROM sync_differ ORDER BY kind, id").fetchall():
+        for r in self.db.execute("SELECT * FROM sync_differ ORDER BY kind, n").fetchall():
             row = self.known(r["id"])
             now = self.kept.read(r["kind"], row["local"]) if row and row["local"] is not None else None
-            out.append({"id": b64(r["id"]), "mine": in_words(r["kind"], json.loads(r["data"])), "theirs": in_words(r["kind"], now) if now else "Deleted"})
+            out.append({"n": r["n"], "mine": in_words(r["kind"], json.loads(r["data"])), "theirs": in_words(r["kind"], now) if now else "Deleted"})
         return out
 
-    def choose(self, id_: bytes, mine: bool) -> None:
+    def choose(self, n: int, mine: bool) -> None:
         """The row stays the same one, because sound and pictures belong to it. Only what somebody wrote or said in it changes."""
-        r, row = self._one("SELECT * FROM sync_differ WHERE id=?", id_), self.known(id_)
-        if r and mine:
-            data = json.loads(r["data"])
+        if (r := self._one("SELECT * FROM sync_differ WHERE n=?", n)) and mine:
+            row, data = self.known(r["id"]), json.loads(r["data"])
             local = row["local"] if row and row["local"] is not None else self.kept.find(r["kind"], data)
             now = self.kept.read(r["kind"], local) if local is not None else None
             with self if r["kind"] != "style" else suppress():
                 self.kept.write(r["kind"], local, now | {f: v for f, v in data.items() if f in ASKED} if now else data)
-        self.db.execute("DELETE FROM sync_differ WHERE id=?", (id_,))
+        self.db.execute("DELETE FROM sync_differ WHERE n=?", (n,))
 
     # --- what goes out ------------------------------------------------------------------------------------------
     def here(self, now: int) -> None:
@@ -411,7 +419,7 @@ class Items:
                 return None  # later, when it's finished
             data = self.kept.read(r["kind"], r["local"])
             news = changed(json.loads(r["now"]), data) if data else set()
-            if held and not by_hand(r["kind"], json.loads(r["now"]), data or {}):
+            if held and not (data and self._touched(r, data)):
                 return None
             if r["kind"] == "word" and news and news <= QUIET and seen == bseen:
                 if not quiet:
@@ -432,17 +440,17 @@ class Items:
     def outgoing(self, most: int = 200, size: int = 2_500_000):
         """Batches of [(id, the number of what it replaces, the item)]. Call `sent` for what has arrived."""
         self.scan({"style"})
-        after, done, quiet = 0, False, time.time() - float(self.get("counts_at", 0)) > QUIET_S
+        after, done, quiet = b"", False, time.time() - float(self.get("counts_at", 0)) > QUIET_S
         while not done:
             batch, weight = [], 0
             with self:
-                rows = self.db.execute("SELECT rowid, * FROM sync_items WHERE (dirty OR seen<>bseen) AND rowid>? ORDER BY rowid LIMIT 1000", (after,)).fetchall()
+                rows = self.db.execute("SELECT * FROM sync_items WHERE (dirty OR seen<>bseen) AND id>? ORDER BY id LIMIT 1000", (after,)).fetchall()
                 done = len(rows) < 1000
                 for r in rows:
                     if len(batch) == most or weight > size:
                         done = False
                         break
-                    after = r["rowid"]
+                    after = r["id"]
                     if c := self._count(r, quiet):
                         batch.append((r["id"], max(0, r["there"]), c))
                         weight += len(dumps(c.data))

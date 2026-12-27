@@ -1,6 +1,8 @@
 """Three devices that do anything, in any order, with answers that get lost. In the end they agree, and no word of a person is missing."""
+import json
 import os
 import random
+import sqlite3
 import time
 
 import pytest
@@ -8,25 +10,39 @@ import pytest
 from sotto import items, sealed, sync
 from sotto.habits import Habit
 from sotto.sync import Trouble
-from syncing import Device, directly, let_in
+from syncing import Device, Line, let_in
+
+
+def from_seed(monkeypatch, seed: int) -> random.Random:
+    """Keys and ids come from the seed as well. Which of two ids is lower decides something now and then, and a failure has to be the same one the next time."""
+    fixed, connect = random.Random(seed + 10**6), sqlite3.connect
+
+    def with_ids(*a, **k):
+        db = connect(*a, **k)
+        db.create_function("randomblob", 1, fixed.randbytes)
+        return db
+    monkeypatch.setattr(sqlite3, "connect", with_ids)
+    monkeypatch.setattr(sealed, "random", fixed.randbytes)
+    monkeypatch.setattr(sync.secrets, "token_bytes", fixed.randbytes)
+    return random.Random(seed)
 
 
 @pytest.mark.parametrize("seed", range(int(os.environ.get("SOTTO_SEEDS", 12))))
 def test_they_agree_in_the_end(tmp_path, monkeypatch, seed):
-    rng = random.Random(seed)
-    call = directly(None, tmp_path / "server")
-    monkeypatch.setattr(sync.Server, "call", call)
+    rng = from_seed(monkeypatch, seed)
+    line = Line(tmp_path / "server")
+    monkeypatch.setattr(sync.Server, "call", lambda self, *a, **k: line.call(self, *a, **k))
     monkeypatch.setattr(items, "QUIET_S", 0 if seed % 2 else 3600)
     devices = [Device(tmp_path, n) for n in ("A", "B", "C")]
     a = devices[0]
-    a.sync.set_up("http://localhost", call.app.store.invite(1), "A")
+    a.sync.begin("A", "http://localhost", line.store.invite(1))
     for d in devices[1:]:
-        from syncing import let_in
         let_in(a, d)
     for d in devices:
         d.sync.switch("history", True)
         d.sync.switch("recordings", True)
-    call.lose = lambda: rng.random() < 0.08
+        d.round()  # from now on it doesn't join any more, and nobody has to be asked
+    line.lose = lambda: rng.random() < 0.08
     names, written, deleted, count = ["Qwen", "Ghostty", "Priyanka", "Kubernetes"], set(), set(), 0
 
     def text() -> str:
@@ -93,7 +109,7 @@ def test_they_agree_in_the_end(tmp_path, monkeypatch, seed):
             s.set_note(rng.choice(s.notes())["id"], written=text())
         else:
             d.again()
-    call.lose = lambda: False
+    line.calm()
     monkeypatch.setattr(items, "QUIET_S", 0)
     for _ in range(6):
         for d in devices:
@@ -105,61 +121,41 @@ def test_they_agree_in_the_end(tmp_path, monkeypatch, seed):
         return words, d.snippets(), sorted(d.said()), notes, {k: v for k, v in d.config["style_notes"].items() if v}, d.config["styles"], [dict(r) for r in d.store.db.execute("SELECT * FROM confusions ORDER BY heard, typed")], \
             [(h.said, h.typed, h.kinds, h.fixed) for h in d.store.habits().all], d.store.unwanted()
     assert seen(devices[0]) == seen(devices[1]) == seen(devices[2])
-    assert devices[0].sync.items.marks() == devices[1].sync.items.marks() == devices[2].sync.items.marks()
+    assert devices[0].stands() == devices[1].stands() == devices[2].stands()
+    assert not any(d.sync.items.differ() for d in devices)
     left = {*devices[0].said(), *devices[0].snippets().values(), *(p["text"] for n in devices[0].store.notes() for p in devices[0].store.parts(n["id"]))}
     for kind, t, step in written:
         assert t in left or t in deleted, f"{kind} {t} from step {step} is gone, and nobody deleted or replaced it"
-    before = devices[0].sync.items.marks()
+    before = devices[0].stands()
     for d in devices:
         d.round()
-    assert devices[0].sync.items.marks() == before, "and then they are quiet"
-    assert not any("damaged" in n or "different" in n or "left out" in n or "holding" in n or "old key" in n or "undone" in n for d in devices for n in d.notices), [d.notices for d in devices]
+    assert devices[0].stands() == before, "and then they are quiet"
+    assert not any(d.notices for d in devices), [d.notices for d in devices]
 
 
-@pytest.mark.parametrize("seed", range(int(os.environ.get("SOTTO_SEEDS", 5))))
+@pytest.mark.parametrize("seed", range(int(os.environ.get("SOTTO_SEEDS", 8))))
 def test_they_agree_after_trouble(tmp_path, monkeypatch, seed):
-    """The same with what may go wrong around it: LibreWispr is killed, the server is restored from a backup, devices are removed and come back, and the phrase is changed. Private stays private, and names stay with
-    the voices that they were given to."""
-    rng = random.Random(seed)
-    call = directly(None, tmp_path / "server")
-    from sotto_server import store
-    monkeypatch.setattr(sync.Server, "call", call)
+    """The same with what may go wrong around it: LibreWispr is killed, the server is restored from a backup or starts again, and one after the other starts over, which leaves the others behind until they join again. Private stays private,
+    names stay with the voices that they were given to, and no word is missing. What differs when somebody joins is still there for them to choose."""
+    rng = from_seed(monkeypatch, seed)
+    line = Line(tmp_path / "server")
+    monkeypatch.setattr(sync.Server, "call", lambda self, *a, **k: line.call(self, *a, **k))
     monkeypatch.setattr(items, "QUIET_S", 0 if seed % 2 else 3600)
-    monkeypatch.setattr(sync, "AGAIN_S", 0)
     devices = [Device(tmp_path, n) for n in ("A", "B", "C", "D")]
-    a = devices[0]
-    papers = {a.sync.set_up("http://localhost", call.app.store.invite(1), "A")}
-
-    removed = set()
-
-    def inside(d):
-        with call.app.store.open() as db:
-            return d.sync.on and db.execute("SELECT 1 FROM devices WHERE device=? AND active", (d.sync.me.sign,)).fetchone()
-
-    def join(d):
-        call.lose = lambda: False
-        if not (there := [x for x in devices if x is not d and inside(x) and x.sync.id not in removed]):
-            return  # nobody left who could let it in
-        let_in(there[0], d)
-        switch(d)
-
-    def switch(d):
-        d.sync.switch("history", True)
-        d.sync.switch("recordings", True)
-    switch(a)
-    for d in devices[1:]:
-        join(d)
-    server, saved, count, said, gone, private, named = call.app.store.path, None, 0, set(), set(), set(), {}
-
+    newest = devices[0]  # who has started over last: the others join that one
+    newest.sync.begin("A", "http://localhost", line.store.invite(1))
+    for d in devices:
+        if d is not newest:
+            let_in(newest, d)
+        for g in ("history", "recordings"):
+            d.sync.switch(g, True)
+    saved, count, said, gone, private, named, begun = None, 0, {}, set(), set(), {}, 0  # said: each text, with the dictation that it belongs to
     for _ in range(130):
         d, do, count = rng.choice(devices), rng.random(), count + 1
-        s = d.store
-        notes = s.notes()
-        call.lose = lambda: rng.random() < 0.06
+        s, notes = d.store, d.store.notes()
+        line.lose = lambda: rng.random() < 0.06
         try:
-            if not d.sync.on:
-                join(d)
-            elif do < 0.38:
+            if do < 0.38:
                 d.round()
             elif do < 0.45:
                 n = s.new_note("meeting")
@@ -178,74 +174,60 @@ def test_they_agree_after_trouble(tmp_path, monkeypatch, seed):
                     named.setdefault((n["started"], who), []).append(f"Name{count}")
             elif do < 0.65 and notes:
                 s.set_note(rng.choice(notes)["id"], title=f"T{count}")
-            elif do < 0.76:
+            elif do < 0.74:
                 d.say(f"said {count}")
-                said.add(f"said {count}")
-            elif do < 0.80 and s.history():
+                said[f"said {count}"] = f"said {count}"
+            elif do < 0.79 and s.history():
                 h = rng.choice(s.history())
                 gone.add(h["text"])
+                said[f"said {count}"] = h["raw"]
+                s.edit_history(h["id"], f"said {count}", learn=False)
+            elif do < 0.82 and s.history():
+                h = rng.choice(s.history())
+                gone |= {t for t, raw in said.items() if raw == h["raw"]}  # whoever deletes it in the new account may not have heard of the last correction in the old one
                 s.delete_history(h["id"])
-            elif do < 0.84:
-                next(d.sync.items.outgoing(d.sync.over), None)  # marked as sent, and then killed
+            elif do < 0.85:
+                next(d.sync.items.outgoing(), None)  # counted, about to be sent, and then killed
                 d.again()
-            elif do < 0.87 and d.sync.id not in removed:  # what a removed device does with an old register is in test_sync_repairs.py
-                papers.add(words := sealed.phrase_of(rng.randbytes(16)))
-                d.sync.new_phrase(words)
-            elif do < 0.90 and saved:
-                store.restore(server.parent, saved)
-                call.app.logins.things.clear()
+            elif do < 0.88:
+                d.sync.new_words(sealed.phrase_of(rng.randbytes(16)))
+            elif do < 0.90 and saved and [x.sync.account for x in devices] == saved[1]:  # from before somebody joined, they'd have to join again. That is in test_sync_over.py
+                line.restore(saved[0])
                 saved = None
             elif do < 0.93:
-                saved = tmp_path / "backup.db"
-                call.app.store.backup(saved)
-            elif do < 0.96 and d.sync.id not in removed and len(there := [x for x in devices if x is not d and x.sync.on and x.sync.id not in removed]) > 1:
-                other = rng.choice(there).sync.id
-                removed.add(other)
-                d.sync.remove(other)
+                saved = tmp_path / "backup.db", [x.sync.account for x in devices]
+                line.store.backup(saved[0])
+            elif do < 0.95:
+                d.start_over()
+                newest, begun = d, begun + 1
+            elif do < 0.97 and d is not newest and d.sync.account != newest.sync.account:
+                line.lose = lambda: False
+                let_in(newest, d)
             else:
                 d.again()
         except Trouble as e:
-            if e.why == "forged" and any(x.sync.on and x.sync.id in removed for x in devices):
-                return  # one that was removed came back with the backup, and wrote a page. The user was told to set it up again
-            assert e.why != "forged", e
-            if e.why == "removed":  # it finds out, and comes back as a new device
-                d.sync.forget()
-    call.lose = lambda: False
+            assert e.why in ("offline", "ended") or e.why == "invitation" and begun, e
+    line.calm()
     monkeypatch.setattr(items, "QUIET_S", 0)
-    for n in range(14):
+    for d in devices:
+        if d.sync.account != newest.sync.account:
+            let_in(newest, d)
+    for _ in range(8):
         for d in devices:
-            try:
-                if d.sync.on:
-                    d.round()
-                elif n > 4:
-                    join(d)
-            except Trouble as e:
-                if e.why == "forged" and any(x.sync.on and x.sync.id in removed for x in devices):
-                    return
-                assert e.why in ("removed", "unknown"), e
-                if d.sync.on and (e.why == "removed" or n > 3):  # let in after the backup, by one that was removed itself: it has to join again
-                    d.sync.forget()
-
-    def aside(d: Device, kind: str) -> set:
-        """What came with a key that a removed device has stays on one device, until its author sends it again. If that one is gone too, it stays there for good."""
-        return {int(r["local"]) for r in d.sync.items.db.execute("SELECT local FROM sync_items WHERE state='aside' AND kind=?", (kind,))} if d.sync.on else set()
+            d.round()
+    kept = [json.loads(r["data"]) for d in devices for r in d.sync.items.db.execute("SELECT * FROM sync_differ")]
 
     def seen(d: Device):
-        notes = sorted((n["started"], n["title"], n["private"], [p["said"] for p in d.store.parts(n["id"])]) for n in d.store.notes() if n["id"] not in aside(d, "note"))
-        return notes, sorted(h["text"] for h in d.store.history() if h["id"] not in aside(d, "history")), d.sync.page.hash, d.sync.items.marks()
-    here = [d for d in devices if d.sync.on]
-    if not here:
-        return  # everybody was removed by somebody. Only the phrase would help, see test_sync.py
-    notes, there, _, _ = seen(here[0])
-    assert all(seen(d) == seen(here[0]) for d in here)
-    assert said - gone <= {*there, *(t for d in devices for t in d.said())}, "nothing that was said is missing"
+        notes = sorted((n["started"], n["title"], n["private"], [p["said"] for p in d.store.parts(n["id"])]) for n in d.store.notes())
+        return notes, sorted(d.said()), d.stands(), d.names()
+    notes, there, *_ = seen(devices[0])
+    assert all(seen(d) == seen(devices[0]) for d in devices) and devices[0].names() == ["A", "B", "C", "D"]
+    assert said.keys() - gone <= {*there, *(x.get("text") for x in kept)}, "nothing that was said is missing"
     for started, title, on, parts in notes:
         assert on or started not in private, title
         for who, part in zip(("s1", "s2"), parts):
-            assert (started, who) not in named or part.partition(":")[0] in named[started, who], part
-    assert here[0].sync.page.ways.keys() <= {sealed.phrase_keys(sealed.entropy_of(p)).sign for p in papers}, "a recovery phrase that nobody has seen"
-    for d in here:
-        assert not any("holding back" in n for n in d.notices), "nobody holds anything back"
+            assert (started, who) not in named or part.partition(":")[0] in [*named[started, who], *(["Speaker 1", "Speaker 2"] if kept else [])], part
+    for d in devices:
         d.notices.clear()
         d.round()
-        assert not d.notices, "and then it's quiet"
+        assert not d.notices and not d.sync.items.held(), "and then it's quiet"

@@ -1,27 +1,25 @@
-"""Things that go wrong between devices and server, and what is left of the user's changes afterwards. Two devices, and the real server without a network."""
+"""What is left of the user's changes when an answer gets lost, LibreWispr is closed in the middle, or two devices change the same thing without having heard of each other."""
+import os
 import time
 
 import pytest
 
-from sotto import sealed, sync
-from sotto.sealed import b64
+from sotto import sync
 from sotto.sync import Trouble
-from syncing import Device, directly, let_in, settle
+from syncing import Device, Line, first, let_in, settle
 
 
 @pytest.fixture
-def server(tmp_path, monkeypatch):
-    call = directly(None, tmp_path / "server")
-    monkeypatch.setattr(sync.Server, "call", call)
-    monkeypatch.setattr(sync, "AGAIN_S", 0)  # when something doesn't add up, look at everything at once, and not in an hour
-    return call.app
+def line(tmp_path, monkeypatch):
+    x = Line(tmp_path / "server")
+    monkeypatch.setattr(sync.Server, "call", lambda self, *a, **k: x.call(self, *a, **k))
+    return x
 
 
 @pytest.fixture
-def two(tmp_path, server):
+def two(tmp_path, line):
     """Both have a snippet and a recording."""
-    laptop, desktop = Device(tmp_path, "Laptop"), Device(tmp_path, "Desktop")
-    laptop.sync.set_up("http://localhost", server.store.invite(1), "Laptop")
+    laptop, desktop = first(tmp_path, line), Device(tmp_path, "Desktop")
     let_in(laptop, desktop)
     for d in (laptop, desktop):
         d.sync.switch("history", True)
@@ -47,57 +45,22 @@ def change(d: Device) -> None:
     d.store.set_note(d.store.notes()[0]["id"], title="Salaries", private=1)
 
 
-CHANGED = ("New Street 2", "Salaries", 1)
+def older(line: Line, rows: list) -> None:
+    """The server shows this once more, as if it were new."""
+    with line.store.open(write=True) as db:
+        for r in rows:
+            db.execute("UPDATE accounts SET seq=seq+1")
+            db.execute("UPDATE items SET envelope=?, seq=(SELECT seq FROM accounts) WHERE id=?", (r["envelope"], r["id"]))
 
 
-# --- something older in the place of a change -------------------------------------------------------------------
-def damage(server, version=None) -> None:
-    """One bit in every envelope that was changed. With a version, the server also claims that it's a newer one."""
-    with server.store.open(write=True) as db:
-        for r in db.execute("SELECT id, version, envelope FROM items WHERE version>1").fetchall():
-            db.execute("UPDATE items SET version=?, envelope=? WHERE id=?", (version or r["version"], r["envelope"][:-1] + bytes([r["envelope"][-1] ^ 1]), r["id"]))
-
-
-def test_a_damaged_envelope_does_not_undo_the_newest_change(two, server):
+def test_a_change_on_top_of_an_older_state(two, line):
+    """The server shows the laptop nothing of what the desktop did. So the laptop goes on from an older state, and its changes are the last ones."""
     laptop, desktop = two
-    change(desktop)
-    desktop.round()
-    damage(server)
-    settle(laptop, desktop)
-    settle(laptop, desktop)
-    assert see(desktop) == see(laptop) == CHANGED and any("damaged" in n for n in laptop.notices)
-
-
-def test_an_invented_version_does_not_stand_in_the_way(two, server):
-    laptop, desktop = two
-    change(desktop)
-    desktop.round()
-    damage(server, version=900)
-    settle(laptop, desktop)
-    desktop.store.add_snippet("address", "Third Street 3")
-    settle(desktop, laptop)
-    assert see(desktop) == see(laptop) == ("Third Street 3", "Salaries", 1)
-
-
-def test_an_invented_version_that_nobody_looked_at(two, server):
-    laptop, desktop = two
-    change(desktop)
-    settle(desktop, laptop)
-    damage(server, version=900)
-    desktop.store.add_snippet("address", "Third Street 3")
-    settle(desktop, laptop)
-    assert see(desktop) == see(laptop) == ("Third Street 3", "Salaries", 1)
-
-
-def test_a_change_on_top_of_an_older_state(two, server):
-    """The server shows the laptop nothing of what the desktop did. So the laptop goes on from an older state, and its versions are higher in the end."""
-    laptop, desktop = two
-    with server.store.open() as db:
+    with line.store.open() as db:
         before = db.execute("SELECT * FROM items").fetchall()
     change(desktop)
     desktop.round()
-    with server.store.open(write=True) as db:
-        db.executemany("INSERT OR REPLACE INTO items VALUES(?,?,?,?,?,?)", [tuple(r) for r in before])
+    older(line, before)
     for title in ("Call one", "Call two"):
         laptop.store.set_note(laptop.store.notes()[0]["id"], title=title)
         laptop.round()
@@ -105,16 +68,15 @@ def test_a_change_on_top_of_an_older_state(two, server):
     assert see(desktop) == see(laptop) == ("New Street 2", "Call two / Salaries", 1), "both titles are there, and it's still private"
 
 
-def test_deleted_on_top_of_an_older_state(two, server):
+def test_deleted_on_top_of_an_older_state(two, line):
     laptop, desktop = two
     laptop.say("One that is corrected here, and deleted there")
     settle(laptop, desktop)
-    with server.store.open() as db:
+    with line.store.open() as db:
         before = db.execute("SELECT * FROM items").fetchall()
     desktop.store.edit_history(desktop.store.history()[0]["id"], "Corrected", learn=False)
     desktop.round()
-    with server.store.open(write=True) as db:
-        db.executemany("INSERT OR REPLACE INTO items VALUES(?,?,?,?,?,?)", [tuple(r) for r in before])
+    older(line, before)
     laptop.store.delete_history(laptop.store.history()[0]["id"])
     settle(laptop, desktop, laptop)
     assert desktop.said() == laptop.said() == ["Corrected"], "a change made by a person stays"
@@ -136,224 +98,123 @@ def test_private_when_both_switched_it(two, here, there, both):
     assert see(laptop)[2] == see(desktop)[2] == 1 - both, "and it can be switched again"
 
 
-# --- a new key that somebody hasn't heard of --------------------------------------------------------------------
-@pytest.fixture
-def three(two, tmp_path):
-    phone = Device(tmp_path, "Phone")
-    let_in(two[0], phone)
-    settle(*two, phone)
-    return *two, phone
-
-
-def restore(server, copy) -> None:
-    from sotto_server import store
-    store.restore(server.store.path.parent, copy)
-    server.logins.things.clear()  # it was stopped for that
-
-
-def test_changes_after_a_backup_from_before_a_removal_was_restored(three, server, tmp_path):
-    laptop, desktop, phone = three
-    server.store.backup(tmp_path / "backup.db")
-    laptop.sync.remove(phone.sync.id)  # the desktop is asleep
-    laptop.say("After the phone was stolen")
-    laptop.round()
-    restore(server, tmp_path / "backup.db")
-    change(desktop)
-    desktop.say("The first one to be back")
-    desktop.round()
-    settle(laptop, desktop)
-    settle(laptop, desktop)
-    assert see(desktop) == see(laptop) == CHANGED, "nothing is lost, and nothing is there twice"
-    assert sorted(desktop.said()) == sorted(laptop.said()) == ["After the phone was stolen", "The first one to be back"]
-    for d in (laptop, desktop):
-        d.notices.clear()
-        d.round()
-    assert not laptop.notices + desktop.notices, "and then it's quiet"
-
-
-def test_a_server_that_holds_back_a_removal(three, server):
-    laptop, desktop, phone = three
-    n = laptop.sync.page.n
-    laptop.sync.remove(phone.sync.id)
-    with server.store.open(write=True) as db:
-        db.execute("UPDATE accounts SET n=?, epoch=1", (n,))
-    change(desktop)
-    desktop.round()
-    with server.store.open(write=True) as db:
-        db.execute("UPDATE accounts SET n=?, epoch=2", (n + 1,))
-    settle(laptop, desktop)
-    settle(laptop, desktop)
-    assert see(desktop) == see(laptop) == CHANGED
-
-
-# --- two devices each wrote the next page -----------------------------------------------------------------------
-@pytest.fixture
-def forked(three, server, tmp_path):
-    """The laptop removed the phone, and then a backup from before that was restored."""
-    laptop, _, phone = three
-    server.store.backup(tmp_path / "backup.db")
-    laptop.sync.remove(phone.sync.id)
-    change(laptop)
-    laptop.round()
-    restore(server, tmp_path / "backup.db")
-    return three
-
-
-def test_two_devices_that_each_changed_the_list_end_up_with_one(forked, tmp_path):
-    laptop, desktop, phone = forked
-    tablet = Device(tmp_path, "Tablet")
-    let_in(desktop, tablet)
-    desktop.say("Said on the desktop")
-    desktop.round()
-    laptop.round()
-    assert phone.sync.id not in {d["id"] for d in laptop.sync.devices()} and laptop.sync.page.epoch == 2, "it is removed once more, before anything is sent"
-    settle(desktop, tablet, laptop)
-    settle(desktop, tablet, laptop)
-    assert laptop.sync.page.hash == desktop.sync.page.hash == tablet.sync.page.hash and [d["name"] for d in laptop.sync.devices()] == ["Laptop", "Desktop", "Tablet"]
-    assert see(laptop) == see(desktop) == CHANGED and laptop.said() == desktop.said() == ["Said on the desktop"]
-    with pytest.raises(Trouble, match="removed"):
-        phone.round()
-
-
-def test_a_new_phrase_that_got_lost_with_the_register(forked):
-    laptop, desktop, _ = forked
-    desktop.new_phrase()
-    settle(laptop, desktop)
-    assert len(laptop.sync.page.ways) == 1 and laptop.sync.page.ways.keys() == desktop.sync.page.ways.keys(), "the newer one counts"
-    assert any("phrase was changed" in n for n in laptop.notices) and see(desktop) == CHANGED
-
-
-def test_the_only_phrase_was_replaced(three, server, tmp_path):
-    laptop, desktop, phone = three
-    server.store.backup(tmp_path / "backup.db")
-    laptop.new_phrase()
-    restore(server, tmp_path / "backup.db")
-    desktop.sync.remove(phone.sync.id)
-    settle(laptop, desktop)
-    assert not laptop.sync.page.ways and any("no recovery phrase any more" in n for n in laptop.notices), "the old one stays invalid, and the new one can't be put back without its words"
-    laptop.new_phrase()
-    settle(desktop, laptop)
-    assert len(desktop.sync.page.ways) == 1
-
-
-def test_the_first_words_were_never_written_down(tmp_path, server):
-    laptop, desktop = Device(tmp_path, "Laptop"), Device(tmp_path, "Desktop")
-    words = laptop.sync.set_up("http://localhost", server.store.invite(1), "Laptop")
-    laptop.again()  # LibreWispr was closed while they were on the screen
-    let_in(laptop, desktop)
-    settle(laptop, desktop)
-    kept = (tmp_path / "Laptop/sync.json").read_text()
-    assert laptop.sync.unwritten and not desktop.sync.unwritten and words not in kept and b64(sealed.entropy_of(words)) not in kept
-    desktop.new_phrase()  # on any device
-    settle(laptop, desktop)
-    assert not laptop.sync.unwritten
-
-
-def test_the_first_words_are_on_paper(tmp_path, server):
-    laptop = Device(tmp_path, "Laptop")
-    laptop.sync.set_up("http://localhost", server.store.invite(1), "Laptop")
-    laptop.sync.written()
-    laptop.again()
-    assert not laptop.sync.unwritten
-
-
-@pytest.mark.parametrize("arrived", [True, False])
-@pytest.mark.parametrize("killed", [True, False])
-def test_the_connection_breaks_while_the_phrase_is_changed(tmp_path, server, monkeypatch, arrived, killed):
-    laptop, call = Device(tmp_path, "Laptop"), sync.Server.call
-    old, new = laptop.sync.set_up("http://localhost", server.store.invite(1), "Laptop"), sealed.phrase_of(bytes(16))
+# --- answers that get lost ------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("closed", [False, True])
+def test_a_lost_answer_does_not_count_twice(two, line, closed):
+    laptop, desktop = two
     laptop.store.add_word("Qwen")
-
-    def broken(self, method, path, body=None, **query):
-        if (method, path) != ("POST", "/v1/pages"):
-            return call(self, method, path, body, **query)
-        if arrived:
-            call(self, method, path, body, **query)
-        if killed:
-            raise KeyboardInterrupt
-        raise Trouble("Can't reach the server", "offline")
-    monkeypatch.setattr(sync.Server, "call", broken)
-    with pytest.raises(KeyboardInterrupt if killed else Trouble, match=None if killed else "Keep both"):
-        laptop.sync.new_phrase(new)
-    monkeypatch.setattr(sync.Server, "call", call)
-    laptop.again()
-    laptop.round()
-    assert laptop.notices == ["Your new recovery phrase works now, and the old one doesn't any more" if arrived else "Your new recovery phrase didn't reach the server and doesn't work. Keep the old one"]
-    laptop.round()
-    assert len(laptop.notices) == 1, "said once"
-    rescued = Device(tmp_path, "Rescued")
-    with pytest.raises(Trouble, match="No account"):
-        rescued.sync.recover("http://localhost", old if arrived else new, "Rescued")
-    rescued.sync.recover("http://localhost", new if arrived else old, "Rescued")
-    rescued.round()
-    assert set(rescued.words()) == {"Qwen"}
-
-
-def test_asking_again_after_the_answer_got_lost(tmp_path, server, monkeypatch):
-    """The words are still on the screen, and the user presses the button once more."""
-    laptop, desktop = Device(tmp_path, "Laptop"), Device(tmp_path, "Desktop")
-    laptop.sync.set_up("http://localhost", server.store.invite(1), "Laptop")
-    let_in(laptop, desktop)
-    new, once = sealed.phrase_of(bytes(16)), [True]
-    monkeypatch.setattr(sync.Server.call, "lose", lambda: "phrase" in laptop.sync.data and once and once.pop())
-    with pytest.raises(Trouble, match="Keep both"):
-        laptop.sync.new_phrase(new)
-    laptop.sync.new_phrase(new)
     settle(laptop, desktop)
-    laptop.sync.new_phrase(new)
-    assert not laptop.notices[1:] and laptop.sync.page.ways.keys() == {sealed.phrase_keys(bytes(16)).sign} and laptop.sync.page.hash == desktop.sync.page.hash
+    desktop.store.learn_use("Qwen is slow")
+    desktop.sync.items.db.execute("DELETE FROM sync_meta WHERE key='counts_at'")
+    desktop.store.add_word("Priyanka")
+    change(desktop)
+    lost = []
+
+    def lose(s, m, path, got):
+        if (m, path) == ("POST", "/v3/items"):
+            lost.append(1)
+            raise Trouble("lost", "offline")
+    line.after = lose
+    with pytest.raises(Trouble):
+        desktop.round()
+    line.calm()
+    desktop.store.add_snippet("address", "Final Road 3")  # once more, before it's known that the last one has arrived
+    if closed:
+        desktop.again()
+    settle(desktop, laptop)
+    assert lost and {w["word"]: w["uses"] for w in laptop.store.words()}["Qwen"] == 1 and "Priyanka" in laptop.words()
+    assert see(laptop) == see(desktop) == ("Final Road 3", "Salaries", 1) and len(laptop.snippets()) == 1 and desktop.stands() == laptop.stands()
 
 
-def test_a_removed_device_cannot_write_its_way_back(forked, tmp_path):
-    laptop, _, phone = forked
-    let_in(phone, Device(tmp_path, "Thief"))
-    with pytest.raises(Trouble, match="set it up again") as e:
+def test_two_texts_never_have_the_same_number(two, line):
+    """The server keeps a change, and says that it didn't get it. Later it shows that to somebody. Whatever is built on it must not push the real one out."""
+    laptop, desktop = two
+    kept = []
+
+    def lose(s, m, path, body, q):
+        if (m, path) == ("POST", "/v3/items"):
+            kept.append(body)
+            raise Trouble("lost", "offline")
+    laptop.store.add_snippet("address", "First try 2")
+    line.before = lose
+    with pytest.raises(Trouble):
         laptop.round()
-    assert e.value.why == "forged" and phone.sync.id not in {d["id"] for d in laptop.sync.devices()}
-    phone.round()
-    assert phone.snippets()["address"] == "Old Street 1", "and it learned nothing new"
-
-
-# --- killed at a bad moment ---------------------------------------------------------------------------------------
-def test_a_deletion_that_was_about_to_be_sent(two):
-    laptop, desktop = two
-    laptop.say("Something I regret")
-    settle(laptop, desktop)
-    laptop.store.delete_history(laptop.store.history()[0]["id"])
-    next(laptop.sync.items.outgoing(laptop.sync.over))  # the first thing _push does
-    laptop.again()
-    settle(laptop, desktop)
-    assert desktop.said() == []
-
-
-def test_nothing_without_content_is_sent_again(two):
-    laptop, desktop = two
-    laptop.say("Something")
-    settle(laptop, desktop)
-    id_ = laptop.sync.items.db.execute("SELECT id FROM sync_items WHERE kind='history'").fetchone()["id"]
-    laptop.store.db.execute("UPDATE history SET text=''")  # as if it hadn't been transcribed yet
-    laptop.store.db.commit()
-    laptop.sync.items.again(id_)
-    settle(laptop, desktop)
-    assert desktop.said() == ["Something"] and not laptop.notices + desktop.notices
-
-
-def test_something_that_was_about_to_be_sent_again(two):
-    """The same content, because the server lost it or there's a new key."""
-    laptop, desktop = two
-    i, before = laptop.sync.items, laptop.sync.items.marks()
-    with i:
-        assert all([i.again(id_) for id_ in before])
-    next(i.outgoing(laptop.sync.over))
-    laptop.again()
-    settle(laptop, desktop)
-    after = desktop.sync.items.marks()
-    assert after == laptop.sync.items.marks() and all(after[id_][0] == version + 1 for id_, (version, _) in before.items())
+    line.calm()
+    laptop.store.add_snippet("address", "Final Road 3")
     laptop.round()
-    assert laptop.sync.items.marks() == after, "once"
+    id_, envelope = kept[0][:16], kept[0][28:28 + 553]
+    older(line, [{"id": id_, "envelope": envelope}])
+    desktop.round()
+    desktop.store.add_snippet("address 2", "something else")
+    settle(desktop, laptop)
+    assert laptop.snippets() == desktop.snippets() == {"address": "Final Road 3", "address 2": "something else"}
 
 
-# --- deleted here, changed there --------------------------------------------------------------------------------
+@pytest.mark.parametrize("what", ["a change", "a deletion", "something new"])
+def test_closed_just_before_it_is_sent(two, what):
+    laptop, desktop = two
+    if what == "a change":
+        change(laptop)
+    elif what == "a deletion":
+        laptop.store.delete_note(laptop.store.notes()[0]["id"])
+    else:
+        laptop.say("New")
+    assert next(laptop.sync.items.outgoing())
+    laptop.again()
+    settle(laptop, desktop)
+    assert {"a change": lambda: see(desktop) == ("New Street 2", "Salaries", 1), "a deletion": lambda: not desktop.store.notes(), "something new": lambda: desktop.said() == ["New"]}[what]() and laptop.stands() == desktop.stands()
+
+
+def test_something_that_cannot_be_sent_does_not_hold_up_the_rest(two, line):
+    laptop, desktop = two
+    n = laptop.store.new_note("meeting")
+    laptop.store.add_part(n, 0, 0, "", "x" * 2_100_000)
+    laptop.store.db.execute("INSERT INTO snippets(trigger, text) VALUES('odd', ?)", ("a\0b",))
+    laptop.store.db.commit()
+    laptop.say("Said after it")
+    settle(laptop, desktop)
+    assert desktop.said() == ["Said after it"] and len(desktop.store.notes()) == 1 and desktop.snippets() == {"address": "Old Street 1"}
+    assert [("can't be synced" in x) for x in laptop.notices] == [True, True], "told once for each"
+    laptop.store.add_snippet("odd", "fine now")
+    settle(laptop, desktop)
+    assert desktop.snippets()["odd"] == "fine now"
+
+
+def test_one_large_thing_does_not_hold_up_the_small_ones(two, line):
+    laptop, desktop = two
+    line.server.stop()
+    line.server.settings["LIBREWISPR_ACCOUNT_MB"] = "1"
+    line.server.start()
+
+    def record(d, title, kb):
+        n = d.store.new_note("meeting")
+        time.sleep(0.002)
+        d.store.add_part(n, 0, 0, "", os.urandom(kb * 512).hex())
+        d.store.set_note(n, title=title, seconds=30)
+        return n
+    n = record(laptop, "large", 700)
+    settle(laptop, desktop)
+    record(desktop, "too much", 600)
+    desktop.store.add_word("Priyanka")
+    desktop.round()
+    desktop.store.delete_snippet(desktop.store.snippets()[0]["id"])
+    desktop.store.add_word("Ghostty")
+    settle(desktop, laptop)
+    assert set(laptop.words()) == {"Priyanka", "Ghostty"} and not laptop.snippets() and "too much" not in [x["title"] for x in laptop.store.notes()]
+    assert any("no room left on the server for 1 thing" in x for x in desktop.notices)
+    desktop.notices.clear()
+    asked = []
+    line.before = lambda s, m, path, body, q: asked.append(len(body)) if m == "POST" else None
+    for _ in range(3):
+        desktop.round()
+    assert not desktop.notices and not asked, "it's told once, and not sent again before something has changed there"
+    line.calm()
+    laptop.store.delete_note(n)
+    settle(laptop, desktop, laptop)
+    assert "too much" in [x["title"] for x in laptop.store.notes()]
+
+
+# --- deleted here, changed there ------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("deleter_first", [True, False])
 def test_a_recording_that_stays_keeps_who_said_what(two, deleter_first):
     laptop, desktop = two
@@ -367,7 +228,7 @@ def test_a_recording_that_stays_keeps_who_said_what(two, deleter_first):
     for d in two:
         note = d.store.notes()[0]
         assert note["title"] == "Budget 2027" and [p["who"] for p in d.store.parts(note["id"])] == ["Dana", "Speaker 2"]
-    assert laptop.sync.items.marks() == desktop.sync.items.marks()
+    assert laptop.stands() == desktop.stands()
 
 
 def test_names_go_with_their_recording(two):
@@ -378,7 +239,7 @@ def test_names_go_with_their_recording(two):
         assert not d.store.notes() and not d.store._all("SELECT * FROM speakers") and not d.sync.items.db.execute("SELECT 1 FROM sync_items WHERE kind='speakers' AND state<>'gone'").fetchone()
 
 
-# --- a recording that is still being worked on --------------------------------------------------------------------
+# --- a recording that is still being worked on ------------------------------------------------------------------------------
 @pytest.mark.parametrize("busy", [False, True])
 def test_a_change_that_arrives_while_notes_are_being_written(two, busy):
     laptop, desktop = two
@@ -411,7 +272,7 @@ def test_deleted_there_while_it_is_changed_and_worked_on_here(two):
     assert laptop.store.note(n)["written"] == "My own corrections", "a change made by a person stays"
 
 
-# --- an earlier LibreWispr on the same database ------------------------------------------------------------------------
+# --- an earlier LibreWispr on the same database -----------------------------------------------------------------------------
 def test_what_an_earlier_sotto_tidies_up_stays_on_the_others(two):
     """It has "Keep for" too, but knows nothing of sync: it just deletes what is old, whoever said it."""
     laptop, desktop = two
@@ -434,3 +295,17 @@ def test_what_an_earlier_sotto_tidies_up_stays_on_the_others(two):
     laptop.store.delete_history(laptop.store.history()[0]["id"])
     settle(laptop, desktop)
     assert desktop.said() == ["Said on the desktop"], "and what the user deletes in this one goes everywhere"
+
+
+def test_looking_for_what_waits_does_not_read_everything(two):
+    """That happens every minute, and somebody may have a hundred thousand dictations."""
+    laptop, _ = two
+    asked = []
+    laptop.sync.items.db.set_trace_callback(asked.append)
+    laptop.round()
+    laptop.sync.items.waiting()
+    laptop.sync.items.db.set_trace_callback(None)
+    looks = [q for q in asked if q.startswith("SELECT * FROM sync_items WHERE")]
+    assert len(looks) >= 2
+    for q in looks:
+        assert "sync_items_out" in " ".join(r["detail"] for r in laptop.sync.items.db.execute(f"EXPLAIN QUERY PLAN {q}")), q
