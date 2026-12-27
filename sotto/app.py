@@ -1904,6 +1904,8 @@ class App:
 
     def _show_card(self) -> None:
         """The capture card, just above the pill. It takes the keyboard: Enter starts, Escape closes."""
+        if self.fix.isOpen:  # this one takes its place, and has only seen that one
+            self.capture.before = self.fix.front
         self.fix.close()
         if not self.choices:
             self.qml.load(QUrl.fromLocalFile(str(UI / "CaptureCard.qml")))
@@ -1914,6 +1916,7 @@ class App:
     def _show_fix(self) -> None:
         """The last text, ready to be put right, in the same place."""
         if self.capture.isOpen:
+            self.fix.front = self.capture.before
             self.capture.close()
         if not self.right:
             self.qml.load(QUrl.fromLocalFile(str(UI / "FixCard.qml")))

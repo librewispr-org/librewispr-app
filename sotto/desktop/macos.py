@@ -798,12 +798,15 @@ class Desktop:
         self._window(window_id).makeKeyWindow()
 
     def back_to(self, pid: int) -> None:
-        """Give the keyboard back to another app. macOS leaves it with LibreWispr after one of its windows had it. Was LibreWispr itself in front before that, and there's nothing left of it to type in,
-        it's the turn of the program right behind it."""
+        """Give the keyboard back to another app. macOS leaves it with LibreWispr after one of its windows had it. Was LibreWispr itself in front before that, its
+        window gets it, and without one the program right behind it."""
         if not AppKit.NSApp.isActive():  # somebody has gone on somewhere else
             return
         if pid == os.getpid():
             if (ours := AppKit.NSApp.keyWindow()) and ours.isVisible() or time.monotonic() - self._sent < 2:
+                return
+            if left := next((w for w in AppKit.NSApp.windows() if w.level() == AppKit.NSNormalWindowLevel and w.isVisible() and w.canBecomeKeyWindow()), None):  # when a card closes, macOS doesn't see to that
+                left.makeKeyWindow()
                 return
             pid = next((p["id"] for p in self.programs() if p["id"] != pid), 0)
         self._activate(pid)

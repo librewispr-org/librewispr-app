@@ -232,7 +232,7 @@ def test_on_a_mac_the_program_in_front_has_the_keyboard_again_after_the_card(mad
     if way == "Enter":
         notes.stop()
         config.data["capture_known"] = []
-    c._before = 31
+    c.before = {"window": 31}
     c.picker.covers = [None]  # pick mode, which is open until the choice has been passed on
     c._picked(window(2, "zoom", "Zoom Meeting"))
     c.picker.covers = []
