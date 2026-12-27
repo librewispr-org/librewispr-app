@@ -287,7 +287,7 @@ def test_the_key_on_home_lights_up_while_it_is_held(window):
 def test_empty_pages_say_something_kind(window):
     w = window()
     assert w.find("Nothing here yet")
-    assert w.page(1).find("Quiet so far. Press Record before the next lecture.")
+    assert w.page(1).find("Quiet so far. Press Record before the next lecture.") and w.find("Options") and not w.find("Show the time of day"), "and not with eight settings for somebody who has no recording yet"
     assert w.page(2).find("Add your first word above") and w.page(3).find("What do you type every week?")
     w.store.add("x", "The hinge is here.", "", 3, 500, True, True)
     w.hub.dataChanged.emit()
