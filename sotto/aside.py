@@ -27,9 +27,10 @@ def put(db: sqlite3.Connection, id_: bytes, kind: str, seen: dict[str, int], sai
 
 def clear(db: sqlite3.Connection, which: str = "1", *given) -> list[int]:
     """For good. Returns the recordings among them, whose sound and pictures are still in their folders."""
-    went = [json.loads(r[0])["notes"][0]["id"] for r in db.execute(f"SELECT rows FROM aside WHERE kind='note' AND ({which})", given)]
+    notes = lambda which, *a: {json.loads(r[0])["notes"][0]["id"] for r in db.execute(f"SELECT rows FROM aside WHERE kind='note' AND ({which})", a)}  # noqa: E731
+    went = notes(which, *given)
     db.execute(f"DELETE FROM aside WHERE {which}", given)
-    return [n for n in went if not db.execute("SELECT 1 FROM notes WHERE id=?", (n,)).fetchone()]  # another device may have brought back another version of it
+    return [n for n in went - (notes("1") if went else set()) if not db.execute("SELECT 1 FROM notes WHERE id=?", (n,)).fetchone()]  # another version of it may still be here, or in the lists again
 
 
 def tidy(db: sqlite3.Connection, keep_days: int = 0) -> list[int]:

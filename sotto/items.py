@@ -11,8 +11,8 @@ import time
 from contextlib import suppress
 from pathlib import Path
 
-from . import memory
-from .kept import ASKED, SAID, Kept, Styles, in_words
+from . import aside, memory
+from .kept import ASKED, SAID, Kept, Styles, both_lists, both_texts, in_words
 from .sealed import TRUST, H, Item, b64, dumps
 from .store import Store
 
@@ -65,10 +65,6 @@ def together(a: dict, b: dict) -> dict:
     return {d: max(a.get(d, 0), b.get(d, 0)) for d in a | b}
 
 
-def _both(theirs: str, mine: str) -> str:
-    return theirs if mine.strip() in theirs else mine if theirs.strip() in mine else f"{theirs}\n\n{mine}"
-
-
 def merge(kind: str, base: dict, mine: dict, theirs: dict) -> tuple[dict, dict | None]:
     """Both sides may have changed since `base`. Returns what it becomes, and what has to be kept next to it because it doesn't fit in."""
     out, spare = dict(theirs), None
@@ -87,11 +83,11 @@ def merge(kind: str, base: dict, mine: dict, theirs: dict) -> tuple[dict, dict |
             top = {w: max(t.get(w, 0), m.get(w, 0)) for w in t | m}
             out[f] = dict(sorted(top.items(), key=lambda x: (-x[1], x[0]))[:30])
         elif f == "sounds":
-            out[f] = ", ".join(dict.fromkeys(s.strip() for s in f"{t},{m}".split(",") if s.strip()))
+            out[f] = both_lists(t, m)
         elif f == "source":
             out[f] = max(t, m, key=lambda s: TRUST.index(s) if s in TRUST else -1)
         elif f in ("note", "written"):
-            out[f] = _both(t, m)
+            out[f] = both_texts(t, m)
         elif f == "kinds":  # of text that a habit belongs to
             out[f] = sorted({*t, *m})
         elif f == "formatted":  # None: nobody was asked
@@ -314,8 +310,8 @@ class Items:
                 return ""
             local = self.kept.back_elsewhere(id_, c.kind, c.data)  # somebody has kept it, or changed it, or brings it along from before, so it's here again with all that belongs to it
         mine = self.kept.read(c.kind, local) if local is not None else None
-        if state == "gone" and mine:  # what was brought back elsewhere may be from before somebody marked it as private, which agents go by, or gave somebody a name
-            c = Item(c.kind, c.data | ({"private": 1} if mine.get("private") else {}) | ({"names": mine["names"] | c.data["names"]} if "names" in mine else {}), c.seen)
+        if state == "gone" and mine:  # what was brought back elsewhere may be from before somebody marked it as private, which agents go by, or gave somebody a name, or said how a word is misheard
+            c = Item(c.kind, c.data | ({"private": 1} if mine.get("private") else {}) | ({"names": mine["names"] | c.data["names"]} if "names" in mine else {}) | ({"sounds": both_lists(c.data["sounds"], mine["sounds"])} if "sounds" in mine else {}), c.seen)
         unsent = mine is not None and state != "gone" and (misses or bool(changed(now, mine)))
         if c.data is None:
             if unsent and by_hand(c.kind, base, mine) and not self.get("joining") or c.kind == "speakers" and local is not None and self.kept.recording(local):
@@ -401,6 +397,12 @@ class Items:
             local = row["local"] if row and row["local"] is not None else self.kept.find(r["kind"], mine)
             yield r["n"], r["kind"], mine, local, self.kept.read(r["kind"], local) if local is not None else None
 
+    def forget_aside(self) -> list[int]:
+        """What other devices have deleted goes from here as well, for good. Returns the recordings among it."""
+        with self:
+            self.kept.said_gone = True
+            return aside.clear(self.db)
+
     def differ(self) -> list[dict]:
         """What was different here when this device joined, and what counts now."""
         return [{"n": n, "mine": in_words(kind, mine), "theirs": in_words(kind, now) if now else "Deleted",
@@ -478,8 +480,7 @@ class Items:
 
     def sent(self, id_: bytes, number: int | None, c: Item) -> None:
         """The server has it now. number: None if it can't be sent as it is."""
-        if self.db.execute("DELETE FROM sync_carry WHERE id=?", (id_,)).rowcount:
-            self.set("more", 1)  # this account has it now, and this device doesn't show it
+        self.taken(id_)
         if not (r := self.known(id_)):
             return
         self._put(id_, base=agreed(c.data or {}), bseen=c.seen, **({"there": number} if number else {}), **({"seen": c.seen} if r["state"] == "hidden" else {}))
@@ -495,9 +496,10 @@ class Items:
             self.db.execute("INSERT OR REPLACE INTO sync_carry VALUES(?,?,?)", (id_, c.kind, None if c.data is None else json.dumps(c.data)))
 
     def taken(self, id_: bytes) -> None:
-        """Somebody else has brought it already."""
+        """This account has it now, and this device doesn't show it."""
         if self.db.execute("DELETE FROM sync_carry WHERE id=?", (id_,)).rowcount:
             self.set("more", 1)
+            self.kept.said_gone |= not self._one("SELECT 1 FROM sync_carry")  # that was the last of it, and it goes from the files of the database as well
 
     def _carried(self, id_: bytes) -> Item | None:
         r = self._one("SELECT * FROM sync_carry WHERE id=?", id_)

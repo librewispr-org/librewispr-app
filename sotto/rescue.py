@@ -1,6 +1,7 @@
 """A damaged database, after a disk error or a copy that was made while it was in use: what can still be read of it goes into a new one, and the old file is put aside."""
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 import time
@@ -63,6 +64,15 @@ def _rows(db: sqlite3.Connection, table: str) -> list[sqlite3.Row]:
     return got
 
 
+def _whole(table: str, row: dict, types: dict) -> bool:
+    """No row that is only half right."""
+    if table == "aside":
+        with suppress(ValueError, TypeError):
+            return bool(json.loads(row["rows"]))
+        return False
+    return all(isinstance(v, (int, float)) for k, v in row.items() if types[k] != "TEXT")
+
+
 def _copy(old: Path, path: Path) -> None:
     """The index of what was said is left out, because it's made again by itself. So is what sync knows: it looks at everything again, and brings back what was lost here. With
     the old list it would take that for deleted, and delete it on all devices."""
@@ -76,7 +86,7 @@ def _copy(old: Path, path: Path) -> None:
             rows = [{k: r[k] for k in columns if k in r.keys()} for r in _rows(db, table)]
             with new.db:
                 for r in rows:
-                    if all(isinstance(v, (int, float)) for k, v in r.items() if columns[k] != "TEXT"):  # no row that is only half right
+                    if _whole(table, r, columns):
                         new.db.execute(f"INSERT OR IGNORE INTO {table}({','.join(r)}) VALUES({','.join('?' * len(r))})", list(r.values()))
         with new.db:
             new.db.execute("INSERT OR IGNORE INTO notes(id, started, title) SELECT DISTINCT note, ?+note, 'Recovered' FROM parts", (time.time(),))

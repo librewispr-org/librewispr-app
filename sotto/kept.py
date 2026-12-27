@@ -23,6 +23,14 @@ ASKED = ("text", "written", "title", "trigger", "word", "note", "style", "names"
 SAID = {"history": "ts", "note": "started", "speakers": "started"}  # what was said, and when
 
 
+def both_texts(theirs: str, mine: str) -> str:
+    return theirs if mine.strip() in theirs else mine if theirs.strip() in mine else f"{theirs}\n\n{mine}"
+
+
+def both_lists(theirs: str, mine: str) -> str:
+    return ", ".join(dict.fromkeys(s.strip() for s in f"{theirs},{mine}".split(",") if s.strip()))
+
+
 def _same(kind: str, rows: dict[str, list[dict]], now: dict) -> bool:
     """Does it still say what somebody said or wrote in it when it was put aside? A snippet may have another name by now."""
     main = rows[KINDS[kind][0] if kind in KINDS else ""][0]
@@ -273,13 +281,15 @@ class Kept:
         r = self._one("SELECT kind, rows FROM aside WHERE n=?", n)
         kind, rows, table = r["kind"], json.loads(r["rows"]), KINDS[r["kind"]][0] if r["kind"] in KINDS else ""
         main, there = rows[table][0], self.find(kind, rows[table][0])
-        if same := now is None and there is None or _same(kind, rows, now or self.read(kind, there)):
+        if kind == "style" and None in (there, now):  # before it goes from here, because the settings may not be saved just then
+            has = self.styles.read(main["category"])
+            self.styles.write(main["category"], main["style"] if there is None else has["style"], both_texts(has["note"], main["note"]))
+        if (same := now is None and there is None or _same(kind, rows, now or self.read(kind, there))) or kind == "style" and now is None:
             self.db.execute("DELETE FROM aside WHERE n=?", (n,))
         self.touched.add(kind)
         if there is not None:
             if kind == "word":  # the other one may know more of how it's misheard
-                both = dict.fromkeys(s.strip() for s in f"{self.read(kind, there)['sounds']},{main['sounds']}".split(",") if s.strip())
-                self.db.execute("UPDATE dictionary SET sounds=? WHERE id=?", (", ".join(both), there))
+                self.db.execute("UPDATE dictionary SET sounds=? WHERE id=?", (both_lists(self.read(kind, there)["sounds"], main["sounds"]), there))
             elif kind == "speakers" and not now:
                 self.db.execute("UPDATE speakers SET names=? WHERE id=?", (json.dumps(json.loads(main["names"]) | self.read(kind, there)["names"], ensure_ascii=False), there))
             if same or now or kind not in ("snippet", "history", "note"):
@@ -292,7 +302,6 @@ class Kept:
             for who in rows.get("speakers", ()) if kind == "note" else ():
                 who["started"] = main["started"]
         if kind == "style":
-            self.styles.write(main["category"], main["style"], main["note"])
             return main["category"]
         if now is None and main.get("device"):
             main["device"] = self.me

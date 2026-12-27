@@ -618,7 +618,7 @@ def test_what_another_device_deletes_is_gone_from_the_index_at_once(three):
         assert left == [0, 0, 0, 0], d.name
         if d is desktop:  # it keeps that for 30 days, in one place
             assert d.aside() == {"history": 1, "note": 1} and d.sync.items.bring_back(0, 0) is None
-            assert d.store.forget_aside() == [1]
+            assert d.sync.items.forget_aside() == [1]
         held = b"".join(f.read_bytes().lower() for f in d.folder.glob("sotto.db*"))
         assert not [w for w in (b"zeppelin", b"balalaika", b"xylophone", b"theodora", b"orchestra") if w in held], f"{d.name}: nor anywhere in its files"
         m.close()

@@ -196,6 +196,8 @@ def command(args: list[str]) -> int:
         elif cmd == "deleted" and (rest in ([], ["forget"]) or len(rest) == 2 and rest[0] == "back" and rest[1].isdecimal()):
             all_ = _do()["aside"]
             if rest == ["forget"]:
+                if not _yes("Really delete all of it for good?"):
+                    raise Failed("Nothing was changed")
                 _do("forget")
                 print("It's gone from this computer for good")
             elif rest:

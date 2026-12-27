@@ -44,7 +44,7 @@ def three(tmp_path, line):
     settle(laptop, tablet, stolen)
     for d in (tablet, stolen):
         assert d.aside() == {"snippet": 1}
-        d.store.forget_aside()
+        d.sync.items.forget_aside()
     return laptop, tablet, stolen
 
 

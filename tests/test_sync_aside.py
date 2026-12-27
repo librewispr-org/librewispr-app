@@ -174,7 +174,7 @@ def test_what_is_deleted_here_is_gone_here(three):
     assert laptop.aside() == {"note": 3, "word": 1} and b"Qwen" in laptop.store.db.execute("SELECT rows FROM aside WHERE kind='word'").fetchone()[0], "the window says that the words that they added themselves stay"
     laptop.store.db.execute("DELETE FROM aside WHERE kind='word'")
     laptop.store.db.commit()
-    assert len(laptop.store.forget_aside()) == 3 and laptop.aside() == {}
+    assert len(laptop.sync.items.forget_aside()) == 3 and laptop.aside() == {}
     laptop.bring_back()
     assert seen(laptop)["said"] == seen(laptop)["notes"] == []
 
@@ -238,7 +238,7 @@ def test_two_devices_answer_differently(three):
     before = seen(laptop)
     delete(stolen, "all")
     settle(stolen, laptop, tablet)
-    tablet.store.forget_aside()
+    tablet.sync.items.forget_aside()
     laptop.bring_back()
     settle(laptop, tablet, stolen)
     assert seen(laptop) == seen(tablet) == before and tablet.aside() == {}
@@ -284,10 +284,91 @@ def test_brought_back_when_there_is_another_one_by_now(three):
     settle(stolen, laptop)
     laptop.store.add_snippet("sig", "New text")
     laptop.store.add_word("Qwen", "kwen")
-    laptop.config.update({"style_notes": {"chat": "Emoji"}})
+    laptop.config.update({"style_notes": {"chat": "Few emoji"}})
     laptop.bring_back()
     settle(laptop, tablet, stolen)
-    assert seen(laptop) == seen(tablet) == {"said": ["Said"], "notes": [], "words": {"Qwen": "kwen, quen"}, "snippets": {"sig": "New text", "sig (Laptop)": "Old text"}, "style": {"chat": "Emoji"}}
+    assert seen(laptop) == seen(tablet) == {"said": ["Said"], "notes": [], "words": {"Qwen": "kwen, quen"}, "snippets": {"sig": "New text", "sig (Laptop)": "Old text"}, "style": {"chat": "Few emoji\n\nNo emoji"}}
+    assert laptop.aside() == {}, "all of it can be seen again"
+
+
+def test_a_wish_comes_back_only_if_it_can_be_saved(three, monkeypatch):
+    laptop, _, stolen = three
+    laptop.config.update({"style_notes": {"email": "Sign with Sam"}})
+    settle(laptop, stolen)
+    delete(stolen, "lists")
+    settle(stolen, laptop)
+    styles = laptop.sync.items.kept.styles
+    with monkeypatch.context() as m:
+        m.setattr(styles, "put", lambda values: (_ for _ in ()).throw(Trouble("The settings can't be saved")))
+        with pytest.raises(Trouble, match="can't be saved"):
+            laptop.bring_back()
+    assert laptop.aside() == {"style": 1}
+    laptop.bring_back()
+    assert laptop.aside() == {} and seen(laptop)["style"] == {"email": "Sign with Sam"}
+
+
+def test_an_older_version_of_a_word_comes_back_from_a_device_that_was_offline(three):
+    """Only this one knows how else it's misheard, and somebody has typed that by hand."""
+    laptop, tablet, phone = three
+    laptop.store.add_word("Kaspian", "caspian")
+    settle(laptop, tablet, phone)
+    laptop.store.change_word(laptop.store.words()[0]["id"], "Kaspian", "caspian, cass pn")
+    settle(laptop, tablet)
+    tablet.store.delete_word(tablet.store.words()[0]["id"])
+    settle(tablet, laptop)
+    phone.store.change_word(phone.store.words()[0]["id"], "Kaspian", "caspian, casper")
+    settle(phone, laptop, tablet)
+    for d in (laptop, tablet, phone):
+        assert {*d.words()["Kaspian"].split(", ")} == {"caspian", "cass pn", "casper"}, d.name
+
+
+def test_what_is_deleted_by_hand_takes_its_earlier_versions_along(three):
+    laptop, tablet, _ = three
+    laptop.say("Zanzibar")
+    n = laptop.store.new_note("meeting")
+    laptop.store.add_part(n, 0, 0, "", "About Zanzibar")
+    settle(laptop, tablet)
+    tablet.store.delete_history()
+    tablet.store.delete_note(tablet.store.notes()[0]["id"])
+    tablet.round()
+    i, kept_ = laptop.sync.items, laptop.sync.items.kept
+    for r in i.db.execute("SELECT id, kind, local FROM sync_items WHERE kind IN ('history', 'note')").fetchall():  # an earlier version of the same, as after a correction by somebody else
+        aside.put(i.db, r["id"], r["kind"], {}, time.time(), 1, kept_._rows(r["kind"], r["local"]))
+    assert laptop.aside() == {"history": 1, "note": 1}
+    laptop.store.delete_history(laptop.store.history()[0]["id"])
+    laptop.store.delete_note(n)
+    assert laptop.aside() == {} and not any(b"Zanzibar" in f.read_bytes() for f in laptop.folder.glob("sotto.db*"))
+
+
+def test_a_recording_that_is_here_in_two_versions_keeps_its_sound(three):
+    """The folder with its sound goes with the last of them."""
+    laptop, _, _ = three
+    n = laptop.store.new_note("meeting")
+    laptop.store.add_part(n, 0, 0, "", "The budget is fine")
+    db, rows = laptop.sync.items.db, laptop.sync.items.kept._rows("note", str(n))
+    aside.put(db, b"1" * 16, "note", {}, time.time(), 1, rows)
+    rows["notes"][0]["title"] = "Budget"
+    aside.put(db, b"1" * 16, "note", {}, time.time(), 2, rows)
+    laptop.store.db.execute("DELETE FROM notes")
+    laptop.store.db.commit()
+    db.execute("UPDATE aside SET at=at-31*86400 WHERE n=1")
+    assert aside.tidy(db) == [] and laptop.aside() == {"note": 1}
+    db.execute("UPDATE aside SET at=at-31*86400")
+    assert aside.tidy(db) == [n] and laptop.aside() == {}
+
+
+def test_what_goes_along_is_not_left_in_the_files(tmp_path, line):
+    """A device with History off brings it into the new account, and shows nothing of it."""
+    laptop, tablet = group(tmp_path, line, "Laptop", "Tablet")
+    tablet.say("Zanzibar")
+    settle(tablet)
+    laptop.sync.switch("history", False)
+    laptop.store.delete_history()
+    laptop.start_over()
+    laptop.round()
+    let_in(laptop, tablet)
+    settle(tablet)
+    assert tablet.said() == ["Zanzibar"] and not laptop.sync.items.carried() and not any(b"Zanzibar" in f.read_bytes() for f in laptop.folder.glob("sotto.db*"))
 
 
 def test_another_version_was_brought_back(three):

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from sotto import app, items, memory, rescue, start
+from sotto import app, aside, items, memory, rescue, start
 from sotto.store import Store
 from test_start import place  # noqa: F401
 
@@ -62,6 +62,30 @@ def test_one_bad_page_costs_only_what_was_on_it(tmp_path):
     assert len(list(tmp_path.glob("sotto.damaged-*.db"))) == 1 and not list(tmp_path.glob("sotto.new*"))
     index = memory.Memory(path)
     assert index.refresh() > 460 and rescue.opened(path)[1] == ""  # the index is made again
+
+
+def test_what_was_put_aside_comes_along(tmp_path):
+    """And nothing of it that can't be read any more, because then a whole day couldn't be brought back."""
+    path = full_of(tmp_path / "sotto.db", 50)
+    db = sqlite3.connect(path)
+    for n, (kind, said) in enumerate([("history", 1.8e9), ("word", None), ("snippet", None)]):
+        table = {"history": "history", "word": "dictionary", "snippet": "snippets"}[kind]
+        db.row_factory = sqlite3.Row
+        aside.put(db, bytes([n]) * 16, kind, {}, said, 1, {table: [dict(db.execute(f"SELECT * FROM {table}").fetchone())]})
+    db.execute("UPDATE aside SET rows=zeroblob(LENGTH(rows)) WHERE kind='snippet'")
+    db.commit()
+    db.close()
+    zero(path, root(path, "seen"))
+    store, why = rescue.opened(path)
+    assert why
+    assert [r[0] for r in store.db.execute("SELECT kind FROM aside ORDER BY n")] == ["history", "word"]
+    i = items.Items(path, items.Styles({}))
+    with store.db:
+        store.db.execute("DELETE FROM dictionary")
+    i.bring_back(0, 1e12)
+    store.reread()
+    assert store.words()[0]["word"] == "Halloran" and not i.db.execute("SELECT 1 FROM aside").fetchone()
+    i.db.close()
 
 
 def test_whatever_the_damage_it_starts(tmp_path):

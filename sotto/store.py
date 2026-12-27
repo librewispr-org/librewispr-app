@@ -418,7 +418,9 @@ class Store:
     def _everywhere(self, kind: str, table: str, which: str, *a) -> None:
         """The user is about to delete these, so they go from the other devices as well. Anything else that takes them away here only hides what came from another device, see Kept.watch."""
         if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='sync_items'").fetchone():
-            self.db.execute(f"UPDATE sync_items SET state='gone', local=NULL, dirty=1 WHERE kind=? AND state='here' AND local IN (SELECT CAST(id AS TEXT) FROM {table} WHERE {which})", (kind, *a))
+            these = f"kind=? AND state='here' AND local IN (SELECT CAST(id AS TEXT) FROM {table} WHERE {which})"
+            self.db.execute(f"DELETE FROM aside WHERE id IN (SELECT id FROM sync_items WHERE {these})", (kind, *a))  # an earlier version of the same thing
+            self.db.execute(f"UPDATE sync_items SET state='gone', local=NULL, dirty=1 WHERE {these}", (kind, *a))
 
     def _unchosen(self, which: str, *a) -> None:
         """What was different here when this device joined the others, and still waits until somebody chooses, goes for good. See items.py."""
@@ -605,13 +607,6 @@ class Store:
 
     def has_aside(self) -> bool:
         return bool(self.db.execute("SELECT 1 FROM aside").fetchone())
-
-    def forget_aside(self) -> list[int]:
-        """What other devices have deleted goes from here as well, for good. Returns the recordings among it."""
-        with self.db:
-            gone = aside.clear(self.db)
-        memory.wipe(self.db)
-        return gone
 
     def older_than(self, days: int) -> tuple[int, int]:
         """How many dictations and recordings that would delete now."""

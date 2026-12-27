@@ -239,9 +239,10 @@ class Devices(QObject):
     @Slot()
     def forgetAside(self) -> None:
         """For good, without waiting for 30 days."""
-        self.notes.forget_audio(self.store.forget_aside())
-        self.hub.deleted.emit()  # and the sound of dictations
-        self._ask(lambda: None)
+        def job():
+            self.notes.forget_audio(self.sync.items.forget_aside())
+            self._show_news()  # so that the sound of dictations goes as well
+        self._ask(job)
 
     @Slot()
     def lotSeen(self) -> None:

@@ -72,6 +72,7 @@ def test_somebody_who_wants_to_remove_a_device_is_led_to_it(monkeypatch, capsys,
 
 
 def test_choosing_in_the_terminal(monkeypatch, capsys):
+    monkeypatch.setattr("builtins.input", lambda q: "y")
     asked = say(monkeypatch, {**STATE, "differ": [{"n": 7, "mine": "Snippet “sig”: Best", "theirs": "Snippet “sig”: Cheers"}], "aside": [{"day": "Today", "what": "300 dictations and 25 recordings", "first": 5.5, "last": 7.5}, {"day": "Yesterday", "what": "1 word", "first": 1, "last": 1}], "lot": True, "before": True})
     assert sync_cli.command([]) == 0
     out = capsys.readouterr().out
@@ -82,6 +83,8 @@ def test_choosing_in_the_terminal(monkeypatch, capsys):
     capsys.readouterr()
     assert sync_cli.command(["deleted"]) == 0 and "1. Today: 300 dictations and 25 recordings\n2. Yesterday: 1 word" in capsys.readouterr().out
     assert sync_cli.command(["deleted", "back", "3"]) == 1 and "no such number" in capsys.readouterr().err
+    monkeypatch.setattr("builtins.input", lambda q: "")
+    assert sync_cli.command(["deleted", "forget"]) == 1 and "Nothing was changed" in capsys.readouterr().err and sum(q.get("act") == "forget" for q in asked) == 1
     assert sync_cli.command(["differences", "use", "x"]) == sync_cli.command(["deleted", "back"]) == sync_cli.command(["deleted", "no"]) == 2
 
 
@@ -383,6 +386,28 @@ def test_the_sound_of_a_dictation_is_put_aside_with_it(app, tmp_path):
         w.store.db.execute("UPDATE aside SET said=said-90000")
     w.hub.prune()
     assert not replay.there() and w.state()["aside"], "never longer than somebody chose"
+
+
+def test_deleting_for_good_with_a_full_disk(app, tmp_path):
+    w = app
+    on(w)
+    w.store.add_snippet("sig", "Best")
+    tablet = Device(tmp_path, "Tablet")
+    joins(w, tablet)
+    settle(tablet)
+    tablet.store.delete_snippet(tablet.store.snippets()[0]["id"])
+    settle(tablet)
+    w.devices.syncNow()
+    w.done(lambda: w.state()["aside"])
+    full = sqlite3.OperationalError("database or disk is full")
+    forget, w.devices.sync.items.forget_aside = w.devices.sync.items.forget_aside, lambda: (_ for _ in ()).throw(full)
+    w.devices.forgetAside()
+    w.done()
+    assert "disk may be full" in w.state()["error"] and w.state()["aside"]
+    w.devices.sync.items.forget_aside = forget
+    w.devices.forgetAside()
+    w.done(lambda: not w.state()["aside"])
+    assert not w.state()["error"]
 
 
 def test_what_others_have_deleted_in_the_window(app, tmp_path, monkeypatch):
