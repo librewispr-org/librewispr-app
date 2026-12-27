@@ -1,8 +1,10 @@
-"""macOS: what does it cost to be started at login? The same work, in a program that somebody has opened and in one that launchd has started, with and without "ProcessType: Interactive" in its entry,
-on a Mac that is idle and on one that is busy, as during a video call. python login_speed.py [MODELS_FOLDER]: with a folder, the work is recognizing a sentence, and else only arithmetic."""
+"""macOS: what does it cost to be started at login? The same work, in an app that somebody has opened, in a program that such an app has started, as LibreWispr does with its models, and in one that launchd
+has started, with and without "ProcessType: Interactive" in its entry, on a Mac that is idle and on one that is busy, as during a video call. "From a shell" is only for comparing: a rented Mac starts its
+shell as a job in the background, and passes that on. python login_speed.py [MODELS_FOLDER]: with a folder, the work is recognizing a sentence, and else only arithmetic."""
 import json
 import os
 import plistlib
+import shlex
 import statistics
 import subprocess
 import sys
@@ -43,15 +45,29 @@ def work(out, models):
     Path(out).write_text(json.dumps({"first": first, "times": times, "priority": priority}))
 
 
+def app(at, command, child):
+    """A little app that does nothing but this: itself, or by starting a program."""
+    (at / "Contents/MacOS").mkdir(parents=True)
+    (at / "Contents/Info.plist").write_bytes(plistlib.dumps({"CFBundleExecutable": "run", "CFBundleIdentifier": f"org.librewispr.test{time.time_ns()}", "CFBundlePackageType": "APPL", "LSUIElement": True}))
+    run = at / "Contents/MacOS/run"
+    run.write_text(f"#!/bin/sh\n{'' if child else 'exec '}{shlex.join(command)}\n{'exit' if child else ''}\n")
+    run.chmod(0o755)
+    return at
+
+
 def main(models):
     tmp, rows, me = Path(tempfile.mkdtemp(prefix="sotto-login-")), {}, f"gui/{os.getuid()}"
     for load in ("idle", "busy"):
         others = [subprocess.Popen([sys.executable, "-c", "while True: pass"]) for _ in range(os.cpu_count() if load == "busy" else 0)]
-        for how in ("opened", "at login, as before", "at login, Interactive") * 2:  # twice, because a rented Mac has moods
+        for how in ("from a shell", "opened", "started by an app", "at login, as before", "at login, Interactive") * 2:  # twice, because a rented Mac has moods
             out = tmp / f"{len(list(tmp.iterdir()))}.json"
             command = [sys.executable, str(here), "work", str(out), models]
-            if how == "opened":
+            if how == "from a shell":
                 subprocess.run(command, check=True)
+            elif "login" not in how:
+                subprocess.run(["open", "-n", "-W", "-a", str(app(tmp / f"{time.time_ns()}.app", command, child="started" in how))], check=True, timeout=600)
+                if not out.exists():
+                    raise SystemExit(f"the app never answered: {how}")
             else:
                 label = f"org.librewispr.test{time.time_ns()}"
                 entry = tmp / f"{label}.plist"
