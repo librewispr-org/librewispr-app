@@ -348,12 +348,24 @@ def test_it_doesnt_fight_with_a_program_that_insists(stage):
     for n in (1, 2):
         stage.push()
         assert stage.wait(lambda: not stage.active, 2) and len(stage.given) == n
+        stage.desktop._gave = [t - 3 for t in stage.desktop._gave]  # some seconds later
     stage.push()
     stage.wait()
     assert stage.active and stage.quiet and len(stage.given) == 2 and stage.lines[-1] == "in front without a window again, and it stays there"
     stage.desktop._gave = [t - 60 for t in stage.desktop._gave]  # a minute later
     stage.push()
     assert stage.wait(lambda: not stage.active, 2) and len(stage.given) == 3
+
+
+def test_what_a_slow_mac_tells_twice_counts_once(stage):
+    """Both ways of hearing of it came a quarter of a second apart, and after that the guard was off for a minute."""
+    for n in (1, 2):
+        stage.push()
+        assert stage.wait(lambda: not stage.active, 2) and len(stage.given) == n
+    assert len(stage.desktop._gave) == 1
+    stage.desktop._gave = [t - 3 for t in stage.desktop._gave]
+    stage.push()
+    assert stage.wait(lambda: not stage.active, 2) and len(stage.given) == 3, "it's still on"
 
 
 def test_without_another_program_it_stays(stage):
