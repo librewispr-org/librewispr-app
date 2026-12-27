@@ -65,7 +65,7 @@ A device takes an item only if it has **exactly this form**: these fields and no
 
 An app leaves an item alone if it doesn't know the kind (1 to 20 letters from a to z) or the category of a style. Something new needs a new kind, because a field that an app doesn't know makes the item invalid.
 
-**What isn't sent:** a dictation without text, a recording that is still running or has no parts, sound, and pictures. If only `uses` and `near` have changed, words wait up to an hour and go together, or the server could count which words you use.
+**What isn't sent:** a dictation without text, a recording that is still running or has no parts, such as a draft, sound, and pictures. If only `uses` and `near` have changed, words wait up to an hour and go together, or the server could count which words you use.
 
 ## Newer, older, or both
 
@@ -162,7 +162,7 @@ What is sent and answered are the bytes in this table and nothing else. The numb
 - **`ended`** is 1 if somebody has started over or deleted the account.
 - **New accounts:** an invitation works once. There may be 5 accounts at the same time that go back to one invitation. After that, starting over needs a new one. If the answer got lost, the same request once more is fine.
 
-A refusal has another status than 200, and `{"error": …}`: `log in` (get a new token), `unknown` (this key isn't in any account), `signature` (the server doesn't go by that name), `invitation`, `ended` (this account takes nothing any more), `no words` (it has no box), `too many` (it has 100 devices), `room` (no such code), `taken`, `too big`, `slow down`, `busy`, `not understood`, `server trouble`. What the server writes is never shown to people.
+A refusal has another status than 200, and `{"error": …}`: `log in` (get a new token), `unknown` (this key isn't in any account), `signature` (the server doesn't go by that name), `invitation`, `ended` (this account takes nothing any more), `no words` (it has no box), `too many` (it has 100 devices), `room` (no such code), `taken`, `too big`, `slow down`, `busy`, `not understood`, `no such thing` (also what an older server says to all of this), `server trouble`. What the server writes is never shown to people.
 
 **One round:** log in if there is no token, fetch everything after the last number, merge, then send what the server doesn't have. The server keeps account numbers, public keys, items, the box, hashes of invitations, and when an account has ended. Nothing else.
 
