@@ -1744,7 +1744,7 @@ class App:
         self.sock = QLocalServer()
         self.sock.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
         with lock(Path(tempfile.gettempdir()) / f"{SOCKET}.lock") or nullcontext() as first:  # two that start at the same moment would both find it free
-            name = SOCKET if first and not _answers(SOCKET) and not _answers(f"/tmp/{SOCKET}") else f"{SOCKET}-{os.getpid()}"
+            name = SOCKET if first and not answers(SOCKET) and not answers(f"/tmp/{SOCKET}") else f"{SOCKET}-{os.getpid()}"
             for door in (name, f"/tmp/{name}"):  # the folder for temporary files can be too long: a socket's path may have a hundred characters
                 QLocalServer.removeServer(door)
                 if self.sock.listen(door):
@@ -2111,7 +2111,7 @@ class App:
         return code
 
 
-def _answers(name: str) -> bool:
+def answers(name: str) -> bool:
     """Does somebody listen there? In doubt, yes: a copy that hangs lets nobody in, and is there all the same. After a crash, nobody does."""
     s = QLocalSocket()
     s.connectToServer(name)

@@ -216,8 +216,8 @@ def run(args: list[str]) -> int:
     if "--card" in flags:
         try:
             got = agent.ask({"do": "ask_aloud"})
-        except agent.NotRunning:
-            got = {"error": "LibreWispr isn't running"}
+        except agent.NotRunning as e:
+            got = {"error": str(e)}
         print(got["error"], file=sys.stderr) if "error" in got else None
         return int("error" in got)
     t = Terminal()
