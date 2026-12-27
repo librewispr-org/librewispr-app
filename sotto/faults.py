@@ -107,6 +107,8 @@ class Faults(QObject):
         engine._key.connect(self._pressed)
         engine.tapped.connect(self._tapped)
         engine.wrote.connect(self._wrote)
+        engine.guarded.connect(lambda: self.tell("the clipboard can't be read", Fault("macOS doesn't let LibreWispr read what you've copied", "So it leaves that alone and types key by key, which is slower. Allow it under "
+                                                 "System Settings > Privacy & Security > Paste from Other Apps.", "Open settings", ask_for_clipboard_page)))
         hub.statusChanged.connect(self._permission)
         QTimer.singleShot(FIRST_S * 1000, self._at_first)
 
@@ -198,6 +200,10 @@ class Faults(QObject):
             if other and other == before:
                 self.tell("another language", Fault(f"That sounded like {names[other]}, and LibreWispr is set to {names[c['language']]}", "Some words can come out wrong that way.", "Listen for both",
                                                     lambda: self.hub.set("language", "")))
+
+
+def ask_for_clipboard_page() -> None:
+    subprocess.Popen(["open", "x-apple.systempreferences:com.apple.preference.security"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def misplaced() -> bool:

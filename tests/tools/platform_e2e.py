@@ -906,6 +906,8 @@ if sys.platform == "darwin":  # what others can do to the dictation key, and whe
         CODES["hot"], FLAGS["hot"] = 61, Q.kCGEventFlagMaskAlternate | 0x40
     pump(1)
     print(f"     in the list: {bool(M.AX.AXIsProcessTrusted())}, and really: {M._trusted()}. Lid closed: {M.lid_closed()}. Paste refused: {a.engine.desktop.refuses({})!r}", flush=True)
+    pasteboard = M.AppKit.NSPasteboard.generalPasteboard()
+    print(f"     reading the clipboard: {pasteboard.accessBehavior() if hasattr(pasteboard, 'accessBehavior') else 'nobody can forbid it here'} (0: nobody was asked yet, 1: ask, 2: allowed, 3: not). Guarded: {a.engine.desktop.guarded()}", flush=True)
     M.microphone_access()
     print(f"     the microphone: {M.microphone_access()!r}, which macOS says as {objc.lookUpClass('AVCaptureDevice').authorizationStatusForMediaType_('soun')}", flush=True)
     keys, trusted, M._PAUSE_S, M._LOOK_S = a.engine.keys, M._trusted, 0.2, 1.0

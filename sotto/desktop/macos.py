@@ -635,6 +635,7 @@ class _Opened(AppKit.NSObject):
 
 class Desktop:
     sees_windows = True  # can other windows be looked at here?
+    _read: tuple[int, list] = (0, [])  # what is on the clipboard, and its number then
 
     def when_opened(self, do: Callable[[], None]) -> None:
         """Somebody opens LibreWispr while it's running: in Finder, Spotlight or the Dock, or with `open -a`. macOS then starts no second copy, it only sends an event, of which Qt says no more than
@@ -786,8 +787,25 @@ class Desktop:
             return bool(board.writeObjects_([item]))
         return False
 
+    def guarded(self) -> bool:
+        """Has something been copied that macOS doesn't let LibreWispr read? Since macOS 15.4 that's a choice in its settings, "Paste from Other Apps". What can't be read can't be put back, so
+        nothing may take its place. Where macOS asks somebody each time, that counts as well: nobody wants a question with every dictation."""
+        with suppress(Exception):
+            board = AppKit.NSPasteboard.generalPasteboard()
+            if not any(item.types() for item in board.pasteboardItems() or []):
+                return False
+            if hasattr(board, "accessBehavior") and (may := board.accessBehavior()):  # 0: nobody was asked yet, 1: ask, 2: always allow, 3: always deny
+                return may != 2
+            serial = self.clipboard_serial()
+            self._read = serial, self.kept(2)
+            return not self._read[1]
+        return False
+
     def kept(self, seconds: float) -> list[list[tuple]]:
         """What the user has copied, in every form there is. Qt only knows the usual ones. It would leave out, for one, the mark that says that it's a password."""
+        (serial, read), self._read = self._read, (0, [])
+        if read and serial == self.clipboard_serial():  # guarded() has just done it
+            return read
         end, out = time.monotonic() + seconds, []
         with suppress(Exception):
             for item in AppKit.NSPasteboard.generalPasteboard().pasteboardItems() or []:

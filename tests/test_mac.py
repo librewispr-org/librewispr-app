@@ -1,5 +1,6 @@
 """What is particular to macOS, with stand-ins for its clipboard and its list of allowed apps. The real clipboard: tests/tools/clipboard.py, on GitHub."""
 import sys
+import time
 
 import pytest
 from PySide6.QtCore import QMimeData
@@ -98,6 +99,9 @@ class Qt:
     def setMimeData(self, data, *_):
         self.board.copy({"public.utf8-plain-text": data.text(), "com.trolltech.anymime": b""})
 
+    def clear(self):
+        self.board.clearContents()
+
 
 def test_our_words_are_marked_and_what_was_copied_comes_back_as_it_was(desk):
     board = desk.mac.board
@@ -127,6 +131,72 @@ def test_when_marking_fails_the_words_arrive_all_the_same(desk, monkeypatch, why
     monkeypatch.setattr(desk.module._Words, *(("alloc", None) if why == "an error" else ("protocols", ())))
     desk.engine.paste_text("Some words.")
     assert desk.wait(lambda: desk.pasted == ["Some words."], 2)
+
+
+@pytest.fixture
+def typing(desk, monkeypatch):
+    """The same with a program that takes keys, and somebody who doesn't let LibreWispr read what they have copied."""
+    desk.typed, desk.told = [], []
+
+    def type_out(words, stopped=lambda: False):
+        for letter in words:
+            if stopped():
+                break
+            desk.typed.append(letter)
+            time.sleep(0.002)
+        return True
+    d = desk.engine.desktop
+    d.type_out, d.guarded, d.press_enter = type_out, desk.module.Desktop.guarded.__get__(d), lambda: desk.typed.append("<Enter>")
+    d._read = (0, [])
+    desk.engine.guarded.connect(lambda: desk.told.append(True))
+    return desk
+
+
+@pytest.mark.parametrize("choice", [None, 0, 1, 3])
+def test_what_cant_be_read_stays_and_the_words_are_typed(typing, choice):
+    """It couldn't be put back, so after each dictation the clipboard was empty."""
+    board, copied = typing.mac.board, {"public.utf8-plain-text": "my address", "public.html": "<b>my address</b>"}
+    if choice is not None:
+        board.privacy(choice)
+    board.may_read = False
+    board.copy(copied)
+    typing.engine.paste_text("Two lines.\nAnd a second.")
+    assert typing.wait(lambda: "".join(typing.typed) == "Two lines. And a second." and not typing.engine.working, 3), typing.typed
+    assert [i.forms for i in board.items] == [copied] and not typing.pasted and typing.told == [True]
+    assert typing.engine._caret.text == "Two lines. And a second.", "and they can be put right like any others"
+    typing.engine._enter_after = True
+    typing.engine._paste("Send it.", typing.engine.desktop.front)
+    assert typing.wait(lambda: typing.typed[-1:] == ["<Enter>"] and not typing.engine.working, 3)
+
+
+def test_the_rest_isnt_typed_into_another_window(typing):
+    typing.mac.board.privacy(3)
+    typing.mac.board.copy({"public.utf8-plain-text": "my address"})
+    typing.engine.paste_text("word " * 200)
+    typing.wait(lambda: len(typing.typed) > 20, 2)
+    type(typing.engine.desktop).front = {"class": "Mail", "title": "", "terminal": False, "window": 2, "pid": 0}
+    assert typing.wait(lambda: not typing.engine.working, 3) and len(typing.typed) < 500 and typing.engine.notice.startswith("The window changed")
+
+
+@pytest.mark.parametrize("choice, copied", [(2, True), (0, True), (None, True), (3, False)])
+def test_what_can_be_read_or_isnt_there_is_no_reason_to_type(typing, choice, copied):
+    board = typing.mac.board
+    if choice is not None:
+        board.privacy(choice)
+    if copied:
+        board.copy({"public.utf8-plain-text": "my address"})
+    typing.engine.paste_text("Some words.")
+    assert typing.wait(lambda: typing.pasted == ["Some words."], 2) and not typing.typed and not typing.told
+    assert typing.wait(lambda: typing.engine._ours is None, 3) and [i.forms for i in board.items] == [{"public.utf8-plain-text": "my address"}] * copied
+
+
+def test_marked_text_isnt_copied_over_what_cant_be_put_back(typing, monkeypatch):
+    monkeypatch.setattr(engine, "LINUX", False)
+    typing.mac.board.privacy(3)
+    typing.mac.board.copy({"public.utf8-plain-text": "my address"})
+    typing.engine.desktop.copy, found = lambda target: found.append("copied"), []
+    typing.engine._look_at_marked(found.append)
+    assert typing.wait(lambda: found, 2) and found == [""] and typing.mac.board.items[0].forms == {"public.utf8-plain-text": "my address"}
 
 
 KEY = ("com.apple.HIToolbox", "AppleFnUsageType")

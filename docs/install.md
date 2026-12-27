@@ -172,6 +172,10 @@ Most of the time it's a permission, the microphone or another program. Where Lib
 
 - Choose another key in one of the two. VirtualBox, for one, has Right Ctrl as its own key, and other dictation programs that start with the computer may go on listening too.
 
+**On a Mac, the words appear letter by letter**
+
+- macOS doesn't let LibreWispr read what you've copied. It couldn't put that back after a dictation, so it leaves the clipboard alone and types instead. That is slower, and puts everything in one line. Allow it under **System Settings > Privacy & Security > Paste from Other Apps**.
+
 **The microphone is silent, or nobody is heard**
 
 - It's muted, often with a key of the laptop or a switch on the headset. If the system knows about it, the message has a button **Unmute**.

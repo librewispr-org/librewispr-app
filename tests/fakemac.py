@@ -15,6 +15,7 @@ class Item:
 
     def __init__(self):
         self.forms, self.from_, self.written = {}, None, False
+        self.of = None  # the clipboard, if somebody else has copied this
 
     alloc = classmethod(lambda cls: cls())
 
@@ -38,6 +39,8 @@ class Item:
         return True
 
     def dataForType_(self, kind):
+        if self.of and not self.of.may_read:
+            return None
         if self.forms.get(kind) is None and self.from_:
             self.from_.pasteboard_item_provideDataForType_(None, self, kind)
         return self.forms.get(kind)
@@ -59,6 +62,12 @@ class NSObject:
 class Board:
     def __init__(self):
         self.items, self.count = [], 1
+        self.may_read = True  # what others have copied. Otherwise the kinds are listed, and the data isn't there
+
+    def privacy(self, choice):
+        """From macOS 15.4 on: what is chosen under "Paste from Other Apps". 0: nothing yet, 1: ask, 2: always allow, 3: always deny."""
+        self.accessBehavior = lambda: choice
+        self.may_read = choice in (0, 2)
 
     def generalPasteboard(self):
         return self
@@ -84,7 +93,7 @@ class Board:
         self.clearContents()
         for forms in items:
             i = Item()
-            i.forms = dict(forms)
+            i.forms, i.of = dict(forms), self
             self.writeObjects_([i])
 
 
