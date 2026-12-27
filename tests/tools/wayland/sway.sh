@@ -24,6 +24,16 @@ for kind in terminal editor; do
   sleep 1.8
   expect "$(wl-paste -n)" ORIGINAL "the clipboard is put back"
   [ $kind = terminal ] && grim /shots/sway.png
+  if [ $kind = editor ]; then  # a screenshot that somebody wants to paste after the next dictation
+    grim /tmp/shot.png && wl-copy --type image/png < /tmp/shot.png
+    : > /tmp/box
+    wtype -P F9 -s 5600 -p F9
+    wait_for /tmp/box report 12
+    expect has /tmp/box "report by" "and with a picture on the clipboard"
+    sleep 1.8
+    wl-paste --type image/png > /tmp/back.png
+    expect "$(cksum < /tmp/back.png)" "$(cksum < /tmp/shot.png)" "which is there again: $(wc -c < /tmp/back.png) of $(wc -c < /tmp/shot.png) bytes"
+  fi
   kill $app; sleep 0.5
 done
 [ -z "$LOG" ] || grep -vE '^$|portal' /tmp/sotto.log | tail -"$LOG"

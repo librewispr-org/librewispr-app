@@ -144,11 +144,11 @@ class KeyWatcher:
                 t.stop()
 
 
-def _run(*cmd: str, stdin: str | None = None) -> str | None:
+def _run(*cmd: str, stdin: str | bytes | None = None) -> str | None:
     try:
-        r = subprocess.run(cmd, input=stdin, capture_output=stdin is None, text=True, timeout=2,
+        r = subprocess.run(cmd, input=stdin.encode() if isinstance(stdin, str) else stdin, capture_output=stdin is None, timeout=2,
                            **({} if stdin is None else {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}))
-        return (r.stdout or "") if r.returncode == 0 else None
+        return (r.stdout or b"").decode("utf-8", "replace") if r.returncode == 0 else None
     except (OSError, subprocess.TimeoutExpired):
         return None
 
@@ -161,6 +161,7 @@ class Desktop(x11.Desktop):
     # KDE starts XWayland with the first program that needs it, often LibreWispr, and doesn't tell it about panels that were there before.
     # A screen without any panel may be such a case, so this much at the bottom stays free: the height of KDE's usual one.
     hidden_panel = 54 if portal.KDE else 0
+    _back: threading.Timer | None = None  # when what the user had copied is given back, on Sway and the like
 
     swap = None  # nor say which window is in front, so nothing that was typed is ever changed afterwards
 
@@ -257,14 +258,46 @@ class Desktop(x11.Desktop):
         """Shift+Insert works everywhere: apps paste the clipboard with it, terminals the highlighted text, so both hold the words."""
         words = target.get("text", "")
         if WLROOTS and shutil.which("wl-copy"):
-            before = _run("wl-paste", "--no-newline", "--type", "text/plain")
+            if self._back and self._back.is_alive() and self._holds(self._back.args[1]):  # the words before these are still there, and nobody has copied those
+                self._back.cancel()
+                before = self._back.args[0]
+            else:
+                before = self._theirs()
             _run("wl-copy", stdin=words)
             _run("wl-copy", "--primary", stdin=words)
             if not self._press(["shift", "insert"]):
                 return False
-            threading.Timer(1.0, lambda: _run("wl-copy", stdin=before) if before else _run("wl-copy", "--clear")).start()
+            self._back = threading.Timer(1.0, self._give_back, (before, words))
+            self._back.start()
             return True
         return self._press(["shift", "insert"])
+
+    @staticmethod
+    def _theirs() -> tuple[str, bytes] | None:
+        """What the user has copied on Sway, Hyprland and the like, in one form, because wl-copy can't give back more: as text, or else the picture. None if there's nothing."""
+        if (offer := datacontrol.look()) is None:
+            words = _run("wl-paste", "--no-newline", "--type", "text/plain")
+            return ("text/plain", words.encode()) if words else None
+        with offer:
+            names = [n for n in x11.worth_keeping(offer.types) if "/" in n or n in ("UTF8_STRING", "STRING")]
+            for name in sorted(names, key=lambda n: (n not in names[:1] or "html" in n, not n.startswith("image/"))):  # with a picture from a web page, there's also the page around it
+                if got := offer.read([name]).get(name):
+                    return name if "/" in name else "text/plain", got
+        return None
+
+    @staticmethod
+    def _holds(words: str) -> bool:
+        """Are these words of ours still on the clipboard?"""
+        if (offer := datacontrol.look()) is None:
+            return _run("wl-paste", "--no-newline", "--type", "text/plain") == words
+        with offer:
+            name = next((n for n in x11.worth_keeping(offer.types)[:1]), "")
+            return offer.read([name]).get(name) == words.encode()
+
+    def _give_back(self, theirs: tuple[str, bytes] | None, words: str) -> None:
+        if not self._holds(words):  # somebody has copied something meanwhile
+            return
+        _run("wl-copy", "--type", theirs[0], stdin=theirs[1]) if theirs else _run("wl-copy", "--clear")
 
     def copied(self, primary: bool = False) -> dict[str, bytes] | None:
         """What a Wayland app has copied or, with `primary`, highlighted. None where the X11 clipboard tells just as well, or it's our own."""

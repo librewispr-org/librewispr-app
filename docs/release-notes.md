@@ -112,6 +112,7 @@ After the update, open **Settings > Devices**. If there is something that you do
 - **A Mac no longer slows LibreWispr down after you log in.** If LibreWispr was started at login, macOS took it for work in the background, and gave it and its models less of the processor.
 - **Opening LibreWispr shows its window,** also if it's running already. On a Mac nothing happened, and on Windows the window could stay behind the others. A click on its icon in a Mac's menu bar now only opens the menu.
 - **What you've copied on a Mac stays, also if you don't let LibreWispr read it.** After each dictation the clipboard was empty then. Now it isn't touched, and the words are typed key by key.
+- **A copied picture is still there after a dictation on Sway, Hyprland and niri.** Until now only text came back.
 - **Commands wait for LibreWispr when it's busy.** `librewispr press`, `quit` and the others could say that it isn't running while it was. With `press` on a key of your desktop, that was a lost dictation. Now they try for a second, and then say what is the matter.
 - **Models never outlive LibreWispr.** If the program is ended by force, its models are removed from memory too.
 
