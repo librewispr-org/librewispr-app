@@ -51,6 +51,7 @@ Page {
         SettingRow { title: "Sound"; detail: "When recording starts and stops. Choose one to hear it."; Dropdown { width: 200; model: hub.sounds; value: page.s.sound; onPicked: v => { hub.set("sound", v); hub.hear(v) } } }
         SettingRow { title: "Always show the pill"; detail: engine.hiddenUntil ? "Hidden until " + engine.hiddenUntil + ", except while you dictate." : "Off keeps it out of sight until you dictate. " + (engine.hideLabel ? engine.hideLabel + " does the same. " : "") + "You can drag the pill to another place."; Toggle { checked: page.s.idle_pill && !engine.hiddenUntil; onClicked: hub.set("idle_pill", checked) } }
         SettingRow { visible: Object.keys(page.s.pill_at).length > 0; title: "Where the pill is"; detail: "It stays where you've dragged it, on each screen."; Btn { text: "Back to its usual place"; onClicked: hub.bringPillBack() } }
+        SettingRow { id: cards; visible: hub.hasAgents(); title: "Show what agents ask as a card"; detail: "At the pill, when a connected agent has a question or needs your permission. Off leaves that to the agent's own terminal."; Toggle { checked: page.s.agent_cards; onClicked: hub.set("agent_cards", checked) } }
         SettingRow { title: "Start when I log in"; Toggle { checked: page.s.autostart; onClicked: hub.set("autostart", checked) } }
         SettingRow { title: "Look for a new version once a day"; detail: "Asks GitHub which version is the newest, and shows it on Home. Nothing is installed without your click."; Toggle { checked: page.s.updates === "yes"; onClicked: hub.set("updates", checked ? "yes" : "no") } }
     }
@@ -102,7 +103,6 @@ Page {
         SettingRow { title: "Search my work with agents"; detail: "What you've said to coding agents and in terminals."; Toggle { checked: page.s.memory_agents; onClicked: hub.set("memory_agents", checked) } }
         SettingRow { title: "Write an answer"; detail: asking.writer; Toggle { checked: page.s.memory_write; onClicked: hub.set("memory_write", checked) } }
         SettingRow { visible: asking.canSpeak; title: "Read answers aloud"; detail: "When you asked out loud. Uses the voice that came with your system."; Toggle { checked: page.s.read_aloud; onClicked: hub.set("read_aloud", checked) } }
-        SettingRow { id: cards; visible: hub.hasAgents(); title: "Show what agents ask as a card"; detail: "At the pill, when a connected agent has a question or needs your permission. Off leaves that to the agent's own terminal."; Toggle { checked: page.s.agent_cards; onClicked: hub.set("agent_cards", checked) } }
     }
     Group {
         id: privacy; name: "Privacy"

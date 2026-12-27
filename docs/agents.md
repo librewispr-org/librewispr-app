@@ -26,7 +26,7 @@ When an agent has a question or needs your permission, a card appears above the 
 (on a Mac, Command and the dictation key), say your answer and let go. It goes to that agent, and the next card appears. A normal dictation, without Alt, still goes to the app you're in, cards or not.
 The agent has to tell LibreWispr when it needs you, through [hooks in its settings](#the-hooks-behind-it).
 
-**No cards, please?** Turn off **Settings > Memory > Show what agents ask as a card**. Then questions stay in the agent's terminal, and everything else goes on working, such as names from the project.
+**No cards, please?** Turn off **Settings > General > Show what agents ask as a card**. Then questions stay in the agent's terminal, and everything else goes on working, such as names from the project.
 
 - **Later:** hold the two keys and press Esc before you've said anything, or click the ×. The question is still open in the agent's own terminal, and as long as it is, the resting pill shows a small gold bar.
 - **In the terminal:** Claude Code's own prompt stays there too. Answer it there and the card goes away by itself. Codex shows its own once you've set the card aside, or after two minutes.

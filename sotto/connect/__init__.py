@@ -374,7 +374,7 @@ def connect(args: list[str]) -> int:
                 print(f"  {more}")
     print("\nHold your dictation key in any of them and talk. The mark shows when LibreWispr is ready, listening or tidying up.")
     if any("cards" in p.agent.gives for p in todo):
-        print("When one of them has a question or needs your permission, a card appears at the pill. If you don't want that: Settings > Memory > Show what agents ask as a card.")
+        print("When one of them has a question or needs your permission, a card appears at the pill. If you don't want that: Settings > General > Show what agents ask as a card.")
     return int(failed)
 
 
