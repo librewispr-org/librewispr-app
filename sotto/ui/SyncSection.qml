@@ -159,7 +159,7 @@ ColumnLayout {
         Body { text: "1.  This computer begins a new account with new keys. Everything that is on it goes there." }
         Body { text: "2.  All your other devices are out. You join yours again, one after the other. That takes half a minute each, and nothing on them is lost." }
         Body { text: "3.  A device that you don't join again is out for good. It gets nothing new and can't change anything here, whoever has it. What is on it already stays on it." }
-        Body { visible: !root.s.history; font.pixelSize: 13; text: "History doesn't sync on this computer. What you dictated on the others comes back when they join." }
+        Body { visible: !root.s.history || !root.s.recordings; font.pixelSize: 13; text: (root.s.history ? "Recordings are" : root.s.recordings ? "History is" : "History and recordings are") + " switched off on this computer. What your account has of that goes along to the new one, but doesn't show up here." }
         Body { visible: root.s.invite; color: Theme.ink; text: "The server wants an invitation for the new account. Whoever runs it can make one, with \"librewispr-server invite\"." }
         Field { id: invitation; visible: root.s.invite; Layout.fillWidth: true; placeholderText: "Invitation, or its link"; onAccepted: overNow.clicked() }
         Flow {

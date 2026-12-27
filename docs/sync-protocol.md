@@ -115,7 +115,8 @@ The device in your hands
 
 1. fetches what is new in the old account, if that works. Only deletions aren't carried out any more, however few, because a thief may have made them,
 2. makes a new account number, content key, device pair and 12 words, and registers them. If it can log in to the old account, it needs no invitation. The server then marks the old account as ended: it takes no items any more, and is deleted after 30 days, or when the user says that all devices have joined,
-3. sends everything that is on it. Ids stay. What was deleted comes along, as an id without content. `seen` begins again.
+3. sends everything that is on it. Ids stay. What was deleted comes along, as an id without content. `seen` begins again,
+4. reads through the old account, and puts what it doesn't know at all into the new one, under the new key: history, for example, if that is switched off on this device. Only when that is done does it delete the old account, and only if the user says so.
 
 Nothing in this depends on what the old account holds, or on what another device or the server says about it. The others hear from the server that their account has ended. **That is only a hint.** It changes nothing on them. To join, they need the code from the device in the user's hands and the number on both screens.
 
@@ -125,7 +126,7 @@ Nothing in this depends on what the old account holds, or on what another device
 - If a text differs (`text`, `written`, `title`, `trigger`, `word`, `note`, `style`, `names`, `parts`, `slides`), the account's counts. The device's own stays on it, and is shown once next to the other, with "Use this one". The rest is merged as above.
 - What was deleted in the account is deleted here. If this device had changed it, its version is shown in the same way.
 
-Setting up, starting over, joining, and getting in with the 12 words are the same step on the device: it has an account and a key, and looks at everything in it. An account from version 0.9 is left behind in the same way. Nothing in it is read.
+Setting up, starting over, joining, and getting in with the 12 words are the same step on the device: it has an account and a key, and looks at everything in it. After the 12 words, history and recordings are switched on if the account has any. An account from version 0.9 is left behind in the same way. Nothing in it is read.
 
 ## Letting a device in
 

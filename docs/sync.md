@@ -48,14 +48,14 @@ Do this on any other device of yours, as soon as you can:
 1. Open **Settings > Devices** and choose **Remove a device or start over**, then **Start over now**. This device begins a new account with new keys, and everything that is on it goes there. **From that moment, the stolen device gets nothing new from this one and can change nothing on it,** whatever it or the server does.
 2. Write down the 12 new words. The old ones only open the old account.
 3. Your other devices say that their account has ended. Choose **Connect another device** on the first one and **Join again** on each of them. It takes half a minute each, and nothing on them is lost. Do it soon: until a device has joined again, it still uses the old keys. If whoever has the stolen device also controls the server, they could go on reading what you dictate there.
-4. When all have joined, choose **All have joined**. That deletes the old account on the server. Otherwise the server does it after 30 days.
+4. When all have joined, choose **All have joined**. That deletes the old account on the server. Otherwise the server does it after 30 days. If the old account had something that isn't on this device, such as a history that is switched off here, LibreWispr has taken it along into the new one.
 
 What was already on the stolen device is still on it. LibreWispr can't delete that from a distance. A screen lock and disk encryption are what protect it.
 
 If somebody has used the device before you started over, look through your dictionary, snippets and styles, because what they changed came along. If they deleted a lot at once, your other devices haven't deleted it, but ask you first.
 
 - **The server wants an invitation?** Whoever runs it can make one, and you paste it in the same place.
-- **All your devices are gone?** Install LibreWispr on a new one, choose **Use the 12 words**, and enter your server's address and the words. Then start over, as above.
+- **All your devices are gone?** Install LibreWispr on a new one, choose **Use the 12 words**, and enter your server's address and the words. Everything comes back, also your history and your recordings if you had switched them on. Then start over, as above.
 - **You give a device away?** Choose **Stop on this device** there before. If you forgot, start over.
 
 ## Good to know

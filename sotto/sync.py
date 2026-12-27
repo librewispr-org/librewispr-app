@@ -15,6 +15,7 @@ import socket
 import ssl
 import threading
 import time
+from collections import Counter
 from contextlib import suppress
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
@@ -184,6 +185,15 @@ class Server:
         return b64(run), there
 
 
+def in_numbers(kinds: dict[str, int]) -> str:
+    """{"history": 30, "note": 1}: 30 dictations and 1 recording"""
+    names = {"history": "dictation", "note": "recording", "word": "word", "snippet": "snippet"}
+    all_ = [f"{n} {name}{'s' * (n != 1)}" for k, name in names.items() if (n := kinds.get(k))]
+    if more := sum(n for k, n in kinds.items() if k not in names and k != "speakers"):
+        all_.append(f"{more} other thing{'s' * (more != 1)}")
+    return " and ".join([", ".join(all_[:-1]), all_[-1]] if len(all_) > 1 else all_)
+
+
 def _sensible(fn):
     """What the server says is checked everywhere. If it fails a check, that's trouble with the server."""
     @functools.wraps(fn)
@@ -227,8 +237,11 @@ class Sync:
         self.seed, self.account, server = unb64(data["sign"], 32), unb64(data["account"], 16), Server(data["server"])
         if data["v"] == 3:
             self.key = unb64(data["key"], 32)
-            self.items.start(data["id"], data["name"], data["account"], ["words", *(g for g in ("history", "recordings") if data["on"].get(g))], data["was"])
+            self._watch(data)
         self.data, self.server = data, server
+
+    def _watch(self, data: dict) -> None:
+        self.items.start(data["id"], data["name"], data["account"], ["words", *(g for g in ("history", "recordings") if data["on"].get(g))], data["was"])
 
     def _save(self, data: dict) -> None:
         tmp = self.file.with_suffix(".tmp")
@@ -288,7 +301,7 @@ class Sync:
         if self.data:
             try:
                 server.log_in(self.seed, self.account)
-                before = {"server": server.address, "account": b64(self.account), "sign": b64(self.seed), "at": int(time.time())}
+                before = {"server": server.address, "account": b64(self.account), "sign": b64(self.seed), "at": int(time.time()), **({"key": b64(self.key)} if self.on else {})}
             except Trouble as e:
                 if e.why not in ("unknown", "signature"):
                     raise
@@ -305,9 +318,14 @@ class Sync:
 
     @_sensible
     def delete_before(self) -> None:
-        """All devices have joined, so nobody needs the account any more that was left behind."""
-        b = self.data["before"]
+        """All devices have joined, so nobody needs the account any more that was left behind. It only goes if nothing is left that the new one doesn't have."""
+        if (b := self.data["before"]).get("left"):  # there may be room for it now
+            self._set(before={k: v for k, v in b.items() if k not in ("after", "all", "left")})
         try:
+            self._bring_over(PULL_S)
+            b = self.data["before"]
+            if "key" in b and (not b.get("all") or b.get("left")):
+                raise Trouble(f"The old account still has {in_numbers(b.get('left', {})) or 'things'} that didn't get into the new one. " + ("There's no room for that. Ask whoever runs the server for more" if b.get("left") else "Try again in a minute"))
             server = Server(b["server"])
             server.log_in(unb64(b["sign"], 32), unb64(b["account"], 16))
             server.call("DELETE", "/v3/account")
@@ -332,7 +350,48 @@ class Sync:
         if account != there:
             raise Broken("another account")
         server.call("POST", "/v3/devices", public(seed := secrets.token_bytes(32)))
-        self._enter(server.address, name, account, key, seed)
+        self._enter(server.address, name, account, key, seed, on={"history": True, "recordings": True}, look=True)
+
+    def _switch_as_there(self) -> None:
+        """Whoever comes back with the 12 words wants everything that they had. If the account has no history or no recordings, that is off again, before anything is sent."""
+        if self.data.get("look"):
+            there = {r["kind"] for r in self.items.db.execute("SELECT DISTINCT kind FROM sync_items WHERE state='here' AND bseen<>'{}'")}
+            self._set(look=None, on={g: bool(there & {*GROUPS[g]}) for g in ("history", "recordings")})
+            self._watch(self.data)
+
+    def _bring_over(self, seconds: float = 60) -> None:
+        """The account that was left behind may have things that this device doesn't know, for example history and recordings, if they are off here. They go into the new one as they are."""
+        if not (b := self.data.get("before", {})).get("key") or b.get("all"):
+            return
+        old, account, key, end, more, went = Server(b["server"]), unb64(b["account"], 16), unb64(b["key"], 32), time.monotonic() + seconds, True, Counter()
+        try:
+            old.log_in(unb64(b["sign"], 32), account)
+        except Trouble as e:
+            if e.why != "unknown":
+                raise
+            more = False  # it's gone
+        while more:
+            if time.monotonic() > end:
+                return  # it goes on in the next round
+            after, kinds, rows, left = b.get("after", 0), [], [], Counter(b.get("left", {}))
+            _, more, there = sealed.read_items(old.call("GET", "/v3/items", after=after), after)
+            for id_, _, envelope in there:
+                with suppress(Broken):
+                    c = sealed.unseal(key, account, id_, envelope)
+                    if c.kind != "device" and not self.items.known(id_ := sealed.inside(key, id_)):
+                        rows.append((new := sealed.outside(self.key, id_), 0, sealed.seal(self.key, self.account, new, sealed.Item(c.kind, c.data, {self.items.me: 1}))))
+                        kinds.append(c.kind if c.data else "")
+            if rows:
+                numbers = sealed.read_taken(self._in(lambda: self.server.call("POST", "/v3/items", sealed.write_items(rows))), len(rows))
+                left.update(k for k, n in zip(kinds, numbers) if n == NO_ROOM and k)
+                went.update(k for k, n in zip(kinds, numbers) if n != NO_ROOM and k and k not in self.items.kinds)  # 0: it's there already, perhaps because an answer got lost
+            b = {**b, "after": there[-1][1] if there else after, "left": left}
+            self._set(before=b)
+        self._set(before={**b, "all": True})
+        if went:
+            self.notice(f"The new account now has {in_numbers(went)} from the old one that don't show up here, because that is switched off on this device")
+        if b.get("left"):
+            self.notice(f"The new account has no room for what only the old one has: {in_numbers(b['left'])}. Ask whoever runs the server for more, and choose \"All have joined\" then. The old account is deleted after 30 days")
 
     @_sensible
     def new_words(self, phrase: str) -> None:
@@ -401,8 +460,10 @@ class Sync:
     def round(self) -> None:
         """Fetch what others changed, and send what changed here."""
         self.items.here(int(time.time()))
-        self._in(lambda: (self._pull(), self._push()))
+        self._in(lambda: (self._pull(), self._switch_as_there(), self._push()))
         self._look_at_words()
+        with suppress(Trouble, Broken):  # the next round tries it again
+            self._bring_over()
 
     def _pull(self, seconds: float = PULL_S, delete: bool = True) -> None:
         i, end, joining = self.items, time.monotonic() + seconds, self.items.get("joining")

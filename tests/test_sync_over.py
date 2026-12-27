@@ -1,6 +1,7 @@
 """Leaving an account behind, and joining the new one with things on it. Whatever state the old one is in, whoever else is in it, and whatever the server says."""
 import json
 import os
+import random
 import sqlite3
 import threading
 import time
@@ -660,6 +661,86 @@ def test_a_thief_who_deletes_everything_that_was_said(three, how, used_to):
     let_in(laptop, tablet)
     settle(tablet, laptop)
     assert has(laptop) == has(tablet) == before
+
+
+def test_all_devices_are_gone(three, tmp_path):
+    """The guide says: use the 12 words, then start over. That is all that somebody has."""
+    laptop, *_ = three
+    before = has(laptop)
+    new = Device(tmp_path, "New")
+    new.sync.recover("http://localhost", laptop.words12, "New")
+    new.round()
+    assert has(new) == before and new.sync.data["on"] == {"history": True, "recordings": True} and not new.notices
+    new.start_over()
+    new.round()
+    new.sync.delete_before()
+    assert has(new) == before and not new.notices
+    again = Device(tmp_path, "Again")
+    again.sync.recover("http://localhost", new.words12, "Again")
+    again.round()
+    assert has(again) == before
+
+
+def test_the_12_words_switch_on_only_what_the_account_has(tmp_path, line):
+    """A history that is on this computer already isn't sent because of them."""
+    laptop, old = first(tmp_path, line), Device(tmp_path, "Found in a cupboard")
+    laptop.store.add_word("Qwen")
+    laptop.round()
+    old.say("Said long ago")
+    old.sync.recover("http://localhost", laptop.words12, "Old")
+    old.round()
+    assert old.words() == {"Qwen": ""} and old.sync.data["on"] == {"history": False, "recordings": False}
+    laptop.sync.switch("history", True)
+    settle(laptop, old)
+    assert laptop.said() == [] and old.said() == ["Said long ago"]
+
+
+@pytest.mark.parametrize("trouble", ["", "the line", "no room"])
+def test_what_only_the_old_account_has_goes_along(three, tmp_path, line, trouble):
+    """History is off on the device that starts over, and the only other one that had it was stolen."""
+    laptop, tablet, stolen = three
+    stolen.store.delete_history(next(h["id"] for h in stolen.store.history() if h["text"] == "Said on the tablet"))
+    settle(stolen, laptop, tablet)
+    before = has(stolen)
+    assert len(before["said"]) == 2 and len(before["notes"]) == 1
+    work = Device(tmp_path, "Work")
+    let_in(laptop, work)
+    work.round()
+    no = sealed.NO_ROOM.to_bytes(8, "big")
+    if trouble == "the line":
+        dice = random.Random(3)
+        line.after = lambda s, m, path, got: (setattr(line, "lose", lambda: dice.random() < 0.25)) if path == "/v3/accounts" else None
+    work.start_over()
+    if trouble == "no room":
+        work.sync._bring_over, bring = (lambda *a: None), work.sync._bring_over
+        work.round()
+        work.sync._bring_over = bring
+        line.after = lambda s, m, path, got: no * (len(got) // 8) if (m, path) == ("POST", "/v3/items") else None
+    for _ in range(30):
+        try:
+            work.round()
+        except Trouble:
+            assert trouble == "the line"
+    assert work.said() == [] and not work.store.notes()
+    if trouble == "no room":
+        assert "no room for what only the old one has: 2 dictations and 1 recording" in work.notices[-1]
+        with pytest.raises(Trouble, match="still has 2 dictations and 1 recording that didn't get into the new one"):
+            work.sync.delete_before()
+        assert work.sync.data["before"]
+    else:
+        assert [n for n in work.notices if "now has 2 dictations and 1 recording from the old one" in n] and work.sync.data["before"]["all"]
+    line.calm()
+    work.sync.delete_before()
+    assert "before" not in work.sync.data
+    new = Device(tmp_path, "New")
+    let_in(work, new)
+    for g in ("history", "recordings"):
+        new.sync.switch(g, True)
+    settle(new, work)
+    assert has(new) == before, "what was deleted stays deleted"
+    let_in(work, tablet)
+    settle(tablet, new)
+    assert has(tablet) == before and not tablet.sync.items.differ()
 
 
 def test_starting_over_deletes_nothing(three):
