@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import ApplicationServices as AX
+import Quartz as Q
 
 here, program = Path(__file__).resolve().parent, sys.argv[1] + "/Contents/MacOS/LibreWispr"
 SAID, tmp, failures = "Can you send me the report by Thursday?", Path(tempfile.mkdtemp(prefix="sotto-arrives-")), []
@@ -81,8 +82,16 @@ for _ in range(3):  # one that has just been ended may still be there, and macOS
 expect(front() == "TextEdit" and text() == "", f"an empty text in TextEdit is in front: {front()}, {text()!r}")
 time.sleep(1)
 app = subprocess.Popen([program, "run", "--hidden"], env=env, stdout=subprocess.DEVNULL, stderr=open(tmp / "log", "w"))
-time.sleep(12)
-expect(front() == "TextEdit", f"LibreWispr starts in the background, and TextEdit keeps the keyboard: {front()}")
+had, begun = ["TextEdit"], time.monotonic()
+while time.monotonic() - begun < 12:
+    if (now := front()) != had[-1].split(" ")[0]:
+        had.append(f"{now} after {time.monotonic() - begun:.1f} s")
+    time.sleep(0.05)
+expect(had == ["TextEdit"], f"LibreWispr starts in the background, and TextEdit keeps the keyboard: {', '.join(had)}")
+if len(had) > 1:
+    print("     as macOS sees it:", *[x for x in subprocess.run(["lsappinfo", "info", f"#{app.pid}"], capture_output=True, text=True).stdout.splitlines() if x.strip()][:12], sep="\n       ", flush=True)
+    print("     its windows:", [(w["kCGWindowLayer"], w.get("kCGWindowName", ""), {k: int(v) for k, v in w["kCGWindowBounds"].items()}) for w in Q.CGWindowListCopyWindowInfo(Q.kCGWindowListOptionOnScreenOnly, 0)
+                                if w["kCGWindowOwnerPID"] == app.pid], flush=True)
 for n in (1, 2, 3):
     subprocess.run([program, "toggle"], env=env, check=True)
     time.sleep(5.6)
