@@ -23,7 +23,7 @@ Item {
         // Several computers: here, with SyncSection.qml in a page of its own, once it's settled that they come with this version.
     ]
     property var uses: []  // what they have ticked of it
-    readonly property var chosen: extras.filter(e => uses.includes(e.id)).flatMap(e => e.pages)
+    readonly property var chosen: extras.filter(e => uses.includes(e.id)).reduce((all, e) => [...all, ...e.pages], [])  // Qt has no flatMap
     property bool wordsFirst: false  // the part that tidies up is still on its way. Their own words don't need it, and the tries do
     readonly property var steps: {
         const tries = ["hold", "free", "talk"], own = again ? ["style"] : ["words", "style"]
