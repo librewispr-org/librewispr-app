@@ -444,14 +444,14 @@ def thinker(tmp_path, monkeypatch):
     """A clean-up that takes 0.3 seconds, and words that are what the sound says: each second of it is a word."""
     monkeypatch.setattr(audio, "voice", lambda pcm, own=(), least=5: True)
     ears, got, there = Ears(tmp_path), {}, threading.Event()
-    ears.thinks_ahead, ears.cleaned, ears.halted = True, [], []
+    ears.thinks_ahead, ears.cleaned, ears.halted, ears.takes = True, [], [], lambda raw: 0.3
     say = lambda pcm: " ".join(f"w{i}" for i in range(len(pcm) // (RATE * 2))) + "."  # noqa: E731
     ears.transcribe = lambda pcm, talk="", over=None: say(pcm)
     ears.peek = lambda pcm, talk, wanted: say(pcm) if wanted() else None
 
     def clean(raw, *a, halt=None):
         ears.cleaned.append(raw)
-        for _ in range(30):
+        for _ in range(round(ears.takes(raw) * 100)):
             time.sleep(0.01)
             if halt and halt.is_set():
                 ears.halted.append(raw)
@@ -488,13 +488,15 @@ def test_one_that_is_halfway_is_waited_for(thinker):
 
 
 def test_somebody_who_goes_on_talking_gets_all_of_it(thinker):
+    first, second, everything = "w0 w1 w2.", "w0 w1 w2 w3 w4.", "w0 w1 w2 w3 w4 w5 w6."
+    thinker.ears.takes = lambda raw: 0.1 if raw == everything else 60  # so the others only end when they are told to
     thinker.look(sound(3))
-    assert until(lambda: len(thinker.ears.cleaned) == 1)
+    assert until(lambda: thinker.ears.cleaned == [first])
     thinker.look(sound(5))  # the next pause
-    assert until(lambda: len(thinker.ears.cleaned) == 2)
+    assert until(lambda: thinker.ears.halted == [first] and thinker.ears.cleaned == [first, second]), "what is out of date is given up at once"
     thinker.finish(sound(7), time.monotonic())
-    assert thinker.there.wait(3) and thinker.got["text"] == "W0 W1 W2 W3 W4 W5 W6."
-    assert thinker.ears.halted == ["w0 w1 w2.", "w0 w1 w2 w3 w4."], "what is out of date is given up at once"
+    assert thinker.there.wait(10) and thinker.got["text"] == everything.upper()
+    assert until(lambda: thinker.ears.halted == [first, second])
 
 
 @to_the_moment
