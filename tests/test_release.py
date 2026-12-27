@@ -275,6 +275,16 @@ def test_the_files_of_the_sync_server_belong_to_a_release(signer, tmp_path):
         look({**files, "librewispr-server-windows.exe": b"nobody knows this one"})
 
 
+def test_what_builds_a_release_is_always_the_same():
+    """Tools and actions of others, by name only, are whatever is behind that name on the day. Whoever gets into one of those projects would get into a file that is then signed."""
+    root = Path(__file__).parents[1]
+    for file in (root / ".github/workflows").glob("*.yml"):
+        used = re.findall(r"uses: ([\w./-]+)@(\S+)", file.read_text(encoding="utf-8"))
+        assert used and all(name.startswith("actions/") or re.fullmatch("[0-9a-f]{40}", which) for name, which in used), file.name
+    linux = (root / "packaging/linux.sh").read_text(encoding="utf-8")
+    assert "continuous" not in linux and "--runtime-file" in linux and len(re.findall(r"^pinned \S+ \S+ [0-9a-f]{64}$", linux, re.M)) == 2
+
+
 def test_a_release_that_could_never_update_itself_is_stopped(signer, tmp_path, monkeypatch, capsys):
     version = signer.__version__
     monkeypatch.setattr(release, "KEY", "")

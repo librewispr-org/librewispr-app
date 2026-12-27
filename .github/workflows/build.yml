@@ -28,7 +28,7 @@ jobs:
     timeout-minutes: 50  # on Windows the tests alone take 18
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
       - uses: actions/setup-go@v5  # the tests of sync talk to the real server
         with: { go-version-file: server/go.mod, cache-dependency-path: server/go.sum }
       - uses: actions/cache@v4
@@ -188,7 +188,7 @@ jobs:
     env: { SOTTO_SELFTEST_OUT: selftest.json }
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
       - uses: actions/cache@v4
         with: { path: models, key: parakeet-small-1, enableCrossOsArchive: true }
       - if: runner.os == 'Linux'
@@ -331,7 +331,7 @@ jobs:
     defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb openbox policykit-1 dbus libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0 libxcb-randr0 libxcb-render-util0 libxcb-image0 libxcb-xkb1
       - run: uv sync --group build
@@ -385,7 +385,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f  # v3.12.0
       - name: The sync server, as one file for each processor
         run: |
           version=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' sotto/__init__.py); mkdir release
@@ -401,7 +401,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
       - run: uv run python packaging/sign.py ready "$GITHUB_REF_NAME"
 
   release:
@@ -411,7 +411,7 @@ jobs:
     permissions: { contents: write }
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
       - uses: actions/download-artifact@v4
         with: { pattern: librewispr-*, path: release, merge-multiple: true }
       - run: cd release && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt  # signed by hand, and never here: see CONTRIBUTING.md

@@ -43,7 +43,14 @@ desktop > $dir/sotto.desktop
 cp build/icon-256.png $dir/sotto.png
 printf '#!/bin/sh\nexec "$(dirname "$(readlink -f "$0")")/usr/lib/sotto/sotto" "$@"\n' > $dir/AppRun
 chmod +x $dir/AppRun
-tool=${APPIMAGETOOL:-build/appimagetool}
-[ -x "$tool" ] || { curl -fsSL -o "$tool" https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage && chmod +x "$tool"; }
-ARCH=x86_64 "$tool" --appimage-extract-and-run --no-appstream $dir "release/LibreWispr-$version-x86_64.AppImage"
+# These two end up in the AppImage, which the project signs, so they are always the same files: whoever gets into that other project doesn't get in here.
+# For newer ones, change the address and the checksum. The first makes the AppImage, and the second is the part in it that starts LibreWispr. Without a word about it, the first would download the newest.
+pinned() {  # file, address, sha256
+  [ -e "$1" ] || curl -fsSL -o "$1" "https://github.com/AppImage/$2"
+  echo "$3  $1" | sha256sum --check --quiet || { echo "$1 isn't the file that is meant. Don't use it" >&2; exit 1; }
+}
+pinned build/appimagetool appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+pinned build/runtime type2-runtime/releases/download/20251108/runtime-x86_64 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+chmod +x build/appimagetool
+ARCH=x86_64 build/appimagetool --appimage-extract-and-run --no-appstream --runtime-file build/runtime $dir "release/LibreWispr-$version-x86_64.AppImage"
 ls -l release
