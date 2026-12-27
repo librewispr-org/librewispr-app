@@ -19,7 +19,7 @@ EVENTS = {"SessionStart": ("", 0), "UserPromptSubmit": ("", 0), "PermissionReque
 class Claude(Agent):
     key, name, program = "claude", "Claude Code", "claude"
     oldest = (2, 1, 157)
-    gives = ("tools", "names", "recap", "icon")
+    gives = ("tools", "names", "cards", "recap", "icon")
     look = "in the status line under the prompt, after your own if you have one"
     after = "Open sessions pick it up with /reload-plugins. Type /sotto:recap to go on where you left off."
     proof = ("plugin", "list")

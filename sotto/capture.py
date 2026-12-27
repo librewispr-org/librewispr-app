@@ -72,6 +72,29 @@ def in_call(app: str, title: str) -> bool:
     return bool(name)
 
 
+def _parts(title: str) -> list[str]:
+    """What a title is made of: without the number of messages, a sign for "playing" or "muted", the browser and its other tabs. All numbers are alike, so the next slide has the same parts."""
+    title = re.sub(r"(?: - [^-]+)? - microsoft\W* edge\b.*$", "", title.casefold())  # with the name of the profile
+    title = re.sub(r"^(?:\W*[(\[]\d+\+?[)\]])?\W*", "", _BROWSER_END.sub("", title))
+    title = re.sub(r"\s+(?:and|und|et|y|e|en) \d+ (?:more pages?|weitere seiten?|autres? pages?|página?s? más|altre pagine|altra pagina|andere pagina.?s?)\b.*$", "", title)
+    return [p for p in re.split(r"\s+[-–—|·]\s+|:\s+|：", re.sub(r"\d+(?:[.:,/]\d+)*", "#", title).strip()) if p]
+
+
+def same_page(start: str, now: str) -> bool:
+    """Is it still what was there at the start, going by the title? A video that plays on, the next chapter, the next slide. In doubt not: it could be somebody's mail.
+    Two pages of one site often have nothing but the end of their titles in common, its name. So that only counts for numbered chapters, or if it's long enough for a course or a book."""
+    a, b = _parts(start), _parts(now)
+    return a == b or bool(set(a[:-1] or a) & set(b[:-1] or b)) or bool(a and b) and a[-1] == b[-1] and (len(a[-1].split()) >= 3 or a[0][:2] == b[0][:2] == "#.")
+
+
+def still(app: str, start: str, now: str) -> bool:
+    """Does a window show what it did when it was chosen? The tabs of a browser are all in one window, and nobody wants a picture of their mail among the slides."""
+    if in_call(app, start):
+        name, chats = call_app(app, start), call_app(app, start) in ("Teams", "Slack", "Discord")  # those have everything else in the same window
+        return in_call(app, now) and call_app(app, now) == name or not chats and (not _BROWSER.search(app) or {*_parts(start)} <= {*_parts(now)})  # "Ana is presenting - Meet - …"
+    return same_page(start, now)
+
+
 def label(app: str, title: str, area: str = "") -> str:
     """What to call a window in a short sentence."""
     if area:
@@ -162,6 +185,7 @@ class Capture(QObject):
         self._dictated = 0.0
         self._calling.connect(self._offer_call)
         notes.trim = self._without_us
+        notes.still = lambda window, title: still(window["app"], window["title"], title)
         self.ours = lambda: []  # where the pill and the card are, set by the app
         notes.changed.connect(self._follow)
         notes.stopped.connect(self._ended)
@@ -486,7 +510,7 @@ class Capture(QObject):
         """The card was changed while it runs."""
         now, was = self._window, self.notes.window or {}
         self._remember()
-        if self._screen and self.sees and now.get("id") != was.get("id"):
+        if self._screen and self.sees and now != was:  # also the same window with another tab, chosen on the card
             self.notes.watch(now)
         elif not self._screen:
             self.notes.watchWindow(0)
@@ -557,10 +581,11 @@ class Capture(QObject):
         self._gone = 0.0
         self._watch_moves(0 if window.get("area") else window["id"])
         if looked_at and place["shown"]:
-            paused, before = self.notes.paused, self.outline.frame
+            paused, away, before = self.notes.paused, self.notes.away, self.outline.frame
             p = self._ears and self._ears.playing
             all_ = p and not p.alone and self.note and self.notes.seconds > 8  # by then it's known whether the app can be heard by itself
-            self.outline.show(place["rect"], f"{'Paused' if paused else 'LibreWispr is taking notes'}  {self.notes.elapsed}{'  all sound' if all_ else ''}", paused)
+            doing = "Paused" if paused else "LibreWispr only takes in the sound" if away else "LibreWispr is taking notes"
+            self.outline.show(place["rect"], f"{doing}  {self.notes.elapsed}{'  all sound' if all_ else ''}", paused or away)
             if not self._moves:  # look often while it is being moved, and rarely when it isn't
                 self._still = 0 if before != self.outline.frame else self._still + 1
                 pace = 16 if self._still < 40 else self.desktop.glance

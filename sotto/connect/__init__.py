@@ -32,7 +32,7 @@ USAGE = """usage: librewispr connect [AGENT...] [--yes] [--dry-run]    plug Libr
        librewispr disconnect [AGENT...] [--dry-run]     put everything back as it was
 
 agents: """ + ", ".join(a.key for a in ALL)
-GIVES = {"tools": "LibreWispr's tools", "names": "file and function names from the project", "recap": "\"recap\"", "icon": "the mark"}
+GIVES = {"tools": "LibreWispr's tools", "names": "file and function names from the project", "cards": "a card when it asks something", "recap": "\"recap\"", "icon": "the mark"}
 
 
 # --- how agents reach LibreWispr -----------------------------------------------------------------------------------
@@ -192,17 +192,20 @@ class Plan:
     version: tuple[int, ...]
     steps: list[Step] = field(default_factory=list)
     trouble: list[str] = field(default_factory=list)
+    paths: set[str] = field(default_factory=set)  # every file that this version has something for, also where nothing is to be done or can be
 
     @property
     def needed(self) -> list[Step]:
         return [s for s in self.steps if s.needed]
 
 
-def plan(agent: Agent, record: Record, off: bool = False, version: tuple[int, ...] | None = None) -> Plan:
+def plan(agent: Agent, record: Record, off: bool = False, version: tuple[int, ...] | None = None, there: bool = False) -> Plan:
+    """`there`: in the folder where it was connected. Only a terminal knows of one that the user has moved."""
     known = record.agents.get(agent.key, {})
-    home = Path(known["home"]) if known and off else agent.home()
+    home = Path(known["home"]) if known and (off or there) else agent.home()
     p = Plan(agent, home, version if version is not None else version_of(agent.program))
     for change in agent.changes(home, me(), p.version or (9999,)):
+        p.paths.add(str(change.path))
         try:
             p.steps.append(_step(change, known.get("files", {}), off))
         except Unreadable as e:
@@ -235,7 +238,7 @@ def carry_out(p: Plan, record: Record, off: bool = False) -> None:
             known["files"].pop(str(path), None)
         record.save()  # after every file, so that a crash halfway can still be undone
     for path, seen in list(known["files"].items()):  # left by an older LibreWispr, or for an older agent
-        if seen["was"] is None and path not in {str(s.change.path) for s in p.steps} and _sum(_read(Path(path)) or b"") == seen["wrote"]:
+        if seen["was"] is None and path not in p.paths and _sum(_read(Path(path)) or b"") == seen["wrote"]:
             Path(path).unlink()
             del known["files"][path]
     if off:
@@ -370,6 +373,8 @@ def connect(args: list[str]) -> int:
             if more:
                 print(f"  {more}")
     print("\nHold your dictation key in any of them and talk. The mark shows when LibreWispr is ready, listening or tidying up.")
+    if any("cards" in p.agent.gives for p in todo):
+        print("When one of them has a question or needs your permission, a card appears at the pill. If you don't want that: Settings > Show what agents ask as a card.")
     return int(failed)
 
 
@@ -381,7 +386,7 @@ def disconnect(args: list[str]) -> int:
         print(USAGE, file=sys.stderr)
         return 2
     record, failed = Record(), False
-    for a in agents or [a for a in ALL if a.key in record.agents]:
+    for a in agents or [a for a in reversed(ALL) if a.key in record.agents]:  # as a stack: two can share a folder, and the first one made it
         known = record.agents.get(a.key, {})
         p = plan(a, record, off=True, version=tuple(int(n) for n in known.get("version", "").split(".") if n))
         if not known and not p.needed:
@@ -433,7 +438,8 @@ def status(agents: list[Agent]) -> int:
 
 
 def refresh() -> None:
-    """Called when the app starts: a new version of LibreWispr brings its own files up to date. It never touches the user's settings by itself."""
+    """Called when the app starts: a new version of LibreWispr brings its own files up to date. It never touches the user's settings by itself, and only puts back
+    those that nobody but LibreWispr had made: an update to 0.9.3 deleted them. It forgot them as well, and that tells them from one that the user has deleted."""
     record = Record()
     if not record.agents:
         return
@@ -442,6 +448,6 @@ def refresh() -> None:
         known = record.agents.get(a.key)
         if not known or known.get("sotto") == __version__:
             continue
-        p = plan(a, record, version=tuple(int(n) for n in known.get("version", "").split(".") if n))
-        p.steps = [s for s in p.steps if s.change.text is not None and str(s.change.path) in known["files"]]
+        p = plan(a, record, version=tuple(int(n) for n in known.get("version", "").split(".") if n), there=True)
+        p.steps = [s for s in p.steps if (str(s.change.path) in known["files"] if s.change.text is not None else s.old is None and str(s.change.path) not in known["files"])]
         carry_out(p, record)

@@ -33,7 +33,7 @@ from .client import Client, ServerError
 from .config import DATA_DIR, Config
 from .debug import error
 from .inbox import EVERY_S as INBOX_S
-from .inbox import Inbox
+from .inbox import Inbox, called
 from .speakers import Voices
 from .store import Store, clock, label
 from .system import StayAwake
@@ -55,9 +55,11 @@ class Take:
         self.count = itertools.count()  # shared by the two takes of a capture
         self.who = ""  # you | call: whose sound this is, when the two are heard apart
         self.recorder: audio.Recorder | None = None
-        self.file = False  # it was said some other time
+        self.file = ""  # where it's read from. It was said some other time
+        self.trouble, self.away = "", False  # why that isn't possible, and whether its drive isn't there right now
         self.target: dict = {}  # the window in front when it started
         self.captured = False
+        self.echo: tuple | None = None  # how the call arrives in the microphone, if there are no headphones
 
 
 def _who(path: Path | str) -> str:
@@ -130,7 +132,7 @@ class Notes(QObject):
         self._pieces: queue.Queue = queue.Queue()  # as they were recorded, perhaps with several speakers in them
         self._voices: dict[int, Voices | None] = {}  # those of each recording; None: too late to tell them apart
         self._closing = threading.Event()
-        self._count = threading.Lock()
+        self._count, self._in_turn = threading.Lock(), threading.Lock()
         self._tick = QTimer(self, interval=1000)
         self._tick.timeout.connect(self._second)
         self._part.connect(self._save)
@@ -151,6 +153,8 @@ class Notes(QObject):
         self._wrote.connect(self._set_written)
         self._writing_changed.connect(self.dataChanged)
         self.trim = lambda picture: picture  # takes off what lies on top of a window, where that is in its picture
+        self.still = lambda window, title: True  # does a window with this title now still show what was chosen?
+        self.away = False            # it doesn't, so only the sound goes on
         self.desktop = None          # set by the app: finds windows and takes their picture
         self._window: dict = {}      # the window whose slides are being kept
         self._watcher = shared.Watcher()
@@ -250,8 +254,8 @@ class Notes(QObject):
         return f"Only {free} MB are left on the disk. When it's full, the recording ends" if (free := self.room()) < LOW_MB else ""
 
     def _look_in(self) -> None:
-        """The watched folder: one file at a time, and nothing while the last one is still being read."""
-        if self.config["inbox"] and not self._files and not self._looking:
+        """The watched folder: one file at a time, and nothing while the last one is still being read or something is being recorded, which would have to wait for all of it."""
+        if self.config["inbox"] and not self._files and not self._looking and not self._recorder:
             self._looking = True  # in a thread, because a network drive can take its time to answer
             threading.Thread(target=lambda: self._arrived.emit(self.inbox.look(self.config["inbox"])), daemon=True).start()
 
@@ -263,29 +267,78 @@ class Notes(QObject):
     @Slot(str, result=int)
     def importFile(self, path: str) -> int:
         """Turn an audio or video file into a recording. Returns its id, or 0."""
-        try:
-            source = audio.FileSource(path)
-        except RuntimeError as e:
-            self.failed.emit(str(e))
-            return 0
-        take = Take(self.store.new_note(self.config["notes_kind"]))
-        take.file = True
-        self.store.set_note(take.note, title=Path(path).stem[:80])
+        take, source = Take(0), self._open_file(path)
+        with suppress(queue.Empty):  # a drive that takes longer hands it out when it can, and nobody waits for it here
+            if isinstance(got := source.get(timeout=0.2), RuntimeError):
+                self.failed.emit(str(got))
+                return 0
+            source.put(got)
+        take.note, take.file = self.store.new_note(self.config["notes_kind"]), path
+        self.store.set_note(take.note, title=called(path)[:80])
         self._personal = self.store.personal()
-        take.recorder = audio.Recorder(source, lambda pcm: self._segment(take, pcm), lambda _: None, lambda _: self._fileEnd.emit(take))
-        self._files.append(take)
-        take.recorder.start()
+        self._remember(take)
+        self._read(take, source)
         self.changed.emit()
         self.dataChanged.emit()
         return take.note
 
+    @staticmethod
+    def _open_file(path: str, after: int = 0) -> queue.Queue:
+        """In a thread of its own: a network drive or a cloud can take as long as it likes. What comes out is the source, or the RuntimeError that says why not."""
+        def open_() -> None:
+            try:
+                out.put(audio.FileSource(path, after))
+            except Exception as e:  # whatever it is, somebody waits for an answer
+                out.put(RuntimeError(str(e)))
+        out = queue.Queue()
+        threading.Thread(target=open_, name="sotto-open", daemon=True).start()
+        return out
+
+    def _read(self, take: Take, source: queue.Queue, again: bool = False) -> None:
+        def ready():
+            if isinstance(got := source.get(), RuntimeError):
+                take.trouble, take.away = str(got), again and not Path(take.file).parent.exists()
+                raise got
+            return got
+        take.recorder = audio.Recorder(audio.Later(ready), lambda pcm: self._segment(take, pcm), lambda _: None, lambda _: self._fileEnd.emit(take))
+        take.recorder.total = take.bytes
+        self._files.append(take)
+        take.recorder.start()
+
+    def _remember(self, take: Take, n: int = -1) -> None:
+        """How far a file has been read, so that it goes on there if LibreWispr is closed in between."""
+        with suppress(OSError):
+            (folder := self.folder / str(take.note)).mkdir(parents=True, exist_ok=True, mode=0o700)
+            (new := folder / "reading.tmp").write_text(json.dumps({"file": take.file, "bytes": take.bytes, "n": n}), encoding="utf-8")
+            new.replace(folder / "reading.json")
+
+    def _read_on(self, note: int, last: Path) -> None:
+        """LibreWispr was closed while it read this file."""
+        try:
+            was = json.loads(last.read_text(encoding="utf-8"))
+            take = Take(note)
+            take.file, take.bytes, take.count = str(was["file"]), int(was["bytes"]), itertools.count(int(was["n"]) + 1)
+        except (OSError, ValueError, KeyError, TypeError):
+            return last.unlink(missing_ok=True)
+        self._read(take, self._open_file(take.file, take.bytes), again=True)
+
     def _file_done(self, take: Take) -> None:
-        if take not in self._files:
+        if take not in self._files or self._closing.is_set():
             return
         self._files.remove(take)
         tail = take.recorder.stop()
         if len(tail) > audio.RATE // 2:
             self._segment(take, tail)
+        if not take.away:
+            with suppress(OSError):
+                (d := self.folder / str(take.note)).joinpath("reading.json").unlink(missing_ok=True)
+                d.rmdir()  # only succeeds once empty
+        if take.trouble and not take.bytes and not take.away:
+            self.failed.emit(take.trouble)
+            return self.delete(take.note)
+        if take.trouble:
+            self.failed.emit(f"{Path(take.file).name} was only read up to {clock(take.recorder.seconds)}, because LibreWispr was closed. " + (
+                "The rest follows after a start with its drive connected" if take.away else "The file isn't there any more"))
         self._set_seconds(take.note, take.recorder.seconds)
         self._ended[take.note] = False
         self._maybe_finished(take.note)
@@ -349,13 +402,14 @@ class Notes(QObject):
         if self._recorder:
             if int(self._recorder.seconds) % 15 == 0:
                 self._set_seconds(self.current, self._recorder.seconds)
-            if self._deaf < 2 and not self._paused:
+            if self._deaf < 2 and not self._paused and (not self._voice or self._voice.recorder.source.mic):  # for a lecture in a window, the microphone is off
                 self._check_sound((self._voice or self._take).recorder)
             self.changed.emit()
 
     def _check_sound(self, rec: audio.Recorder) -> None:
         """An hour of a lecture is gone for good, so whoever records it has to know at once when the microphone gives nothing, also when that begins in the middle. Some give nothing as long
-        as nobody talks, because they filter out the noise. So if the system knows no reason, it takes longer until it's said. Once for each recording."""
+        as nobody talks, because they filter out the noise. So if the system knows no reason, it takes longer until it's said, and in a call, where people listen for minutes, it isn't said
+        at all. Once for each recording."""
         def silent(seconds: int) -> bool:
             return len(rec.loud) >= seconds * 50 and max(rec.loud[-seconds * 50:]) <= audio.NOTHING_DB
 
@@ -368,7 +422,7 @@ class Notes(QObject):
         elif not self._deaf:
             self._deaf = 1
             threading.Thread(target=ask, name="sotto-silence", daemon=True).start()
-        elif silent(LONG_SILENT_S):
+        elif not self._voice and silent(LONG_SILENT_S):
             self._deaf = 2
             self.silent.emit(faults.Fault("Nothing comes from the microphone", ELSEWHERE))
 
@@ -377,19 +431,22 @@ class Notes(QObject):
         """Called from the recording thread, and once more at the end."""
         note, start = take.note, take.bytes / (audio.RATE * 2)
         take.bytes += len(pcm)
-        if take.captured and (not playing.spoken(pcm) or take.who == "you" and self._is_echo(take, start, len(pcm) / (audio.RATE * 2))):
+        if take.captured and (not playing.spoken(pcm) or take.who == "you" and not playing.spoken(pcm := self._without_echo(take, start, pcm))):
             return
-        n = next(take.count) * TURNS
         d = self.folder / str(note)
         said = "" if take.file else f"-{int((time.time() - len(pcm) / (audio.RATE * 2)) * 1000)}"  # the time of day it began
-        try:
-            d.mkdir(parents=True, exist_ok=True, mode=0o700)
-            path = self._put(d / f"{n:08}-{int(start * 1000)}{said}{'-' if take.who else ''}{take.who}.wav", pcm)
-        except OSError:
-            self._missing[note] = min(start, self._missing.get(note, start))
-            self._full.emit(take)
-        else:
-            self._add(note, n, start, path)
+        with self._in_turn:  # the two sides of a call are often cut at the same moment. The file gets what comes after its last number
+            n = next(take.count) * TURNS
+            try:
+                d.mkdir(parents=True, exist_ok=True, mode=0o700)
+                path = self._put(d / f"{n:08}-{int(start * 1000)}{said}{'-' if take.who else ''}{take.who}.wav", pcm)
+            except OSError:
+                self._missing[note] = min(start, self._missing.get(note, start))
+                self._full.emit(take)
+            else:
+                self._add(note, n, start, path)
+                if take.file:
+                    self._remember(take, n // TURNS)
 
     @staticmethod
     def _put(path: Path, pcm: bytes) -> Path:
@@ -401,10 +458,16 @@ class Notes(QObject):
             raise
         return tmp.replace(path)
 
-    def _is_echo(self, voice: Take, start: float, seconds: float) -> bool:
-        """Without headphones, the microphone hears the call as well. That would be in the transcript twice."""
-        a, b = int(start * 50), int((start + seconds) * 50)
-        return playing.echo(np.array(voice.recorder.loud[a:b]), np.array(self._take.recorder.loud[a:b]))
+    def _without_echo(self, voice: Take, start: float, pcm: bytes) -> bytes:
+        """Without headphones, the microphone hears the call as well. That would be in the transcript twice, and as the user's words. So only the moments in which they talk are left, and the rest is blank."""
+        at, n = int(start * 50), len(pcm) // audio.CHUNK
+        before = min(at, 50)  # what was said a moment ago can still arrive in this one
+        mic, call = (np.array(r.loud[at - before:at + n]) for r in (voice.recorder, self._take.recorder))
+        mine, voice.echo = playing.own(mic, np.append(call, np.full(len(mic) - len(call), -120.0)), voice.echo)
+        if mine is None or len(mine) < before + n:
+            return pcm
+        x = np.frombuffer(pcm, "<i2")
+        return (x * np.interp(np.arange(len(x)), np.arange(n) * (audio.CHUNK // 2) + audio.CHUNK // 4, mine[before:])).astype("<i2").tobytes()  # with soft edges
 
     def _add(self, note: int, n: int, start: float, path: Path, whole: bool = True) -> None:
         with self._count:
@@ -476,6 +539,9 @@ class Notes(QObject):
             known = self.store._all("SELECT seconds FROM notes WHERE id=?", int(d.name))[0]["seconds"]
             if end > known:
                 self.store.set_note(int(d.name), seconds=end)
+            if (last := d / "reading.json").exists():
+                self._ended.pop(int(d.name), None)
+                self._read_on(int(d.name), last)
 
     def _listen(self, note: int, pcm: bytes) -> str:
         """The words in a piece. Lectures are often watched at a higher speed, and a speech model makes twice as many mistakes at 2x. Drawn out
@@ -544,7 +610,7 @@ class Notes(QObject):
             with suppress(sqlite3.Error):  # what matters is saved
                 if alone and self.store.speakers(note):  # a second voice: now the lines before it need a name as well
                     self._refile(note, [({**p, "said": p["text"]}, p) for p in self.store.parts(note) if p["who"]])
-                self._append(note)
+                self._append(note, n)
                 if out and self.config["learn"] and not (self.store.note(note) or {"private": 1})["private"]:
                     self.store.learn_use(out)
                     self._personal = self.store.personal()
@@ -612,7 +678,7 @@ class Notes(QObject):
 
     def watch(self, what: dict) -> None:
         """The same for a window as in desktop.windows(), or a part of the screen: {"area": …, "rect": (left, top, width, height)}."""
-        self._window = what
+        self._window, self.away = what, False
         self._watcher.start_over()
         self._watcher.blurred = "jitsi meet" in what.get("title", "").lower()
         self._look.start() if self._window else self._look.stop()
@@ -629,8 +695,13 @@ class Notes(QObject):
     def _watch(self) -> None:
         if not self._recorder or self._paused:
             return
-        self.changed.emit()  # first the outline goes to where the window is now, or away
         area = self._window.get("area")
+        if self._window and not area:  # all tabs of a browser are in one window, and its title tells which one is shown
+            title = next((w["title"] for w in self.desktop.windows() if w["id"] == self._window["id"]), None)
+            self.away = title is None or not self.still(self._window, title)
+        self.changed.emit()  # first the outline goes to where the window is now, or away
+        if self.away:
+            return
         place = {} if area or not self._window else self.desktop.place(self._window["id"]) or {}
         if not self._window or not area and not place.get("shown") and not place.get("elsewhere"):
             return  # put away. Some systems still hand out pictures of it then. On another workspace, it goes on: this window was chosen
@@ -735,8 +806,9 @@ class Notes(QObject):
         self._append(note)
         return str(path.absolute())
 
-    def _append(self, note: int) -> None:
-        """Add the newest text to the end of its file. What is already in there is never touched: someone may be typing in it."""
+    def _append(self, note: int, late: int = -1) -> None:
+        """Add the newest text to the end of its file. What is already in there is never touched: someone may be typing in it. `late`: a paragraph that may come after others with higher numbers,
+        because it couldn't be saved at first."""
         info = self.store.note(note)
         if not info or not info["file"]:
             return
@@ -752,10 +824,10 @@ class Notes(QObject):
                     new = "" if top in before.splitlines() else "\n" * (2 - min(2, len(before) - len(before.rstrip("\n")))) + new
                 if new:
                     self.store.set_note(note, before="new" if had is None else f"{len(had)} {_hash(had)}")
-            parts = [p for p in self.store.parts(note) if p["n"] > info["filed"]]
+            parts = [p for p in self.store.parts(note) if p["n"] > info["filed"] or p["n"] == late]
             with open(path, "a", encoding="utf-8", newline="\n") as f:
                 f.write(new + "".join(f"{_line(p)}\n\n" for p in parts))
-            self.store.set_note(note, filed=max((p["n"] for p in parts), default=info["filed"]))
+            self.store.set_note(note, filed=max([info["filed"], *(p["n"] for p in parts)]))
         except OSError as e:
             if note not in self._unfiled:  # say it once; the next part tries again with everything that's missing
                 self.failed.emit(f"Can't write to {path.name}: {e.strerror}. The recording is safe in LibreWispr")
@@ -1011,7 +1083,8 @@ class Notes(QObject):
         info = next((n for n in self.store.notes() if n["id"] == note), None)
         if not info or info["private"] or not info["parts"]:
             return ""
-        return handoff.message(handoff.write(self.folder / str(note), info, self.as_text(note, markdown=True)), info)
+        todo = handoff.mine(info, self.config["name"])
+        return handoff.message(handoff.write(self.folder / str(note), info, self.as_text(note, markdown=True), todo), info, todo)
 
     def take_back(self) -> None:
         """Recordings that are private now: the files that agents got of them go."""
@@ -1038,4 +1111,6 @@ class Notes(QObject):
     def shutdown(self) -> None:
         self.stop()
         self._closing.set()
+        for take in self._files:  # the next start goes on with them
+            take.recorder.source.stop()
         self._pages.put((None, [], "", False))

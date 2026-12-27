@@ -80,6 +80,9 @@ class Cards(QObject):
     def news(self, q: dict, reply: Callable[[dict], None]) -> Card | None:
         """What `librewispr hook` passes on. The card, if there is something to answer."""
         event, session, ask, pane = q.get("event"), (str(q.get("session", "")), str(q.get("sub", ""))), str(q.get("ask", "")), str(q.get("pane", ""))
+        if event in ("asks", "permission") and not self.engine.config["agent_cards"]:
+            self._known.discard(pane)  # it asks in its terminal now, and nobody will tell when that's over
+            return None
         self._known.add(pane)
         if event in ("asks", "permission"):
             card = Card(str(q.get("name") or "An agent")[:40], reply, folder=str(q.get("folder", "")), session=session, ask=ask, pane=pane, hides=bool(q.get("hides")))
@@ -108,6 +111,11 @@ class Cards(QObject):
         self._cards.append(card)
         self.engine.raisePill.emit()
         self.changed.emit()
+
+    @property
+    def heard(self) -> bool:
+        """Has any agent told LibreWispr something?"""
+        return bool(self._known)
 
     def drop(self, card: Card) -> None:
         """Its hook is gone without a word. Is the prompt still open? There's no telling."""
