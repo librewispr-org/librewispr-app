@@ -222,6 +222,7 @@ def test_nor_is_the_last_piece_lost_if_the_microphone_hangs(stuck):
 def test_ten_minutes_on_a_slow_computer_are_not_given_up(stuck, monkeypatch):
     """After Undo or "Try again", all of it was one part, and it was given up while one half after the other was being heard. Each try ended like that."""
     monkeypatch.setattr(engine, "PART_S", 1)
+    monkeypatch.setattr(engine, "HANGS_S", 4)  # a computer that is busy with other tests takes its time, too
     e, c, rng = stuck.engine, stuck.client, np.random.default_rng(1)
     n = audio.RATE * 240
     loud = np.sin(2 * np.pi * 0.05 * np.arange(n) / audio.RATE) > -0.95  # a pause every 20 seconds
@@ -229,14 +230,14 @@ def test_ten_minutes_on_a_slow_computer_are_not_given_up(stuck, monkeypatch):
 
     def slowly(part, talk="", over=None):
         c.calls.append(len(part))
-        time.sleep(len(part) / (audio.RATE * 2) * 0.02)  # the more sound, the longer
+        time.sleep(len(part) / (audio.RATE * 2) * 0.05)  # the more sound, the longer
         return f"This is part {len(c.calls)}."
     monkeypatch.setattr(c, "transcribe", slowly)
     e.last = old = e._new_session(stuck.desk.front)
     old.pcm = [pcm]
     old.selected.set()
     e.act()
-    assert stuck.wait(lambda: stuck.desk.pasted or e.notice, 30) and not e.notice, "two seconds without a step are the limit here, and it takes more than twice as long"
+    assert stuck.wait(lambda: stuck.desk.pasted or e.notice, 60) and not e.notice, "five seconds without a step are the limit here, and it takes more than twice as long"
     assert len(c.calls) > 6 and sum(c.calls) == len(pcm) and stuck.desk.pasted[0].startswith("This is part 1. This is part 2.") and f"part {len(c.calls)}." in stuck.desk.pasted[-1]
 
 

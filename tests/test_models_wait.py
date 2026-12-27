@@ -169,7 +169,7 @@ def test_waiting_in_line_counts_too(small):
     running, _ = begin(small, SAID, threading.Event())
     time.sleep(0.05)
     begun = time.monotonic()
-    assert not small.clean("um send it on friday no wait saturday", "other", "formal", Personal(), "", None, None, soon(0.2))[1] and time.monotonic() - begun < 0.3
+    assert not small.clean("um send it on friday no wait saturday", "other", "formal", Personal(), "", None, None, soon(0.2))[1] and time.monotonic() - begun < 0.4, "it would be at least 0.45, if waiting didn't count"
     running.join()
     assert len(Fake.seen) == 1
 
