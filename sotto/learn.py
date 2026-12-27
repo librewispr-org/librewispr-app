@@ -279,7 +279,7 @@ class Personal:
         """What was misheard once may be right all the other times. Does it look like the name here? "Mark called" and "mark it", "ask cloud to" and "in the cloud"."""
         words = [re.sub(r"[’']s$", "", w) for w in tokens[i:i + n]]
         word, low, name = words[0], words[0].lower(), term.word == term.word.capitalize()
-        if OTHER.search(word) and "".join(words).islower():  # nobody knows whether these are everyday words
+        if OTHER.search(word) and (n > 1 or begins or word.islower()):  # nobody knows whether these are everyday words: "Я на работе" isn't Яна, and "Борись" isn't Борис
             return misheard > 0
         if n > 1:  # "red is" and "in video" are said all the time, "engine x" isn't
             return n > 2 or not (all(map(everyday, words)) and any(common().get(w.lower(), 999) < 300 for w in words))
@@ -364,7 +364,7 @@ class Personal:
                 around = set(around_all[max(0, i - 8):i] + around_all[i + n:i + n + 8])
                 options: dict[int, tuple[Term, int]] = {id(t): (t, c) for t, c in self._known.get(key) or self._known.get(bare, [])}
                 snd, digits = sound(bare), re.sub(r"\D", "", key)
-                for t in self._near(snd, self._usual(heard)) if len(snd) > 3 or not OTHER.search(key) else ():  # "на" and "она" are in every other sentence, and Анна isn't
+                for t in self._near(snd, self._usual(heard)) if not OTHER.search(key) or len(snd) > 3 and (n == 1 or min(map(len, heard)) > 2) else ():  # "на", "она" and "я на" are in every other sentence, and Анна isn't
                     if digits == re.sub(r"\D", "", t.word) and (passing or not t.passing) and ("." not in key or "." in t.word):  # digits have no sound here: "8 GB" isn't "1 GB". And claude.ai isn't Claude
                         options.setdefault(id(t), (t, 0))
                 best = sorted(((self._score(heard, t, around, c), t, c) for t, c in options.values()), key=lambda b: (-b[0], b[1].word.islower()))
