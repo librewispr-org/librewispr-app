@@ -234,6 +234,8 @@ class LocalServer:
         self.extra: list[str] = []  # more options for the engine, for experiments
 
     def _launch(self, name: str, on_processor: bool = False) -> bool:
+        with suppress(OSError):
+            (root() / "running.json").unlink(missing_ok=True)  # 0.9.3 kept a list of its servers there
         engine = _engine(_ALL[name].get("since", 0))
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))

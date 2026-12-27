@@ -33,7 +33,7 @@ PRACTICE = ("um so I think we should uh go with the first one", "yes please do t
             "the button on the left does not work when you click it twice in a row")
 SIZES = 13         # so many words at once make a difference to a graphics chip. With an AMD chip, its driver builds something new for 3, 7, 9, 10, 11 and 12 of them, one to two seconds for each, and for nothing else
 MAKE_WAY_S = 15    # what is seldom needed is practised once nobody has wanted a model for this long
-FIRST_TOKEN_S = 5  # a busy or cold model: after this long, basic clean-up is the better answer
+FIRST_TOKEN_S = 5  # a busy model: after this long, basic clean-up is the better answer. One that is still being loaded gets less, see COLD_S and BACK_S in engine.py
 PROMPT_S = 0.7     # and for a server, if a model on this computer can take over
 HEARS_S = 3        # the same for speech: so long, and as long again as somebody talked. A server that usually takes longer gets twice what it usually takes
 HEARS_MOST_S = 60  # but nobody waits longer than this, and by then it's known that it doesn't answer at all
