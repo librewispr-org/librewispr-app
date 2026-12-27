@@ -376,7 +376,7 @@ if "lecture" in wanted:
 if "escape" in wanted:
     print("--- a second time, and Escape")
     app = run(capture_known=["lecture", "meeting"])
-    player, w = film("Rivers and rocks")
+    player, w = film("Rivers and rocks", loop=0)
     before = files()
     begun = time.monotonic()
     move()

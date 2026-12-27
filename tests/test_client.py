@@ -292,7 +292,7 @@ def test_stuck():
 def practising(tmp_path, monkeypatch):
     c = Client(Config(tmp_path / "c.json"))
     c.done, c.taking = [], 0.0
-    c.local_llm = SimpleNamespace(key="a", url="http://127.0.0.1:1/v1", running=True, on_processor=False, busy=nullcontext, turn=threading.Lock())
+    c.local_llm = SimpleNamespace(key="a", url="http://127.0.0.1:1/v1", running=True, on_processor=False, busy=nullcontext, turn=threading.Lock(), answered=lambda: None, unanswered=lambda *a, **k: None)
 
     def ask(question, patience, over):
         end, body = time.monotonic() + c.taking, json.loads(question.content)

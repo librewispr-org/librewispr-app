@@ -289,7 +289,7 @@ def test_the_first_sentence_waits_until_everything_was_done_once(first, monkeypa
     monkeypatch.setattr(client.line, "ask", ask)
     monkeypatch.setattr(client.Client, "_built_in", lambda s: "text-edit-2b")
     monkeypatch.setattr(w.client, "_stream", lambda *a, **k: None)
-    w.client.local_llm = SimpleNamespace(key="a", url="http://127.0.0.1:1/v1", running=True, on_processor=False, busy=nullcontext, turn=threading.Lock(), fresh=True, ensure=lambda name: True, stuck="", loaded=True)
+    w.client.local_llm = SimpleNamespace(key="a", url="http://127.0.0.1:1/v1", running=True, on_processor=False, busy=nullcontext, turn=threading.Lock(), fresh=True, ensure=lambda name: True, stuck="", loaded=True, answered=lambda: None, unanswered=lambda *a, **k: None)
     w.client.warm_up()  # it has just arrived
     w.hub.readyChanged.emit()
     w.wait()
