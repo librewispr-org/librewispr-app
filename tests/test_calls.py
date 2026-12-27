@@ -117,6 +117,17 @@ def test_nothing_ends_by_itself_if_nobody_can_tell_who_uses_the_microphone(call)
     assert call.notes.active and not call.notes.paused
 
 
+@nameless
+@pytest.mark.parametrize("mic, asked", [(None, "Is the call over?"), (False, "The call seems to be over")])
+def test_what_was_known_at_the_beginning_counts(call, mic, asked):
+    """Somebody was in a call as the notes began. If the sound system said nothing more from the first look on, or they hung up before it, that was forgotten, and nobody was ever asked."""
+    over = call.c._over
+    call.mic = mic
+    call.title(MAIL)
+    over.begin(over._window, over._same, talking=True)
+    assert call.until(lambda: call.engine.offers) and call.engine.offers[-1][0] == asked
+
+
 @lecture
 def test_somebody_joins_the_call_after_the_notes_began(call):
     c, engine = call.c, call.engine

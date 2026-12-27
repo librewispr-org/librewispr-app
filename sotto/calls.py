@@ -118,6 +118,7 @@ class CallWatch(QObject):
         self._number += 1
         self._clear()
         self._sure = talking or not same
+        self._used = talking  # from then on the system may never say anything again
         self._window, self._same = window, same
         self._look.start()
 
