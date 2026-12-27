@@ -74,8 +74,12 @@ settings.parent.mkdir(parents=True)
 settings.write_text(json.dumps({"setup_done": True, "sound": "off", "cleanup": False, "stt_source": "server", "stt_url": f"http://127.0.0.1:{server.server_port}/v1", "stt_model": "whisper",
                                 "mic_command": f"{sys.executable} {here / 'fake_mic.py'} {tmp / 'speech.pcm'}"}))
 (tmp / "note.txt").write_text("")
-subprocess.run(["open", "-a", "TextEdit", str(tmp / "note.txt")], check=True)
-soon(lambda: text() == "", 20)
+for _ in range(3):  # one that has just been ended may still be there, and macOS then opens nothing
+    subprocess.run(["open", "-a", "TextEdit", str(tmp / "note.txt")], check=True)
+    if soon(lambda: text() == "" and front() == "TextEdit"):
+        break
+expect(front() == "TextEdit" and text() == "", f"an empty text in TextEdit is in front: {front()}, {text()!r}")
+time.sleep(1)
 app = subprocess.Popen([program, "run", "--hidden"], env=env, stdout=subprocess.DEVNULL, stderr=open(tmp / "log", "w"))
 time.sleep(12)
 expect(front() == "TextEdit", f"LibreWispr starts in the background, and TextEdit keeps the keyboard: {front()}")
