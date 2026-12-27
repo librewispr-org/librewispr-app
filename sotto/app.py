@@ -25,7 +25,7 @@ from PySide6.QtQuick import QQuickTextDocument
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QSystemTrayIcon
 
-from . import __version__, bring, connect, debug, locallm, localstt, memory, overnight, playing, presence, project, providers, recall, replay, rescue, rich, route, sheet, signs, sounds, spot, text, voice
+from . import __version__, bring, connect, debug, locallm, localstt, memory, ours, overnight, playing, presence, project, providers, recall, replay, rescue, rich, route, sheet, signs, sounds, spot, text, voice
 from .asking import Asking
 from .best import Best
 from .capture import Capture
@@ -64,6 +64,7 @@ from .updates import Updates
 UI = Path(__file__).parent / "ui"
 KINDS = {"chat": "personal chats", "work": "work chats", "email": "email", "prompts": "terminals and AI", "other": "documents"}
 PAGE = 40  # rows of history shown before scrolling further
+TYPED_S = 10  # somebody who stopped typing in our window so long ago has stopped for now, and an update may close it
 UNDO_MS = 6000  # for so long, what was deleted can be got back
 SOCKET = f"sotto-{getpass.getuser()}{os.environ.get('DISPLAY', '') if LINUX else ''}"  # on a Mac with XQuartz, DISPLAY is a path, and no name for a socket. The same in agent.connect
 
@@ -1601,6 +1602,7 @@ class App:
         self.hub.answered.connect(self._answer)
         self.hub.windowWanted.connect(self.show)
         updates = self.hub.updates
+        self._typed = ours.Typed(self.window)
         updates.occupied, updates.seen, updates.leave = self._occupied, self.window.isVisible, self.qt.quit
         updates.found.connect(lambda version: self.engine.offer("Update available", "Show me", self._home, f"LibreWispr {version}"))
         if updates.step and hidden:  # it has just been updated, or that didn't work
@@ -1644,7 +1646,8 @@ class App:
         """Would closing now interrupt somebody, or something that is on its way?"""
         return bool(self.engine.recorder or self.engine.working or self.engine.holding or self.engine.state in ("recording", "processing") or self.notes.active
                     or self.notes.unfinished() and not self.notes.trouble or self.capture.isOpen or self.fix.isOpen or self.asking.standing() or self.cards.shown or self.hub.teach.stage
-                    or any(not j["error"] and not j.get("waits") for j in self.hub._jobs.values()) or any(c.property("transcribes") for c in self._asking.values()))
+                    or any(not j["error"] and not j.get("waits") for j in self.hub._jobs.values()) or any(c.property("transcribes") for c in self._asking.values())
+                    or self._typed.lately(TYPED_S))
 
     def _presence(self) -> None:
         long = self.notes.active and not self.notes.paused and self.engine.state != "recording"

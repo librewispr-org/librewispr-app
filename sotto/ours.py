@@ -3,6 +3,7 @@ system, also where LibreWispr may press no keys, and what stands around the curs
 from __future__ import annotations
 
 import os
+import time
 
 from PySide6.QtCore import QCoreApplication, QEvent, QMetaObject, Qt
 from PySide6.QtGui import QGuiApplication, QInputMethodEvent, QInputMethodQueryEvent, QKeyEvent
@@ -39,6 +40,21 @@ def put(item: QQuickItem, words: str) -> None:
     event = QInputMethodEvent()
     event.setCommitString(words if _hints(item) & Qt.InputMethodHint.ImhMultiLine else " ".join(words.split("\n")))
     QCoreApplication.sendEvent(item, event)
+
+
+class Typed:
+    """Has somebody just typed into one of these boxes? No key is watched for that: whoever wants to know asks now and then, and between two looks something is different or it isn't."""
+
+    def __init__(self, front: QQuickWindow):
+        self.front, self._was, self._changed = front, 0, 0.0
+
+    def lately(self, seconds: float) -> bool:
+        item = self.front.activeFocusItem() if self.front.isVisible() else None
+        if not item or item.property("selectionStart") is None:
+            return False
+        if (now := hash(tuple(item.property(p) for p in ("text", "preeditText", "cursorPosition")))) != self._was:  # preedit: letters that become one sign, as in Japanese
+            self._was, self._changed = now, time.monotonic()
+        return time.monotonic() - self._changed < seconds
 
 
 def enter(item: QQuickItem) -> None:
