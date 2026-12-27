@@ -130,7 +130,7 @@ class Server:
     def _fresh(self) -> None:
         trust = ssl.create_default_context(cafile=certifi.where())
         trust.load_default_certs()  # also the system's, for people who run their own certificate authority
-        self.http = httpx.Client(mounts={**HERE, "http://": None}, verify=trust, timeout=httpx.Timeout(20, connect=8), headers={"User-Agent": f"LibreWispr/{__version__}"})
+        self.http = httpx.Client(mounts={**HERE, "http://": None}, verify=trust, timeout=httpx.Timeout(20, connect=8), headers={"User-Agent": f"LibreWispr/{__version__}", "Accept-Encoding": "identity"})
 
     def call(self, method: str, path: str, body: bytes = b"", **query) -> bytes:
         got: queue.Queue = queue.Queue()
@@ -140,7 +140,9 @@ class Server:
             try:
                 end, raw = time.monotonic() + slow, bytearray()
                 with client.stream(method, self.address + path, content=body, params=query or None, headers={"Authorization": f"Bearer {b64(self.token)}"} if self.token else {}) as r:
-                    for chunk in r.iter_bytes():
+                    if r.headers.get("Content-Encoding", "identity") != "identity":  # nobody asked for that, and a few bytes could become gigabytes
+                        raise Trouble("The server's answer was packed. If there's a proxy in front of it, it has to pass on answers as they are", "offline")
+                    for chunk in r.iter_raw():
                         raw += chunk
                         if len(raw) > ANSWER or time.monotonic() > end:
                             raise Trouble("The server's answer was far too long or slow", "offline")

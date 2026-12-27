@@ -1,9 +1,11 @@
 """A server that misbehaves, or was restored. Whatever it does: nothing false gets in, nothing here gets lost, and what it has lost or changed is put back."""
+import gzip
 import os
 import random
 import sqlite3
 import threading
 import time
+import tracemalloc
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import httpx
@@ -311,6 +313,29 @@ def test_a_very_slow_server(between, monkeypatch):
         with pytest.raises(Trouble, match="slow"):
             laptop.round()
         assert time.monotonic() - begun < most
+    m.raw = None
+    laptop.round()
+
+
+def test_an_answer_that_was_packed(between):
+    """A few bytes that unpack to gigabytes, from the server or from somebody on the way to one without https."""
+    laptop, m = between
+    asked, bomb = [], gzip.compress(gzip.compress(bytes(200_000_000), 1), 9)
+    assert len(bomb) < 20_000
+
+    def packed(h):
+        asked.append(h.headers["Accept-Encoding"])
+        h.send_response(200)
+        h.send_header("Content-Encoding", "gzip, gzip")
+        h.end_headers()
+        h.wfile.write(bomb)
+    m.raw = packed
+    tracemalloc.start()
+    with pytest.raises(Trouble, match="packed"):
+        laptop.round()
+    most = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert asked == ["identity"] and most < 10_000_000
     m.raw = None
     laptop.round()
 

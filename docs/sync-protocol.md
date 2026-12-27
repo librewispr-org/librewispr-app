@@ -139,7 +139,7 @@ Because of note 1, somebody in between has one chance in a million, and a failed
 
 HTTPS, or `http://` for addresses that can't be on the internet: `localhost`, names that end in `.localhost` or `.local`, 127.0.0.0/8, ::1, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, fc00::/7, fe80::/10 and 100.64.0.0/10 (Tailscale). Those are never asked through a proxy.
 
-What is sent and answered are the bytes in this table and nothing else. The number after a name is its length. Whatever is longer, shorter or out of range is refused as a whole. Requests with a star need `Authorization: Bearer` with the token as base64url, without padding.
+What is sent and answered are the bytes in this table and nothing else. The number after a name is its length. Whatever is longer, shorter or out of range is refused as a whole. So is an answer with a `Content-Encoding`: a few bytes could unpack to gigabytes. Requests with a star need `Authorization: Bearer` with the token as base64url, without padding.
 
 | | Send | Get |
 | --- | --- | --- |
