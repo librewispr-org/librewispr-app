@@ -181,12 +181,18 @@ def _top(folder: Path) -> Path | None:
     return next((p for p in (folder, *folder.parents) if (p / ".git").exists()), None)
 
 
+def _git(folder: Path, *what: str) -> subprocess.CompletedProcess:
+    """The folder may come out of an archive from anywhere, with settings of its own that name programs: one that knows which files have changed, and one that fetches a file that is
+    missing. Git would start them, so it's told to do without the first and to fetch nothing. tests/test_project.py has the settings that were tried."""
+    return subprocess.run(["git", "-C", str(folder), "-c", "core.fsmonitor=false", *what], capture_output=True, encoding="utf-8", errors="replace", timeout=1,
+                          env={**os.environ, "GIT_ALLOW_PROTOCOL": "none", "GIT_NO_LAZY_FETCH": "1"})
+
+
 def _files(folder: Path) -> tuple[str, list[str]]:
     """The top of the project, and its files as they are called from there. What .gitignore names is left out. Without Git, only the files that lie right in this folder."""
     try:
-        r = subprocess.run(["git", "-C", str(folder), "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--full-name", ":/"],
-                           capture_output=True, encoding="utf-8", errors="replace", timeout=1)
-        top = subprocess.run(["git", "-C", str(folder), "rev-parse", "--show-toplevel"], capture_output=True, encoding="utf-8", errors="replace", timeout=1).stdout.strip()
+        r = _git(folder, "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--full-name", ":/")
+        top = _git(folder, "rev-parse", "--show-toplevel").stdout.strip()
         if r.returncode == 0 and top:
             return top, r.stdout.removesuffix("\0").split("\0") if r.stdout else []
     except (OSError, subprocess.TimeoutExpired):
