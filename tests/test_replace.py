@@ -350,7 +350,7 @@ def mac(place):
     place.tool("codesign", "exit 0")
     place.tool("xattr", "exit 0")
     place.tool("pkill", "exit 0")
-    place.tool("open", 'app=$3; shift 4; "$app/Contents/MacOS/LibreWispr" "$@"')
+    place.tool("open", '[ "$3" = -g ] && shift; app=$3; shift 4; "$app/Contents/MacOS/LibreWispr" "$@"')
     return place
 
 
@@ -366,6 +366,11 @@ def test_the_app_on_a_mac_is_replaced_and_opened(mac):
     assert names == ["hdiutil", "ditto", "hdiutil", "xattr", "codesign", "open"]
     assert mac.tools[3] == f"xattr -dr com.apple.quarantine {mac.at.with_name('.LibreWispr-new.app')}"  # only the copy that was checked
     assert mac.tools[5].startswith(f"open -n -W {mac.at} --args run")
+
+
+def test_on_a_mac_a_start_without_a_window_leaves_the_keyboard_where_it_is(mac):
+    assert mac.update("mac", mac.at, "--hidden") == 0
+    assert mac.started == ["99.0 run --hidden"] and mac.tools[5].startswith(f"open -n -W -g {mac.at} --args run --hidden")
 
 
 def test_on_a_mac_the_old_one_comes_back(mac):

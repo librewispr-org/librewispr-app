@@ -73,6 +73,13 @@ def test_speech_then_cleanup(client):
     assert [s[:2] for s in Fake.seen] == [("stt", "Bearer sk"), ("chat", "Bearer lk")]
 
 
+def test_with_clean_up_off_the_server_still_edits(client):
+    """It said that its model wasn't available: whether the server is there was only looked at for the clean-up."""
+    client.config.set("cleanup", False)
+    assert client.check()["ok"] and client.can_edit and not client.polisher
+    assert client.edit("make it shorter", "Could you please send it by Thursday?", "other", Personal()) == "Send it by Thursday."
+
+
 def test_models_that_refuse_settings_are_asked_again_plainly(client):
     Fake.picky = True
     assert client.polish("send it by friday no wait thursday", "other", "formal", []) == "Send it by Thursday."

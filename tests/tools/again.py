@@ -44,10 +44,13 @@ if MAC:
         return next((w[0] for w in windows() if w[1] == 0 and w[4] > 200), 0) == p.pid
 
     def key(code, flags):
-        for down in (True, False):
-            e = Q.CGEventCreateKeyboardEvent(None, code, down)
-            Q.CGEventSetFlags(e, flags)
+        """With Command, that key goes down and up as well. Otherwise macOS takes it for held from then on, and LibreWispr is right not to type anything then."""
+        steps = [(code, True, flags), (code, False, flags)]
+        for code_, down, flags_ in [(55, True, flags), *steps, (55, False, 0)] if flags else steps:
+            e = Q.CGEventCreateKeyboardEvent(None, code_, down)
+            Q.CGEventSetFlags(e, flags_)
             Q.CGEventPost(Q.kCGHIDEventTap, e)
+            time.sleep(0.03)
 
     def click(x, y):
         for kind in (Q.kCGEventMouseMoved, Q.kCGEventLeftMouseDown, Q.kCGEventLeftMouseUp):
@@ -60,6 +63,10 @@ if MAC:
 
     def close_it():
         key(13, Q.kCGEventFlagMaskCommand)  # Command + W reaches only the window that has the keyboard
+    def keyboard():
+        """The program that has it. Not always the one whose window is on top: one without any can have it, too."""
+        who = subprocess.run(["lsappinfo", "front"], capture_output=True, text=True).stdout.strip()
+        return subprocess.run(["lsappinfo", "info", "-only", "pid", who], capture_output=True, text=True).stdout.strip()
     other = ["open", "-a", "TextEdit", str(tmp / "letter.txt")]
     (tmp / "letter.txt").write_text("")
 else:
@@ -119,9 +126,14 @@ def another_program():
         time.sleep(1)
 
 
+if MAC:
+    another_program()
+    had = keyboard()
 p = subprocess.Popen(start, env=env)
 time.sleep(12)
 expect(p.poll() is None and not there(), "after a login, LibreWispr runs without a window")
+if MAC:
+    expect(had and keyboard() == had, f"and the program in front keeps the keyboard: it was {had}, now it is {keyboard()}, and LibreWispr is {p.pid}")
 another_program()
 if MAC:
     icon = next((w for w in windows() if w[0] == p.pid and w[1] == 25 and w[3] < 5 and w[5] < 45 and w[4] < 80), None)  # the pill is on the same layer, but not up there
@@ -141,6 +153,8 @@ for time_ in ("the first time", "again, after it was closed", "and once more"):
     time.sleep(1)
     close_it()
     expect(soon(lambda: not there(), 5), "it has the keyboard, and the keys for closing close it")
+    if MAC:
+        expect(soon(lambda: keyboard() == had, 3), f"then the program behind it has it again: {keyboard()}")
     time.sleep(1)
 open_it()
 expect(soon(there), "it's there")

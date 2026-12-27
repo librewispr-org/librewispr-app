@@ -42,6 +42,16 @@ def test_one_copy_has_the_place_and_a_crash_leaves_nothing_behind(tmp_path):
     start.lock(place).close()
 
 
+@pytest.mark.parametrize("mac, hidden", [(True, True), (True, False), (False, True)])
+def test_on_a_mac_a_start_in_the_background_leaves_the_keyboard_alone(place, monkeypatch, mac, hidden):
+    """After an update LibreWispr starts by itself, and Qt took the keyboard from whoever was writing just then."""
+    monkeypatch.setenv(start.QUIETLY, "")
+    monkeypatch.setattr(start, "MAC", mac)
+    monkeypatch.setattr(app, "send", lambda *_: None)
+    monkeypatch.setattr(app, "App", lambda argv, hidden: SimpleNamespace(run=lambda: os.environ[start.QUIETLY]))
+    assert start.run(["librewispr"], hidden=hidden) == ("1" if mac and hidden else "")
+
+
 def test_no_room_for_the_file_is_no_other_copy(tmp_path):
     (tmp_path / "data").write_text("a file where the folder should be")
     assert start.lock(tmp_path / "data" / "running")

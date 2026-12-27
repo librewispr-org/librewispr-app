@@ -158,7 +158,7 @@ class Capture(QObject):
         self._ears: playing.Mixed | None = None  # the computer's sound
         self._mouth: playing.Mixed | None = None  # the microphone, kept apart: then the transcript can say who is who
         self._everything = False  # the sound of the whole computer, by choice
-        self._before = 0          # the window in front when pick mode began
+        self._before = 0          # the window in front when pick mode began, or before the card
         self._said_voice: bool | None = None  # the microphone switch in pick mode, once touched
         self._said_all: bool | None = None    # and the one for all sound
         self.picker = Picker(self.desktop, lambda w: self._name(w))
@@ -347,8 +347,8 @@ class Capture(QObject):
 
     def _give_back(self, pid: int) -> None:
         """macOS leaves the keyboard with LibreWispr after it had it."""
-        if pid and hasattr(self.desktop, "back_to"):
-            QTimer.singleShot(50, lambda: self.desktop.back_to(pid))
+        if hasattr(self.desktop, "back_to"):
+            self.engine.give_back({"window": pid})
 
     def _picked(self, w: dict) -> None:
         self.engine.keys.capture_escape(False)
@@ -358,9 +358,11 @@ class Capture(QObject):
             below = self._below(w) if w["area"] == "selection" else {}
             w = {"id": 0, "app": below.get("app", ""), "title": below.get("title", ""), "pid": below.get("pid", 0), "sound": below.get("id", 0), **w}
         self.picking_ended.emit(True)
+        before = w.get("pid", 0) or self._before
         self.begin(target=w, kind=kind, voice=voice, everything=everything)
+        self._before = before  # also after the card, which has only seen that pick mode was in front
         if not self._open:
-            self._give_back(w.get("pid", 0) or self._before)
+            self._give_back(before)
 
     @Slot(str)
     def setArea(self, mode: str) -> None:
@@ -418,6 +420,8 @@ class Capture(QObject):
         return self.go() + (f"\n{first}" if first else "")
 
     def _show_card(self) -> None:
+        if not self._open:
+            self._before = (self.desktop.focused() or {}).get("window", 0)
         self._open = True
         if self._permission:
             self._ask_again.start()
@@ -433,10 +437,12 @@ class Capture(QObject):
 
     @Slot()
     def close(self) -> None:
-        self._open = False
+        was, self._open = self._open, False
         self._ask_again.stop()
         self.changed.emit()
         self.closed.emit()
+        if was:
+            self._give_back(self._before)
 
     @Slot()
     def allow(self) -> None:

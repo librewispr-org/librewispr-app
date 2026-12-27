@@ -738,7 +738,7 @@ class Client:
         own = locallm.for_notes(self.config["notes_model"])
         if not self.can_edit:
             raise ServerError("Editing by voice needs a larger model. Add one on the Models page")
-        server = self.server_writer and (self.llm_ready or self.config["llm_source"] != "server" and self._editor_up())
+        server = self.server_writer and (self.llm_ready or (self.config["llm_source"] != "server" or not self.config["cleanup"]) and self._editor_up())  # with clean-up off, nobody has asked it yet
         if not server and not own:
             raise ServerError("The model for editing isn't available right now")
         if not server:

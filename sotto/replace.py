@@ -258,8 +258,9 @@ class App(Way):
         _swap(self.new, self.at)
 
     def start(self, args: list[str]) -> subprocess.Popen:
-        # Opened by the system and not by us: macOS would ask for our permissions, not its. This "open" ends when the app does.
-        return subprocess.Popen(["open", "-n", "-W", str(self.at), "--args", *args], env=environment(), start_new_session=True, **_QUIET)
+        # Opened by the system and not by us: macOS would ask for our permissions, not its. This "open" ends when the app does. Without -g, macOS
+        # gives the app the keyboard, and with --hidden nobody has asked for it: they may be writing.
+        return subprocess.Popen(["open", "-n", "-W", *["-g"] * ("--hidden" in args), str(self.at), "--args", *args], env=environment(), start_new_session=True, **_QUIET)
 
 
 class Setup(Way):

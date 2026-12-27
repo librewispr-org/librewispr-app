@@ -4,7 +4,7 @@ import json
 from types import SimpleNamespace as Some
 
 import pytest
-from PySide6.QtCore import QObject, QPoint, QPointF, QRect, QUrl
+from PySide6.QtCore import QObject, QPoint, QPointF, QRect, Qt, QUrl
 
 from sotto import app, spot
 
@@ -201,6 +201,37 @@ def test_the_pill_and_its_cards_near_the_edges(window):
             w.wait()
             assert one.x() >= 6 and one.x() + one.width() <= 794 and one.y() >= 6 and one.y() + one.height() <= 600 + 6, (one.title(), centre, base, under)
     assert w.complaints == []
+
+
+def test_on_a_mac_the_pill_notices_the_mouse_while_another_program_is_in_front(window, monkeypatch):
+    """Qt keeps quiet about the mouse then. The pill didn't open under it, and its menu closed while somebody was pointing at it."""
+    w = window()
+    w.qml.load(QUrl.fromLocalFile(str(app.UI / "Pill.qml")))
+    a, mouse, active = app.App.__new__(app.App), QPoint(5000, 5000), []
+    a.engine, a.pill, a.card, a.answer_card = w.engine, w.qml.rootObjects()[-1], *(Some(isVisible=lambda: False) for _ in "ab")
+    a.qt, a._grip, a._clickable, a._pointed = Some(applicationState=lambda: Qt.ApplicationState.ApplicationActive if active else Qt.ApplicationState.ApplicationInactive), None, False, (None, None)
+    w.engine.desktop = Some(clicked=lambda: False, click_through=lambda *_: None)
+    monkeypatch.setattr(app, "QCursor", Some(pos=lambda: QPoint(mouse)))
+    monkeypatch.setattr(app, "MAC", True)
+    a.pill.show()
+    menu = a.pill.findChild(QObject, "menu")
+
+    def follow(seconds, until=lambda: False):
+        return w.wait(lambda: a._follow_mouse() or until(), seconds)
+    follow(0.3)
+    assert not a.pill.property("open")
+    middle = lambda name="hot": a.pill.position() + a.pill.property(name).toRect().center()  # noqa: E731
+    mouse = middle()
+    assert follow(1, lambda: a.pill.property("open"))
+    menu.setProperty("on", True)
+    w.wait(seconds=0.2)
+    mouse = middle("hotAbove")
+    assert not follow(2.2, lambda: not menu.property("on")), "for as long as the mouse is on it"
+    mouse = QPoint(5000, 5000)
+    assert follow(2.5, lambda: not menu.property("on")) and not a.pill.property("open")
+    active.append(True)  # one of our windows is in front, and Qt says it itself
+    mouse = middle()
+    assert not follow(0.5, lambda: a.pill.property("open"))
 
 
 def test_away_from_the_edge_it_fades_instead_of_falling(window):

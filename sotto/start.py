@@ -16,8 +16,9 @@ from contextlib import suppress
 from pathlib import Path
 
 from .config import DATA_DIR
-from .system import FROZEN, WINDOWS
+from .system import FROZEN, MAC, WINDOWS
 
+QUIETLY = "QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM"
 WAIT_S = 60  # for another copy to say that it's there, or to be gone
 
 
@@ -97,6 +98,7 @@ def say(why: str) -> int:
     from PySide6.QtWidgets import QApplication, QMessageBox
     if sys.stderr:
         print(why, file=sys.stderr)
+    os.environ.pop(QUIETLY, None)  # this has to be seen
     _qt = QApplication.instance() or QApplication(sys.argv[:1])
     QMessageBox.critical(None, "LibreWispr", why)
     return 1
@@ -111,6 +113,8 @@ def run(argv: list[str], hidden: bool = False) -> int:
         return say("LibreWispr is open already, but it doesn't answer. Restart the computer, and open it again.")
     if not mine:
         return 0
+    if MAC and hidden:  # as after an update. Or Qt takes the keyboard from the program in front as soon as LibreWispr has started
+        os.environ[QUIETLY] = "1"
     with mine:
         try:
             a = app.App(argv, hidden=hidden)
