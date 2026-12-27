@@ -3,6 +3,7 @@ import threading
 import time
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 from test_paste import desk  # noqa: F401
 
@@ -216,6 +217,40 @@ def test_nor_is_the_last_piece_lost_if_the_microphone_hangs(stuck):
     e._set("processing")
     assert stuck.wait(lambda: e.notice == "That took too long", 10)
     assert engine.Path(next(iter(e.store.history(limit=1)))["audio"]).stat().st_size > audio.RATE * 4, "all that was on the disk"
+
+
+def test_ten_minutes_on_a_slow_computer_are_not_given_up(stuck, monkeypatch):
+    """After Undo or "Try again", all of it was one part, and it was given up while one half after the other was being heard. Each try ended like that."""
+    monkeypatch.setattr(engine, "PART_S", 1)
+    e, c, rng = stuck.engine, stuck.client, np.random.default_rng(1)
+    n = audio.RATE * 240
+    loud = np.sin(2 * np.pi * 0.05 * np.arange(n) / audio.RATE) > -0.95  # a pause every 20 seconds
+    pcm = ((np.sin(2 * np.pi * 220 * np.arange(n) / audio.RATE) * loud * 6000) + rng.normal(size=n) * 20).astype("<i2").tobytes()
+
+    def slowly(part, talk="", over=None):
+        c.calls.append(len(part))
+        time.sleep(len(part) / (audio.RATE * 2) * 0.03)  # the more sound, the longer
+        return f"This is part {len(c.calls)}."
+    monkeypatch.setattr(c, "transcribe", slowly)
+    e.last = old = e._new_session(stuck.desk.front)
+    old.pcm = [pcm]
+    old.selected.set()
+    e.act()
+    assert stuck.wait(lambda: stuck.desk.pasted or e.notice, 30) and not e.notice, "two seconds without a step are the limit here, and it takes four times as long"
+    assert len(c.calls) > 6 and sum(c.calls) == len(pcm) and stuck.desk.pasted[0].startswith("This is part 1. This is part 2.") and f"part {len(c.calls)}." in stuck.desk.pasted[-1]
+
+
+def test_with_the_history_off_nothing_is_lost_when_the_message_has_gone(stuck):
+    """The button at the pill was the only way back to it, for eight seconds."""
+    e = stuck.engine
+    stuck.config.data["history"] = False
+    stuck.begin()
+    assert stuck.wait(lambda: e.notice == "That took too long", 10) and e.detail == "Until you say something else, Alt + Shift + Z tries it again, too."
+    assert not e.store.history(limit=1) and not list(e._untranscribed().iterdir()), "only in memory"
+    e._dismiss()
+    assert stuck.wait(stuck.client.ended.is_set, 2)
+    e.pasteLast()
+    assert stuck.wait(lambda: stuck.desk.pasted, 3) and stuck.desk.pasted == ["These words are typed after all."] and e._cancelled is None
 
 
 def test_editing_has_more_time(stuck):
