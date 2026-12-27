@@ -984,6 +984,13 @@ class Desktop:
             return None
         return {"rect": (at.x - left + a, at.y - top + c, size.width + left + right - a - b, size.height + top + bottom - c - d), "shown": open_ and here, "elsewhere": open_ and not here}
 
+    def untouched(self) -> float:
+        """For how many seconds nobody has used the mouse or the keyboard, in any program. 0 if that isn't known."""
+        try:
+            return self.root.screensaver_query_info().idle / 1000
+        except (error.XError, AttributeError):  # a server without that extension
+            return 0.0
+
     def composited(self) -> bool:
         """Are windows drawn apart from each other? If not, what lies on top of a window is in its picture."""
         return bool(self.d.get_selection_owner(self.d.intern_atom("_NET_WM_CM_S0")))

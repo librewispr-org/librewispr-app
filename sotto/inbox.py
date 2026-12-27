@@ -11,6 +11,7 @@ from .store import Store
 
 EVERY_S = 10
 SETTLED_S = 5  # a file that is still being written or synced keeps changing
+DAY_S = 86400
 MEETING_S = 60  # in the folder of a meeting, Zoom writes one file after the other
 SUFFIXES = set(".wav .mp3 .m4a .aac .flac .ogg .opus .oga .wma .aiff .aif .amr .caf .3gp .mp4 .mov .mkv .webm .avi .m4v".split())
 
@@ -27,7 +28,7 @@ class Inbox:
     def __init__(self, store: Store):
         self.store = store
         self._sizes: dict[str, int] = {}  # what was there at the last look
-        self._folder = ""
+        self._folder, self._changed = "", {}
 
     @staticmethod
     def _files(folder: Path) -> dict[str, tuple[int, float]]:
@@ -57,24 +58,28 @@ class Inbox:
         """A folder has been chosen. What is in it already stays as it is: that could be years of files."""
         for path, (size, _) in self._files(Path(folder)).items():
             self.store.mark_seen(path, size)
-        self.store.mark_seen(folder, 1)
+        self.store.mark_seen(folder, 1)  # what isn't marked is new, however old it may be
 
     def look(self, folder: str) -> list[tuple[str, int]]:
         """What has fully arrived there, the oldest first. For any thread: a network drive can take its time to answer."""
         files, now = self._files(Path(folder)), time.time()
         before, self._sizes, self._folder = self._sizes, {p: size for p, (size, _) in files.items()}, folder
+        self._changed = {p: changed for p, (_, changed) in files.items()}
         return [(path, size) for path, (size, changed) in sorted(files.items(), key=lambda f: (f[1][1], f[0])) if size and before.get(path) == size and now - changed > SETTLED_S]
 
     def take(self, there: list[tuple[str, int]]) -> str:
         """The first of them that is new, or "". It isn't given out again."""
-        if self._sizes and not self.store.was_seen(self._folder, 1):  # chosen in a version that didn't look into folders. What is in them has been there all along
+        if not (known := self.store._all("SELECT size FROM inbox WHERE path=?", self._folder)):  # chosen in a version that didn't look into folders. What is in them has been there all along
             for path, size in self._sizes.items():
                 if Path(path).parent != Path(self._folder):
                     self.store.mark_seen(path, size)
-            self.store.mark_seen(self._folder, 1)
+            self.store.mark_seen(self._folder, 1 if self._sizes else int(time.time()) - DAY_S)  # nothing there can also mean that its drive isn't: then what is older than that is old
+        since = known[0]["size"] if known else 1
         for path, size in there:
             if not self.store.was_seen(path, size):
                 self.store.mark_seen(path, size)
+                if Path(path).parent != Path(self._folder) and self._changed.get(path, since) < since:
+                    continue
                 if Path(path).name.startswith("audio") and Path(path).parent != Path(self._folder):  # Zoom leaves the same meeting as a video beside it
                     for other, its in there:
                         if other.endswith(".mp4") and Path(other).parent == Path(path).parent:

@@ -1893,8 +1893,8 @@ class App:
         if not length:
             return self.engine.tell("There was nothing to hear" if note == self.capture.last else "Didn't catch that")
         if note == self.capture.last:
-            return self.engine.tell(f"Saved, {length}", "Your notes are being written.") if self.config["notes_write"] and self.client.writer else \
-                self.engine.offer(f"Saved to Recordings, {length}", "Open", lambda: self._open_recording(note))
+            return self.engine.tell(f"Saved, {length}", self.notes.without_pictures(note) or "Your notes are being written.") if self.config["notes_write"] and self.client.writer else \
+                self.engine.offer(f"Saved to Recordings, {length}", "Open", lambda: self._open_recording(note), self.notes.without_pictures(note))
         words = self.notes.as_text(note)
         if self.notes.belongs_in(note, self.engine.desktop.focused()):
             return self.engine.paste_text(words)

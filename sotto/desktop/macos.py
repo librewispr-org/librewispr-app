@@ -789,6 +789,10 @@ class Desktop:
         box = found[0].get("kCGWindowBounds", {})
         return {"rect": tuple(round(box.get(k, 0)) for k in ("X", "Y", "Width", "Height")), "shown": bool(found[0].get("kCGWindowIsOnscreen", False))}
 
+    def untouched(self) -> float:
+        """For how many seconds nobody has used the mouse or the keyboard, in any program. 0 if that isn't known."""
+        return Q.CGEventSourceSecondsSinceLastEventType(Q.kCGEventSourceStateCombinedSessionState, 0xFFFFFFFF)  # any kind of event. Needs no permission
+
     def composited(self) -> bool:
         return True
 
