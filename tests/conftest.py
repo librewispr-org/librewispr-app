@@ -1,4 +1,5 @@
 import os
+import re
 import secrets
 import shutil
 import sys
@@ -214,7 +215,9 @@ def window(tmp_path, monkeypatch):
         opened.append(Window(tmp_path, monkeypatch, **settings))
         return opened[-1]
     yield open_
+    wrong = [c for w in opened for c in w.complaints if re.search(r"\.qml:.*(TypeError|ReferenceError)", c)]  # before they are taken apart
     for w in opened:
         w.close()
     opened.clear()
     gc.collect()  # the next window comes to a clean desk
+    assert not wrong, "a fault in a page, which may have left it empty"
