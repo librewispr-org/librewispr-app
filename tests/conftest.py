@@ -101,6 +101,7 @@ class Window:
         self.config.data.update({"setup_done": True, "sound": "off", "name": "Sam", "stt_source": "server", "cleanup": False, **settings})
         self.store, self.client = app.Store(tmp_path / "sotto.db"), app.Client(self.config)
         self.client.check = lambda warm=False, about=None: dict(self.hub._server)
+        self.client.get_ready = self.client.wake = lambda: None  # there are no models here
         self.engine = engine.Engine(self.config, self.store, self.client)
         self.notes = app.Notes(self.config, self.store, self.client, tmp_path / "recordings")
         self.hub = app.Hub(self.config, self.store, self.client, self.engine, self.notes)

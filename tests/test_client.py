@@ -305,6 +305,26 @@ def test_practising_makes_way_for_whoever_talks(practising):
     assert len(practising.done) == 13 + len(clients.PRACTICE), "and goes on afterwards with what it hadn't finished"
 
 
+def test_it_can_be_known_when_the_first_times_are_over(practising, monkeypatch):
+    c, told = practising, []
+    c.practised, c.local_llm.fresh, c.taking = (lambda: told.append(len(c.done))), True, 0.01
+    c.local_llm.ensure = lambda name: True
+    monkeypatch.setattr(c, "_stream", lambda *a, **k: None)
+    assert not c.practising
+    c.warm_up()
+    assert c.practising and not c.local_llm.fresh
+    c.warm_up()  # with each dictation. It isn't new any more
+    end = time.monotonic() + 5
+    while c.practising and time.monotonic() < end:
+        time.sleep(0.005)
+    assert told == [13 + len(clients.PRACTICE)] and not c.practising
+    c._talked = time.monotonic()
+    c.nobody_talks()
+    begun = time.monotonic()
+    c.practise()
+    assert time.monotonic() - begun < 0.29, "nobody dictates into another program at the moment, so it needn't make way"
+
+
 def test_nobody_practises_with_a_model_that_was_started_anew(practising, monkeypatch):
     practising.taking = 0.05
     threading.Timer(0.12, lambda: setattr(practising.local_llm, "key", "b")).start()

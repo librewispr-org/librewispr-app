@@ -73,7 +73,7 @@ def test_playing_with_the_key_is_no_dictation(desk, monkeypatch):
     monkeypatch.setattr(e, "_settle", lambda: None)
     monkeypatch.setattr(e, "stop", lambda: asked.append("stop"))
     monkeypatch.setattr(e, "cancel", lambda silent=False: asked.append(("cancel", silent)))
-    e.session = SimpleNamespace(reply=None, asking=False)
+    e.session = SimpleNamespace(reply=None, asking=False, trying=False)
     for gap, what in ((0.15, ("cancel", True)), (0.49, ("cancel", True)), (0.6, "stop"), (5, "stop")):
         asked.clear()
         e.recorder, e._free = object(), False

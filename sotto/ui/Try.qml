@@ -8,6 +8,7 @@ import Sotto
 Rectangle {
     id: root
     property string how: "hold"
+    property bool untidy: false  // the part that tidies up is still being downloaded
     readonly property var last: hub.tries.last
     property bool landed: false  // the words are in the box, which is a moment after they are known
     readonly property bool done: !!last.text && landed
@@ -64,8 +65,13 @@ Rectangle {
                 onTextChanged: if (landing.running) root.land()
                 placeholderText: root.how === "free" ? "Say what you've done today, and what is left to do."
                     : root.how === "talk" ? "Say what you'd like to do this week, and why. Half a minute or longer."
+                    : hub.gettingReady && !root.untidy ? "One moment, LibreWispr is getting ready."
                     : hub.server.llm ? "Say: \"Um, let's meet on Friday, no wait, Thursday at three.\" Or something of your own." : "Say: \"Um, this is me talking instead of typing.\" Or something of your own."
             }
+        }
+        Text {
+            visible: root.untidy && root.how !== "talk"; Layout.fillWidth: true; wrapMode: Text.Wrap; font.family: Theme.sans; font.pixelSize: 14; color: "#C9DDD6"
+            text: "The part that tidies up is still coming. For now, only the ums go."
         }
         ColumnLayout {
             id: result
