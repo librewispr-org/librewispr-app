@@ -192,6 +192,38 @@ def test_home_says_nothing_about_what_goes_by_age(three, monkeypatch):
     assert int(tablet.sync.items.get("lot", 0)) and tablet.aside() == {"history": 96}, "but somebody has deleted this"
 
 
+@pytest.mark.parametrize("keep", [1, 7])
+def test_home_says_nothing_in_ordinary_weeks(three, monkeypatch, keep):
+    """The laptop deletes what is older than a day, or a week, and nobody works at the weekend."""
+    laptop, tablet, _ = three
+    now, talks = time.time, 0
+    for day in range(16):
+        if day % 7 not in (5, 6):
+            monkeypatch.setattr(time, "time", lambda: now() + day * 86400)
+            keeps(laptop, keep)
+            settle(laptop, tablet)
+            talked(laptop, 1, who=f"Day {day}")
+            settle(laptop, tablet)
+            talks += 24
+            assert not int(tablet.sync.items.get("lot", 0)), f"day {day}"
+    assert tablet.aside()["history"] == talks - 24 * (1 if keep == 1 else 5)
+
+
+@pytest.mark.parametrize("hours", [2, 30, 64, 240])
+@pytest.mark.parametrize("how", ["history", "days"])
+def test_home_says_when_everything_is_gone(three, monkeypatch, hours, how):
+    """Also after a weekend, when nothing of it was said in the last day."""
+    laptop, tablet, stolen = three
+    talked(laptop, 20)
+    settle(laptop, tablet, stolen)
+    now = time.time
+    monkeypatch.setattr(time, "time", lambda: now() + hours * 3600)
+    who = stolen if how == "history" else laptop  # a device's "Keep for" is only for what was said on it
+    delete(who, how)
+    settle(who, tablet)
+    assert int(tablet.sync.items.get("lot", 0)) and tablet.aside()["history"] > 400
+
+
 def test_two_devices_answer_differently(three):
     """Whoever wants it back gets it, on all of them, also where it was deleted for good."""
     laptop, tablet, stolen = three

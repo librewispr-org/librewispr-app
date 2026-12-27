@@ -73,8 +73,7 @@ class Kept:
         self.db, self.styles, self.me, self.name, self.busy = db, styles, "", "", lambda: set()
         self.touched: set[str] = set()  # kinds that were changed from outside since someone last looked
         self.notes_gone: list[int] = []  # recordings that were deleted elsewhere
-        self.went: dict[str, int] = {}  # how many of each kind, since somebody last looked
-        self.fresh = False  # and whether something of it was said in the last day. "Keep for" never deletes that
+        self.went: dict[str, list[float]] = {}  # of each kind: when it was said, or 0. Since somebody last looked
         self.said_gone = False  # and so do the words of whatever was said, from the files of the database
         self.unsaid: list[dict] = []  # what it was, for the words that were counted in it
 
@@ -236,9 +235,9 @@ class Kept:
         rows, table = self._rows(kind, local), KINDS[kind][0] if kind in KINDS else ""
         if kind not in ("device", "habit"):
             came = self._one("SELECT rowid FROM sync_items WHERE id=?", id_)
-            aside.put(self.db, id_, kind, seen, rows[table][0][SAID[kind]] if kind in SAID else None, came[0] if came else 0, rows)
-            self.went[kind] = self.went.get(kind, 0) + 1
-            self.fresh |= kind == "history" and time.time() - rows[table][0]["ts"] < 86400
+            said = rows[table][0][SAID[kind]] if kind in SAID else None
+            aside.put(self.db, id_, kind, seen, said, came[0] if came else 0, rows)
+            self.went.setdefault(kind, []).append(said or 0)
         if kind == "style":
             self.styles.write(local, DEFAULTS["styles"].get(local, ""), "")
             return

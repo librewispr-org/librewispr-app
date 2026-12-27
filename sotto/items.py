@@ -374,11 +374,12 @@ class Items:
                 lost = self._one("SELECT COUNT(*) AS n FROM sync_items WHERE there<0 AND state NOT IN ('hidden', 'off')")["n"]
                 self.db.execute("UPDATE sync_items SET there=0, bseen='{}', base='{}' WHERE there<0 AND state<>'off'")
                 self.db.execute("DELETE FROM sync_meta WHERE key IN ('joining', 'looking')")
-        for kind, n in self.kept.went.items():  # was that a lot at once, and not only by age? Nothing depends on it, but Home says so
+        for kind, said in self.kept.went.items():  # was that a lot at once? Nothing depends on it, but Home says so
+            n, by_age = len(said), kind == "history" and max(said) < time.time() - 86400 and max(said) - min(said) < 2 * 86400  # "Keep for" takes a day or two at a time, and nothing that is newer than a day
             whole = n + self._one("SELECT COUNT(*) AS n FROM sync_items WHERE state='here' AND kind=?", kind)["n"]
-            if (kind != "history" or self.kept.fresh) and (n > MANY and n * 10 > whole or n > 3 and n * 2 > whole):
+            if not by_age and (n > MANY and n * 10 > whole or n > 3 and n * 2 > whole):
                 self.set("lot", 1)
-        self.kept.went, self.kept.fresh = {}, False
+        self.kept.went = {}
         return lost
 
     # --- what somebody decides ----------------------------------------------------------------------------------
