@@ -155,7 +155,7 @@ class Hub(QObject):
         self.config, self.store, self.client, self.engine, self.notes = config, store, client, engine, notes
         self._query, self._shown, self._rows, self._sessions = "", PAGE, Rows(), Rows()
         self._open = self._by_session = False  # is the window open, and does it show the history by project?
-        self._gone: dict[str, set[int]] = {"history": set(), "word": set(), "snippet": set(), "rewrite": set(), "draft": set()}  # deleted for the user, and in a moment for good
+        self._gone: dict[str, set[int]] = {"history": set(), "word": set(), "snippet": set(), "rewrite": set(), "draft": set(), "pictures": set()}  # deleted for the user, and in a moment for good
         self._bin = QTimer(self, interval=UNDO_MS, singleShot=True)
         self._bin.timeout.connect(self.emptyBin)
         self._around = 0  # the dictation an answer came from: only its day is shown
@@ -333,12 +333,12 @@ class Hub(QObject):
         self._rows.show(rows if self._around else rows[:self._shown])
 
     # --- deleting, with a moment to think again ---------------------------------------------------------------
-    def _delete(self, kind: str, id_: int) -> None:
+    def _delete(self, kind: str, id_: int, said: str = "Deleted") -> None:
         self._gone[kind].add(id_)
         self._bin.start()
         self.dataChanged.emit()
         n = sum(map(len, self._gone.values()))
-        self.undoable.emit("Deleted" if n == 1 else f"{n} deleted")
+        self.undoable.emit(said if n == 1 else f"{n} deleted")
 
     @Slot()
     def undoDelete(self) -> None:
@@ -358,6 +358,8 @@ class Hub(QObject):
         for kind, delete in (("history", self.store.delete_history), ("word", self.store.delete_word), ("snippet", self.store.delete_snippet), ("draft", self.store.delete_note)):
             for id_ in gone[kind]:
                 delete(id_)
+        for id_ in gone["pictures"]:
+            self.notes.drop_pictures(id_)
         for id_ in gone["rewrite"]:
             self.engine.rewrites.drop(id_)
         if gone["word"]:
@@ -753,9 +755,23 @@ class Hub(QObject):
                 self.toast.emit(e.strerror or "Couldn't save there")
 
     # --- recordings ---------------------------------------------------------------------------------------
+    def _pictures(self, note: int) -> list[dict]:
+        return [] if note in self._gone["pictures"] else self.store.slides(note)
+
+    @Slot(int, result=int)
+    def pictures(self, note: int) -> int:
+        """How many pictures of the window are in it."""
+        return len(self._pictures(note))
+
+    @Slot(int)
+    def deletePictures(self, note: int) -> None:
+        """All of them, also in its file and the folder next to that."""
+        n = self.pictures(note)
+        self._delete("pictures", note, "1 picture deleted" if n == 1 else f"{n} pictures deleted")
+
     @Slot(int, result=list)
     def parts(self, note: int) -> list:
-        shown = [{**s, "picture": QUrl.fromLocalFile(s["picture"]).toString()} for s in self.store.slides(note)]
+        shown = [{**s, "picture": QUrl.fromLocalFile(s["picture"]).toString()} for s in self._pictures(note)]
         rows, before = sorted([*shown, *({**p, "picture": ""} for p in self.store.parts(note))], key=lambda p: p["start"]), ""
         seen = set()
         for p in rows:  # the name is shown where somebody starts talking, not again with every paragraph
@@ -774,7 +790,7 @@ class Hub(QObject):
     def sheet(self, note: int) -> dict:
         """The written notes as a page: summary, lists, and topics with their slides."""
         info = self.store.note(note)
-        page = sheet.page(info["written"], self.store.slides(note), info["started"]) if info else sheet.page("")
+        page = sheet.page(info["written"], self._pictures(note), info["started"]) if info else sheet.page("")
         for t in page["topics"]:
             t["slides"] = [{"at": s["at"], "picture": QUrl.fromLocalFile(s["picture"]).toString()} for s in t["slides"]]
         return page
@@ -837,6 +853,7 @@ class Hub(QObject):
         start = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)) / f"{safe}.md"
         path, _ = QFileDialog.getSaveFileName(None, "Export recording", str(start), "Markdown (*.md);;Text (*.txt)")
         if path:
+            self.emptyBin()  # pictures that were just deleted aren't wanted in there
             try:
                 self.notes.export(note, Path(path))
                 self.toast.emit("Exported")

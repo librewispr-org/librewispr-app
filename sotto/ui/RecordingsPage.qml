@@ -109,6 +109,12 @@ Page {
             Text { visible: closed.visible; text: closed.checked ? "Private: LibreWispr gives this to no agent" : "Private"; font.family: Theme.sans; font.pixelSize: 14; color: Theme.soft }
             Toggle { id: closed; visible: page.open !== null; Accessible.name: "Private: LibreWispr gives this to no agent"; checked: page.open !== null && !!page.open.private; onClicked: hub.setPrivate(page.openId, checked) }
         }
+        LinkText {
+            readonly property int many: page.open && !page.draft ? (hub.recordings, hub.pictures(page.openId)) : 0
+            visible: many > 0 && !(notes.active && notes.currentId === page.openId); Layout.fillWidth: true; Layout.topMargin: -8; Layout.bottomMargin: 18; font.pixelSize: 13
+            text: (many === 1 ? "One picture" : many + " pictures") + " of the window " + (many === 1 ? "is" : "are") + " in here. <a href='pictures'>Delete " + (many === 1 ? "it" : "them") + "</a>"
+            label: "Delete the pictures of the window"; onFollowed: hub.deletePictures(page.openId)
+        }
         SpeakerNames { id: names; note: page.openId; speakers: page.open ? (hub.recordings, hub.speakers(page.openId)) : []; Layout.fillWidth: true }
         NotesView {
             visible: page.reading; Layout.fillWidth: true; sheet: page.reading ? (hub.recordings, hub.sheet(page.openId)) : { summary: "", lists: [], topics: [] }

@@ -170,3 +170,32 @@ def test_copied_notes_have_both_forms(window):
     w.find("Copy notes").click()
     on = w.qt.clipboard().mimeData()
     assert on.text() == NOTES and "<h3>Decided</h3><ul><li>Launch" in on.html() and w.complaints == []
+
+
+def test_the_pictures_of_a_recording_go_with_one_click_and_come_back_with_another(window, tmp_path):
+    """After a call without slides, somebody had notes full of a face."""
+    w = window()
+    n = w.store.new_note("meeting")
+    w.store.add_part(n, 0, 0, "", "We go on next week.")
+    for i in range(3):
+        picture = tmp_path / f"{i}.jpg"
+        picture.write_bytes(b"not a picture that Qt can read")
+        w.store.set_slide(n, i, i * 30.0, str(picture))
+    w.hub.dataChanged.emit()
+    w.hub.openRecording.emit(n)
+    w.wait()
+
+    def link():
+        return next((c for c in w.items() if "of the window" in str(c.property("text"))), None)
+    assert link().property("text").startswith("3 pictures of the window are in here.")
+    link().followed.emit()
+    w.wait(seconds=0.3)
+    assert w.find("3 pictures deleted") and not link() and w.find("We go on next week.") and len(w.store.slides(n)) == 3
+    w.find("Undo").click()
+    w.wait(seconds=0.3)
+    assert link() and len(w.store.slides(n)) == 3
+    link().followed.emit()
+    w.hub.emptyBin()  # the moment is over
+    w.wait()
+    assert w.store.slides(n) == [] and not list(tmp_path.glob("*.jpg")) and not link() and w.find("We go on next week.")
+    assert [c for c in w.complaints if "QML Image" not in c and "Image" not in c] == []
