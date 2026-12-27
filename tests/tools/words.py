@@ -20,7 +20,7 @@ from PySide6.QtCore import QObject  # noqa: E402
 from both_models import ANSWER, serve  # noqa: E402
 from layouts import choose  # noqa: E402
 
-from sotto import app, config  # noqa: E402
+from sotto import app, config, debug  # noqa: E402
 from sotto.desktop import macos  # noqa: E402
 
 config.CONFIG_DIR.mkdir(parents=True, exist_ok=True)
@@ -403,6 +403,18 @@ ours("after that, our window", lambda: a.window)
 a.hub.tries.go(next(p["id"] for p in e.desktop.programs() if p["app"] == "TextEdit"))  # the end of the first run
 a.window.close()
 back("when somebody chooses TextEdit at the end of the first run")
+
+# something makes LibreWispr the active program, and it has no window. As macOS did by itself on some starts. With the installed app: again.py
+push = """import sys, AppKit, ApplicationServices as AX
+AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(int(sys.argv[1])).activateWithOptions_(2)
+AX.AXUIElementSetAttributeValue(AX.AXUIElementCreateApplication(int(sys.argv[1])), "AXFrontmost", True)"""
+gave = lambda: [line for line in debug.lately() if "so the keyboard goes back" in line]  # noqa: E731
+who, before = [("TextEdit", time.monotonic())], len(gave())
+subprocess.Popen([sys.executable, "-c", push, str(os.getpid())])
+pump(6, lambda: front() != who[-1][0] and who.append((front(), time.monotonic())) or len(who) > 2)
+expect([name for name, _ in who] == ["TextEdit", "LibreWispr", "TextEdit"] and who[2][1] - who[1][1] < 0.5 and len(gave()) == before + 1,
+       f"made active without a window, LibreWispr gives the keyboard back within half a second: {[(name, round(at - who[0][1], 2)) for name, at in who]}, {gave()}")
+back("after that")
 
 # as after an update: another copy starts in the background, while somebody writes
 code = "import sys; from sotto import app, start; app.SOCKET = 'sotto-words'; sys.exit(start.run(['librewispr'], hidden=True))"

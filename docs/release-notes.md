@@ -125,7 +125,7 @@ Install the new file over the old version. Your settings, history, words and mod
 
 ## macOS
 
-- **What LibreWispr shows leaves the keyboard alone.** That goes for the pill, its cards and the start after an update. When a card or the window closes, the program behind it has the keyboard again without a click.
+- **What LibreWispr shows leaves the keyboard alone.** That goes for the pill, its cards and the start after an update. When a card or the window closes, the program behind it has the keyboard again without a click. And should macOS bring LibreWispr to the front without any window, it goes back by itself.
 - **Characters that are typed with Right Option arrive,** such as the Polish ń, the German ~, or [ and @ on many keyboards. Until now, ń and ~ began to take notes. The keys for asking and for notes follow your keyboard layout. The letters that do something together with the dictation key count once you've held it for a quarter of a second, and not where your keyboard needs them. [More about it](https://github.com/librewispr-org/librewispr-app/blob/main/docs/install.md#the-dictation-key)
 - **Quicker on a busy Mac if LibreWispr starts when you log in.** macOS took it for work in the background, so a video call could hold it up.
 - **If you take LibreWispr's permission away while it runs,** the keyboard no longer hangs. It goes on by itself when you allow it again.

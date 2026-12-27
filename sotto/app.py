@@ -1584,6 +1584,7 @@ class App:
         self._region()
         if MAC:  # it would keep the keyboard, with nothing left to type in
             self.window.visibleChanged.connect(lambda there: there or self.engine.give_back({"window": os.getpid()}))
+            self.engine.desktop.stay_behind(self._needs_keyboard)
         if not LINUX:  # no click-through regions there: let the mouse in only while it is over the pill
             for w in (self.card, self.answer_card):
                 self.engine.desktop.click_through(int(w.winId()), False)
@@ -1940,6 +1941,11 @@ class App:
         window.requestActivate()
         if hasattr(self.engine.desktop, "to_front"):
             self.engine.desktop.to_front(int(window.winId()))
+
+    def _needs_keyboard(self) -> bool:
+        """Is there a window that somebody types into, or that asks something? The pill and what belongs to it never take the keyboard."""
+        never = Qt.WindowType.WindowDoesNotAcceptFocus | Qt.WindowType.WindowTransparentForInput
+        return self.qt.activeModalWidget() is not None or any(w.isVisible() and not w.flags() & never for w in self.qt.topLevelWindows())
 
     def _on_us(self) -> bool:
         """Is the mouse on the pill or on one of the cards? A click there changes nothing in the app being used."""

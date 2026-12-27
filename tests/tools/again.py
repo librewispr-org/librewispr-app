@@ -30,6 +30,8 @@ def expect(ok, what):
 
 
 if MAC:
+    import AppKit
+    import ApplicationServices as AX
     import Quartz as Q
 
     def windows():
@@ -67,6 +69,23 @@ if MAC:
         """The program that has it. Not always the one whose window is on top: one without any can have it, too."""
         who = subprocess.run(["lsappinfo", "front"], capture_output=True, text=True).stdout.strip()
         return subprocess.run(["lsappinfo", "info", "-only", "pid", who], capture_output=True, text=True).stdout.strip()
+    def push():
+        """Something makes LibreWispr the active program, and it has no window. As macOS did by itself on some starts."""
+        AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(p.pid).activateWithOptions_(2)
+        AX.AXUIElementSetAttributeValue(AX.AXUIElementCreateApplication(p.pid), "AXFrontmost", True)
+
+    def seen(seconds):
+        """Who has the keyboard from now on: [(program, since when)]."""
+        begun, out = time.monotonic(), []
+        while time.monotonic() - begun < seconds:
+            now = keyboard()
+            if not out or out[-1][0] != now:
+                out.append((now, round(time.monotonic() - begun, 2)))
+            time.sleep(0.02)
+        return out
+
+    def said():
+        return [line for line in (tmp / "log").read_text(errors="replace").splitlines() if "in front without a window" in line or "the menu bar was" in line]
     other = ["open", "-a", "TextEdit", str(tmp / "letter.txt")]
     (tmp / "letter.txt").write_text("")
 else:
@@ -129,13 +148,29 @@ def another_program():
 if MAC:
     another_program()
     had = keyboard()
-p = subprocess.Popen(start, env=env)
+p = subprocess.Popen(start, env=env | {"SOTTO_DEBUG": "1"}, stderr=open(tmp / "log", "w"))
 time.sleep(12)
 expect(p.poll() is None and not there(), "after a login, LibreWispr runs without a window")
 if MAC:
     expect(had and keyboard() == had, f"and the program in front keeps the keyboard: it was {had}, now it is {keyboard()}, and LibreWispr is {p.pid}")
 another_program()
 if MAC:
+    print("     by itself so far:", *said() or ["nothing"], sep="\n       ", flush=True)
+    if before := len(said()):
+        time.sleep(61)  # it counts how often that was in the last minute
+    for n in (1, 2):
+        push()
+        who = seen(2.5)
+        ours = next((at for pid, at in who if str(p.pid) in pid), None)
+        ends = next((at for pid, at in who if ours is not None and at > ours and pid == had), 99)
+        expect(who[-1][0] == had and (ours is None or ends - ours < 0.5) and len([x for x in said()[before:] if "so the keyboard goes back" in x]) >= n,
+               f"made active without a window, it gives the keyboard back within half a second, and says so: {who}, {had} had it, and LibreWispr is {p.pid}")
+    push()
+    time.sleep(1.5)
+    expect(str(p.pid) in keyboard() and "it stays there" in said()[-1], f"but it doesn't fight: the third time within a minute it stays: {keyboard()}")
+    print("     its log:", *said()[before:], sep="\n       ", flush=True)
+    another_program()
+    expect(keyboard() == had, f"and TextEdit can be used again: {keyboard()}")
     icon = next((w for w in windows() if w[0] == p.pid and w[1] == 25 and w[3] < 5 and w[5] < 45 and w[4] < 80), None)  # the pill is on the same layer, but not up there
     if icon:
         click(icon[2] + icon[4] / 2, icon[3] + icon[5] / 2)
