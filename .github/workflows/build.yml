@@ -411,13 +411,14 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: librewispr-server, path: release/*, if-no-files-found: error }
 
-  ready:  # is the update key there, and is the tag the version? Said at once, and not after an hour
+  ready:  # are the update key and the certificate for macOS there, and is the tag the version? Said at once, and not after an hour
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
       - run: uv run python packaging/sign.py ready "$GITHUB_REF_NAME"
+        env: { MACOS_SIGNED: "${{ secrets.MACOS_CERT != '' && secrets.MACOS_CERT_PASSWORD != '' }}" }  # only whether they are there
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -431,5 +432,7 @@ jobs:
         with: { pattern: librewispr-*, path: release, merge-multiple: true }
       - run: cd release && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt  # signed by hand, and never here: see CONTRIBUTING.md
       - run: uv run python packaging/sign.py ready "$GITHUB_REF_NAME" release  # signing it won't be refused
-      - run: gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" || gh release create "$GITHUB_REF_NAME" release/* --draft --title "LibreWispr ${GITHUB_REF_NAME#v}" --notes-file docs/release-notes.md
+        env: { MACOS_SIGNED: "${{ secrets.MACOS_CERT != '' && secrets.MACOS_CERT_PASSWORD != '' }}" }
+      - run: python3 packaging/notes.py "$GITHUB_REF_NAME" release > notes.md && cat notes.md  # the page of the release
+      - run: gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" || gh release create "$GITHUB_REF_NAME" release/* --draft --title "LibreWispr ${GITHUB_REF_NAME#v}" --notes-file notes.md
         env: { GH_TOKEN: "${{ github.token }}" }

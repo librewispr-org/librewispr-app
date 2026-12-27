@@ -27,13 +27,23 @@ from sotto import __version__, release  # noqa: E402
 
 SERVER = {"librewispr-server-linux-x64", "librewispr-server-linux-arm64"}  # the sync server has no version in its name, so that the address in the guide always leads to the newest one
 
+AD_HOC = ""  # a version that is meant to go out without the certificate for macOS, such as "0.10.0". It counts for that one only, so that it's never forgotten here
+
 
 def ready(tag: str) -> None:
-    """What nobody could repair afterwards: a version without the key can never update itself, and one with another number than its release is never offered, or for ever."""
+    """What nobody could repair afterwards: a version without the key can never update itself, and one with another number than its release is never offered, or for ever. And with one that isn't signed
+    for macOS, everybody there has to allow LibreWispr anew. The workflow says in MACOS_SIGNED whether it has the certificate, and never shows it here."""
+    wrong = []
     if not release.public():
-        raise SystemExit('The update key is missing: KEY in sotto/release.py is empty. A version without it can never update itself. How to make one is in CONTRIBUTING.md, under "The update key"')
+        wrong.append('The update key is missing: KEY in sotto/release.py is empty. A version without it can never update itself. How to make one is in CONTRIBUTING.md, under "The update key"')
     if tag != f"v{__version__}":
-        raise SystemExit(f"The tag is {tag}, but sotto/__init__.py says {__version__}. The tag has to be v{__version__}")
+        wrong.append(f"The tag is {tag}, but sotto/__init__.py says {__version__}. The tag has to be v{__version__}")
+    if os.environ.get("MACOS_SIGNED") != "true" and AD_HOC != __version__:
+        wrong.append("The certificate for macOS is missing: MACOS_CERT and MACOS_CERT_PASSWORD aren't both among the secrets of the repository. Without it, macOS takes each version for another app, and everybody with "
+                     'a Mac has to allow LibreWispr anew after this update and after the next one. How to make it is in CONTRIBUTING.md, under "The certificate for macOS". '
+                     f'If this version is meant to go out without it, write AD_HOC = "{__version__}" in packaging/sign.py')
+    if wrong:
+        raise SystemExit("\n\n".join(wrong))
 
 
 def _box(passphrase: str, salt: bytes) -> SecretBox:
