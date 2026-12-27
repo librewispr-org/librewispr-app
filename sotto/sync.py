@@ -254,7 +254,7 @@ class Sync:
     def _enter(self, server: str, name: str, account: bytes, key: bytes, seed: bytes, **more) -> None:
         """This device belongs to this account from now on, whether it's new, joined, or found again with the 12 words. If LibreWispr is closed after the file was written, `Items.start` does the rest the next time."""
         data = {"v": 3, "server": server, "name": name.strip()[:60] or self.data.get("name") or device_name(), "account": b64(account), "key": b64(key), "sign": b64(seed), "id": b64(secrets.token_bytes(16)),
-                "on": self.data.get("on", {"history": False, "recordings": False}), "was": self._was(), **{k: v for k, v in more.items() if v}}
+                "on": self.data.get("look") or self.data.get("on", {"history": False, "recordings": False}), "was": self._was(), **{k: v for k, v in more.items() if v}}
         self._save(data)
         self._open(data)
         self._draft = None
@@ -460,7 +460,7 @@ class Sync:
     def round(self) -> None:
         """Fetch what others changed, and send what changed here."""
         self.items.here(int(time.time()))
-        self._in(lambda: (self._pull(), self._switch_as_there(), self._push()))
+        self._in(lambda: (self._pull(), self._push()))
         self._look_at_words()
         if not 0 <= time.time() - self.items.last() < 600:
             self.items.set("last", time.time())
@@ -497,6 +497,7 @@ class Sync:
             self.notice(f"The server went back to an older state, as it does when a backup is restored. This device is putting back {older} thing{'s' * (older != 1)}. If you didn't restore a backup, find out why")
         if damaged:
             self.notice(f"{damaged} thing{'s' * (damaged != 1)} on the server {'were' if damaged != 1 else 'was'} damaged. What this device has of that, it sends again")
+        self._switch_as_there()
         if ended:
             raise Trouble(SAYS["ended"], "ended")
 

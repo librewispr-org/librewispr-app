@@ -715,6 +715,27 @@ def test_the_12_words_switch_on_only_what_the_account_has(tmp_path, line):
     assert old.sync.data["on"] == {"history": True, "recordings": False}
 
 
+@pytest.mark.parametrize("do", ["start over", "stop"])
+def test_the_line_goes_right_after_the_12_words(tmp_path, line, do):
+    """Nobody knows yet what the account has, so nothing of a history that is on this computer already goes anywhere."""
+    laptop, old = first(tmp_path, line), Device(tmp_path, "Found in a cupboard")
+    old.say("Said long ago")
+    old.sync.recover("http://localhost", laptop.words12, "Old")
+    line.after = lambda s, m, path, got: (_ for _ in ()).throw(Trouble("Can't reach the server", "offline")) if (m, path) == ("GET", "/v3/items") else None
+    with pytest.raises(Trouble):
+        old.round()
+    if do == "stop":
+        old.sync.stop()
+        line.calm()
+        laptop.sync.switch("history", True)
+        laptop.round()
+        assert laptop.said() == []
+    else:
+        old.start_over()
+        assert old.sync.data["on"] == {"history": False, "recordings": False}
+    assert old.said() == ["Said long ago"]
+
+
 @pytest.mark.parametrize("trouble", ["", "the line", "no room"])
 def test_what_only_the_old_account_has_goes_along(three, tmp_path, line, trouble):
     """History is off on the device that starts over, and the only other one that had it was stolen."""
