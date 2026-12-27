@@ -1,7 +1,10 @@
 """The first run after the download has begun: the key and the microphone, three tries, how fast somebody talked, and out into other programs."""
 import sys
+import threading
 import time
+from contextlib import nullcontext
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -9,7 +12,8 @@ from PySide6.QtCore import QPointF, Qt
 
 import fakemac
 import fakewindows
-from sotto import app, faults, teach, tries
+from sotto import app, audio, client, faults, locallm, teach, tries
+from sotto.engine import DATA_DIR
 
 HERE = Path(__file__).parent
 READY = {"ok": True, "llm": True, "message": "", "clean": ""}
@@ -100,13 +104,25 @@ def test_one_movement_checks_the_key_and_the_microphone(first, monkeypatch):
     assert w.store.history() == [] and w.complaints == []
 
 
-def test_the_model_comes_while_somebody_tries_the_key(first, monkeypatch):
+def test_trying_the_key_keeps_nothing_and_needs_no_model(first, monkeypatch):
+    """Also if the model is there: the page says that nothing is written down."""
     w = first
     ready(w, monkeypatch)
-    hold(w, 2.5)
+    for name in ("transcribe", "peek", "check", "hurry"):
+        monkeypatch.setattr(w.client, name, lambda *a, name=name, **k: pytest.fail(name))
+    w.engine._on_key("down", 100.0)
+    assert w.wait(lambda: w.engine.recorder and w.engine.recorder.seconds > 5.5, 12), "longer than the sentence, so with a pause at the end, at which a dictation would be heard"
+    session = w.engine.session
+    assert session.trying and session.spool is None and session.ident is None and not list((DATA_DIR / "untranscribed").glob("live-*")) and w.client._talked == 0
+    w.hub.tries.page = ""  # another window came to the front meanwhile
+    w.engine._on_key("up", 105.5)
     assert w.wait(lambda: w.find("It hears you."), 3)
     w.wait(seconds=0.4)
-    assert w.pasted == [] and w.store.history() == [], "there is no box here yet"
+    assert w.pasted == [] and w.store.history() == [] and w.engine.state == "idle" and not w.engine.pending
+    w.hub.tries.page = "check"
+    monkeypatch.setattr(audio, "open_source", lambda *a: (_ for _ in ()).throw(OSError("gone")))
+    w.engine._on_key("down", 200.0)
+    assert w.wait(lambda: w.engine.state == "notice", 3) and not w.engine.pending, "a microphone that can't be opened"
 
 
 def test_another_key_than_the_one_for_dictating(first, monkeypatch):
@@ -257,6 +273,98 @@ def test_nobody_leaves_before_their_words_are_there(first, monkeypatch):
     w.engine._set("idle")
     w.wait()
     assert says(w, "seconds after you let go.") and w.find("Next").property("enabled")
+
+
+def test_the_first_sentence_waits_until_everything_was_done_once(first, monkeypatch):
+    """A graphics chip takes seconds for what it does for the first time. That goes on while somebody tries the key, and has to be over before the first try."""
+    w, done = first, []
+    ready(w, monkeypatch)
+
+    def ask(question, patience, over):
+        time.sleep(0.05)
+        if over():
+            raise client.line.TakenBack
+        done.append(1)
+        yield b""
+    monkeypatch.setattr(client.line, "ask", ask)
+    monkeypatch.setattr(client.Client, "_built_in", lambda s: "text-edit-2b")
+    monkeypatch.setattr(w.client, "_stream", lambda *a, **k: None)
+    w.client.local_llm = SimpleNamespace(key="a", url="http://127.0.0.1:1/v1", running=True, on_processor=False, busy=nullcontext, turn=threading.Lock(), fresh=True, ensure=lambda name: True, stuck="")
+    w.client.warm_up()  # it has just arrived
+    w.hub.readyChanged.emit()
+    w.wait()
+    assert not w.find("Next").property("enabled") and w.find("Getting ready, a few seconds")
+    monkeypatch.setattr(w.client, "check", lambda warm=False, about=None: setattr(w.client, "_talked", time.monotonic() if warm else w.client._talked) or dict(w.hub._server))  # as the real one does
+    begun = time.monotonic()
+    hold(w, 0.5)
+    all_of_it = 13 + len(client.PRACTICE)
+    assert w.wait(lambda: w.find("Next").property("enabled"), 5) and len(done) == all_of_it and time.monotonic() - begun < 3, "the key was tried meanwhile, and nothing had to make way for that"
+    assert not w.find("Getting ready, a few seconds")
+    w.client._learning = 1  # and if it takes too long, nobody is kept
+    w.hub.readyChanged.emit()
+    w.wait()
+    assert not w.find("Next").property("enabled")
+    welcome(w).setProperty("impatient", True)
+    w.wait()
+    assert w.find("Next").property("enabled") and w.complaints == []
+
+
+def test_their_own_words_first_while_the_rest_is_coming(first, monkeypatch):
+    """They need no clean-up, and the example with a slip does."""
+    w = first
+    ready(w, monkeypatch)
+    w.hub._set_status({**READY, "llm": False, "clean": "none"})
+    w.hub._jobs = {locallm.recommended(): {"progress": 0.3, "stage": "Downloading", "error": ""}}
+    w.hub.modelsChanged.emit()
+    w.wait()
+    w.find("Next").click()
+    w.wait()
+    assert w.find("Your own words") and w.find("Skip the rest")
+    w.page(2).page(0)
+    assert w.find("Your own words"), "also after a look at another page"
+    w.find("Next").click()
+    w.wait()
+    assert w.find("Hold the key and talk") and w.find("The part that tidies up is still coming. For now, only the ums go.") and "no wait" not in w.win.activeFocusItem().property("placeholderText")
+    w.first("talk")
+    assert says(w, "What you take back goes too, once the part that tidies up is here.")
+    w.first("hold")
+    w.hub._jobs = {}
+    w.hub._set_status(dict(READY))
+    w.hub.modelsChanged.emit()
+    w.wait()
+    assert not says(w, "still coming") and "no wait" in w.win.activeFocusItem().property("placeholderText")
+    w.first("talk")
+    w.find("Next").click()
+    w.wait()
+    assert w.find("That's all there is to it") and w.complaints == []
+
+
+def test_whoever_is_elsewhere_hears_of_it_once_all_is_ready(first, monkeypatch):
+    w, told, cleaner = first, [], locallm.recommended()
+    monkeypatch.setattr(w.engine, "tell", lambda *a: told.append(a[0]))
+    monkeypatch.setattr(app.QGuiApplication, "focusWindow", lambda: None)
+    w.config.data["llm_local"] = cleaner
+    ready(w, monkeypatch)
+    assert told == [], "nobody has waited for anything"
+    w.hub._next, w.hub._waited = [cleaner], True  # as after a download
+    w.hub.prepare()
+    assert w.wait(lambda: not w.hub.gettingReady, 2) and told == [], "the part that tidies up is still to come"
+    w.hub._next, w.hub._jobs = [], {cleaner: {"progress": 0.5, "stage": "", "error": ""}}
+    w.hub.readyChanged.emit()
+    w.client._learning = 1
+    w.hub._jobs = {}
+    w.hub.readyChanged.emit()
+    assert told == [], "and has just come"
+    w.client._learning = 0
+    w.hub.readyChanged.emit()
+    w.hub.readyChanged.emit()
+    assert told == ["LibreWispr is ready"]
+
+
+def test_saying_their_words_doesnt_hold_up_the_rest(first, monkeypatch):
+    w = first
+    w.client._talked = time.monotonic()
+    assert w.engine.lesson(type("Session", (), {"as_heard": True, "pcm": [bytes(64000)], "editing": False})(), {"raw": "Kira"}) and w.client._talked == 0
 
 
 def test_without_clean_up_nobody_is_promised_any(first, monkeypatch):
@@ -511,7 +619,7 @@ def test_the_way_on_is_always_in_view(first, monkeypatch, width, height):
         on = w.find("Start using LibreWispr" if step == "end" else "Next")
         at = on.mapToScene(QPointF(on.width(), on.height()))
         assert at.x() < width and at.y() < height and page.width() > 0
-        title = w.find({"check": "The key and the microphone", "hold": "Hold the key and talk", "free": "Two taps for hands-free", "talk": "Just talk", "words": "Now your own words", "end": "That's all there is to it"}[step])
+        title = w.find({"check": "The key and the microphone", "hold": "Hold the key and talk", "free": "Two taps for hands-free", "talk": "Just talk", "words": "Your own words", "end": "That's all there is to it"}[step])
         assert title.property("contentWidth") <= title.width(), step
     asks = w.find("Once a day, LibreWispr asks GitHub which version is the newest. Nothing but that question is sent.")
     assert w.find("words a minute, just now") and asks.mapToScene(QPointF(0, asks.height())).y() < on.mapToScene(QPointF(0, 0)).y(), "nobody leaves without having seen what is on"

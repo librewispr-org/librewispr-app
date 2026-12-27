@@ -136,6 +136,9 @@ class Hub(QObject):
     agentsChanged = Signal()
     _agents_found = Signal(list)
     _handed = Signal(str, str)
+    readyChanged = Signal()
+    _prepared = Signal()
+    _practised = Signal()
     _allowed = Signal(str)
 
     def __init__(self, config: Config, store: Store, client: Client, engine: Engine, notes: Notes):
@@ -195,6 +198,10 @@ class Hub(QObject):
         self._teach.learned.connect(self.dataChanged)
         self._tries = Tries(engine, self)
         self._allowed.connect(self._set_permission)
+        self._prepared.connect(self._set_prepared)
+        self._practised.connect(lambda: self.readyChanged.emit())
+        client.practised = self._practised.emit  # from a thread of its own
+        self.readyChanged.connect(self._say_ready)
         self._best = Best(self)
         self._report = Report(self)
         self._tally = Tally(self)
@@ -1068,6 +1075,7 @@ class Hub(QObject):
         if name in self._jobs and not self._jobs[name].get("error"):
             return
         self._stop.discard(name)
+        self._waited = True
         self._set_progress(name, 0.0, "Starting")
 
         def work():
@@ -1084,6 +1092,37 @@ class Hub(QObject):
                 debug.error(e)
                 self._finished.emit(name, f"Something went wrong: {type(e).__name__}")
         self._run(work)
+
+    _preparing, _waited = 0, False  # how many are at it, and whether somebody has been waiting for a download since they were last told
+
+    @Slot()
+    def prepare(self) -> None:
+        """Have the models in memory and used once, before somebody says the first sentence. A graphics chip is slow at everything that it does for the first time."""
+        self._preparing += 1
+        self.readyChanged.emit()
+
+        def get_ready() -> None:
+            try:
+                self.client.get_ready()
+                self.client.wake()  # this one waits until the clean-up model is there, if there is one
+            finally:
+                self._prepared.emit()
+        self._run(get_ready)
+
+    def _set_prepared(self) -> None:
+        self._preparing -= 1
+        self.readyChanged.emit()
+
+    gettingReady = Property(bool, lambda s: bool(s._preparing or s.client.practising or any(j["stage"] == "Getting ready" for j in s._jobs.values())), notify=readyChanged)
+
+    def _say_ready(self) -> None:
+        """To somebody who is doing something else while everything is downloaded, once the first sentence comes out as quickly and as tidy as all others."""
+        cleaner = self.config["llm_local"]
+        if self.gettingReady or not self._waited or self.config["setup_done"] or not self._server["ok"] or cleaner in self._next or not self._jobs.get(cleaner, {"error": "none"})["error"]:
+            return
+        self._waited = False
+        if not QGuiApplication.focusWindow():
+            self.engine.tell("LibreWispr is ready", f"Hold {self.engine.hotkeyLabel} and talk.")
 
     loading = property(lambda s: any(not j["error"] for j in s._jobs.values()))
 
@@ -1262,6 +1301,7 @@ class Hub(QObject):
         self.statusChanged.emit()
         if s["ok"] != before["ok"]:
             self.modelsChanged.emit()  # what is left to download
+            self.readyChanged.emit()
 
     def _set_found(self, f: dict) -> None:
         self._local = f
@@ -1274,6 +1314,8 @@ class Hub(QObject):
     def _set_progress(self, name: str, progress: float, stage: str) -> None:
         self._jobs = {**self._jobs, name: {"progress": progress, "stage": stage, "error": ""}}
         self.modelsChanged.emit()
+        if stage == "Getting ready":
+            self.readyChanged.emit()
 
     def _set_finished(self, name: str, error: str) -> None:
         jobs = dict(self._jobs)
@@ -1291,13 +1333,10 @@ class Hub(QObject):
         self._download_next()
         if name in locallm.NOTES_MODELS:
             self.notes.changed.emit()  # whether notes can be written
-        if came or new and name == self.client.quick:
-            self._run(self.client.get_ready)
-        elif new and not self.config["setup_done"]:
-            self._run(lambda: self.client.check(warm=True))  # into memory, so that the first try is quick
-            if not QGuiApplication.focusWindow():
-                self.engine.tell("LibreWispr is ready", f"Hold {self.engine.hotkeyLabel} and talk.")
+        if new and (came or name == self.client.quick or not self.config["setup_done"]):
+            self.prepare()
         self.checkServer()
+        self.readyChanged.emit()
 
     def _set_tried(self, t: dict) -> None:
         self._trial = t

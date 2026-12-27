@@ -89,6 +89,8 @@ class Client:
         self._warmed = 0.0  # when the clean-up model on this computer was last asked something
         self._has_read = ("", "")  # which one that was, and what came before the words
         self._talked = 0.0  # when a dictation last wanted something
+        self._learning = 0         # how many are practising: a model that was started anew has one of its own
+        self.practised: Callable[[], None] = lambda: None  # called when they are
         self.away = False  # the speech server couldn't be reached at the last check
         self._plain: set[tuple[str, str]] = set()  # models that reject our optional settings
         self._blind: set[tuple[str, str]] = set()  # models that can't take pictures
@@ -238,7 +240,11 @@ class Client:
                     self.transcribe_quickly(hush)
         if c["cleanup"] and c["llm_source"] == "server" and self._built_in():
             self.warm_up()  # should the server keep somebody waiting
-        self._talked = 0.0  # that was only us
+        self.nobody_talks()  # that was only us
+
+    def nobody_talks(self) -> None:
+        """What was said last was the last for now, so practising can go on at once."""
+        self._talked = 0.0
 
     def warm_up(self, about: tuple[str, str, list[str]] | None = None) -> None:
         """Get the built-in model into memory while the user is still talking, and have it read what comes before their words. It goes on from there, if that is exactly what it's asked
@@ -249,11 +255,24 @@ class Client:
                 self._stream(self._body(msgs, 1, False, "http://127.0.0.1", "local"), 1, builtin=True, cut=True)
         if self.local_llm.fresh:
             self.local_llm.fresh = False
+            self._learning += 1
             threading.Thread(target=self.practise, name="sotto-practice", daemon=True).start()
 
     def practise(self) -> None:
         """The first time that a graphics chip is given two words at once, or seven, or ten, it takes a second or two for it, and the same goes for its first answers. So
         the first five or six dictations after a start were slow. This goes through all of that once, in about fifteen seconds, and makes way for whoever talks."""
+        try:
+            self._first_times()
+        finally:
+            self._learning = max(0, self._learning - 1)
+            self.practised()
+
+    @property
+    def practising(self) -> bool:
+        """The clean-up model has been loaded, and its first times aren't over yet. Until then, a text can take seconds."""
+        return self._learning > 0
+
+    def _first_times(self) -> None:
         server, begun = self.local_llm, self.local_llm.key
         about = {"stream": True, "cache_prompt": True, "temperature": 0}
         sizes = [("/completion", {**about, "n_predict": 1, "prompt": [*range(1000, 1150), *range(2000 + 20 * n, 2000 + 21 * n)]}) for n in range(1, 14)]  # any words will do: these are only their numbers

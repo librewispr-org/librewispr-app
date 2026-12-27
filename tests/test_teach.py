@@ -105,7 +105,7 @@ def step(window, monkeypatch):
 
 def test_the_first_run_teaches_a_name(step, monkeypatch, tmp_path):
     w = step
-    assert w.find("Now your own words") and fields(w)[0].property("text") == "Kyra Nguyen" and w.find("Skip the rest")
+    assert w.find("Your own words") and fields(w)[0].property("text") == "Kyra Nguyen" and w.find("Skip the rest")
     w.type("Kubernetes, Priya")
     assert w.find("Kyra, Nguyen, Kubernetes, Priya") and w.find("Add them without saying them")
     pasted = []

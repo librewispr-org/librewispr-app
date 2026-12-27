@@ -260,6 +260,7 @@ def hub(tmp_path, monkeypatch):
             self.halted = True
     monkeypatch.setattr(computer, "Stopwatch", Watch)
     h = Hub(Config(tmp_path / "config.json"))
+    h.config.data["setup_done"] = True
     h.here, h.timed, h.Watch = here, timed, Watch
 
     def fresh():
@@ -272,6 +273,17 @@ def hub(tmp_path, monkeypatch):
             time.sleep(0.002)
     h.fresh, h.settle = fresh, settle
     return h
+
+
+def test_it_doesnt_measure_during_the_first_run(hub):
+    b = hub.fresh()
+    hub.config.data["setup_done"] = False
+    b.look()
+    assert not b._stopwatch, "somebody is waiting for a download, and about to say the first sentence"
+    hub.config.data["setup_done"] = True
+    b.look()
+    hub.settle(b)
+    assert hub.timed == ["cohere"]
 
 
 def test_it_measures_once_after_a_download_and_after_an_update_and_keeps_it(hub, monkeypatch):

@@ -156,6 +156,7 @@ class Session(threading.Thread):
         self.takes_files = lambda: None  # does whoever gets the words know what @index.ts is? The folder that they're in, or None. See route.py
         self.reply = None  # called with the text instead of pasting it, for `librewispr listen` and agents
         self.about = ""  # the question of an agent that this answers
+        self.trying = False  # only the key and the microphone are being tried: nothing is transcribed or put on the disk, and no model has to wait for it
         self.asking = False  # it's a question about what was said earlier: not something to keep
         self.as_heard = False  # without any clean-up, to see what the speech model makes of it: teach.py
         self.folder = ""  # the project the text is about, when that isn't the one in the focused terminal
@@ -950,7 +951,7 @@ class Engine(QObject):
                 self._tap.stop()
                 self._free, self._freed = True, at
                 self._settle()
-            elif self._free and at - self._freed < WORD_S and not self.session.reply and not self._rehearsing:
+            elif self._free and at - self._freed < WORD_S and not self.session.reply and not self.session.trying:
                 self.cancel(silent=True)  # somebody only plays with the key. What the microphone heard of that is its click and our own sounds
             elif self._free or at - self._pressed_at > SHORTCUT_S:  # the second: a release that never came
                 self.stop()
@@ -1178,13 +1179,15 @@ class Engine(QObject):
         if session.target and hasattr(self.desktop, "ping") and (awake := self.desktop.ping(session.target)):  # does it answer? Good to know when it's busy later
             QTimer.singleShot(500, lambda: awake(last=True))
         (self._to_agent if answering else prepare)(session)
-        if self.config["history"] and not self._editing:
+        session.trying = trying = self._rehearsing
+        if self.config["history"] and not self._editing and not trying:
             session.spool = self._untranscribed() / f"live-{time.time_ns()}.pcm"
-        rec = audio.Recorder(self._microphone(self._started), lambda pcm: session.feed(pcm, rec.said_all, rec.pause),
-                             lambda bands: self._level.emit(session, bands), lambda why: self._mic_gone(rec, session, why), spool=session.spool, on_look=session.look if self.client.peeks else None, soon=self.client.short_pieces)
+        rec = audio.Recorder(self._microphone(self._started), lambda pcm: session.pcm.append(pcm) if trying else session.feed(pcm, rec.said_all, rec.pause),
+                             lambda bands: self._level.emit(session, bands), lambda why: self._mic_gone(rec, session, why), spool=session.spool, on_look=session.look if self.client.peeks and not trying else None, soon=self.client.short_pieces)
         self.recorder, self.session, self.last = rec, session, None
         rec.start()
-        session.start()
+        if not trying:
+            session.start()
         self._watch.start()
         self._settle() if free else self._certain.start()
 
@@ -1220,7 +1223,7 @@ class Engine(QObject):
     def _settle(self) -> None:
         """This is a dictation, not a tap or a shortcut."""
         if self.recorder and not self._sure:
-            if self.config["stt_source"] == "builtin" and not self._rehearsing and not localstt.installed(self.config["stt_local"]):
+            if self.config["stt_source"] == "builtin" and not self.session.trying and not localstt.installed(self.config["stt_local"]):
                 self.cancel(silent=True)
                 return self.unready.emit()
             self._sure = True
@@ -1262,7 +1265,7 @@ class Engine(QObject):
     def stop(self) -> None:
         if not self.recorder:
             return
-        if self._rehearsing:
+        if self.session.trying:
             heard, rec = self.spoke, self.recorder
             self.cancel(silent=True)
             if not heard:
@@ -1300,7 +1303,8 @@ class Engine(QObject):
         if not self.recorder:
             return self.cards.stop() if self.cards else None
         rec, session = self._end_recording()
-        session.abandon()
+        if not session.trying:
+            session.abandon()
         if session.reply:
             session.reply({"error": "Cancelled"})
             silent = True
@@ -1310,7 +1314,7 @@ class Engine(QObject):
             session.pcm.append(rec.stop())
             self._drop_spool(session)
         threading.Thread(target=finish, daemon=True).start()
-        if silent or seconds < 1 or self._rehearsing:
+        if silent or seconds < 1 or session.trying:
             self._dismiss()
         else:
             self.last = self._cancelled = session
@@ -1396,8 +1400,9 @@ class Engine(QObject):
         if session is not self.session:
             return
         rec, session = self._end_recording()
-        if short := rec.seconds < 1:
-            session.abandon()
+        if short := rec.seconds < 1 or session.trying:
+            if not session.trying:
+                session.abandon()
             if session.reply:
                 session.reply({"error": message})
             self._flush()  # what was said before this may have been waiting for it to end

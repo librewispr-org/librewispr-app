@@ -21,6 +21,7 @@ Window {
     function report() { leave(); reporting = true }
     property bool practising: false  // the first tries once more
     function practise() { turn(0); practising = true }
+    property bool wordsFirst: false
     property int reached: 0  // how far somebody came in the first run, for when they look at another page meanwhile
     property bool counting: false  // and the one behind the number on Home
     onCountingChanged: stack.currentItemFade()

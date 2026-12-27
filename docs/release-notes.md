@@ -41,7 +41,7 @@ This version was tested by programs that dictate at random, with slow disks, bus
 - **Letting go of the key no longer starts the listening anew.** If you had paused for a moment after more than six seconds, what LibreWispr was just recognizing was thrown away, and it heard all of it once more. A large speech model that has already begun to write is no longer given up either.
 - **A moment without sound does no harm.** Some microphones send nothing for a moment while they wake up, and a busy computer can lose a little sound. After that, LibreWispr no longer noticed your pauses, so it only began to listen when you had finished.
 - **Your own words cost no time.** The clean-up model reads what comes before the words, such as your dictionary, while you are still talking, and goes on from there. Until now, it read all of it again whenever one of your words had been said, and that took about half a second.
-- **The first dictations after a start are as quick as the others.** The clean-up model practises for a quarter of a minute when it's loaded, as long as nobody is talking. If the graphics chip failed once, it's tried again later.
+- **The first dictations after a start are as quick as the others.** The clean-up model practises for a quarter of a minute when it's loaded, as long as nobody is talking. In the first run, the first try waits until that is over, so that the first sentence is as quick and as tidy as all others. If the graphics chip failed once, it's tried again later.
 
 ## The right words
 
