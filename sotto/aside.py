@@ -10,13 +10,19 @@ import time
 from collections import Counter
 
 DAYS = 30
-MOST = 300_000_000  # bytes. A thief could go on making things and deleting them. If it's more, what came to this device last goes first, so nobody can push out what was here before
-# rows: what it was, {table: [row, …]}, with everything that only this device knows of it. id: what sync calls it. said: when it was said, if it was. came: the higher, the later it came to this device.
-MADE = "CREATE TABLE IF NOT EXISTS aside(id BLOB PRIMARY KEY, kind TEXT NOT NULL, at REAL NOT NULL, said REAL, came INTEGER NOT NULL, rows BLOB NOT NULL)"
+MOST = 300_000_000  # bytes. A thief could go on making things and deleting them. See `tidy`
+# rows: what it was, {table: [row, …]}, with everything that only this device knows of it. id: what sync calls it. Each version of a thing has a row of its own, or somebody could put rubbish in the place of something and delete that as
+# well, and then the rubbish would be here. said: when it was said, if it was. came: the higher, the later it came to this device.
+MADE = "CREATE TABLE IF NOT EXISTS aside(n INTEGER PRIMARY KEY, id BLOB NOT NULL, kind TEXT NOT NULL, at REAL NOT NULL, said REAL, came INTEGER NOT NULL, rows BLOB NOT NULL); CREATE INDEX IF NOT EXISTS aside_id ON aside(id)"
+
+TOO_MUCH = """SELECT n FROM (SELECT n, SUM(size) OVER (ORDER BY version, came, n) AS upto FROM
+    (SELECT n, came, LENGTH(rows) AS size, ROW_NUMBER() OVER (PARTITION BY id ORDER BY n) AS version FROM aside)) WHERE upto>?"""
 
 
 def put(db: sqlite3.Connection, id_: bytes, kind: str, said: float | None, came: int, rows: dict[str, list[dict]]) -> None:
-    db.execute("INSERT OR REPLACE INTO aside VALUES(?,?,?,?,?,?)", (id_, kind, time.time(), said, came, json.dumps(rows).encode()))
+    now, raw = time.time(), json.dumps(rows).encode()
+    if not db.execute("UPDATE aside SET at=? WHERE id=? AND kind=? AND rows=?", (now, id_, kind, raw)).rowcount:
+        db.execute("INSERT INTO aside(id, kind, at, said, came, rows) VALUES(?,?,?,?,?,?)", (id_, kind, now, said, came, raw))
 
 
 def clear(db: sqlite3.Connection, which: str = "1", *given) -> list[int]:
@@ -27,10 +33,10 @@ def clear(db: sqlite3.Connection, which: str = "1", *given) -> list[int]:
 
 
 def tidy(db: sqlite3.Connection, keep_days: int = 0) -> list[int]:
-    """What has been here for 30 days, or is older than this device keeps such things."""
+    """What has been here for 30 days, or is older than this device keeps such things. And if it's too much, first the later versions of things go, and then what came to this device last. So nobody can push out what was here before."""
     now = time.time()
     db.execute("UPDATE aside SET at=? WHERE at>?", (now, now + 86400))  # a clock was ahead
-    return clear(db, "at<? OR said<? OR came IN (SELECT came FROM (SELECT came, SUM(LENGTH(rows)) OVER (ORDER BY came) AS upto FROM aside) WHERE upto>?)", now - DAYS * 86400, now - keep_days * 86400 if keep_days else 0, MOST)
+    return clear(db, f"at<? OR said<? OR n IN ({TOO_MUCH})", now - DAYS * 86400, now - keep_days * 86400 if keep_days else 0, MOST)
 
 
 def days(db: sqlite3.Connection) -> list[dict]:

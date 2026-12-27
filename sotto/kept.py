@@ -258,16 +258,19 @@ class Kept:
             rows |= {t: self._all(f"SELECT * FROM {t} WHERE note=?", int(local)) for t in ("parts", "slides", "clocks")} | {"speakers": self._all("SELECT * FROM speakers WHERE started=?", rows[table][0]["started"])}
         return rows
 
-    def bring_back(self, id_: bytes, now: dict | None = None) -> str | None:
-        """Into the lists again, as it was. Returns its name there, or None. It only leaves the place where it was put aside if what somebody said or wrote in it is really to be seen again: now is what it says on other
-        devices, if one of them has brought it back. If somebody chooses it here and it's from a device that deletes what is too old, that one would do it again. So it's this one's from then on, and its "Keep for" only puts it
+    def back_elsewhere(self, id_: bytes, kind: str, now: dict) -> str | None:
+        """Another device has brought it back, or has changed it, and this is what it says now. Then the same version of it comes back here, with all that belongs to it, or else the latest."""
+        all_ = self._all("SELECT n, rows FROM aside WHERE id=? AND kind=? ORDER BY n DESC", id_, kind)
+        return self.bring_back(next((r for r in all_ if _same(kind, json.loads(r["rows"]), now)), all_[0])["n"], now) if all_ else None
+
+    def bring_back(self, n: int, now: dict | None = None) -> str | None:
+        """Into the lists again, as it was. Returns its name there, or None. It only leaves the place where it was put aside if what somebody said or wrote in it is really to be seen again. If somebody chooses it here and it's from a device that deletes what is too old, that one would do it again. So it's this one's from then on, and its "Keep for" only puts it
         away here."""
-        if not (r := self._one("SELECT kind, rows FROM aside WHERE id=?", id_)):
-            return None
+        r = self._one("SELECT kind, rows FROM aside WHERE n=?", n)
         kind, rows, table = r["kind"], json.loads(r["rows"]), KINDS[r["kind"]][0] if r["kind"] in KINDS else ""
         main, there = rows[table][0], self.find(kind, rows[table][0])
         if same := now is None and there is None or _same(kind, rows, now or self.read(kind, there)):
-            self.db.execute("DELETE FROM aside WHERE id=?", (id_,))
+            self.db.execute("DELETE FROM aside WHERE n=?", (n,))
         self.touched.add(kind)
         if there is not None:
             if kind == "word":  # the other one may know more of how it's misheard
@@ -275,7 +278,7 @@ class Kept:
                 self.db.execute("UPDATE dictionary SET sounds=? WHERE id=?", (", ".join(both), there))
             if same or kind not in ("snippet", "history"):
                 return None
-            self.db.execute("DELETE FROM aside WHERE id=?", (id_,))
+            self.db.execute("DELETE FROM aside WHERE n=?", (n,))
             if kind == "snippet":  # the name, or the moment, has another text by now, and this goes beside it
                 main["trigger"] = self.free_name(main["trigger"])
             while kind == "history" and self.find(kind, main) is not None:
@@ -285,11 +288,15 @@ class Kept:
             return main["category"]
         if now is None and main.get("device"):
             main["device"] = self.me
+        if kind == "note" and self._one("SELECT 1 FROM notes WHERE id=?", main["id"]):  # it says something else by now, and even that it's from another time
+            other = self.db.execute(f"SELECT {NEXT_NOTE}").fetchone()[0]
+            for row in (main, *rows["parts"], *rows["slides"], *rows["clocks"]):
+                row["id" if row is main else "note"] = other
         for t, all_ in rows.items():
             fields = {c["name"] for c in self.db.execute(f"PRAGMA table_info({t})")}  # an update may have come in between
             for row in all_:
                 row = {f: v for f, v in row.items() if f in fields}
-                if "id" in row and self._one(f"SELECT 1 FROM {t} WHERE id=?", row["id"]):  # its number was given to something else. A recording's never is
+                if "id" in row and self._one(f"SELECT 1 FROM {t} WHERE id=?", row["id"]):  # its number was given to something else
                     del row["id"]
                 self.db.execute(f"INSERT OR IGNORE INTO {t}({','.join(row)}) VALUES({','.join('?' * len(row))})", list(row.values()))
         return self.find(kind, main)

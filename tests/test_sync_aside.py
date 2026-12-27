@@ -274,6 +274,42 @@ def test_another_version_was_brought_back(three):
     assert laptop.store.forget_aside() == [], "and its sound stays, because the other version of it is there"
 
 
+@pytest.mark.parametrize("kind", ["the same", "another"])
+@pytest.mark.parametrize("small", [True, False])
+def test_nobody_can_write_over_what_was_put_aside(three, monkeypatch, kind, small):
+    """A thief with a program of their own deletes something, puts something else in its place, under the same id, and deletes that as well. Many times, and as much as fits."""
+    laptop, _, stolen = three
+    laptop.say("Mine")
+    laptop.store.add_snippet("iban", "DE00 mine")
+    n = laptop.store.new_note("meeting")
+    laptop.store.add_part(n, 0, 0, "raw", "We agreed on 100 euros")
+    laptop.store.set_note(n, title="Contract", seconds=30)
+    settle(laptop, stolen)
+    had = texts(laptop)
+    monkeypatch.setattr(aside, "MOST", 300_000)
+    s = stolen.sync
+    rows = {r["id"]: r["kind"] for r in s.items.db.execute("SELECT id, kind FROM sync_items WHERE state='here' AND kind IN ('history', 'snippet', 'note')")}
+    junk = {k: s.items.kept.read(k, r) for k, r in ((r["kind"], r["local"]) for r in s.items.db.execute("SELECT * FROM sync_items WHERE state='here'")) if k in rows.values()}
+    delete(stolen, "all")
+    settle(stolen, laptop)
+    for turn in range(2, 14):
+        for data in (True, False):
+            there = {i: k for i, k, _ in sealed.read_items(s._in(lambda: s.server.call("GET", "/v3/items", after=0)), 0)[2]}
+            out = []
+            for id_, k in rows.items():
+                as_ = k if kind == "the same" else {"history": "snippet", "snippet": "history", "note": "snippet"}[k]
+                x = Item(as_, {**junk[as_], **({"text": f"junk {turn} " + "x" * (10 if small else 9000)} if "text" in junk[as_] else {"title": f"junk {turn}", "started": turn + 0.5}), **({"trigger": f"junk {k}"} if as_ == "snippet" else {})} if data else None, {s.data["id"][:8]: 2 * turn + data * 0 + (0 if data else 1)})
+                o = sealed.outside(s.key, id_)
+                out.append((o, there[o], sealed.seal(s.key, s.account, o, x)))
+            sealed.read_taken(s._in(lambda: s.server.call("POST", "/v3/items", sealed.write_items(out))), len(out))
+            laptop.round()
+    laptop.store.prune(0)
+    assert had <= texts(laptop)
+    laptop.bring_back()
+    seen_ = seen(laptop)
+    assert "Mine" in seen_["said"] and "DE00 mine" in seen_["snippets"].values() and [p for x in seen_["notes"] for p in x[2:] if "100 euros" in p]
+
+
 def test_nobody_can_push_out_what_was_here_before(three, monkeypatch):
     """A thief with a program of their own makes things and deletes them, as many as the server takes."""
     laptop, _, stolen = three

@@ -309,7 +309,7 @@ class Items:
             if (row["dirty"] or misses) and not by_hand(c.kind, base, c.data):  # deleted here, and only counted there
                 self._put(id_, **known, seen=both, dirty=1)
                 return ""
-            local = self.kept.bring_back(id_, c.data)  # somebody has kept it, or changed it, so it's here again with all that belongs to it
+            local = self.kept.back_elsewhere(id_, c.kind, c.data)  # somebody has kept it, or changed it, so it's here again with all that belongs to it
         mine = self.kept.read(c.kind, local) if local is not None else None
         unsent = mine is not None and state != "gone" and (misses or bool(changed(now, mine)))
         if c.data is None:
@@ -379,12 +379,12 @@ class Items:
     def bring_back(self, first: float, last: float) -> None:
         """What was put aside between these two moments. It's newer than its deletion, so it goes back to the others as well."""
         on = bool(self._one("SELECT 1 FROM sqlite_master WHERE name='sync_items'"))
-        ids = self.db.execute("SELECT id, kind FROM aside WHERE at BETWEEN ? AND ? ORDER BY kind", (first, last)).fetchall()  # recordings before who speaks in them
+        ids = self.db.execute("SELECT n, id, kind FROM aside WHERE at BETWEEN ? AND ? ORDER BY kind, n", (first, last)).fetchall()  # recordings before who speaks in them
         for at in range(0, len(ids), 100):
             for styles in (False, True):  # they are in the settings, which belong to another thread. Never hold on to the database while waiting for it
                 with suppress() if styles else self:
                     for r in ids[at:at + 100]:
-                        if (r["kind"] == "style") == styles and (local := self.kept.bring_back(r["id"])) is not None and on and r["kind"] in self.kinds and not ((row := self.known(r["id"])) and row["state"] == "here"):  # another version of it may be here again, and this one is beside it
+                        if (r["kind"] == "style") == styles and (local := self.kept.bring_back(r["n"])) is not None and on and r["kind"] in self.kinds and not ((row := self.known(r["id"])) and row["state"] == "here"):  # another version of it may be here again, and this one is beside it
                             self._put(r["id"], kind=r["kind"], local=local, state="here", now={}, base={}, dirty=1)
 
     def differ(self) -> list[dict]:
