@@ -52,7 +52,10 @@ Do this on any other device of yours, as soon as you can:
 
 What was already on the stolen device is still on it. LibreWispr can't delete that from a distance. A screen lock and disk encryption are what protect it.
 
-If somebody has used the device before you started over, look through your dictionary, snippets and styles, because what they changed came along. If they deleted something, your other devices still have it for 30 days: choose **Bring back** under **Deleted on your other devices**.
+If somebody has used the device before you started over, two things are different:
+
+- **What they deleted** is still on your other devices, for up to 30 days. Choose **Bring back** under **Deleted on your other devices**.
+- **What they wrote over is gone.** Whoever had the device could change everything that syncs: words, snippets and styles, and also the text of your dictations and recordings if those sync. Your other devices took that over, as they take over what you correct yourself, and none of them keeps the text from before. LibreWispr can't bring it back. So look through what matters to you.
 
 - **"The newest changes … may be missing"?** LibreWispr fetches everything from the old account before it leaves it, and that didn't work. Try again. If it still doesn't, choose **Start over without them**. What only the old account has is lost then after 30 days, unless one of your other devices has it.
 - **The server wants an invitation?** Whoever runs it can make one, and you paste it in the same place.
@@ -62,7 +65,7 @@ If somebody has used the device before you started over, look through your dicti
 ## Good to know
 
 - **Offline** everything works as usual. LibreWispr catches up when it can.
-- **Deleting** something deletes it on this device for good, and takes it out of the lists and searches of all others and from the server. Backups of the server still have the sealed copy. **The others keep it for 30 days,** in case it wasn't you. **Settings > Devices** shows how much that is. You can bring it back there, day by day, or delete it for good at once. If it's a lot, Home says so.
+- **Deleting** something deletes it on this device for good, and takes it out of the lists and searches of all others and from the server. Backups of the server still have the sealed copy. **The others keep it for up to 30 days,** in case it wasn't you. **Settings > Devices** shows how much that is. You can bring it back there, day by day, or delete it for good at once. If it's a lot, Home says so.
 - **"Keep for"** counts for what you dictate on that device. After that time it goes from all of them, and the others keep it for up to 30 more days, out of sight. What came from other devices goes from this device only. If you want something to be gone everywhere after a week, choose a week on all of them: what a device puts aside doesn't get older than that either.
 - **If you change the same thing on two devices** while one is offline, no text is lost. Two different texts for one snippet or dictation both stay, a snippet with the device's name behind it. If one of them deletes what the other changes by hand, it stays. Of small things only one counts: the name of a speaker, formal or casual, and how a word is spelled. [All the rules](sync-protocol.md#newer-older-or-both)
 - **"Last synced"** is what a device says of itself, about once an hour.

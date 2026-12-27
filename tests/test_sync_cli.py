@@ -363,6 +363,12 @@ def test_what_others_have_deleted_in_the_window(app, tmp_path, monkeypatch):
     assert [(d["day"], d["what"]) for d in w.state()["aside"]] == [("Today", "1 snippet")] and not w.state()["lot"] and not w.state()["warnings"]
     w.page("settings")
     assert w.find("Deleted on your other devices") and not w.find("Bring back") and any(str(c.property("text")).startswith("1 snippet. Out of your lists") for c in w.items())
+    says = lambda: next(str(c.property("text")) for c in w.items() if str(c.property("text")).startswith("1 snippet. Out of your lists"))  # noqa: E731
+    assert "for up to 30 days" in says() and "Keep for" not in says()
+    w.hub.set("keep_days", 7)
+    w.wait()
+    assert "never longer than you chose under Keep for" in says()
+    w.hub.set("keep_days", 0)
     for s in tablet.store.snippets():
         tablet.store.delete_snippet(s["id"])
     tablet.store.delete_note(tablet.store.notes()[0]["id"])

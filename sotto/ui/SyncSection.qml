@@ -82,7 +82,7 @@ ColumnLayout {
         property bool open: false
         Layout.fillWidth: true; spacing: 0
         SettingRow {
-            title: "Deleted on your other devices"; detail: root.s.deleted + ". Out of your lists and searches, but this computer keeps it for 30 days, in case it wasn't you."; last: !(list.open || root.s.lot)
+            title: "Deleted on your other devices"; detail: root.s.deleted + ". Out of your lists and searches, but this computer keeps it for up to 30 days, in case it wasn't you." + (hub.settings.keep_days ? " Dictations and recordings never longer than you chose under Keep for." : ""); last: !(list.open || root.s.lot)
             Btn { visible: !root.s.lot; text: list.open ? "Less" : "Show"; onClicked: list.open = !list.open }
         }
         Repeater {
@@ -279,7 +279,7 @@ ColumnLayout {
             Btn { danger: true; text: "Remove a device or start over"; onClicked: root.form = "over" }
         }
         SettingRow { title: "Words, snippets and styles"; detail: "With what LibreWispr has learned. Keys, microphones and other settings never leave this device."; Text { text: "Always"; font.family: Theme.sans; font.pixelSize: 14; color: Theme.soft } }
-        SettingRow { title: "History"; detail: "What you dictate here goes to your devices that have this on too. What you delete goes from all of them. The others keep it for 30 days, out of sight."; Toggle { checked: root.s.history; onClicked: { devices.switch("history", checked); checked = Qt.binding(() => root.s.history) } } }
+        SettingRow { title: "History"; detail: "What you dictate here goes to your devices that have this on too. What you delete goes from all of them. The others keep it for up to 30 days, out of sight."; Toggle { checked: root.s.history; onClicked: { devices.switch("history", checked); checked = Qt.binding(() => root.s.history) } } }
         SettingRow { title: "Recordings"; detail: "Text and notes. The sound and the pictures of slides stay on the device that recorded them."; Toggle { checked: root.s.recordings; onClicked: { devices.switch("recordings", checked); checked = Qt.binding(() => root.s.recordings) } } }
         SettingRow {
             title: "Server"; detail: root.s.server; last: !root.more

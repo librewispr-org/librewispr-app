@@ -105,7 +105,7 @@ Page {
     }
     SettingRow { title: "Keep the sound of long recordings"; detail: "Off deletes each piece of audio once it's been turned into text. On uses about 115 MB an hour."; Toggle { checked: page.s.keep_audio; onClicked: hub.set("keep_audio", checked) } }
     SettingRow {
-        title: "Delete history"; detail: "Removes every dictation. Long recordings stay." + (devices.state.on && devices.state.history ? " It also goes from your other devices, which keep it for 30 days, out of sight." : "")
+        title: "Delete history"; detail: "Removes every dictation. Long recordings stay." + (devices.state.on && devices.state.history ? " It also goes from your other devices, which keep it for up to 30 days, out of sight." : "")
         SureBtn { danger: true; what: "Delete history"; ask: "Really delete everything"; onConfirmed: hub.clearHistory() }
     }
     SettingRow {

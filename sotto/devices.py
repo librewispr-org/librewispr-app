@@ -36,7 +36,7 @@ HOME = {  # what somebody has to know who doesn't look into the settings, see Ho
     "old": "Sync works in a new way since version 0.10, and your account from before has to begin once more. Until then, nothing syncs. What is on this computer stays.",
     "back": "The server went back to a backup, and with it your earlier 12 words count again. Make new ones, or whoever has the old paper can read everything.",
     "stale": "Nothing has synced for more than a week, so what is new on this computer isn't on your others, and the other way round. Settings says why.",
-    "lot": "Another of your devices has deleted a lot at once. This computer still has all of it, for 30 days. If it wasn't you, bring it back in the settings.",
+    "lot": "Another of your devices has deleted a lot at once. This computer still has it, for up to 30 days. If it wasn't you, bring it back in the settings.",
     "differ": "When this computer joined your other devices, some things were different here. Both versions are kept until you choose."}
 
 

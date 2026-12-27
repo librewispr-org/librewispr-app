@@ -125,7 +125,7 @@ def _status(s: dict) -> None:
     if s["before"]:
         print("\nYour other devices have to join again: `librewispr sync connect`. When all are in, `librewispr sync joined` deletes the old account. The server does it by itself after 30 days")
     if s["aside"]:
-        print("\n" + ("Another of your devices has deleted a lot at once. " if s["lot"] else "") + "What your other devices have deleted stays on this computer for 30 days, out of your lists: `librewispr sync deleted` shows how much, and brings it back")
+        print("\n" + ("Another of your devices has deleted a lot at once. " if s["lot"] else "") + "What your other devices have deleted stays on this computer for up to 30 days, out of your lists: `librewispr sync deleted` shows how much, and brings it back")
     if s["differ"]:
         print(f"\n{len(s['differ'])} thing{'s' * (len(s['differ']) != 1)} differed when this device joined: `librewispr sync differences`")
     for n in s["notices"]:
@@ -169,7 +169,7 @@ def command(args: list[str]) -> int:
             print("You're back in. If somebody else may have one of your devices, start over now: `librewispr sync startover`")
         elif cmd in ("history", "recordings") and rest in (["on"], ["off"]):
             _do(cmd, on=rest == ["on"])
-            print(f"{cmd.capitalize()} {'now sync' if cmd == 'recordings' else 'now syncs'} on this device. Deleting something here deletes it everywhere" if rest == ["on"] else
+            print(f"{cmd.capitalize()} {'now sync' if cmd == 'recordings' else 'now syncs'} on this device. What you delete here goes from all of them. The others keep it for up to 30 days, out of sight" if rest == ["on"] else
                   "Off. What's already on the server and your other devices stays there")
         elif cmd == "now" and not rest:
             _status(_do("now"))
