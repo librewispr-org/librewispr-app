@@ -16,6 +16,16 @@ KINDS = {  # kind -> its table, and what tells its rows apart. Styles are in the
     "snippet": ("snippets", "{}.id"), "history": ("history", "{}.id"), "note": ("notes", "{}.id"), "speakers": ("speakers", "{}.id")}
 
 
+def in_words(kind: str, d: dict) -> str:
+    """One thing, in a line for the user."""
+    name, text = {
+        "word": lambda: ("Word", " · ".join(x for x in (d["word"], d["sounds"]) if x)), "snippet": lambda: (f"Snippet “{d['trigger']}”", d["text"]), "history": lambda: ("Dictation", d["text"]),
+        "style": lambda: (f"Style for {d['category']}", ", ".join(x for x in (d["style"].replace("_", " "), d["note"]) if x)), "speakers": lambda: ("Names in a recording", ", ".join(d["names"].values())),
+        "note": lambda: (f"Recording “{d['title']}”" if d["title"] else "Recording", d["written"] or " ".join(p[3] or p[2] for p in d["parts"]))}[kind]()
+    text = " ".join(text.split())
+    return f"{name}: {text[:200]}{'…' * (len(text) > 200)}"
+
+
 class Styles:
     """The style and wishes for each kind of app, and the wishes for written notes. `put` may be replaced, to change the settings from the thread that owns them."""
 
@@ -69,20 +79,24 @@ class Kept:
         known = f"SELECT 1 FROM sync_items WHERE kind='{kind}' AND local="
         rules = {
             f"{table}_add AFTER INSERT ON {table}": f"INSERT INTO sync_items(id, kind, local) SELECT randomblob(16), '{kind}', {new} WHERE NOT EXISTS ({known}{new});"
-                                                    f"UPDATE sync_items SET dirty=dirty|1 WHERE kind='{kind}' AND local={new};",
-            f"{table}_set AFTER UPDATE ON {table}": f"UPDATE sync_items SET dirty=dirty|1, local={new} WHERE kind='{kind}' AND local={old};",
+                                                    f"UPDATE sync_items SET dirty=1 WHERE kind='{kind}' AND local={new};",
+            f"{table}_set AFTER UPDATE ON {table}": f"UPDATE sync_items SET dirty=1, local={new} WHERE kind='{kind}' AND local={old};",
             # What came from another device is only hidden on this one: something tidied up here, perhaps an earlier LibreWispr that knows nothing of sync. When the user deletes it, Store says so first.
-            f"{table}_del AFTER DELETE ON {table}": f"DELETE FROM sync_items WHERE kind='{kind}' AND local={old} AND version=0 AND sent IS NULL;"
+            f"{table}_del AFTER DELETE ON {table}": f"DELETE FROM sync_items WHERE kind='{kind}' AND local={old} AND seen='{{}}' AND base='{{}}';"  # nobody else has ever had it
                                                     + f"UPDATE sync_items SET state='hidden', local=NULL, dirty=0 WHERE kind='{kind}' AND local={old} AND OLD.device<>'';" * (kind in ("history", "note", "speakers"))
                                                     + f"UPDATE sync_items SET state='gone', local=NULL, dirty=1 WHERE kind='{kind}' AND local={old};"}
         if kind == "note":
             for t in ("parts", "slides"):
                 for what, row in (("INSERT", "NEW"), ("UPDATE", "NEW"), ("DELETE", "OLD")):
-                    rules[f"{t}_{what.lower()} AFTER {what} ON {t}"] = f"UPDATE sync_items SET dirty=dirty|1 WHERE kind='note' AND local=CAST({row}.note AS TEXT);"
+                    rules[f"{t}_{what.lower()} AFTER {what} ON {t}"] = f"UPDATE sync_items SET dirty=1 WHERE kind='note' AND local=CAST({row}.note AS TEXT);"
         for rule, do in rules.items():
             self.db.execute(f"DROP TRIGGER IF EXISTS sync_{rule.split()[0]}")
             if on:
                 self.db.execute(f"CREATE TRIGGER sync_{rule} BEGIN {do} END")
+
+    def of_others(self, kind: str) -> set[str]:
+        """What was said on another device. That one may tidy it up."""
+        return {r[0] for r in self.db.execute(f"SELECT CAST(id AS TEXT) FROM {KINDS[kind][0]} WHERE device<>''")} if kind in ("history", "note", "speakers") else set()
 
     def read(self, kind: str, local: str) -> dict | None:
         """The row as it goes into an envelope. None if it isn't there, or there's nothing to send of it yet. See also `unfinished`."""
@@ -105,7 +119,7 @@ class Kept:
         if kind == "habit":
             return {"said": d["said"], "typed": d["typed"], "kinds": sorted(json.loads(d["kinds"])), "fixed": d["fixed"]}
         if kind == "device":
-            return {"id": d["id"], "name": d["name"]} if d["name"] else None
+            return {"id": d["id"], "name": d["name"], "at": d["at"]} if d["name"] else None
         if kind == "snippet":
             return {"trigger": d["trigger"], "text": d["text"]}
         if kind == "history":
@@ -161,7 +175,7 @@ class Kept:
             return d["category"]
         if kind == "device":
             # No name: that was this computer itself, before it was set up again.
-            self.db.execute("INSERT INTO devices(id, name) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name WHERE devices.name<>''", (str(d["id"]), str(d["name"])[:60]))
+            self.db.execute("INSERT INTO devices(id, name, at) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, at=excluded.at WHERE devices.name<>''", (d["id"], d["name"], d["at"]))
             return d["id"]
         if kind == "heard":
             self.db.execute("INSERT INTO confusions(heard, typed, n) VALUES(?,?,?) ON CONFLICT(heard,typed) DO UPDATE SET n=excluded.n", (str(d["heard"]), str(d["typed"]), int(d["n"])))

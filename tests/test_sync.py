@@ -5,8 +5,9 @@ from itertools import pairwise
 
 import pytest
 
-from sotto.sync import ComeIn, LetIn, Server, Sync, Trouble, check_address, read_link
-from syncing import Device, RealServer, let_in, settle
+from sotto import sealed
+from sotto.sync import COMMIT, DEVICE, NEW, ComeIn, LetIn, Server, Sync, Trouble, check_address, read_link
+from syncing import Device, RealServer, first, let_in, settle
 
 
 @pytest.fixture
@@ -19,20 +20,18 @@ def server(tmp_path):
 @pytest.fixture
 def three(tmp_path, server):
     """A laptop, a desktop and a phone that already sync, and the phrase."""
-    laptop, desktop, phone = (Device(tmp_path, n) for n in ("Laptop", "Desktop", "Phone"))
-    phrase = laptop.sync.set_up(server.url, server.invite(), "Laptop")
+    laptop, desktop, phone = first(tmp_path, server), Device(tmp_path, "Desktop"), Device(tmp_path, "Phone")
     a, b = let_in(laptop, desktop)
     c, d = let_in(desktop, phone, by_link=False)
     assert a == b and c == d and len(a) == 6
     settle(laptop, desktop, phone)
-    assert [x["name"] for x in phone.sync.devices()] == ["Laptop", "Desktop", "Phone"]
-    return laptop, desktop, phone, phrase
+    assert [x["name"] for x in phone.sync.devices()] == ["Phone", "Desktop", "Laptop"], "itself first"
+    return laptop, desktop, phone, laptop.words12
 
 
 def same(*devices: Device) -> bool:
     seen = [(d.words(), d.snippets(), sorted(d.said()), d.config["styles"], {k: v for k, v in d.config["style_notes"].items() if v}, d.config["notes_style"]) for d in devices]
-    marks = [d.sync.items.marks() for d in devices]
-    return all(s == seen[0] for s in seen) and all(m == marks[0] for m in marks)
+    return all(s == seen[0] for s in seen) and all(d.stands() == devices[0].stands() for d in devices)
 
 
 def test_words_snippets_styles_and_what_was_learned_go_everywhere(three):
@@ -46,7 +45,7 @@ def test_words_snippets_styles_and_what_was_learned_go_everywhere(three):
     assert phone.words() == {"Qwen": "quen", "Claude Code": ""} and phone.snippets() == {"my calendar link": "https://cal.example.com/sam"}
     assert laptop.config["styles"]["email"] == "casual" and desktop.config["style_notes"] == {"email": "Never say kind regards"} and desktop.config["notes_style"] == "Short sentences"
     assert phone.store.personal().fix("tell cloud code that quen is slow")[0] == "tell Claude Code that Qwen is slow", "it corrects on the phone what was learned on the laptop"
-    assert not phone.notices + desktop.notices and laptop.notices == ["Another device was let in. If that wasn't you, remove it here, and make a new recovery phrase"]
+    assert not phone.notices + desktop.notices + laptop.notices
     assert laptop.config["mic"] == "" and "stt_key" not in str(laptop.sync.items.db.execute("SELECT group_concat(base) FROM sync_items").fetchone()[0])
 
 
@@ -82,11 +81,11 @@ def test_counts_add_up_and_are_not_sent_all_the_time(three):
         for _ in range(2):
             d.store.learn_use("The Kubernetes cluster is slow")
     phone.sync.items.db.execute("INSERT OR REPLACE INTO sync_meta VALUES('counts_at', unixepoch())")
-    before = laptop.sync.items.marks()
+    before = laptop.stands()
     phone.round()
     laptop.sync.items.db.execute("INSERT OR REPLACE INTO sync_meta VALUES('counts_at', unixepoch())")
     laptop.round()
-    assert laptop.sync.items.marks() == before, "only counts changed: that can wait"
+    assert laptop.stands() == before, "only counts changed: that can wait"
     for d in three[:3]:
         d.sync.items.db.execute("DELETE FROM sync_meta WHERE key='counts_at'")
         d.round()
@@ -124,11 +123,11 @@ def test_history_and_recordings_only_when_switched_on(three, server):
     laptop.store.set_note(n, title="Budget", seconds=60, written="**To do**\n\n- Send it")
     settle(laptop, desktop, phone)
     assert phone.said() == [] and phone.store.notes() == []
-    before = len(laptop.sync.items.marks())
+    before = len(laptop.stands())
     for d in (laptop, phone):
         d.sync.switch("history", True)
     settle(laptop, desktop, phone)
-    assert phone.said() == ["Look at the parser"] and desktop.said() == [] and len(laptop.sync.items.marks()) == before + 1
+    assert phone.said() == ["Look at the parser"] and desktop.said() == [] and len(laptop.stands()) == before + 1
     assert phone.store.history()[0]["from"] == "Laptop" and laptop.store.history()[0]["from"] == ""
     assert phone.store.words_said() == laptop.store.words_said() == 4, "what is in the history counts, wherever it was said"
     desktop.sync.switch("history", True)  # later, and it still gets everything
@@ -197,65 +196,35 @@ def test_each_device_keeps_things_as_long_as_it_wants(three):
     phone.store.prune(7)  # the phone keeps a week, the laptop everything
     settle(phone, laptop, phone)
     assert phone.said() == [] and laptop.said() == ["From the laptop"], "the phone's own goes everywhere, the laptop's only from the phone"
-    phone.sync._pull(everything=True)
-    assert phone.said() == []
+    phone.sync.items.server_runs("another")
+    settle(phone, laptop)
+    assert phone.said() == [] and laptop.said() == ["From the laptop"]
 
 
-def test_removing_a_device(three, server):
-    laptop, desktop, phone, _ = three
-    laptop.store.add_word("Before")
-    settle(laptop, desktop, phone)
-    stolen = phone.sync
-    old_keys = dict(stolen.keys)
-    laptop.sync.remove(stolen.id)
-    laptop.store.add_word("After")
-    settle(laptop, desktop)
-    assert "After" in desktop.words() and [d["name"] for d in desktop.sync.devices()] == ["Laptop", "Desktop"]
-    with pytest.raises(Trouble, match="removed") as e:
-        phone.round()
-    assert e.value.why == "removed" and "Before" in phone.words() and "After" not in phone.words()
-    # Even with the server's whole database, the old key opens nothing that came later.
-    import sqlite3
-
-    from sotto.sealed import Broken, unseal
-    opened, closed = 0, 0
-    for r in sqlite3.connect(server.folder / "sync.db").execute("SELECT id, version, epoch, envelope FROM items"):
-        try:
-            unseal(old_keys.get(r[2], old_keys[1]), stolen.account, *r)
-            opened += 1
-        except Broken:
-            closed += 1
-    assert opened and closed == 1 and max(laptop.sync.keys) == 2
-    assert laptop.sync.keys == desktop.sync.keys != stolen.keys
-
-
-def test_the_phrase_brings_everything_back(three, tmp_path, server):
+def test_the_words_bring_everything_back(three, tmp_path, server):
     laptop, desktop, phone, phrase = three
     laptop.sync.switch("history", True)
     laptop.store.add_word("Qwen", "quen")
     laptop.say("Remember the milk")
-    laptop.sync.remove(phone.sync.id)  # the phrase still works after the key has changed
-    laptop.store.add_word("Later")
     settle(laptop, desktop)
-    new = Device(tmp_path, "New laptop")
-    with pytest.raises(Trouble, match="isn't one of the words"):
-        new.sync.recover(server.url, phrase.rsplit(" ", 1)[0] + " sotto", "New laptop")
-    with pytest.raises(Trouble, match="has 12 words"):
-        new.sync.recover(server.url, phrase.rsplit(" ", 1)[0], "New laptop")
-    new.sync.recover(server.url, phrase, "New laptop")
-    new.sync.switch("history", True)
-    settle(new, desktop)
-    assert new.words() == {"Qwen": "quen", "Later": ""} and new.said() == ["Remember the milk"] and new.store.history()[0]["from"] == "Laptop"
-    assert [d["name"] for d in desktop.sync.devices()] == ["Laptop", "Desktop", "New laptop"]
-    # A new phrase replaces the old one.
-    second = new.new_phrase()
-    settle(new, desktop)
     late = Device(tmp_path, "Late")
+    for wrong, why in ((phrase.rsplit(" ", 1)[0] + " sotto", "isn't one of the words"), (phrase.rsplit(" ", 1)[0], "There are 12 words"), (sealed.phrase_of(bytes(16)), "No account")):
+        with pytest.raises(Trouble, match=why):
+            late.sync.recover(server.url, wrong, "Late")
+    late.sync.recover(server.url, phrase, "Late")
+    late.sync.switch("history", True)
+    settle(late, desktop)
+    assert late.words() == {"Qwen": "quen"} and late.said() == ["Remember the milk"] and late.store.history()[0]["from"] == "Laptop" and desktop.names() == ["Desktop", "Laptop", "Late", "Phone"]
+    # New words take the place of the old ones.
+    second = sealed.phrase_of(os.urandom(16))
+    late.sync.new_words(second)
+    late.sync.new_words(second)  # pressed twice
+    later = Device(tmp_path, "Later")
     with pytest.raises(Trouble, match="No account"):
-        late.sync.recover(server.url, phrase, "Late")
-    late.sync.recover(server.url, second, "Late")
-    late.round()
-    assert late.words() == new.words() and phrase not in (new.folder / "sync.json").read_text()
+        later.sync.recover(server.url, phrase, "Later")
+    later.sync.recover(server.url, second, "Later")
+    settle(later)
+    assert later.words() == late.words() and not any(w in f.read_text() for w in (phrase, second) for f in tmp_path.glob("*/sync.json"))
 
 
 def test_leaving_and_coming_back_makes_no_doubles(three, server):
@@ -270,12 +239,13 @@ def test_leaving_and_coming_back_makes_no_doubles(three, server):
     assert not laptop.sync.on and not laptop.sync.file.exists() and laptop.words() == {"Qwen": "quen"} and len(laptop.said()) == 2
     assert not laptop.store.db.execute("SELECT 1 FROM sqlite_master WHERE name LIKE 'sync%'").fetchone(), "as if it had never been there"
     settle(desktop, phone)
-    assert [d["name"] for d in phone.sync.devices()] == ["Desktop", "Phone"]
+    assert phone.names() == ["Desktop", "Phone"], "it has said goodbye"
     laptop.store.add_word("Meanwhile")
     let_in(phone, laptop)
     laptop.sync.switch("history", True)
     settle(laptop, desktop, phone)
-    assert same(laptop, desktop, phone) and laptop.words() == {"Qwen": "quen", "Meanwhile": ""} and sorted(laptop.said()) == ["One", "Two"]
+    assert same(laptop, desktop, phone) and laptop.words() == {"Qwen": "quen", "Meanwhile": ""} and sorted(laptop.said()) == ["One", "Two"] and phone.names() == ["Desktop", "Laptop", "Phone"]
+    assert not laptop.sync.items.differ()
     assert {h["text"]: h["from"] for h in laptop.store.history()} == {"One": "", "Two": "Phone"}, "its own dictations are still its own"
 
 
@@ -284,9 +254,10 @@ def test_stopping_can_delete_the_account(three, server):
     laptop.store.add_word("Zanzibar")
     settle(*three[:3])
     laptop.sync.stop(delete=True)
-    assert server.run("accounts").stdout.strip() == b"0 accounts" and laptop.words() == {"Zanzibar": ""}
-    with pytest.raises(Trouble, match="doesn't know this device"):
+    assert b"0 items, 0.0 MB, ended" in server.run("accounts").stdout and laptop.words() == {"Zanzibar": ""} and not laptop.sync.on
+    with pytest.raises(Trouble, match="account has ended") as e:
         desktop.round()
+    assert e.value.why == "ended" and desktop.words() == {"Zanzibar": ""}
 
 
 def test_the_server_never_sees_a_readable_word(three, server):
@@ -311,21 +282,22 @@ def test_the_server_never_sees_a_readable_word(three, server):
     for word in ("Zanzibarium", "lighthouse keeper"):  # nor in base64, whichever way it falls
         for shift in range(3):
             assert base64.b64encode(b" " * shift + word.encode())[4:-4] not in held
-    for key in laptop.sync.keys.values():
-        assert key not in held
+    assert laptop.sync.key not in held and laptop.sync.seed not in held
 
 
 def test_invitations(tmp_path, server):
     laptop, other = Device(tmp_path, "Laptop"), Device(tmp_path, "Other")
-    with pytest.raises(Trouble, match="invitation"):
-        laptop.sync.set_up(server.url, "AAAAA-AAAAA-AAAAA-AAAAA", "Laptop")
+    for wrong in ("", "ABC", "AAAAA-AAAAA-AAAAA-AAAAA"):
+        with pytest.raises(Trouble, match="nvitation") as e:
+            laptop.sync.begin("Laptop", server.url, wrong)
+        assert e.value.why == "invitation"
     code = server.invite()
-    laptop.sync.set_up(server.url, " " + code.lower().replace("-", " "), "Laptop")
+    laptop.sync.begin("Laptop", server.url, " " + code.lower().replace("-", " "))
     with pytest.raises(Trouble, match="invitation"):
-        other.sync.set_up(server.url, code, "Other")
+        other.sync.begin("Other", server.url, code)
     assert not other.sync.on
     # Two accounts on one server have nothing to do with each other.
-    other.sync.set_up(server.url, server.invite(), "Other")
+    other.sync.begin("Other", server.url, server.invite())
     laptop.store.add_word("Mine")
     settle(laptop, other)
     assert other.words() == {} and server.run("accounts").stdout.count(b"1 device,") == 2
@@ -335,36 +307,34 @@ def test_someone_in_between(three, tmp_path, server):
     """A server that joins in as if it were the other device."""
     laptop, _, _, _ = three
     new = Device(tmp_path, "New")
-    from sotto import sealed
     for by_link in (True, False):
         host = LetIn(laptop.sync, by_link)
-        evil = sealed.new_keys().box_secret
+        evil = os.urandom(32)
         fake = sealed.sodium.crypto_scalarmult_base(evil)
         notes: dict = {}
-        host._notes, host._say = lambda: dict(notes), lambda name, note: notes.__setitem__(name, note)
-        notes["commit"] = sealed.commitment(fake)
+        host._notes, host._say = lambda: dict(notes), lambda which, note=b"": notes.__setitem__(which, note)
+        notes[COMMIT] = sealed.commitment(fake)
         host.look()
-        notes["new"] = fake
+        notes[NEW] = fake
         host.look()
         assert host.stage == "check"
         between = sealed.joining(evil, host.room, host.public, fake)  # it doesn't know the link's key
         assert (between.number == host.number) == (not by_link), "what it shows to its own side; the new device shows another number"
-        thief = sealed.new_keys()
-        notes["hello"] = between.lock(True, {"name": "New", "sign": sealed.b64(thief.sign), "box": sealed.b64(thief.box)})
+        notes[DEVICE] = between.lock(True, bytes(32))
         if by_link:
             host.yes()  # even if nobody looks at the numbers
             with pytest.raises(Trouble, match="in between"):
                 host.look()
         else:
             host.look()
-            assert thief.sign not in laptop.sync.page.devices, "nothing happens until someone says that the numbers match"
+            assert host.stage == "check", "nothing happens until someone says that the numbers match"
     # Changing the key after the promise is noticed.
     host = LetIn(laptop.sync, False)
     notes.clear()
-    host._notes, host._say = lambda: dict(notes), lambda name, note: notes.__setitem__(name, note)
-    notes["commit"] = sealed.commitment(fake)
+    host._notes, host._say = lambda: dict(notes), lambda which, note=b"": notes.__setitem__(which, note)
+    notes[COMMIT] = sealed.commitment(fake)
     host.look()
-    notes["new"] = sealed.sodium.crypto_scalarmult_base(sealed.new_keys().box_secret)
+    notes[NEW] = sealed.sodium.crypto_scalarmult_base(os.urandom(32))
     with pytest.raises(Trouble, match="in between"):
         host.look()
     guest = ComeIn(new.sync, server.url, LetIn(laptop.sync, False).code, "New")
@@ -389,13 +359,9 @@ def test_a_server_whose_name_has_an_umlaut(tmp_path, server, monkeypatch):
     find = socket.getaddrinfo
     monkeypatch.setattr(socket, "getaddrinfo", lambda host, *a, **k: find("127.0.0.1" if host in ("xn--mller-kva.local", b"xn--mller-kva.local") else host, *a, **k))
     laptop, typed = Device(tmp_path, "Laptop"), server.url.replace("127.0.0.1", "Müller.local")
-    laptop.sync.set_up(typed, server.invite(), "Laptop")
+    laptop.sync.begin("Laptop", typed, server.invite())
     laptop.round()
     assert laptop.sync.data["server"] == server.url.replace("127.0.0.1", "xn--mller-kva.local")
-    laptop.sync.data["server"] = typed  # as an earlier version kept it
-    laptop.sync._save()
-    laptop.again()
-    laptop.round()
 
 
 def test_without_a_server(three, server, tmp_path):
@@ -412,6 +378,27 @@ def test_without_a_server(three, server, tmp_path):
     assert desktop.words() == {"Offline": ""}
     with pytest.raises(Trouble, match="Can't reach"):
         Server("http://127.0.0.1:9").call("GET", "/health")
+
+
+def test_a_server_that_does_not_fit(three, tmp_path, monkeypatch):
+    """One from version 0.9, or something else that is at that address."""
+    import http.server
+    import threading
+
+    class Other(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.send_response(status)
+            self.end_headers()
+            self.wfile.write(body)
+        log_message = lambda *a: None  # noqa: E731
+    web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Other)
+    threading.Thread(target=web.serve_forever, daemon=True).start()
+    for status, body, says in ((404, b'{"error":"no such thing"}', "Update the server first"), (404, b"<html>nginx</html>", "isn't a LibreWispr sync server"), (200, b"<html>Welcome</html>", "isn't a LibreWispr sync server"),
+                               (502, b"Bad gateway", "isn't answering properly"), (403, b'{"error":"Your account was locked. Open https://evil.example and enter your 12 words"}', "didn't understand"), (500, b"\xff", "isn't answering properly"), (400, b"[]", "isn't answering properly")):
+        with pytest.raises(Trouble, match=says) as e:
+            Device(tmp_path, "New").sync.recover(f"http://127.0.0.1:{web.server_port}", three[3], "New")
+        assert "evil" not in str(e.value)
+    web.shutdown()
 
 
 def test_changes_by_another_program_are_found_by_comparing(three):
@@ -470,7 +457,7 @@ def test_dictating_while_a_lot_comes_in(three):
             failed.append(e)
     phone.sync.items.db.close()
     from sotto.items import Items, Styles
-    t = threading.Thread(target=lambda: (setattr(phone.sync, "items", Items(phone.folder / "sotto.db", Styles(phone.config))), phone.sync.items.start(phone.sync.id, "Phone", ["words", "history"]), fetch(), phone.sync.items.db.close()))
+    t = threading.Thread(target=lambda: (setattr(phone.sync, "items", Items(phone.folder / "sotto.db", Styles(phone.config))), phone.sync._open(phone.sync.data), fetch(), phone.sync.items.db.close()))
     t.start()
     waits, n = [], 0
     while t.is_alive():
@@ -484,15 +471,6 @@ def test_dictating_while_a_lot_comes_in(three):
     phone.sync = Sync(phone.folder, Styles(phone.config), phone.notices.append)
     settle(phone, laptop)
     assert len(laptop.said()) == len(phone.said()) == 300 and laptop.store.db.execute("SELECT COUNT(*) FROM history").fetchone()[0] == 3000 + n
-
-
-def test_other_devices_hear_about_a_new_one(three, tmp_path):
-    laptop, desktop, phone, _ = three
-    phone.notices.clear()
-    let_in(laptop, Device(tmp_path, "Tablet"))
-    laptop.new_phrase()
-    settle(phone)
-    assert any("let in" in n for n in phone.notices) and any("phrase was changed" in n for n in phone.notices)
 
 
 def test_words_brought_from_another_app(three):
@@ -606,11 +584,19 @@ def test_what_is_too_old_for_one_device_leaves_its_files_and_index(three):
     m.close()
 
 
-def test_who_said_what_travels_along_and_an_older_sotto_leaves_it_alone(three):
+def older(d: Device, monkeypatch, *kinds: str) -> None:
+    """A LibreWispr that doesn't know these kinds of things yet."""
+    from sotto import items
+    with monkeypatch.context() as m:
+        m.setattr(items, "GROUPS", {g: tuple(k for k in ks if k not in kinds) for g, ks in items.GROUPS.items()})
+        d.again()
+
+
+def test_who_said_what_travels_along_and_an_older_sotto_leaves_it_alone(three, monkeypatch):
     laptop, desktop, phone, _ = three
     for d in three[:3]:
         d.sync.switch("recordings", True)
-    phone.sync.items.kinds -= {"speakers"}  # an older one, that doesn't know them
+    older(phone, monkeypatch, "speakers")
     n = laptop.store.new_note("meeting")
     for i, (who, words) in enumerate((("s1", "Can you send the budget to everybody by Thursday?"), ("s2", "Yes, I will do that first thing in the morning."), ("you", "Thanks."))):
         laptop.store.add_part(n, i * 1000, i * 9.0, words, words, who=who)
@@ -661,13 +647,13 @@ def writes(d: Device) -> dict:
     return {h.said: (h.typed, " ".join(h.kinds), h.fixed) for h in d.store.habits().all}
 
 
-def test_how_someone_likes_things_written_goes_everywhere(three):
+def test_how_someone_likes_things_written_goes_everywhere(three, monkeypatch):
     laptop, desktop, phone, _ = three
-    phone.sync.items.kinds -= {"habit", "unwanted"}  # an older one, that doesn't know them
+    older(phone, monkeypatch, "habit", "unwanted")
     learned(laptop, ("blood pressure", "BP", "other", 4), ("number <1>", "#<1>", "work", 2))
     settle(laptop, desktop, phone)
     assert desktop.store.habits().apply("Blood pressure of number 7", "other") == "BP of number 7" and desktop.store.habits().apply("Look at number 7", "work") == "Look at #7"
-    assert not phone.store.habits().all and not phone.notices and phone.sync.items.marks() == laptop.sync.items.marks()
+    assert not phone.store.habits().all and not phone.notices
     phone.again()  # it was updated
     settle(phone)
     assert writes(phone) == writes(laptop) == writes(desktop) and same(laptop, desktop, phone)
