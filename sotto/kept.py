@@ -236,6 +236,8 @@ class Kept:
         if kind not in ("device", "habit"):
             came = self._one("SELECT rowid FROM sync_items WHERE id=?", id_)
             said = rows[table][0][SAID[kind]] if kind in SAID else None
+            if kind == "word":  # what is often said beside it comes from the history, and goes with that
+                rows[table][0]["near"] = "{}"
             aside.put(self.db, id_, kind, seen, said, came[0] if came else 0, rows)
             self.went.setdefault(kind, []).append(said or 0)
         if kind == "style":

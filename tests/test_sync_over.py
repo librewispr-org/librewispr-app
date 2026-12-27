@@ -218,6 +218,29 @@ def test_what_is_deleted_is_not_kept_as_a_difference(three):
     assert not tablet.sync.items.differ() and not [f for f in tablet.folder.glob("sotto.db*") if b"Zanzibar" in f.read_bytes()]
 
 
+@pytest.mark.parametrize("how", ["Delete history", "Keep for"])
+def test_what_waits_goes_with_the_history(three, monkeypatch, how):
+    """Also if the dictation itself is gone, because another device has deleted it."""
+    laptop, tablet, _ = three
+    laptop.start_over()
+    laptop.round()
+    said = lambda d: next(h["id"] for h in d.store.history() if h["text"].endswith("on the laptop"))  # noqa: E731
+    tablet.store.edit_history(said(tablet), "Zanzibar on the laptop", learn=False)
+    tablet.store.add_snippet("iban", "of the tablet")
+    let_in(laptop, tablet)
+    settle(tablet, laptop)
+    laptop.store.delete_history(said(laptop))
+    settle(laptop, tablet)
+    assert [x["theirs"] == "Deleted" for x in tablet.sync.items.differ()] == [True, False]
+    if how == "Keep for":
+        now = time.time
+        monkeypatch.setattr(time, "time", lambda: now() + 8 * 86400)
+        tablet.store.prune(7)
+    else:
+        tablet.store.delete_history()
+    assert ["of the tablet" in x["mine"] for x in tablet.sync.items.differ()] == [True] and not [f for f in tablet.folder.glob("sotto.db*") if b"Zanzibar" in f.read_bytes()]
+
+
 def test_a_new_account_says_nothing_about_the_things_of_the_old_one(three, line):
     """To the server, together with somebody who has the keys of the old one: not by the ids, nor by the order in which they come."""
     laptop, _, stolen = three

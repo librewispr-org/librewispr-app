@@ -159,15 +159,21 @@ def test_what_is_deleted_here_is_gone_here(three):
     laptop, tablet, stolen = three
     talked(stolen, 2, 3)
     stolen.store.add_word("Qwen")
+    stolen.store.db.execute("INSERT INTO dictionary(word, source) VALUES('Kubernetes', 'used')")
+    stolen.store.db.commit()
     settle(stolen, laptop, tablet)
+    laptop.store.db.execute("UPDATE dictionary SET near='{\"zanzibar\": 2}'")  # what is often said beside a word comes from the history
+    laptop.store.db.commit()
     delete(stolen, "all")
     laptop.say("Mine")
     settle(stolen, laptop)
-    assert laptop.aside() == {"history": 48, "note": 3, "word": 1}
+    assert laptop.aside() == {"history": 48, "note": 3, "word": 2}
     laptop.store.delete_history()
-    assert laptop.aside() == {"note": 3, "word": 1}
+    assert laptop.aside() == {"note": 3, "word": 2} and not any(b"zanzibar" in f.read_bytes() for f in laptop.folder.glob("sotto.db*"))
     laptop.store.forget_learned()
-    assert laptop.aside() == {"note": 3}
+    assert laptop.aside() == {"note": 3, "word": 1} and b"Qwen" in laptop.store.db.execute("SELECT rows FROM aside WHERE kind='word'").fetchone()[0], "the window says that the words that they added themselves stay"
+    laptop.store.db.execute("DELETE FROM aside WHERE kind='word'")
+    laptop.store.db.commit()
     assert len(laptop.store.forget_aside()) == 3 and laptop.aside() == {}
     laptop.bring_back()
     assert seen(laptop)["said"] == seen(laptop)["notes"] == []

@@ -36,7 +36,7 @@ SCHEMA = (
     # What the account had that this device left behind, and this device doesn't show: what is switched off or put away here. On its way into the new one. data: NULL if it was deleted.
     "CREATE TABLE IF NOT EXISTS sync_carry(id BLOB PRIMARY KEY, kind TEXT NOT NULL, data TEXT)",
     # What this device had when it joined, where the account says something else. The user chooses.
-    "CREATE TABLE IF NOT EXISTS sync_differ(n INTEGER PRIMARY KEY, id BLOB NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS sync_differ(n INTEGER PRIMARY KEY, id BLOB NOT NULL, kind TEXT NOT NULL, said REAL, data TEXT NOT NULL)",
     # What somebody deletes here, or what is too old, goes from there as well.
     "CREATE TRIGGER IF NOT EXISTS sync_forget AFTER UPDATE OF state ON sync_items WHEN NEW.state='hidden' OR NEW.state='gone' AND NEW.dirty BEGIN DELETE FROM sync_differ WHERE id=NEW.id; END",
     "CREATE TABLE IF NOT EXISTS sync_meta(key TEXT PRIMARY KEY, value)")
@@ -346,7 +346,7 @@ class Items:
         if mine and unsent and self.get("joining"):
             merged = merge(c.kind, {}, mine, c.data)[0] | {f: v for f, v in c.data.items() if f in ASKED and f != "names"}  # those are for one voice each, so only two for the same one differ
             if any(not mine[f].items() <= merged[f].items() if f == "names" else mine[f] and mine[f] != v for f, v in c.data.items() if f in ASKED):
-                self.db.execute("INSERT INTO sync_differ(id, kind, data) VALUES(?,?,?)", (id_, c.kind, json.dumps(mine)))
+                self.db.execute("INSERT INTO sync_differ(id, kind, said, data) VALUES(?,?,?,?)", (id_, c.kind, mine.get(SAID.get(c.kind)), json.dumps({f: v for f, v in mine.items() if f != "near"})))
         elif mine and unsent:
             merged, spare = merge(c.kind, base, mine, c.data)
         if not mine or changed(agreed(mine), merged):
@@ -412,7 +412,7 @@ class Items:
         for one, kind, data, local, now in self._differ(n):
             if mine:
                 with self if kind != "style" else suppress():
-                    self.kept.write(kind, local, now | {f: v for f, v in data.items() if f in ASKED or f == "formatted"} if now else data)
+                    self.kept.write(kind, local, now | {f: v for f, v in data.items() if f in ASKED or f == "formatted"} if now else {"near": {}} | data)
             self.db.execute("DELETE FROM sync_differ WHERE n=?", (one,))
 
     # --- what goes out ------------------------------------------------------------------------------------------

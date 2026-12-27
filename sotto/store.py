@@ -420,6 +420,11 @@ class Store:
         if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='sync_items'").fetchone():
             self.db.execute(f"UPDATE sync_items SET state='gone', local=NULL, dirty=1 WHERE kind=? AND state='here' AND local IN (SELECT CAST(id AS TEXT) FROM {table} WHERE {which})", (kind, *a))
 
+    def _unchosen(self, which: str, *a) -> None:
+        """What was different here when this device joined the others, and still waits until somebody chooses, goes for good. See items.py."""
+        if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='sync_differ'").fetchone():
+            self.db.execute(f"DELETE FROM sync_differ WHERE {which}", a)
+
     def delete_history(self, id_: int | None = None) -> None:
         with self.db:
             memory.alone(self.db)
@@ -427,6 +432,7 @@ class Store:
             if id_ is None:
                 memory.delete(self.db, "DELETE FROM history")
                 aside.clear(self.db, "kind='history'")
+                self._unchosen("kind='history'")
                 self._forget_said()
             else:
                 said = self._all("SELECT raw, plain, text, device FROM history WHERE id=?", id_)
@@ -581,6 +587,7 @@ class Store:
         changes = self.db.total_changes
         with self.db:
             put_aside = aside.tidy(self.db, max(0, days))
+            self._unchosen("said<?", time.time() - days * 86400 if days > 0 else 0)
         if self.db.total_changes != changes:
             memory.wipe(self.db)
         if days <= 0:
@@ -819,7 +826,7 @@ class Store:
     def forget_learned(self) -> None:
         with self.db:
             self.db.execute("DELETE FROM dictionary WHERE source<>'you'")
-            aside.clear(self.db, "kind IN ('word', 'heard', 'ignored', 'unwanted')")
+            aside.clear(self.db, "kind IN ('heard', 'ignored', 'unwanted') OR kind='word' AND instr(rows, ?)=0", b'"source": "you"')
             self._forget_said()
             for t in ("confusions", "ignored", "habits", "unwanted", "nights"):
                 self.db.execute(f"DELETE FROM {t}")
