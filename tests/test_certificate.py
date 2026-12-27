@@ -84,9 +84,12 @@ def test_nothing_of_the_certificate_is_ever_printed(build, certificate):
 
 
 def test_only_the_step_that_signs_gets_the_certificate():
-    """What is in the environment of a job stands at the head of each of its steps in the log. The certificate of a test did."""
+    """What is in the environment of a job stands at the head of each of its steps in the log. The certificate of a test did. Whether there is one may be asked, because the answer is only true or false."""
+    asked = """MACOS_SIGNED: "${{ secrets.MACOS_CERT != '' && secrets.MACOS_CERT_PASSWORD != '' }}\""""
     for file in (PACKAGING.parent / ".github/workflows").glob("*.yml"):
         text = file.read_text(encoding="utf-8")
+        assert text.count(asked) == text.count("sign.py ready") == 2 * (file.name == "build.yml")
+        text = text.replace(asked, "")
         outside, *steps = re.split(r"^ {6}- ", text, flags=re.M)
         outside += "".join(re.split(r"^ {2,4}\S", s, maxsplit=1, flags=re.M)[1] for s in steps if re.search(r"^ {2,4}\S", s, re.M))  # what comes after the last step of a job
         assert "GITHUB_ENV" not in text and "secrets." not in outside and "MACOS_CERT" not in outside, file.name

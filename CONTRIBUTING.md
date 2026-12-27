@@ -71,7 +71,7 @@ uv run sotto             # SOTTO_DEBUG=1 prints state changes and timings, never
 
 ## Releasing
 
-1. Change the version in `sotto/__init__.py`, update `docs/release-notes.md`, and push a tag such as `v0.2.0`. CI builds and tests every installer and prepares a draft release. It refuses that if the [update key](#the-update-key) is missing or the tag isn't the version.
+1. Change the version in `sotto/__init__.py`, update `docs/release-notes.md`, and push a tag such as `v0.2.0`. CI builds and tests every installer and prepares a draft release. It refuses that, and says so within a minute, if the [update key](#the-update-key) or the [certificate for macOS](#the-certificate-for-macos) is missing, or if the tag isn't the version. A version that is meant to go out without the certificate has its number in `AD_HOC` in `packaging/sign.py`.
 2. Sign it, on your own computer, with the version in place of 0.2.0:
 
    ```sh
@@ -109,7 +109,7 @@ macOS takes each version of LibreWispr for another app, so everybody has to allo
 packaging/certificate.sh /path/to/a/folder
 ```
 
-Then run the two lines that it prints. From the next build on, everything is signed with it, and without the two secrets the build is as before. People have to allow the first version that has it once more, and none after that.
+Then run the two lines that it prints. From the next build on, everything is signed with it. Without the two secrets the build is as before, but [no release is made](#releasing). People have to allow the first version that has it once more, and none after that.
 
 - The folder is the only copy, because GitHub never shows a secret again. Keep it where the update key is. If it's lost or made anew, everybody has to allow LibreWispr once more. It's valid for 20 years.
 - Only the step that signs gets the two secrets. Pull requests and forks never do, and nothing prints them. Keep it that way: everybody can read the logs.

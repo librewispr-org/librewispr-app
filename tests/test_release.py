@@ -294,6 +294,18 @@ def test_a_release_that_could_never_update_itself_is_stopped(signer, tmp_path, m
     for tag in (version, "v0.0.1", f"v{version}.1", "main"):
         with pytest.raises(SystemExit, match=f"has to be v{re.escape(version)}"):
             signer.main(["ready", tag])
+    for signed in (None, "", "false"):
+        monkeypatch.delenv("MACOS_SIGNED", raising=False) if signed is None else monkeypatch.setenv("MACOS_SIGNED", signed)
+        with pytest.raises(SystemExit, match="The certificate for macOS is missing") as why:
+            signer.main(["ready", f"v{version}"])
+        assert f'AD_HOC = "{version}"' in str(why.value), "and what to do if that's meant"
+    monkeypatch.setattr(signer, "AD_HOC", "0.0.1")
+    with pytest.raises(SystemExit, match="The certificate for macOS is missing"):  # it was meant for an earlier one
+        signer.main(["ready", f"v{version}"])
+    monkeypatch.setattr(signer, "AD_HOC", version)
+    assert signer.main(["ready", f"v{version}"]) == 0
+    monkeypatch.setattr(signer, "AD_HOC", "")
+    monkeypatch.setenv("MACOS_SIGNED", "true")
     assert signer.main(["ready", f"v{version}"]) == 0
     (tmp_path / NAME).write_bytes(DATA)
     (tmp_path / "SHA256SUMS.txt").write_bytes(listing({NAME: b"something else"}))
