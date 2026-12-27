@@ -101,5 +101,18 @@ The script asks for a passphrase and prints the public half. Put that into `KEY`
 If the private key is lost, make another one. Everybody then has to get one version from the download page, and after that updates work again. If somebody else may have it, do the same at once, take the releases that you didn't sign off the page, and
 tell people: versions with the old key go on trusting it. `tests/releases.py` has a key for the tests that everybody can read. It must never get into `KEY`, and a test makes sure of that.
 
-A macOS build is signed with the certificate named in `MACOS_IDENTITY` if there is one. Signing and notarising need a paid Apple developer account, which
-the project doesn't have yet. The same goes for a Windows certificate.
+### The certificate for macOS
+
+macOS takes each version of LibreWispr for another app, so everybody has to allow it anew after an update. It doesn't if all versions are signed with the same certificate. One that the project makes for itself is enough, and costs nothing. To make it, once:
+
+```sh
+packaging/certificate.sh /path/to/a/folder
+```
+
+Then run the two lines that it prints. From the next build on, everything is signed with it, and without the two secrets the build is as before. People have to allow the first version that has it once more, and none after that.
+
+- The folder is the only copy, because GitHub never shows a secret again. Keep it where the update key is. If it's lost or made anew, everybody has to allow LibreWispr once more. It's valid for 20 years.
+- Unlike the update key, it's on GitHub, because the build needs it. Whoever gets hold of it can make an app that macOS takes for LibreWispr, but can't put it on anybody's computer: that needs the update key.
+- The warning at the first start stays. Only a paid Apple developer account takes that away. With one, name its certificate in `MACOS_IDENTITY`. Then everybody has to allow LibreWispr once more.
+
+The update job in CI makes a certificate for itself, signs two versions with it, and checks that macOS takes them for the same app. There is no certificate for Windows yet.

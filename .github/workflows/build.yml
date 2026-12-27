@@ -213,6 +213,7 @@ jobs:
       - name: DMG
         if: runner.os == 'macOS'
         run: packaging/macos.sh
+        env: { MACOS_CERT: "${{ secrets.MACOS_CERT }}", MACOS_CERT_PASSWORD: "${{ secrets.MACOS_CERT_PASSWORD }}" }  # without them, as in a fork, the signature is "ad hoc"
       - name: Mount the DMG and test the app inside
         if: runner.os == 'macOS'
         run: |
@@ -334,6 +335,11 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb openbox policykit-1 dbus libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0 libxcb-randr0 libxcb-render-util0 libxcb-image0 libxcb-xkb1
       - run: uv sync --group build
+      - name: A certificate for this run only (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          packaging/certificate.sh "$RUNNER_TEMP/certificate" > /dev/null
+          { echo 'MACOS_CERT<<END'; cat "$RUNNER_TEMP/certificate/certificate"; echo END; echo "MACOS_CERT_PASSWORD=$(cat "$RUNNER_TEMP/certificate/password")"; } >> "$GITHUB_ENV"
       - name: Build the three versions
         run: uv run python -u tests/tools/update.py build "$RUNNER_TEMP/update"
       - name: The AppImage
@@ -353,6 +359,9 @@ jobs:
       - name: The setup on Windows, the app on macOS
         if: runner.os != 'Linux'
         run: uv run python -u tests/tools/update.py run "$RUNNER_TEMP/update"
+      - name: Two versions are the same app to macOS, so what somebody has allowed stays
+        if: runner.os == 'macOS' && !cancelled()
+        run: uv run python -u tests/tools/signature.py "$RUNNER_TEMP/update"
       - uses: actions/upload-artifact@v4
         if: failure()
         with: { name: "update-${{ matrix.os }}", path: "${{ runner.temp }}/update/own", if-no-files-found: ignore }
