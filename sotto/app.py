@@ -8,10 +8,11 @@ import os
 import re
 import signal
 import sqlite3
+import tempfile
 import threading
 import time
 import wave
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 from datetime import datetime
 from importlib.util import find_spec
 from pathlib import Path
@@ -51,6 +52,7 @@ from .report import Report
 from .retouch import Retouch
 from .rows import Rows
 from .signs import Signs
+from .start import lock
 from .store import NO_SHOWING, Store, label
 from .system import LINUX, MAC, desktop_entry, first_name, microphones, prefers_dark, prefers_still, refresh_login, rival, start_at_login, starts_at_login, tidy
 from .teach import Teach
@@ -1627,12 +1629,16 @@ class App:
         self.tray.show()
 
     def _listen(self) -> None:
+        """Where another copy still answers, such as one with a data folder of its own, that place stays its own, and this one takes another name. Qt would take it over without a word:
+        no command and no agent would reach the other one any more, and when this one ends, nobody at all."""
         self.sock = QLocalServer()
         self.sock.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
-        for name in (SOCKET, f"/tmp/{SOCKET}"):  # the folder for temporary files can be too long: a socket's path may have a hundred characters
-            QLocalServer.removeServer(name)
-            if self.sock.listen(name):
-                break
+        with lock(Path(tempfile.gettempdir()) / f"{SOCKET}.lock") or nullcontext() as first:  # two that start at the same moment would both find it free
+            name = SOCKET if first and not _answers(SOCKET) and not _answers(f"/tmp/{SOCKET}") else f"{SOCKET}-{os.getpid()}"
+            for door in (name, f"/tmp/{name}"):  # the folder for temporary files can be too long: a socket's path may have a hundred characters
+                QLocalServer.removeServer(door)
+                if self.sock.listen(door):
+                    break
         self.sock.newConnection.connect(self._command)
 
     def _command(self) -> None:
@@ -1987,6 +1993,15 @@ class App:
         # Tear the interface down before the objects it is bound to.
         del self.qml
         return code
+
+
+def _answers(name: str) -> bool:
+    """Does somebody listen there? In doubt, yes: a copy that hangs lets nobody in, and is there all the same. After a crash, nobody does."""
+    s = QLocalSocket()
+    s.connectToServer(name)
+    there = s.waitForConnected(300) or s.error() not in (QLocalSocket.LocalSocketError.ServerNotFoundError, QLocalSocket.LocalSocketError.ConnectionRefusedError)
+    s.abort()
+    return there
 
 
 def send(cmd: str, wait: float = 0.5) -> bytes | None:
