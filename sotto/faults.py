@@ -21,6 +21,7 @@ SECURE_S = 10     # a password is typed sooner than that
 FIRST_S = 3       # after the start: the window comes first
 STAYS_S = 20      # it's said only once, so there has to be time to see it
 NEW_WORDS = 100   # whoever has said this many knows how the key works
+ALONE_S, WONDERS_S = 10, 1  # somebody who has pressed it once in so long, and hasn't again after that, wonders. Whoever presses it again and again is only playing with it
 FOREIGN = 6       # little words that a text in another language has to have, three times as many as of the one that is set
 BASIC = "For now, your words are only tidied by simple rules."
 
@@ -100,6 +101,10 @@ class Faults(QObject):
         self._look.timeout.connect(self.look)
         if MAC:
             self._look.start()
+        self._presses: list[float] = []  # when the dictation key went down lately
+        self._wonders = QTimer(self, interval=round(WONDERS_S * 1000), singleShot=True)
+        self._wonders.timeout.connect(self._hint)
+        engine._key.connect(self._pressed)
         engine.tapped.connect(self._tapped)
         engine.wrote.connect(self._wrote)
         hub.statusChanged.connect(self._permission)
@@ -163,8 +168,17 @@ class Faults(QObject):
                 "Another program keeps the keyboard to itself, as for a password. Some keys work all the same."
             self.tell("secure input", Fault(f"The key {key} doesn't reach LibreWispr", detail, f"Use {HOTKEYS['Alt_R']}", lambda: self.hub.set("hotkey", "Alt_R")), lambda: self.engine.keys.deaf() == "secure")
 
+    def _pressed(self, what: str, at: float) -> None:
+        if what == "down":
+            self._presses = [t for t in self._presses if at - t < ALONE_S] + [at]
+            self._wonders.stop()
+
     def _tapped(self) -> None:
         """Somebody pressed the key for a moment only, and nothing was typed."""
+        if len(self._presses) < 2:
+            self._wonders.start()
+
+    def _hint(self) -> None:
         if (self.config["setup_done"] or self.hub.tries.on) and not self.engine.rehearsing and "tapped" not in self._told and self.engine.store.words_said() < NEW_WORDS:
             self.tell("tapped", Fault(f"Hold {self.engine.hotkeyLabel} for as long as you talk", "Or press it twice, and you can let go of it."))
 

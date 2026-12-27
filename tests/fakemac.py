@@ -1,7 +1,10 @@
 """Just enough of macOS to load desktop/macos.py elsewhere: its clipboard, its list of allowed apps, and events with their flags."""
 import contextlib
 import importlib.util
+import queue
 import sys
+import threading
+import time
 import types
 from pathlib import Path
 
@@ -95,30 +98,93 @@ class Constants(types.ModuleType):
         return value
 
 
+class Crash(BaseException):
+    """Here, macOS would have ended the program. No `except Exception` gets around that."""
+
+
 class Taps:
-    """What macOS does with programs that want every key: as long as one is switched on, all keys wait for its answer. Taken out of the list, it's switched off, and told so."""
+    """What macOS does with programs that want every key: as long as one's tap is switched on, all keys wait for its answer. Taken out of the list of allowed programs, it's switched off, and told so.
+    It's as strict as the real thing: a tap that is None or gone, or one that is given up inside its own callback or by another thread than its own, is a crash."""
 
     def __init__(self, mac, quartz):
         self.mac, self.quartz, self.all, self.turns, self.stale = mac, quartz, [], [], False  # turns: what happens, one after the other. stale: macOS says "allowed" when it's asked, and it isn't so
+        self.queue, self.stopped, self.inside, self.crashed = queue.Queue(), False, None, []
+        self.live = False  # the loop waits for what comes, as a real one
         quartz.CGEventTapCreate = lambda _a, _b, _c, _mask, callback, _d: self.make(callback)
-        quartz.CGEventTapEnable = lambda tap, on: tap.update(on=on)
-        quartz.CGEventTapIsEnabled = lambda tap: tap["on"]
+        quartz.CGEventTapEnable = self.enable
+        quartz.CGEventTapIsEnabled = lambda tap: self.there(tap)["on"]
         quartz.CGEventMaskBit = lambda kind: 0
-        quartz.CFMachPortCreateRunLoopSource = lambda _a, tap, _b: tap
-        quartz.CFMachPortInvalidate = lambda tap: tap.update(there=False)
-        for name in ("CFRunLoopGetCurrent", "CFRunLoopAddSource", "CFRunLoopRemoveSource", "CFRunLoopStop"):
-            setattr(quartz, name, lambda *a: None)
-        quartz.CFRunLoopRunInMode = lambda *a: self.turns.pop(0)() if self.turns else None
+        quartz.CFMachPortCreateRunLoopSource = lambda _a, tap, _b: self.there(tap)
+        quartz.CFMachPortIsValid = lambda tap: tap["there"] if tap is not None else self.crash("a tap that is None")
+        quartz.CFMachPortInvalidate = self.end
+        quartz.CFRunLoopAddSource = lambda _loop, tap, _mode: self.there(tap).update(heard=True)
+        quartz.CFRunLoopRemoveSource = lambda _loop, tap, _mode: self.own(tap).update(heard=False)
+        quartz.CFRunLoopGetCurrent = lambda: "the loop"
+        quartz.CFRunLoopStop = lambda loop: self.stop(loop)
+        quartz.CFRunLoopRunInMode = self.run
+
+    def crash(self, why):
+        self.crashed.append(why)
+        raise Crash(why)
+
+    def there(self, tap):
+        return tap if tap is not None and tap["there"] else self.crash("a tap that is None" if tap is None else "a tap that is gone")
+
+    def own(self, tap):
+        if self.inside is tap:
+            self.crash("given up inside its own callback")
+        if tap["thread"] != threading.get_ident():
+            self.crash("given up by another thread")
+        return tap
 
     def make(self, callback):
         if not self.mac.listed:
             return None
-        self.all.append({"on": True, "there": True, "callback": callback})
+        self.all.append({"on": True, "there": True, "heard": False, "callback": callback, "thread": threading.get_ident()})
         return self.all[-1]
+
+    def enable(self, tap, on):
+        self.there(tap)
+        if tap["on"] and not on:
+            self.queue.put((tap, self.quartz.kCGEventTapDisabledByUserInput, None))  # which it's told as well
+        tap["on"] = on
+
+    def end(self, tap):
+        self.own(self.there(tap))["there"] = False
+
+    def stop(self, loop):
+        if loop is None:
+            self.crash("a loop that is None")
+        self.stopped = True
+        self.queue.put(None)
+
+    def run(self, _mode, seconds, _once):
+        self.stopped = False
+        if not any(t["heard"] and t["there"] for t in self.all):
+            return self.quartz.kCFRunLoopRunFinished
+        if self.turns:
+            self.turns.pop(0)()
+        end = time.monotonic() + (seconds if self.live else 0)
+        while not self.stopped and (self.live or not self.queue.empty()):
+            try:
+                got = self.queue.get(timeout=max(0.001, end - time.monotonic()))
+            except queue.Empty:
+                break
+            if got:
+                self._call(*got)
+        return self.quartz.kCFRunLoopRunStopped if self.stopped else self.quartz.kCFRunLoopRunTimedOut
+
+    def _call(self, tap, kind, event):
+        if tap["heard"] and tap["there"]:
+            self.inside = tap
+            try:
+                return tap["callback"](None, kind, event, None)
+            finally:
+                self.inside = None
 
     def says(self, kind, event=None):
         """To the one that is there."""
-        return self.all[-1]["callback"](None, kind, event or {"flags": 0}, None)
+        return self._call(self.all[-1], kind, event or {"flags": 0})
 
     def switched_off(self):
         self.all[-1]["on"] = False

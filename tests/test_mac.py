@@ -230,14 +230,17 @@ def test_digits_and_arrows_are_only_ours_after_the_key_for_rewriting(mac, monkey
 def watcher(mac, monkeypatch):
     """The dictation key's watcher, whose thread is this test. `do`: what happens, one after the other."""
     m, said = mac.start(), []
+    monkeypatch.setattr(m, "_PAUSE_S", 0)
 
     def watch(*do, hotkey="Alt_R"):
         k = m.KeyWatcher(hotkey, lambda what, at: said.append(what))
         mac.taps.turns = [*(lambda f=f: f() if callable(f) else mac.taps.says(*f) for f in do), k.stop]
         k.run()
+        assert not mac.taps.waiting and k._tap is None, "at the end, the keyboard belongs to everybody again"
         return k
-    monkeypatch.setattr(m.time, "sleep", lambda s: said.append("waits"))
-    return type("Watcher", (), {"m": m, "said": said, "watch": staticmethod(watch), "taps": mac.taps, "down": (mac.quartz.kCGEventFlagsChanged, {"flags": 0x40, mac.quartz.kCGKeyboardEventKeycode: 61})})()
+    down, up = ((mac.quartz.kCGEventFlagsChanged, {"flags": flags, mac.quartz.kCGKeyboardEventKeycode: 61}) for flags in (0x40, 0))
+    yield type("Watcher", (), {"m": m, "said": said, "watch": staticmethod(watch), "taps": mac.taps, "down": down, "up": up})()
+    assert not mac.taps.crashed
 
 
 def test_an_answer_that_took_too_long_ends_nothing(mac, watcher):
@@ -248,33 +251,105 @@ def test_an_answer_that_took_too_long_ends_nothing(mac, watcher):
 @pytest.mark.parametrize("stale", [False, True])
 def test_the_keyboard_is_given_back_when_the_permission_is_taken_away(mac, watcher, stale):
     """Switched on again and again, LibreWispr would have held up every key of the Mac, also those with which somebody tries to end it."""
+    looks, really = [], watcher.m._trusted
+
+    def trusted():
+        looks.append((mac.taps.waiting, watcher.m.permission(), watcher.m._state["taken"]))
+        if len(looks) == 5:
+            mac.listed, mac.posts, mac.taps.stale = True, True, False
+        return really()
+    watcher.m._trusted = trusted
+
     def gone():
         mac.listed, mac.posts, mac.taps.stale = False, False, stale
         mac.taps.switched_off()
-        seen.append((mac.taps.waiting, watcher.m.permission(), k_deaf()))
-        watcher.m.time.sleep = lambda s: (naps.append(mac.taps.waiting), back() if len(naps) == 4 else None)
-
-    def back():
-        mac.listed, mac.taps.stale = True, False
-    seen, naps, k_deaf = [], [], lambda: "taken" if watcher.m._state["taken"] else ""
     k = watcher.watch(watcher.down, gone, watcher.down)
-    assert seen[0][0] is False and "Accessibility" in seen[0][1] and seen[0][2] == "taken"
-    assert naps == [False] * 4 and len(mac.taps.all) == 2, "a new one is made as soon as it's allowed again, without a restart"
+    assert looks[1][0] is False and "Accessibility" in looks[1][1] and looks[1][2] is True
+    assert len(looks) == 5 and not any(look[0] for look in looks[1:]) and len(mac.taps.all) == 2, "a new one is made as soon as it's allowed again, without a restart"
     assert watcher.said == ["down", "up", "down"], "the key that was held is let go"
     assert k.deaf() == "" and watcher.m.permission() == ""
+
+
+def test_the_permission_is_gone_and_macos_goes_on_as_if_nothing_were(mac, watcher):
+    def gone():
+        mac.listed = mac.posts = False
+        monkey.append(watcher.m._trusted)
+        watcher.m._trusted = lambda: setattr(mac, "listed", True) or True
+    monkey = []
+    watcher.watch(gone, watcher.down)
+    assert len(mac.taps.all) == 2 and watcher.said == ["down"]
 
 
 def test_a_tap_that_is_switched_off_all_the_time_makes_room(mac, watcher):
     """Whatever the reason is, and whatever macOS says about the permission."""
     free = []
-    watcher.m.time.sleep = lambda s: free.append(mac.taps.waiting)
-    k = watcher.watch(*[mac.taps.switched_off] * 3, lambda: free.append(mac.taps.waiting), mac.taps.switched_off, watcher.down)
-    assert free == [True, False] and len(mac.taps.all) == 2 and watcher.said == ["down"] and not k.deaf()
+    k = watcher.watch(*[mac.taps.switched_off] * 3, lambda: free.append(len(mac.taps.all)), mac.taps.switched_off, watcher.down)
+    assert free == [1] and len(mac.taps.all) == 2 and not mac.taps.all[0]["there"] and watcher.said == ["down"] and not k.deaf()
 
 
 def test_one_that_was_switched_off_without_a_word_is_noticed(mac, watcher):
-    watcher.watch(lambda: mac.taps.all[-1].update(on=False), lambda: None, watcher.down)
-    assert mac.taps.all[-1]["on"] and watcher.said == ["down"]
+    watcher.watch(lambda: mac.taps.all[-1].update(on=False), watcher.down)
+    assert len(mac.taps.all) == 1 and watcher.said == ["down"]
+
+
+def test_one_that_macos_has_closed_is_replaced(mac, watcher):
+    """The loop has nothing left to wait for then, and would go round and round as fast as it can."""
+    watcher.watch(lambda: mac.taps.all[-1].update(on=False, there=False), watcher.down)
+    assert len(mac.taps.all) == 2 and watcher.said == ["down"]
+
+
+def test_a_mistake_of_ours_doesnt_reach_macos(mac, watcher, monkeypatch):
+    monkeypatch.setattr(watcher.m.KeyWatcher, "_handle", lambda self, kind, event: {}["nothing"])
+    passed = []
+    watcher.watch(lambda: passed.append(mac.taps.says(*watcher.down)))
+    assert passed == [watcher.down[1]], "and the key goes on to the app in front"
+
+
+def test_with_real_threads_and_keys_coming_in_all_the_time(mac, monkeypatch):
+    """The permission comes and goes, the tap is switched off from outside, and somebody types. On a real Mac, this ended LibreWispr."""
+    import threading
+    import time
+    m, said, over = mac.start(), [], threading.Event()
+    monkeypatch.setattr(m, "_PAUSE_S", 0.005)
+    monkeypatch.setattr(m, "_LOOK_S", 0.02)
+    monkeypatch.setattr(m, "_MOST", 10 ** 6)
+    mac.taps.live, q = True, mac.quartz
+
+    def until(what):
+        end = time.monotonic() + 10
+        while not what() and time.monotonic() < end:
+            time.sleep(0.001)
+        return what()
+
+    def types():
+        while not over.is_set():
+            for flags in (0x40, 0):
+                if mac.taps.all:
+                    mac.taps.queue.put((mac.taps.all[-1], q.kCGEventFlagsChanged, {"flags": flags, q.kCGKeyboardEventKeycode: 61}))
+            time.sleep(0.0005)
+    k = m.KeyWatcher("Alt_R", lambda what, at: said.append(what))
+    k.start()
+    typist = threading.Thread(target=types)
+    typist.start()
+    try:
+        for n in range(40):
+            assert until(lambda: k._tap is not None and mac.taps.waiting), mac.taps.crashed
+            tap = k._tap
+            if n % 2:
+                mac.listed = mac.posts = False
+            tap["on"] = False
+            mac.taps.queue.put((tap, q.kCGEventTapDisabledByUserInput, None))
+            if n % 2:
+                assert until(lambda: k.deaf() == "taken" and not mac.taps.waiting), mac.taps.crashed
+                mac.listed = mac.posts = True
+        assert until(lambda: not k.deaf()) and len(mac.taps.all) == 21
+        heard = len(said)
+        assert until(lambda: len(said) > heard + 4), "and the key still works"
+    finally:
+        over.set()
+        typist.join()
+        k.stop()
+    assert not k.is_alive() and not mac.taps.waiting and not mac.taps.crashed
 
 
 def test_another_program_keeps_the_keyboard_to_itself(mac, monkeypatch):
