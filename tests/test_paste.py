@@ -113,6 +113,28 @@ def test_the_next_words_wait_until_the_app_has_fetched_the_ones_before(desk):
     assert desk.wait(lambda: len(desk.desk.pasted) == 4, 12) and desk.desk.pasted == ["One.", " Two.", " Three.", " Four."]
 
 
+def test_a_program_that_takes_longer_than_three_seconds_gets_both_texts(desk):
+    """As Qt's programs on an Intel Mac, for the first paste after their start. The second text was on the clipboard a moment before the program came for the first one."""
+    late = iter([3300, 20])
+    desk.desk.paste = lambda target: QTimer.singleShot(next(late), lambda: desk.desk.pasted.append(desk.board.text()))
+    for words in ("One.", "Two."):
+        s = desk.engine._new_session(desk.desk.front)
+        desk.engine.pending.append(s)
+        desk.engine._on_done(s, {"raw": words, "text": words, "polished": False})
+    assert desk.wait(lambda: len(desk.desk.pasted) == 2, 8) and [w.strip() for w in desk.desk.pasted] == ["One.", "Two."]
+
+
+def test_whoever_has_clicked_somewhere_else_waits_no_longer_than_before(desk):
+    desk.desk.paste = lambda target: None  # there was no text box
+    s = desk.engine._new_session(desk.desk.front)
+    desk.engine.pending.append(s)
+    desk.engine._on_done(s, {"raw": "One.", "text": "One.", "polished": False})
+    desk.wait(seconds=0.5)
+    begun = time.monotonic()
+    desk.engine._moved(True)
+    assert desk.wait(lambda: not desk.engine.working, 5) and time.monotonic() - begun < 3.2
+
+
 def test_something_copied_right_after_a_paste_stays_and_holds_nothing_up(desk):
     """Chrome gets a moment to put the words in. Whoever copies something just then keeps it, and can go on dictating."""
     desk.say("Some words.")

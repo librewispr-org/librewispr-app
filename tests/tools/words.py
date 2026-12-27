@@ -95,6 +95,13 @@ expect(text() == "Words for TextEdit.", f"a dictation in TextEdit: {text()!r}")
 e.desktop.type_out(" Typed.")
 pump(1)
 expect(text() == "Words for TextEdit. Typed.", f"and typed out: {text()!r}")
+for state, message in (("recording", ""), ("processing", ""), ("notice", "Something that the pill says")):  # with each of them the pill comes up
+    e._set(state, message)
+    pump(1)
+    front = (e.desktop.focused() or {}).get("class")
+    expect(front == "TextEdit", f"the keyboard stays with the program in front, whatever the pill shows ({state}): {front!r}")
+e._set("idle")
+pump(0.3)
 letter = tmp / "letter.rtf"  # the same program, with a text that can be formatted
 letter.write_text(r"{\rtf1\ansi\deff0{\fonttbl{\f0 Helvetica;}}\f0\fs24 }")
 signature = "Best,\n**Zoë Müller**\n[our page](https://acme.com/zoe)\n- weekdays\n- mornings"

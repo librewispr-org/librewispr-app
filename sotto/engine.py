@@ -50,7 +50,7 @@ LATEST_S = 120        # so long the last dictation is what somebody means who wa
 PATIENT_S = 8        # how long a busy program may take before it even notices the keys
 PENDING_S = 60       # and how long the words stay there for it once the keys have been pressed
 ANSWERS_S = 0.4      # one that has never answered may not be able to, so don't wait for that
-COMES_S = 3          # and how long after them until it fetches the words. Until then, nothing else may go on the clipboard: it would get that instead
+COMES_S = 3          # and how long after them until it fetches the words. Until then, nothing else may go on the clipboard: it would get that instead. Twice that where it can't be asked whether it's awake
 CALM_S = 0.3         # Chrome fetches the words in 0.1 s and puts them in 0.2 s later. If the clipboard changes in between, it drops them. Terminals are done at once
 WORD_S = 0.5         # nobody says anything between two taps that are closer together than this
 SLIP_S = 2           # a key held no longer than this, without a word, was held by mistake
@@ -2307,7 +2307,7 @@ class Engine(QObject):
         """The next text may follow as soon as a program has come for this one, and what the user had copied goes back on the clipboard a moment later.
         `awake`: asked after the keys, so until it answers, the program stands still. The keys wait in its queue then, and when it gets to them, it comes for whatever is
         on the clipboard. If we have put something else there meanwhile, Qt refuses it, and Ghostty crashes with the next paste, with everything that is open in it."""
-        begun, unseen = self._begun is not None, hasattr(self.desktop, "prepare")  # on Wayland nobody can be seen coming
+        begun, unseen, touched = self._begun is not None, hasattr(self.desktop, "prepare"), self._touched  # on Wayland nobody can be seen coming
         told = stuck = ending = over = False
         heard, asked, lost = 0.0 if awake else since, since, 0.0
 
@@ -2355,7 +2355,9 @@ class Engine(QObject):
             nobody = not came and not blind and not unseen
             calm = 0 if target.get("terminal") or self._parts else max(CALM_S, 1.5 * (came - since))  # whoever was slow to come is slow with the rest as well
             done = gone or came and (now - max(came, mine.asked) >= calm or now - came > 1.5)
-            late = not came and now - max(heard, since) > (0.4 if unseen else 0.8 if blind else COMES_S)
+            # On an Intel Mac, programs made with Qt came 3.2 s after the first paste. The next words were on the clipboard by then. Whoever has clicked or typed since has gone on.
+            comes = COMES_S if awake or self._touched != touched else 2 * COMES_S
+            late = not came and now - max(heard, since) > (0.4 if unseen else 0.8 if blind else comes)
             if not over and not ending and (gone or late or done and (not deaf or now - since > COMES_S)):
                 if awake and not answer:
                     awake(last=True)
