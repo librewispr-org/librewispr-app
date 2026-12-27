@@ -300,6 +300,10 @@ def session(window, title, app="Slack", **settings):
     return w, w.engine._new_session({"class": app, "title": title, "window": 1})
 
 
+def test_what_has_no_sound_isnt_alike():
+    assert learn.alike("", "") == 0 and learn.alike("kIra", "") == 0 and learn.alike("kIra", "kIra") == 1
+
+
 def test_names_are_only_for_this_dictation_and_never_kept(window):
     title = "Priya Raghunathan (DM) - Slack"
     w, s = session(window, title)
