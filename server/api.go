@@ -36,9 +36,9 @@ const (
 	requestsEach    = 20        // at once from one address. All devices of a house may have the same
 	requestsAccount = 12        // and from one account. On top of that, each device always gets one through, whatever the others do
 	strangersAtOnce = 600       // and from everybody who isn't logged in. The other places are for those who are
-	large           = 1_000_000 // bytes in a request or an answer. Of those, only so many are worked on at the same time, because they need memory,
-	largeAtOnce     = 12
-	largeEach       = 4 // and so many for one account
+	large           = 1_000_000 // bytes in a request or an answer. Those need memory, so each account has one place for them that nobody can take. On top of that,
+	largeAtOnce     = 12        // there are so many for all,
+	largeEach       = 3         // and one account may have so many of them
 	slowest         = 20_000
 )
 
@@ -214,16 +214,17 @@ func (s *Server) enter(c *call, who string, most int) bool {
 	return true
 }
 
-// memory waits for a place, if this many bytes need one, and keeps it until the answer is out. First one of the account's own, so that nobody takes the places of others while they wait.
+// memory waits for a place, if this many bytes need one, and keeps it until the answer is out. Of the places for all, somebody first needs a share, so that nobody blocks others while they wait.
 func (s *Server) memory(c *call, n int64) error {
-	most := largeEach
-	for _, who := range []string{"large " + string(c.account), "large"} {
-		for until := time.Now().Add(largeWait); n >= large && !s.enter(c, who, most); time.Sleep(largeWait / 100) {
-			if time.Now().After(until) {
-				return refuse(503, "busy")
-			}
+	share := false
+	for until := time.Now().Add(largeWait); n >= large && !s.enter(c, "large, its own "+string(c.account), 1); time.Sleep(largeWait / 100) {
+		share = share || s.enter(c, "large "+string(c.account), largeEach)
+		if share && s.enter(c, "large", largeAtOnce) {
+			return nil
 		}
-		most = largeAtOnce
+		if time.Now().After(until) {
+			return refuse(503, "busy")
+		}
 	}
 	return nil
 }

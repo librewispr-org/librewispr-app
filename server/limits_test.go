@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"net"
 	"net/http"
 	"testing"
@@ -57,30 +58,39 @@ func TestShare(t *testing.T) {
 func TestNobodyTakesThePlacesOfOthersForLargeThings(t *testing.T) {
 	largeWait = 50 * time.Millisecond
 	s := newServer(nil, 1, false, false, false, nil)
-	ann, bob := &call{account: []byte("ann")}, &call{account: []byte("bob")}
-	for range largeEach {
+	of := func(name string) *call { return &call{account: []byte(name)} }
+	ann, all := of("ann"), 1+largeEach
+	for range all {
 		if s.memory(ann, large) != nil {
 			t.Fatal("there is room")
 		}
 	}
 	done := make(chan error)
 	for range 20 { // all of these wait
-		go func() { done <- s.memory(&call{account: []byte("ann")}, large) }()
+		go func() { done <- s.memory(of("ann"), large) }()
 	}
-	for range largeEach {
-		if s.memory(bob, large) != nil {
-			t.Error("the places of others are free, whoever waits")
+	for n := range 3 * largeAtOnce { // so do most of these. More accounts than there are places for all
+		for range all {
+			go func() { done <- s.memory(of(fmt.Sprint("friend ", n)), large) }()
 		}
 	}
-	for range 20 {
+	time.Sleep(largeWait / 2)
+	if s.memory(of("bob"), large) != nil {
+		t.Error("one place is always free, however many others there are")
+	}
+	in := 0
+	for range 20 + 3*largeAtOnce*all {
 		if <-done == nil {
-			t.Error("one more than an account may have")
+			in++
 		}
+	}
+	if in != 3*largeAtOnce+largeAtOnce-largeEach {
+		t.Error("one for each and the shared ones, but it was", in)
 	}
 	for _, leave := range ann.later {
 		leave()
 	}
-	if s.memory(ann, large) != nil || s.memory(ann, 100) != nil {
+	if s.memory(ann, large) != nil || s.memory(ann, large) != nil || s.memory(ann, 100) != nil {
 		t.Error("when others are done, it goes on")
 	}
 }
