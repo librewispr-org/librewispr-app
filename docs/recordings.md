@@ -164,14 +164,14 @@ Turn on **Also record what this computer plays** under Options, and an ordinary 
 ## Files
 
 **Transcribe a file** turns a voice memo, a Zoom recording, a podcast or a video into the same kind of text. It reads almost any format, including MP3, M4A, MP4
-and WebM, and works through an hour in a few minutes. Your file isn't changed or copied.
+and WebM, and works through an hour in a few minutes. Your file isn't changed or copied. If you close LibreWispr in the middle of it, the rest follows at the next start.
 
 From a terminal, `librewispr transcribe interview.mp4` prints the text as it's ready, and `--times` adds when it was said.
 
 ### A folder that does it by itself
 
 Open **Options** on the Recordings page and choose a folder under **Transcribe what lands in a folder**. Every new sound or video file in it becomes a recording, with notes if you've turned those on. What's in the
-folder already is left alone, and your files aren't changed or moved.
+folder already is left alone, and your files aren't changed or moved. While you record something, new files wait.
 
 It's an easy way to bring your phone along: record a voice memo while you walk, let iCloud Drive, Google Drive, Syncthing or whatever you use bring the file to that folder, and the text is waiting when you sit down. It also suits the folder where
-Zoom or OBS save what they record.
+Zoom or OBS save what they record. Zoom makes a folder for each meeting, so LibreWispr looks into those as well, but not into folders inside them. It starts a minute after Zoom has finished, takes the sound and not the video, and names the recording after the meeting.

@@ -173,9 +173,9 @@ _CHANNELS = 24
 
 
 class FileSource:
-    """The sound in any audio or video file, as fast as it can be decoded. `path` can also be an open file."""
+    """The sound in any audio or video file, as fast as it can be decoded. `path` can also be an open file. `after`: so many bytes of sound have been heard already."""
 
-    def __init__(self, path):
+    def __init__(self, path, after: int = 0):
         import av
         try:
             self._file = av.open(path, options={"format_whitelist": _FORMATS, "protocol_whitelist": "file"})
@@ -185,7 +185,7 @@ class FileSource:
         except (av.FFmpegError, IndexError, OSError, ValueError) as e:
             raise RuntimeError("There's no sound in that file that LibreWispr can read") from e
         self._sound = self._decode(stream)
-        self._rest = b""
+        self._rest, self._after = b"", after
         self._stopped = False
 
     def _decode(self, stream):
@@ -225,7 +225,9 @@ class FileSource:
         while len(self._rest) < CHUNK and not self._stopped:
             got = next(self._sound, None)
             self._rest += got or b""
-            self._stopped = got is None
+            if self._after:
+                self._rest, self._after = self._rest[self._after:], max(0, self._after - len(self._rest))
+            self._stopped = self._stopped or got is None  # stop() can come from another thread in between
         out, self._rest = self._rest[:CHUNK], self._rest[CHUNK:]
         return out.ljust(CHUNK, b"\0") if out else b""
 
