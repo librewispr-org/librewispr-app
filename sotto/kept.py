@@ -262,7 +262,7 @@ class Kept:
 
     def back_elsewhere(self, id_: bytes, kind: str, now: dict) -> str | None:
         """Another device has brought it back, or has changed it, and this is what it says now. Then the same version of it comes back here, with all that belongs to it, or else the latest."""
-        all_ = self._all("SELECT n, rows FROM aside WHERE id=? AND kind=? ORDER BY n DESC", id_, kind)
+        all_ = self._all("SELECT n, rows FROM aside WHERE (id=? OR said=?) AND kind=? ORDER BY n DESC", id_, now.get(SAID.get(kind)), kind)  # a device that has stopped and joined again has given it another id
         return self.bring_back(next((r for r in all_ if _same(kind, json.loads(r["rows"]), now)), all_[0])["n"], now) if all_ else None
 
     def bring_back(self, n: int, now: dict | None = None) -> str | None:

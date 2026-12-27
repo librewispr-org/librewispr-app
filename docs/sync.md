@@ -73,7 +73,7 @@ If somebody has used the device before you started over, two things are differen
 - **A recording** syncs up to about 15 hours of talking. One that you marked private stays private on all your devices, so LibreWispr doesn't hand it to agents there either.
 - **Lost the paper with the 12 words?** Choose **More > New 12 words**. If somebody may have used them, start over instead.
 - **A project on another computer:** with history switched on, `claude "$(librewispr recap)"` in a project's folder gives a coding agent what you said in the last session there, also if that was on another device. The folder has to be called the same on both. Files don't sync, so use git for those.
-- **To stop,** choose **More > Stop on this device**. What's on it stays. **Delete everything on the server** also ends sync on your other devices, and they keep what they have.
+- **To stop,** choose **More > Stop on this device**. What's on it stays. If it joins again later, all of that is added to the rest, also what you've deleted on the others meanwhile. **Delete everything on the server** also ends sync on your other devices, and they keep what they have.
 
 ## If you used sync with version 0.9
 

@@ -563,6 +563,92 @@ def test_history_is_switched_off_after_somebody_has_deleted_it(three, then):
     assert texts(tablet) == had and (then == "on again" or len(tablet.said()) == 168)
 
 
+@pytest.mark.parametrize("who", ["the laptop", "the one where it's off"])
+@pytest.mark.parametrize("when", ["before", "after"])
+def test_switched_off_while_somebody_starts_over(tmp_path, line, who, when):
+    """History and recordings are off on the desktop, where the old ones still lie, and some of it is deleted or changed elsewhere. Weeks later they are switched on. What was deleted on purpose doesn't come back, what is private is
+    private, nothing is there twice, and a correction that nobody else has got yet isn't lost."""
+    laptop, desktop, tablet = group(tmp_path, line, "Laptop", "Desktop", "Tablet")
+    for d, what in ((laptop, "Kept"), (desktop, "On the desktop"), (laptop, "Deleted"), (laptop, "Marked later"), (desktop, "To be corrected")):
+        d.say(what)
+        n = d.store.new_note("meeting")
+        d.store.add_part(n, 0, 0, "", f"{what} in a meeting")
+        d.store.set_note(n, title=what, seconds=9)
+        time.sleep(0.002)
+    settle(laptop, desktop, tablet)
+    entry = lambda d, text: next(h["id"] for h in d.store.history(limit=99) if h["text"] == text)  # noqa: E731
+    desktop.store.edit_history(entry(desktop, "To be corrected"), "Corrected, and nobody else knows", learn=False)
+    for g in ("history", "recordings"):
+        desktop.sync.switch(g, False)
+
+    def meanwhile():
+        laptop.store.edit_history(entry(laptop, "Kept"), "Kept and corrected", learn=False)
+        laptop.store.set_note(noted(laptop, "Marked later"), private=1)
+        laptop.store.set_note(noted(laptop, "Deleted"), private=1)
+        settle(laptop, tablet)
+        tablet.store.delete_history(entry(tablet, "Deleted"))
+        tablet.store.delete_note(noted(tablet, "Deleted"))
+        settle(tablet, laptop)
+    if when == "before":
+        meanwhile()
+    first_, second = (laptop, desktop) if who == "the laptop" else (desktop, laptop)
+    first_.start_over()
+    first_.round()
+    for d in (second, tablet):
+        let_in(first_, d)
+        settle(d, first_)
+    if when == "after":
+        meanwhile()
+    desktop.round()
+    assert len(desktop.said()) == len(desktop.store.notes()) == 5, "nothing has come or gone where it's off"
+    for g in ("history", "recordings"):
+        desktop.sync.switch(g, True)
+    settle(desktop, laptop, tablet)
+    asked = desktop.sync.items.differ()
+    assert sorted(d.aside().get("history", 0) for d in (laptop, desktop)) == [1, 1] and desktop.aside()["note"] == 1
+    assert "Corrected, and nobody else knows" in {*desktop.said(), *(x["mine"].removeprefix("Dictation: ") for x in asked)}, "it's here, or waits to be chosen"
+    assert all("Kept" in x["mine"] or "To be corrected" in x["theirs"] for x in asked), asked
+    for x in asked:
+        desktop.sync.items.choose(x["n"], "nobody else knows" in x["mine"])
+    settle(desktop, laptop, tablet)
+    for d in (laptop, desktop, tablet):
+        assert sorted(d.said()) == ["Corrected, and nobody else knows", "Kept and corrected", "Marked later", "On the desktop"], d.name
+        assert {n["title"]: n["private"] for n in d.store.notes()} == {"Kept": 0, "On the desktop": 0, "Marked later": 1, "To be corrected": 0}, d.name
+    assert laptop.stands() == desktop.stands() == tablet.stands()
+
+
+@pytest.mark.parametrize("why", ["stopped", "the keys were lost"])
+def test_a_private_recording_comes_back_with_a_device_that_was_away(three, why):
+    """It was marked and deleted while that device didn't sync, which adds all that it has when it joins again. The others still know that it's private."""
+    laptop, tablet, desktop = three
+    n = laptop.store.new_note("meeting")
+    laptop.store.add_part(n, 0, 0, "", "What the doctor said")
+    laptop.store.set_note(n, title="Doctor", seconds=9)
+    laptop.say("On the way to the doctor")
+    settle(laptop, tablet, desktop)
+    if why == "stopped":
+        desktop.sync.stop()
+    else:
+        desktop.sync.file.unlink()
+        desktop.again()
+    laptop.store.set_note(n, private=1)
+    settle(laptop, tablet)
+    delete(tablet, "all")
+    settle(tablet, laptop)
+    assert laptop.aside() == {"note": 1, "history": 1}
+    let_in(laptop, desktop)
+    for g in ("history", "recordings"):
+        desktop.sync.switch(g, True)
+    settle(desktop, laptop, tablet)
+    for d in (laptop, tablet, desktop):
+        assert [(x["title"], x["private"]) for x in d.store.notes()] == [("Doctor", 1)] and d.said() == ["On the way to the doctor"], d.name
+    assert laptop.store.notes()[0]["id"] == n and laptop.aside() == {} and laptop.stands() == tablet.stands() == desktop.stands(), "the same row again, which its sound belongs to"
+
+
+def noted(d: Device, title: str) -> int:
+    return next(n["id"] for n in d.store.notes() if n["title"] == title)
+
+
 def test_nothing_happens_by_waiting(three):
     """Neither by people who go on dictating, nor by a thief who fills the account."""
     laptop, tablet, stolen = three

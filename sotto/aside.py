@@ -13,7 +13,7 @@ DAYS = 30
 MOST = 300_000_000  # bytes. A thief could go on making things and deleting them. See `tidy`
 # rows: what it was, {table: [row, …]}, with everything that only this device knows of it. id: what sync calls it. Each version of a thing has a row of its own, or somebody could put rubbish in the place of something and delete that as
 # well, and then the rubbish would be here. seen: whose changes were in it. said: when it was said, if it was. came: the higher, the later it came to this device.
-MADE = "CREATE TABLE IF NOT EXISTS aside(n INTEGER PRIMARY KEY, id BLOB NOT NULL, kind TEXT NOT NULL, seen TEXT NOT NULL, at REAL NOT NULL, said REAL, came INTEGER NOT NULL, rows BLOB NOT NULL); CREATE INDEX IF NOT EXISTS aside_id ON aside(id)"
+MADE = "CREATE TABLE IF NOT EXISTS aside(n INTEGER PRIMARY KEY, id BLOB NOT NULL, kind TEXT NOT NULL, seen TEXT NOT NULL, at REAL NOT NULL, said REAL, came INTEGER NOT NULL, rows BLOB NOT NULL); CREATE INDEX IF NOT EXISTS aside_id ON aside(id); CREATE INDEX IF NOT EXISTS aside_said ON aside(said)"
 
 TOO_MUCH = """SELECT n FROM (SELECT n, SUM(size) OVER (ORDER BY version, came, n) AS upto FROM
     (SELECT n, came, LENGTH(rows) AS size, ROW_NUMBER() OVER (PARTITION BY id ORDER BY n) AS version FROM aside)) WHERE upto>?"""

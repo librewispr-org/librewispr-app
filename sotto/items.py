@@ -185,10 +185,10 @@ class Items:
             self.db.execute(f"UPDATE sync_items SET state='off' WHERE state='here' AND kind NOT IN ({some})", (*self.kinds,))
             self.db.execute(f"DELETE FROM sync_items WHERE kind NOT IN ({some}) AND state='gone' AND NOT dirty AND seen=bseen", (*self.kinds,))
             if self.kinds - set(json.loads(self.get("kinds", "[]"))):  # switched on now, or a newer LibreWispr that knows it
-                for r in self.db.execute(f"SELECT id, kind, local, now FROM sync_items WHERE state='off' AND kind IN ({some})", (*self.kinds,)).fetchall():
+                for r in self.db.execute(f"SELECT id, kind, local, seen, now FROM sync_items WHERE state='off' AND kind IN ({some})", (*self.kinds,)).fetchall():
                     data, at = self.kept.read(r["kind"], r["local"]), SAID.get(r["kind"])
                     if data and at in (then := json.loads(r["now"])) and agreed(data)[at] == then[at]:  # it's still there. Then what others have done to it meanwhile counts
-                        self._put(r["id"], state="here")
+                        self._put(r["id"], state="here", **({"now": {}, "dirty": 1} if r["seen"] == "{}" else {}))  # as `_enter` does with the others, if that was in another account
                     else:
                         self.db.execute("DELETE FROM sync_items WHERE id=?", (r["id"],))
                 self._look_again()
@@ -201,8 +201,8 @@ class Items:
         later what has been changed here since."""
         self.db.execute("DELETE FROM devices WHERE name<>'' AND id NOT IN (SELECT device FROM history UNION SELECT device FROM notes UNION SELECT device FROM speakers)")
         self._own(was)
-        self.db.execute("DELETE FROM sync_items WHERE kind='device' OR state='off'")
-        self.db.execute("UPDATE sync_items SET seen='{}', now='{}', used=0, there=0, bseen='{}', dirty=state<>'hidden'")
+        self.db.execute("DELETE FROM sync_items WHERE kind='device'")
+        self.db.execute("UPDATE sync_items SET seen='{}', now=CASE state WHEN 'off' THEN now ELSE '{}' END, used=0, there=0, bseen='{}', dirty=state<>'hidden'")  # `start` still needs that to see if it's the same thing
         self.db.execute("UPDATE aside SET seen='{}'")
         self.db.execute("DELETE FROM sync_meta WHERE key<>'lot'")
         self.set("joining", 1)
@@ -295,7 +295,7 @@ class Items:
 
     def _take(self, id_: bytes, number: int, row: sqlite3.Row | None, c: Item) -> str:
         ours, bseen, base, now = (json.loads(row[f]) for f in ("seen", "bseen", "base", "now")) if row else ({}, {}, {}, {})
-        state, local, theirs = row["state"] if row else "", row["local"] if row else None, agreed(c.data or {})
+        state, local, theirs = row["state"] if row else "gone", row["local"] if row else None, agreed(c.data or {})
         known = {"kind": c.kind, "there": number, "bseen": c.seen, "base": theirs, "used": max(row["used"] if row else 0, c.seen.get(self.me, 0))}
         if state == "hidden":
             self._put(id_, **known, seen=c.seen, state="hidden" if c.data else "gone")
@@ -309,10 +309,10 @@ class Items:
         if clash or lacks(c.seen, bseen):
             base = {}  # nor did it come from what we had in common
         if state == "gone" and c.data:
-            if (row["dirty"] or misses) and not by_hand(c.kind, base, c.data):  # deleted here, and only counted there
+            if (row and row["dirty"] or misses) and not by_hand(c.kind, base, c.data):  # deleted here, and only counted there
                 self._put(id_, **known, seen=both, dirty=1)
                 return ""
-            local = self.kept.back_elsewhere(id_, c.kind, c.data)  # somebody has kept it, or changed it, so it's here again with all that belongs to it
+            local = self.kept.back_elsewhere(id_, c.kind, c.data)  # somebody has kept it, or changed it, or brings it along from before, so it's here again with all that belongs to it
         mine = self.kept.read(c.kind, local) if local is not None else None
         if state == "gone" and mine:  # what was brought back elsewhere may be from before somebody marked it as private, which agents go by, or gave somebody a name
             c = Item(c.kind, c.data | ({"private": 1} if mine.get("private") else {}) | ({"names": mine["names"] | c.data["names"]} if "names" in mine else {}), c.seen)
