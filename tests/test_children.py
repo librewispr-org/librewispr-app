@@ -9,7 +9,7 @@ import time
 import pytest
 
 from sotto import children
-from sotto.system import WINDOWS
+from sotto.system import MAC, WINDOWS
 
 SLEEP = [sys.executable, "-c", "import time; time.sleep(60)"] if WINDOWS else ["/bin/sleep", "60"]  # on a Mac, Python goes by another name once it runs
 
@@ -58,7 +58,7 @@ computer._program = lambda path: {SLEEP!r}
 threading.Thread(target=computer.ask, daemon=True).start()"""
 
 
-@pytest.mark.parametrize("what", [HEARS, ASKS], ids=["the one that hears", "the one that asks the graphics driver"])
+@pytest.mark.parametrize("what", [HEARS, pytest.param(ASKS, marks=pytest.mark.skipif(MAC, reason="there, nobody has to ask"))], ids=["the one that hears", "the one that asks the graphics driver"])
 def test_a_helper_from_librewisprs_own_file_ends_with_it(what):
     """It was started in another way. One that was just loading a model outlived an app that was killed, and Windows couldn't delete or replace the file that both run from."""
     app = subprocess.Popen([sys.executable, "-c", f"from sotto import children, computer, localstt; import threading, time\n{what}\ntime.sleep(60)"], stdout=subprocess.PIPE, text=True)
@@ -73,6 +73,32 @@ def test_a_helper_from_librewisprs_own_file_ends_with_it(what):
     finally:
         with contextlib.suppress(OSError):
             os.kill(pid, 9)
+
+
+@pytest.mark.skipif(WINDOWS, reason="a job doesn't go by names")
+def test_a_program_that_changes_its_name_ends_as_well():
+    """Python does that on a Mac as soon as it runs, and the watcher went by the name."""
+    code = "from sotto import children; import time; print(children.start(['/bin/sh', '-c', 'exec /bin/sleep 60']).pid, flush=True); time.sleep(60)"
+    app = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+    pid = int(app.stdout.readline())
+    time.sleep(0.5)
+    assert alive(pid)
+    app.kill()
+    app.wait()
+    assert gone(pid)
+
+
+@pytest.mark.skipif(WINDOWS, reason="a job knows its programs")
+def test_a_number_that_belongs_to_something_else_by_now_is_left_alone(monkeypatch):
+    assert children._WATCHED.count("s=$(since)") == 1
+    monkeypatch.setattr(children, "_WATCHED", children._WATCHED.replace("s=$(since)", "s=earlier"))
+    p = children.start(SLEEP)
+    time.sleep(0.3)
+    p.stdin.close()  # as when the app is gone
+    time.sleep(0.7)
+    assert p.poll() is None, "it began at another time"
+    p.kill()
+    p.wait()
 
 
 def test_a_helper_notices_by_itself_that_the_app_is_gone():
