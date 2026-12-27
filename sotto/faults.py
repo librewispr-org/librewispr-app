@@ -70,7 +70,7 @@ def cleaner(client, clean: str) -> Fault | None:
         return Fault({"Can't reach it": "The clean-up server can't be reached", "It rejected the API key": "The clean-up service doesn't accept your API key",
                       "unloaded": "The clean-up model isn't loaded on your server"}.get(clean, "The clean-up server isn't ready"), BASIC)
     if client.polisher == "builtin" and client.local_llm.stuck:
-        return Fault("The clean-up model doesn't start", f"{'Windows or a virus scanner keeps it from running. ' if client.local_llm.stuck == 'blocked' else ''}{BASIC}")
+        return Fault(f"The clean-up model doesn't {'answer' if client.local_llm.stuck == 'silent' else 'start'}", f"{'Windows or a virus scanner keeps it from running. ' if client.local_llm.stuck == 'blocked' else ''}{BASIC}")
     return None
 
 

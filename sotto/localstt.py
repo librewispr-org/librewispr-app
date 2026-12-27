@@ -415,6 +415,7 @@ class Recognizer:
         self._here = threading.local()   # this thread's own
         self._closed = False
         self._door = None  # where the helper knocks while it's starting
+        self._new = False  # it's there, and hasn't answered yet: it may still be loading the model
 
     def _start(self) -> None:
         if self._closed:
@@ -432,6 +433,7 @@ class Recognizer:
             watch.start()
             try:
                 self._pipe = door.accept()
+                self._new = True
             except (OSError, EOFError, AuthenticationError):
                 log("the speech helper didn't start, ended with", self._proc.poll())
                 self._end()
@@ -475,6 +477,17 @@ class Recognizer:
         if self._big:
             self._big.close()
         self.stop()
+
+    @property
+    def loading(self) -> bool:
+        return bool(self._door or self._new and self._proc or self._big and self._big.running and not self._big.loaded)
+
+    def kill(self) -> None:
+        """It doesn't answer any more. This waits for no lock, because whoever has it waits for the model. The next one who needs it starts it anew."""
+        for process in (self._proc, self._big and self._big._proc):
+            if process:
+                with suppress(OSError):
+                    process.kill()
 
     def has(self, name: str) -> bool:
         """Is this model in memory?"""
@@ -572,6 +585,7 @@ class Recognizer:
                             if not self._pipe.poll(120):
                                 raise EOFError
                             answer = json.loads(self._pipe.recv_bytes())
+                            self._new = False
                         finally:
                             with self._sending:
                                 self._peeking = False

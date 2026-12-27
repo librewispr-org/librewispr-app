@@ -88,7 +88,8 @@ def test_the_best_notes_model_is_used_unless_another_was_chosen(monkeypatch):
 
 @pytest.fixture
 def engine(tmp_path, monkeypatch):
-    """A stand-in for llama.cpp's server. Files in its folder say how it behaves: "no room" (on the graphics chip), "loading" and "deaf"."""
+    """A stand-in for llama.cpp's server. Files in its folder say how it behaves: "no room" (on the graphics chip), "loading", "deaf",
+    and what it does with questions: "errors", "errors on the chip", "errors at first" (until it's started anew) and "mute"."""
     if sys.platform == "win32":
         pytest.skip("uses a script as the server")
     path = tmp_path / "llama-server"
@@ -98,12 +99,18 @@ from socketserver import TCPServer
 ThreadingHTTPServer.server_bind = TCPServer.server_bind  # or it looks for the computer's name first, which takes many seconds on a Mac
 here = lambda name: os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), name))
 chip = "none" not in sys.argv
-print("chip" if chip else "processor", file=open(__file__ + ".log", "a"))
+with open(__file__ + ".log", "a") as f: print("chip" if chip else "processor", file=f)
+first = len(open(__file__ + ".log").readlines()) == 1
 if chip and here("no room"): sys.exit(1)
 class H(BaseHTTPRequestHandler):
     def do_GET(self):
         while here("deaf"): pass
         self.send_response(503 if here("loading") else 200); self.end_headers()
+    def do_POST(self):
+        self.rfile.read(int(self.headers["content-length"]))
+        while here("mute"): pass
+        bad = here("errors") or chip and here("errors on the chip") or first and here("errors at first")
+        self.send_response(500 if bad else 200); self.send_header("content-length", "2"); self.end_headers(); self.wfile.write(b"{}")
     def log_message(self, *a): pass
 ThreadingHTTPServer(("127.0.0.1", int(sys.argv[sys.argv.index("--port") + 1])), H).serve_forever()
 """)
@@ -277,3 +284,62 @@ def test_a_model_is_used_once_before_anybody_needs_it(engine):
     s.stop()
     with s.busy():
         assert s.ensure("cohere-2b") and done == [True], "somebody waits already, so it's their turn at once"
+
+
+# --- an engine that runs, but is no good -----------------------------------------------------------------------------
+
+def anew(s, what="", error=True):
+    """A question went wrong, and it has been looked into."""
+    s.unanswered(error)
+    assert until(lambda: not s._looking, 15)
+
+
+@pytest.mark.parametrize("trouble, starts, there", [("errors at first", ["chip", "chip"], True), ("errors on the chip", ["chip", "chip", "processor"], True), ("errors", ["chip", "chip", "processor"], False)])
+def test_an_engine_that_only_answers_errors_is_started_anew(engine, trouble, starts, there):
+    """After the driver of the graphics chip was reset, it went on running, and no text was cleaned up until the next start of LibreWispr."""
+    (engine.folder / trouble).touch()
+    s = engine()
+    assert s.ensure("text-edit-2b")
+    anew(s)
+    assert engine.starts() == starts and s.ready("text-edit-2b", 5) is there and s.stuck == ("" if there else "silent")
+    assert engine.starts() == starts, "if that doesn't help, it's left alone, and nobody waits for it"
+
+
+def test_starting_it_anew_has_an_end(engine, monkeypatch):
+    monkeypatch.setattr(locallm, "AGAIN_S", 0)
+    monkeypatch.setattr(locallm.LocalServer, "_try_again", lambda self: None)
+    (engine.folder / "errors").touch()
+    s = engine()
+    for _ in range(5):
+        if s.ensure("text-edit-2b"):
+            anew(s)
+        assert s.stuck == "silent"
+    assert len(engine.starts()) == 9, "three times it was tried once more, some minutes later"
+    (engine.folder / "errors").unlink()
+    assert s.ensure("text-edit-0.8b") and not s.stuck, "another model may do better"
+
+
+def test_one_that_is_only_busy_stays(engine):
+    s = engine()
+    assert s.ensure("text-edit-2b")
+    pid = s._proc.pid
+    s.unanswered()
+    assert not s._looking, "one text that came too late says nothing"
+    s.answered()
+    s.unanswered()
+    assert not s._looking
+    anew(s, error=False)
+    assert s._proc.pid == pid and engine.starts() == ["chip"]
+
+
+def test_one_that_says_nothing_at_all_is_started_anew(engine, monkeypatch):
+    monkeypatch.setattr(locallm, "ANSWERS_S", 0.5)
+    s = engine()
+    assert s.ensure("text-edit-2b")
+    (engine.folder / "mute").touch()
+    s.unanswered()
+    s.unanswered()
+    begun = time.monotonic()
+    assert s._looking and not s.ready("text-edit-2b", 5) and time.monotonic() - begun < 0.2, "nobody waits for it meanwhile"
+    (engine.folder / "mute").unlink()
+    assert until(lambda: not s._looking, 15) and s.ready("text-edit-2b", 5)

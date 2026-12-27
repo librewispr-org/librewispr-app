@@ -69,6 +69,8 @@ LARGE_S = 0.5        # so long after the key went up, the large model has to be 
 WRITES_S = 0.4       # and so much longer if its first words are there: the rest takes it less time than the quick one needs for all of it
 SLOW_S = 0.7         # if the large model takes longer than this at the moment, it would only be in the way of the quick one
 GRACE_S = 0.1        # it may be about to finish when the key goes up
+HANGS_S = 30         # a dictation that gets no further for this long and the time that it took to say it is given up. Its sound stays, and can be tried again
+WRITES_ANEW_S = 900  # the same for editing and rewriting, where a large model can take minutes
 EARLY = 200           # so many characters are worth typing while the last sentence is still being heard
 BLOCK_LETTERS = 240   # the same for languages that don't put spaces between words
 BLOCK_WORDS = 30      # long dictations are cleaned up in blocks while the speaker is still talking
@@ -170,6 +172,8 @@ class Session(threading.Thread):
         self.seconds = 0.0
         self.released = 0.0
         self.ready = 0.0  # when the text was there
+        self.doing, self.moved = "", 0.0  # what it's waiting for, and when something was last done
+        self.since = 0.0  # when somebody began to wait for it
         self.closing = False  # the key has just gone up, and what is looked at now is most likely all
         self.abandoned = False
         self.place: Place | None = None  # what stands around the cursor
@@ -248,23 +252,24 @@ class Session(threading.Thread):
         look = self._newest
         if not look or look[0] != piece or self._ahead and self._ahead[:2] == (piece, len(look[1])):
             return
-        self._hearing = piece, len(look[1])
+        self._hearing, self.doing = (piece, len(look[1])), "hearing"
         seconds = len(look[1]) / (audio.RATE * 2)
         most = LARGE_S - TAIL_MS / 1000 if self.closing else SLOW_S  # with the key up, the last syllable may still have to be added
         if self.client.quick and (seconds > self.client.short_s or self.client.quick_is_ready and (not self.client.large_is_ready or self.client.pace.expects(seconds) > most)):
             words = self.client.peek_quickly(look[1], lambda: self._finished == piece)
         else:
             words = self._large(lambda over: self.client.peek(look[1], f"{self.ticket}-{piece}", lambda: self._finished == piece), LARGE_S, look[1])
-        self._hearing = None
+        self._hearing, self.doing, self.moved = None, "", time.monotonic()
         if words is not None:
             self._ahead = piece, len(look[1]), words
             self._think(words, self._pauses_before(piece))
 
     def _hear(self, piece: int, pcm: bytes, looked: int | None) -> str:
-        begun = time.monotonic()
+        begun, self.doing = time.monotonic(), "hearing"
         try:
             return self._listen(piece, pcm, looked)
         finally:
+            self.doing, self.moved = "", time.monotonic()
             if self._up.is_set():
                 log(f"heard {len(pcm) / (audio.RATE * 2):.1f} s of sound in {(time.monotonic() - begun) * 1000:.0f} ms")
 
@@ -485,6 +490,7 @@ class Session(threading.Thread):
                     early = None
                 got = early.get(*about) if early else None
                 blocks.append((about[0], *(got or self._clean(*about)), pause))
+                self.moved = time.monotonic()
                 pause = 0.0
                 if self._up.is_set():
                     log(f"cleaned {len(about[0].split())} words in {(time.monotonic() - begun) * 1000:.0f} ms", "begun early" if got else "", self.client.polisher)
@@ -717,6 +723,7 @@ class Engine(QObject):
         self._books: list = []  # what has to be written down about texts that are typed already, or on their way
         self._turn = self._timer(1000, self._flush)
         self._again = self._timer(250, self._flush)
+        self._patient, self._patient_at = self._timer(1000, self._look_after, single=False), 0.0
         self._pressed_at = self._started = self._freed = 0.0
         self._caret: Caret | None = None
         self._awake = audio.Awake()
@@ -837,6 +844,9 @@ class Engine(QObject):
             self._clear.start(8000 if action or detail else 2200 + 45 * len(notice))  # long enough to read
         if state != "idle":
             self.raisePill.emit()
+        if state == "processing" and not self._patient.isActive():
+            self._patient_at = time.monotonic()
+            self._patient.start()
         self.changed.emit()
 
     def _dismiss(self) -> None:
@@ -1536,6 +1546,40 @@ class Engine(QObject):
         session.ready = time.monotonic()
         self.outbox.append((session, result))
         self._flush()
+
+    def _look_after(self) -> None:
+        """Nothing may hang for good: a dictation that doesn't get any further is given up, and those behind it have all their time again."""
+        now, before = time.monotonic(), self._patient_at
+        self._patient_at = now
+        if not self.pending:
+            return self._patient.stop()
+        for s in self.pending:
+            if not s.since or now - before > 10 or self.client.loading:  # the computer was asleep, or a model is being loaded, which has limits of its own
+                s.since = now
+        for s in list(self.pending):
+            patience = WRITES_ANEW_S if s.editing or s.then else HANGS_S + min(60, s.seconds) + (60 if self.config["stt_source"] != "builtin" else 0)
+            if now - max(s.since, s.moved, s.released) > patience:
+                self._give_up(s)
+                for other in self.pending:
+                    other.since = now
+        return None
+
+    def _give_up(self, session: Session) -> None:
+        log("a dictation gets no further, while", session.doing or "something else")
+        hearing, session.abandoned = session.doing == "hearing", True
+        session.halt.set()
+
+        def let_go() -> None:  # not here, because whoever hangs may hold what this needs
+            if hearing:
+                self.client.unblock()
+            session.abandon()
+        threading.Thread(target=let_go, daemon=True).start()
+        if not session.released and session.spool:  # the microphone hasn't come to an end either, so the last piece is only on the disk
+            with suppress(OSError):
+                sound = session.spool.read_bytes()
+                if len(sound) > sum(map(len, session.pcm)):
+                    session.pcm, session.seconds = [sound[:len(sound) & ~1]], len(sound) / (audio.RATE * 2)
+        self._on_done(session, {"error": "That took too long"})
 
     def _flush(self) -> None:
         """The one place that hands texts out. To be called whenever something ends that they may have been waiting for."""

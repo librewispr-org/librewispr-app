@@ -412,6 +412,16 @@ class Client:
         """Whether the speech model takes much longer over long pieces, and hears shorter ones just as well. "long": it does, but a quick one takes over at the end."""
         return self.peeks and localstt._llama(self.config["stt_local"]) and ("long" if self.quick else True)
 
+    @property
+    def loading(self) -> bool:
+        """Is a speech model on its way into memory? That can take a while, and ends by itself."""
+        return self.local.loading or self.local_quick.loading
+
+    def unblock(self) -> None:
+        """Whoever listens to a dictation doesn't get any further, so it begins anew."""
+        self.local.kill()
+        self.local_quick.kill()
+
     def hurry(self) -> None:
         """What is being listened to in advance is out of date."""
         self.local.hurry()
@@ -696,13 +706,14 @@ class Client:
         """seen: it's about a picture, where a model can get stuck: then what it wrote before that counts. first: seconds to wait for the first word; pace: the fewest tokens a second worth waiting for.
         until: tells by when the first word has to be there, or all of them if it's `strict`."""
         local, out, asked, begun, about = local or (self.local_llm if builtin else None), [], time.monotonic(), 0.0, {}
+        sent = False
         strict = getattr(until, "strict", False)
         try:
             with local.busy() if local else nullcontext(), self._turn(until) if builtin else nullcontext():
                 waited = time.monotonic() - asked
                 if (first := min(first, until() - time.monotonic())) <= 0:
                     raise line.TakenBack
-                deadline = time.monotonic() + first + 2 + limit / pace
+                deadline, sent = time.monotonic() + first + 2 + limit / pace, True
                 for attempt in (1, 2):
                     try:
                         for row in self._rows(body, first, local, lambda: self._halted or (strict or not out) and time.monotonic() > until()):
@@ -712,6 +723,7 @@ class Client:
                                 continue
                             got = json.loads(row[5:])
                             if builtin and not begun:  # from here on, it has read all that it was asked with
+                                local.answered()
                                 self._warmed, self._has_read = time.monotonic(), (local.key, body["messages"][0]["content"])
                             begun, about = begun or time.monotonic(), got.get("timings") or about
                             choice = (got.get("choices") or [{}])[0]
@@ -726,10 +738,14 @@ class Client:
                         if attempt == 2 or out:
                             return 0, None
         except httpx.HTTPStatusError as e:
+            if builtin and e.response.status_code >= 500:
+                local.unanswered(error=True)
             return e.response.status_code, None
         except (httpx.HTTPError, httpx.InvalidURL, ValueError, line.TakenBack) as e:
             if not local and isinstance(e, (httpx.ConnectError, httpx.ConnectTimeout)):
                 self.llm_ready = False  # until it answers again. So one that sleeps keeps somebody waiting once, and not with every text
+            if builtin and sent and not begun and not self._halted:
+                local.unanswered()
             return 0, None
         if builtin and about:
             log(f"clean-up: {waited * 1000:.0f} ms until its turn, first word {(begun - asked) * 1000:.0f}, all {(time.monotonic() - asked) * 1000:.0f}; read {about.get('prompt_n')} in {about.get('prompt_ms', 0):.0f}, "
