@@ -12,7 +12,7 @@ from contextlib import suppress
 from pathlib import Path
 
 from . import memory
-from .kept import Kept, Styles, in_words
+from .kept import SAID, Kept, Styles, in_words
 from .sealed import TRUST, H, Item, b64, dumps
 from .store import Store
 
@@ -26,7 +26,7 @@ BY_ITSELF = {"habit"}           # kinds that only LibreWispr changes. A person c
 ASKED = ("text", "written", "title", "trigger", "word", "note", "style", "names", "parts", "slides")  # what a person wrote or said. If it differs when this device joins, they choose
 MANY = 20                       # when more than this vanishes at once, it may be an accident, or somebody else
 SCHEMA = (
-    # One row for each thing. state: here (row `local` stands for it), gone (deleted), hidden (put away on this device only).
+    # One row for each thing. state: here (row `local` stands for it), gone (deleted), hidden (put away on this device only), off (as it was when its kind was switched off here).
     # What is here. seen: how many changes of each device are in it. now: what it looked like with these. used: the highest number of this device so far. dirty: it may have changed since.
     # mine: a person has changed it on this device, and nothing newer has come since. So nobody can say whether another account has heard of that.
     # What the server has. there: its number for that, 0 if it has nothing, below zero while everything is looked at again. bseen, base: seen, and what it looked like, {} if that can't be used.
@@ -177,8 +177,15 @@ class Items:
             for kind in (k for g in GROUPS.values() for k in g):
                 self.kept.watch(kind, kind in self.kinds)
             some = ",".join("?" * len(self.kinds))
-            self.db.execute(f"DELETE FROM sync_items WHERE kind NOT IN ({some}) AND NOT (state='gone' AND (dirty OR seen<>bseen))", (*self.kinds,))
+            self.db.execute(f"UPDATE sync_items SET state='off' WHERE state='here' AND kind NOT IN ({some})", (*self.kinds,))
+            self.db.execute(f"DELETE FROM sync_items WHERE kind NOT IN ({some}) AND state='gone' AND NOT dirty AND seen=bseen", (*self.kinds,))
             if self.kinds - set(json.loads(self.get("kinds", "[]"))):  # switched on now, or a newer LibreWispr that knows it
+                for r in self.db.execute(f"SELECT id, kind, local, now FROM sync_items WHERE state='off' AND kind IN ({some})", (*self.kinds,)).fetchall():
+                    data, at = self.kept.read(r["kind"], r["local"]), SAID.get(r["kind"])
+                    if data and at in (then := json.loads(r["now"])) and agreed(data)[at] == then[at]:  # it's still there. Then what others have done to it meanwhile counts
+                        self._put(r["id"], state="here")
+                    else:
+                        self.db.execute("DELETE FROM sync_items WHERE id=?", (r["id"],))
                 self._look_again()
                 self.set("joining", 1)
             self.set("kinds", json.dumps(sorted(self.kinds)))
@@ -189,7 +196,7 @@ class Items:
         later what has been changed here since."""
         self.db.execute("DELETE FROM devices WHERE name<>'' AND id NOT IN (SELECT device FROM history UNION SELECT device FROM notes UNION SELECT device FROM speakers)")
         self._own(was)
-        self.db.execute("DELETE FROM sync_items WHERE kind='device'")
+        self.db.execute("DELETE FROM sync_items WHERE kind='device' OR state='off'")
         self.db.execute("UPDATE sync_items SET base='{}' WHERE mine AND kind NOT IN ('word', 'heard')")
         self.db.execute("UPDATE sync_items SET seen='{}', now='{}', used=0, there=0, bseen='{}', held=NULL, dirty=state<>'hidden'")
         self.db.execute("DELETE FROM sync_meta")
@@ -256,6 +263,8 @@ class Items:
         row, nested = self.known(id_), self.db.in_transaction  # not for a style, see Sync._pull
         if row:
             self._put(id_, there=number)
+            if row["state"] == "off":
+                return ""
         if not c:
             if row:
                 self._put(id_, bseen={}, **({} if row["seen"] == "{}" else {"base": {}}))
@@ -365,8 +374,8 @@ class Items:
         lost = 0
         if self.get("looking"):
             with self:
-                lost = self._one("SELECT COUNT(*) AS n FROM sync_items WHERE there<0 AND state<>'hidden'")["n"]
-                self.db.execute("UPDATE sync_items SET there=0, bseen='{}', base='{}' WHERE there<0")
+                lost = self._one("SELECT COUNT(*) AS n FROM sync_items WHERE there<0 AND state NOT IN ('hidden', 'off')")["n"]
+                self.db.execute("UPDATE sync_items SET there=0, bseen='{}', base='{}' WHERE there<0 AND state<>'off'")
                 self.db.execute("DELETE FROM sync_meta WHERE key IN ('joining', 'looking')")
         rows = self.db.execute("SELECT id, kind, local FROM sync_items WHERE held IS NOT NULL AND state='here'").fetchall()
         if delete and rows and not any(self._too_many(kind, {r["local"] for r in rows if r["kind"] == kind}) for kind in {r["kind"] for r in rows} - BY_ITSELF):
@@ -452,7 +461,7 @@ class Items:
         """Is there anything to send now? Cheap, and may say yes for things that turn out not to be."""
         self.scan({"style"})  # nothing points at changes in the settings
         quiet = time.time() - float(self.get("counts_at", 0)) > QUIET_S
-        return any(not r["held"] and (r["seen"] != r["bseen"] or quiet or r["kind"] != "word" or r["state"] != "here" or changed(json.loads(r["now"]), self.kept.read("word", r["local"]) or {}) - QUIET)
+        return any(not r["held"] and r["state"] != "off" and (r["seen"] != r["bseen"] or quiet or r["kind"] != "word" or r["state"] != "here" or changed(json.loads(r["now"]), self.kept.read("word", r["local"]) or {}) - QUIET)
                    for r in self.db.execute("SELECT * FROM sync_items WHERE dirty OR seen<>bseen LIMIT 200").fetchall())
 
     def _count(self, r: sqlite3.Row, quiet: bool) -> Item | None:

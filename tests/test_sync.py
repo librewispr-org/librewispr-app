@@ -227,6 +227,38 @@ def test_the_words_bring_everything_back(three, tmp_path, server):
     assert later.words() == late.words() and not any(w in f.read_text() for w in (phrase, second) for f in tmp_path.glob("*/sync.json"))
 
 
+def test_history_that_was_off_for_a_while(three):
+    """What others have deleted or corrected meanwhile counts when it's on again. What was deleted here meanwhile was only meant for here."""
+    laptop, desktop, phone, _ = three
+    for d in three[:3]:
+        d.sync.switch("history", True)
+    for n in range(12):
+        laptop.say(f"Dictation {n}")
+    laptop.say("My secret")
+    desktop.say("Said on the desktop")
+    settle(laptop, desktop, phone)
+    n = {h["text"]: h["id"] for h in desktop.store.history()}
+    desktop.store.edit_history(n["Dictation 7"], "Corrected just before", learn=False)
+    desktop.sync.switch("history", False)
+    laptop.store.delete_history(next(h["id"] for h in laptop.store.history() if h["text"] == "My secret"))
+    laptop.store.edit_history(next(h["id"] for h in laptop.store.history() if h["text"] == "Dictation 3"), "Corrected", learn=False)
+    desktop.store.delete_history(n["Said on the desktop"])  # the newest, so the next one gets its number
+    desktop.store.delete_history(n["Dictation 5"])
+    desktop.say("Said while it was off")
+    desktop.store.edit_history(n["Dictation 8"], "Corrected while it was off", learn=False)
+    for _ in range(2):
+        settle(laptop, desktop, phone)
+        laptop.sync.items.server_runs("again")
+        desktop.sync.items.server_runs("again")
+    assert not desktop.sync.items.waiting() and laptop.said() == phone.said() and "Said while it was off" not in laptop.said()
+    assert not desktop.notices + laptop.notices
+    desktop.sync.switch("history", True)
+    settle(desktop, laptop, phone)
+    all_ = sorted({f"Dictation {n}" for n in range(12)} - {"Dictation 3", "Dictation 7", "Dictation 8"} | {"Corrected", "Corrected just before", "Corrected while it was off", "Said on the desktop", "Said while it was off"})
+    assert sorted(laptop.said()) == sorted(desktop.said()) == sorted(phone.said()) == all_ and laptop.stands() == desktop.stands()
+    assert not desktop.sync.items.differ() and not laptop.sync.items.held()
+
+
 @pytest.mark.parametrize("asleep", [False, True])
 def test_deleted_and_made_again(three, asleep):
     """By one person on one device. It comes under another id, and the order in which the two arrive is chance, so several times."""

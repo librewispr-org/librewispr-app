@@ -132,7 +132,7 @@ class Device:
 
     def stands(self) -> dict:
         """What it knows of each thing, to compare it with other devices."""
-        return {r["id"]: (r["state"], json.loads(r["seen"])) for r in self.sync.items.db.execute("SELECT * FROM sync_items WHERE state<>'hidden' AND seen<>'{}'")}
+        return {r["id"]: (r["state"], json.loads(r["seen"])) for r in self.sync.items.db.execute("SELECT * FROM sync_items WHERE state NOT IN ('hidden', 'off') AND seen<>'{}'")}
 
     def names(self) -> list[str]:
         return sorted(d["name"] for d in self.sync.devices())

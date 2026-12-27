@@ -412,7 +412,7 @@ class Store:
     def _everywhere(self, kind: str, table: str, which: str, *a) -> None:
         """The user is about to delete these, so they go from the other devices as well. Anything else that takes them away here only hides what came from another device, see Kept.watch."""
         if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='sync_items'").fetchone():
-            self.db.execute(f"UPDATE sync_items SET state='gone', local=NULL, dirty=1 WHERE kind=? AND local IN (SELECT CAST(id AS TEXT) FROM {table} WHERE {which})", (kind, *a))
+            self.db.execute(f"UPDATE sync_items SET state='gone', local=NULL, dirty=1 WHERE kind=? AND state='here' AND local IN (SELECT CAST(id AS TEXT) FROM {table} WHERE {which})", (kind, *a))
 
     def delete_history(self, id_: int | None = None) -> None:
         with self.db:

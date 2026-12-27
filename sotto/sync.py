@@ -389,7 +389,7 @@ class Sync:
             self._set(before=b)
         self._set(before={**b, "all": True})
         if went:
-            self.notice(f"The new account now has {in_numbers(went)} from the old one that don't show up here, because that is switched off on this device")
+            self.notice(f"The new account now has {in_numbers(went)} from the old one. That doesn't show up here, because it's switched off on this device")
         if b.get("left"):
             self.notice(f"The new account has no room for what only the old one has: {in_numbers(b['left'])}. Ask whoever runs the server for more, and choose \"All have joined\" then. The old account is deleted after 30 days")
 
