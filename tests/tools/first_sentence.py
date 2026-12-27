@@ -117,6 +117,8 @@ def on():
 
 
 pump(5, lambda: find("Download"))
+pump(4)  # nobody clicks before they have read it, and by then the graphics chip is known, on which the choice of the models depends
+print(f"         {hub.setup['gb']:.1f} GB: {', '.join((*localstt.together(a.config['stt_local']), locallm.recommended()))}", flush=True)
 begun = time.monotonic()
 find("Download").click()
 pump(2)
