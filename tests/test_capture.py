@@ -615,7 +615,7 @@ def test_only_the_users_words_are_left_of_the_microphone(made, headphones):
 
     def loud(x):
         x = np.concatenate([np.zeros(160, "f4"), x])
-        return [audio.voice_level(x[i:i + 480]) for i in range(0, len(x) - 479, 320)]
+        return [audio.voice_level(audio.spectrum(x[i:i + 480])) for i in range(0, len(x) - 479, 320)]
     others, answer, quiet = sound("speech"), sound("ask-price"), np.zeros(8000, "f4")
     call = np.concatenate([quiet, others, quiet, 0 * answer, quiet, others, others])
     mic = np.random.default_rng(1).normal(0, 20, len(call)).astype("f4") + (0 if headphones else 0.7) * np.concatenate([np.zeros(1600, "f4"), call[:-1600]])
