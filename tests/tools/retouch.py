@@ -50,7 +50,7 @@ threading.Thread(target=ears.serve_forever, daemon=True).start()
 (tmp / "noise.pcm").write_bytes(struct.pack("<32000h", *[random.randint(-900, 900) for _ in range(32000)]))
 for f in ("sotto", "librewispr"):
     (tmp / f).mkdir()
-    (tmp / f / "config.json").write_text(json.dumps({"setup_done": True, "sound": "off", "cleanup": False, "stt_source": "server", "stt_url": f"http://127.0.0.1:{ears.server_port}/v1", "stt_model": "ears", "hotkey": "Control_R",
+    (tmp / f / "config.json").write_text(json.dumps({"setup_done": True, "setup_seen": True, "sound": "off", "cleanup": False, "stt_source": "server", "stt_url": f"http://127.0.0.1:{ears.server_port}/v1", "stt_model": "ears", "hotkey": "Control_R",
                                                      "styles": {k: "formal" for k in ("chat", "work", "email", "prompts", "other")}, "mic_command": f"{sys.executable} {here / 'fake_mic.py'} {tmp / 'noise.pcm'}"}))
 
 from Xlib import XK, X, display  # noqa: E402

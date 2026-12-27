@@ -22,7 +22,7 @@ for v in ("CONFIG", "DATA", "CACHE"):
 sys.path.insert(0, str(here.parents[1]))
 (tmp / "sotto").mkdir()
 (tmp / "silence.pcm").write_bytes(bytes(32000))
-(tmp / "sotto/config.json").write_text(json.dumps({"setup_done": True, "sound": "off", "stt_source": "server", "stt_url": "http://127.0.0.1:9/v1", "cleanup": False,
+(tmp / "sotto/config.json").write_text(json.dumps({"setup_done": True, "setup_seen": True, "sound": "off", "stt_source": "server", "stt_url": "http://127.0.0.1:9/v1", "cleanup": False,
                                                    "mic_command": f"{sys.executable} {here / 'fake_mic.py'} {tmp / 'silence.pcm'}"}))
 
 from PySide6.QtGui import QGuiApplication  # noqa: E402

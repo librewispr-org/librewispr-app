@@ -26,7 +26,7 @@ class Hub(app.Hub):
 
 def test_one_click_downloads_speech_and_then_clean_up(tmp_path, monkeypatch):
     monkeypatch.setenv("SOTTO_MODELS", str(tmp_path))
-    monkeypatch.setattr(locallm, "available", lambda: True)
+    monkeypatch.setattr(locallm, "available", lambda name="": True)
     monkeypatch.setattr(locallm, "memory_gb", lambda: 8)
     hub = Hub(tmp_path)
     hub.config.data.update(stt_local="ribbon", setup_done=True, cleanup=False)
@@ -38,7 +38,7 @@ def test_one_click_downloads_speech_and_then_clean_up(tmp_path, monkeypatch):
 
 def test_a_failed_or_stopped_download_doesnt_start_the_next(tmp_path, monkeypatch):
     monkeypatch.setenv("SOTTO_MODELS", str(tmp_path))
-    monkeypatch.setattr(locallm, "available", lambda: True)
+    monkeypatch.setattr(locallm, "available", lambda name="": True)
     hub = Hub(tmp_path)
     hub.config.data.update(setup_done=True)
     hub.setUp()
@@ -150,6 +150,36 @@ def test_what_was_stopped_stays_stopped(one):
     assert one.restart() == ["qwen3.5-4b"]
 
 
+def test_the_model_for_notes_waits_for_the_ones_that_dictate(pair):
+    """Or whoever wants notes too would wait longer for tidy texts."""
+    notes = "qwen3.5-4b"
+    pair.setUp()
+    pair._jobs = {"cohere-nano": {"progress": 0.4, "stage": "Downloading", "error": ""}}
+    pair.alsoDownload(notes)
+    pair.alsoDownload(notes)
+    assert pair.asked == ["cohere-nano"] and pair._jobs[notes]["stage"] == app.IN_LINE and pair._jobs[notes]["waits"] and notes in pair.config["coming"]
+    for name in ("cohere-nano", "text-edit-2b", "cohere-2b"):
+        pair.arrives(name)
+    assert pair.asked == ["cohere-nano", "text-edit-2b", "cohere-2b", notes]
+
+
+def test_a_download_in_line_is_taken_out_of_it_at_once(pair):
+    pair._jobs = {"cohere-nano": {"progress": 0.4, "stage": "Downloading", "error": ""}}
+    pair.alsoDownload("qwen3.5-4b")
+    pair.cancelDownload("qwen3.5-4b")
+    assert "qwen3.5-4b" not in pair._jobs and pair._next == [] and pair.config["coming"] == []
+
+
+def test_what_waits_in_line_is_not_forgotten_when_the_one_before_it_fails(pair):
+    pair.setUp()
+    pair._jobs = {"cohere-nano": {"progress": 0.4, "stage": "Downloading", "error": ""}}
+    pair.alsoDownload("qwen3.5-4b")
+    pair._set_finished("cohere-nano", "The disk is full")
+    assert "qwen3.5-4b" not in pair._jobs, "nothing says that it comes, because for now nothing does"
+    pair.setUp()  # "Try again"
+    assert pair.asked[-2:] == ["cohere-nano", "qwen3.5-4b"]
+
+
 def test_a_click_on_stop_shows_at_once(one):
     one._jobs = {"cohere-nano": {"progress": 0.4, "stage": "Downloading", "error": ""}}
     one.cancelDownload("cohere-nano")
@@ -194,7 +224,7 @@ def test_the_graphics_chip_is_known_a_moment_later(pair, monkeypatch):
 
 def test_the_first_run_says_what_to_do_next(window, monkeypatch, tmp_path):
     monkeypatch.setenv("SOTTO_MODELS", str(tmp_path / "none"))
-    monkeypatch.setattr(locallm, "available", lambda: True)
+    monkeypatch.setattr(locallm, "available", lambda name="": True)
     w = window(setup_done=False, stt_source="builtin", stt_local="ribbon", cleanup=True)
     assert w.find("Welcome to LibreWispr"), "from the first moment on, before anybody has looked whether there are models"
     w.hub._set_status({"ok": False, "llm": False, "message": "The speech model isn't downloaded yet", "clean": "none", "permission": "Let LibreWispr type into your other apps."})
@@ -204,6 +234,9 @@ def test_the_first_run_says_what_to_do_next(window, monkeypatch, tmp_path):
 
     speech, cleaner = localstt.MODELS["ribbon"]["mb"], locallm.MODELS[locallm.recommended()]["mb"]
     w.hub._set_progress("ribbon", 0.5, "Downloading")
+    w.wait()
+    assert w.find("What will you use it for?") and not w.find("Let LibreWispr type into your other apps.")
+    w.find("Next").click()
     w.wait()
     assert w.find(f"Downloading, {int(speech * 50 / (speech + cleaner))}%") and w.find("Let LibreWispr type into your other apps.") and w.find("The key") and w.find("The microphone")
     assert not w.find("Download") and not w.find("Next").property("enabled") and w.find("Downloading. You can start soon")
@@ -240,7 +273,7 @@ def test_the_part_that_tidies_up_is_still_missing(window, monkeypatch, tmp_path)
     """LibreWispr was closed in the middle, or it failed."""
     monkeypatch.setattr(localstt, "installed", lambda name: True)
     monkeypatch.setattr(locallm, "installed", lambda name: False)
-    monkeypatch.setattr(locallm, "available", lambda: True)
+    monkeypatch.setattr(locallm, "available", lambda name="": True)
     w = window(setup_done=False, stt_source="builtin", stt_local="ribbon", cleanup=True)
     w.hub._set_status({"ok": True, "llm": False, "message": "", "clean": "none"})
     asked = []
@@ -261,7 +294,7 @@ def test_the_part_that_tidies_up_is_still_missing(window, monkeypatch, tmp_path)
 def test_a_speech_server_stays_when_the_part_that_tidies_up_is_downloaded(window, monkeypatch):
     monkeypatch.setattr(localstt, "installed", lambda name: False)
     monkeypatch.setattr(locallm, "installed", lambda name: False)
-    monkeypatch.setattr(locallm, "available", lambda: True)
+    monkeypatch.setattr(locallm, "available", lambda name="": True)
     w = window(setup_done=False, stt_source="server", stt_url="https://example.com/v1", cleanup=True)
     w.hub._set_status({"ok": True, "llm": False, "message": "", "clean": "none"})
     w.first("check")
@@ -313,7 +346,7 @@ def test_choosing_a_language_changes_the_download(window, monkeypatch, tmp_path)
     monkeypatch.setattr(computer, "MAC", False)
     monkeypatch.setattr(computer, "_known", None)
     monkeypatch.setattr(localstt.os, "cpu_count", lambda: 16)
-    monkeypatch.setattr(locallm, "available", lambda: False)
+    monkeypatch.setattr(locallm, "available", lambda name="": False)
     w = window(setup_done=False, stt_source="builtin", stt_local="cohere")
     w.hub._set_status({"ok": False, "llm": False, "message": "", "clean": "none"})
     w.wait()

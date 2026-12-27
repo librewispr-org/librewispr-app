@@ -1,8 +1,11 @@
-"""Renders every page to PNGs with sample data. Run on a throwaway display: python shots.py OUTDIR [WIDTH ...]"""
+"""Renders every page to PNGs with sample data. Run on a throwaway display: python shots.py OUTDIR [WIDTH ...]
+Ends with 1 if a step fails, or if Qt finds a fault in one of the pages. Such a page can be empty, and its picture is saved all the same."""
 import os
+import re
 import sys
 import tempfile
 import time
+import traceback
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -20,6 +23,27 @@ from sotto import app  # noqa: E402
 app.Client.check = lambda self, warm=False, about=None: {"ok": True, "llm": True, "message": "", "clean": ""}
 app.rival = lambda: ""  # another one may really be running here
 app.microphones = lambda: [{"value": v, "label": v or "System default"} for v in ("", "Built-in microphone", "USB headset")]
+# Some coding agents, whatever this computer has: one that is connected, one that could be, and one that is too old.
+app.connect.here = lambda: [None]
+app.connect.offers = lambda: [
+    {"id": "claude", "name": "Claude Code", "connected": True, "changes": [], "trouble": ""},
+    {"id": "codex", "name": "OpenAI Codex", "connected": False, "trouble": "", "changes": ["Changes ~/.codex/config.toml: its tools, the mark", "New file ~/.codex/hooks.json: tells LibreWispr which project a session is in, and when it needs you", "New file ~/.codex/skills/sotto-recap/SKILL.md: $sotto-recap"]},
+    {"id": "gemini", "name": "Gemini CLI", "connected": False, "trouble": "It's too old: LibreWispr needs 0.26 or later.", "changes": []}]
+wrong = []
+
+
+def look(found, usual=app.App._page_trouble):
+    usual(found)
+    wrong.extend(text for w in found if re.search(r"\.qml:.*(TypeError|ReferenceError)", text := w.toString()))
+
+
+def failed(kind, e, where, usual=sys.excepthook):
+    usual(kind, e, where)
+    wrong.append(f"{kind.__name__}: {e}")
+
+
+app.App._page_trouble = staticmethod(look)
+sys.excepthook = failed
 a = app.App(sys.argv[:1])
 s = a.store
 for raw, t, cls in [
@@ -85,7 +109,7 @@ s.set_note(m, seconds=212)
 s.db.execute("UPDATE notes SET started=started-90000 WHERE id=?", (n,))
 s.db.commit()
 a.hub.poll.stop()
-a.config.data.update(name="Sam", setup_done=True, stt_source="builtin", llm_url="", llm_model="", updates="no")
+a.config.data.update(name="Sam", setup_done=True, setup_seen=True, stt_source="builtin", llm_url="", llm_model="", updates="no")
 a.hub.configChanged.emit()
 a.hub.dataChanged.emit()
 
@@ -99,12 +123,15 @@ def items(at=None):
 
 
 def first(step):
-    """The first run with the models there, at one of its steps."""
+    """The first run with the models there and everything ticked, at one of its steps."""
     def go():
         a.hub._server = {"ok": True, "llm": True, "message": "", "clean": ""}
         a.hub.statusChanged.emit()
         root = next(c for c in items() if c.property("steps") is not None)
-        root.turn(["check", "hold", "free", "talk", "words", "end"].index(step))
+        for what in ("notes", "agents", "rewrites"):
+            if what not in root.property("uses").toVariant():
+                root.tick(what, True)
+        root.turn(root.property("steps").toVariant().index(step))
     return go
 
 
@@ -179,7 +206,8 @@ for theme in ("light", "dark"):
         steps += [lambda: a.window.setProperty("counting", True), lambda: None, lambda: None, lambda: None, lambda n=f"{theme}-numbers" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png")),
                   lambda: a.window.setProperty("counting", False)]
         steps += [welcome(True), lambda: None, lambda n=f"{theme}-welcome" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png"))]
-        for step, name, does in (("check", "first-check", ticked), ("hold", "first-try", tried), ("free", "first-hands-free", None), ("words", "own-words", own_words_said), ("end", "first-end", ended)):
+        for step, name, does in (("uses", "first-uses", None), ("check", "first-check", ticked), ("hold", "first-try", tried), ("free", "first-hands-free", None), ("words", "own-words", own_words_said), ("style", "first-style", None),
+                                 ("FirstNotes", "first-notes", None), ("FirstCalls", "first-calls", None), ("FirstAgents", "first-agents", None), ("FirstRewrites", "first-rewrites", None), ("kept", "first-kept", None), ("end", "first-end", ended)):
             steps += [first(step), lambda: None, does or (lambda: None), *[lambda: None] * 5, lambda n=f"{theme}-{name}" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png"))]
         steps += [welcome(False)]
         steps += [news(True), lambda: None, lambda n=f"{theme}-new-version" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png")), news(False)]
@@ -381,13 +409,24 @@ steps += [lambda: a.engine.tell("Got it. LibreWispr listens for Kowalski now."),
           lambda: a.engine.leave("x", "Got it. LibreWispr listens for Kowalski now.", {}), lambda: None, lambda: a.pill.grabWindow().save(str(out / "pill-learned-copied.png"))]
 
 
+faults = []
+
+
 def tick():
     if not steps:
+        faults.append(list(dict.fromkeys(wrong)))  # before the pages are taken apart
         return a.qt.quit()
-    steps.pop(0)()
+    try:
+        steps.pop(0)()
+    except Exception as e:  # the others can still show what they have
+        traceback.print_exc()
+        wrong.append(f"{type(e).__name__}: {e}")
 
 
 t = QTimer(interval=260)
 t.timeout.connect(tick)
 QTimer.singleShot(900, t.start)
-sys.exit(a.run())
+ended_with = a.run()
+found = faults[0] if faults else [f"it ended with {len(steps)} steps to go", *wrong]
+print("\n".join([f"{len(found)} faults:", *found]) if found else f"{len(list(out.glob('*.png')))} pictures, no faults", flush=True)
+sys.exit(1 if found else ended_with)

@@ -15,8 +15,9 @@ import tarfile
 import threading
 import time
 import zipfile
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager, suppress
+from functools import cache
 from pathlib import Path
 
 import httpx
@@ -24,7 +25,7 @@ import httpx
 from . import children, computer
 from .debug import error, log
 from .localstt import DownloadError, _fetch, _patiently, _put, _Stopped, root
-from .system import LINUX, MAC, WINDOWS, memory_gb
+from .system import LINUX, MAC, WINDOWS, free_gb, memory_gb
 
 _HF = "https://huggingface.co/OpenWhispr/"
 MODELS = {
@@ -38,16 +39,16 @@ MODELS = {
         "sha256": "ff8c0e370a6be9cc4e0cc7937fe2cc14a3257a657d73e72c688e6de5248733a2"},
 }
 # General models that follow instructions and can look at pictures. Too slow for dictation, right for writing up a recording. The best one last.
-NOTES = "qwen3.5-4b"
+NOTES, LARGE = "qwen3.5-4b", "qwen3.5-9b"
 _QWEN = "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/"
 _QWEN9 = "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/"
 NOTES_MODELS = {
     NOTES: {
-        "label": "Qwen 3.5 4B", "detail": "Writes notes, rewrites and edits texts, and reads slides. Needs 8 GB of memory, better 16.", "mb": 3413,
+        "label": "Qwen 3.5 4B", "what": "Smaller", "detail": "Writes notes, rewrites and edits texts, and reads slides. Needs 8 GB of memory, better 16.", "mb": 3413,
         "url": _QWEN + "Qwen3.5-4B-Q4_K_M.gguf", "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
         "eyes": (_QWEN + "mmproj-F16.gguf", "Qwen3.5-4B-mmproj-F16.gguf", "cd88edcf8d031894960bb0c9c5b9b7e1fea6ebee02b9f7ce925a00d12891f864")},
-    "qwen3.5-9b": {
-        "label": "Qwen 3.5 9B", "detail": "Better notes: it leaves out less, and more often knows who does what. Needs 16 GB of memory, better 24.", "mb": 6599,
+    LARGE: {
+        "label": "Qwen 3.5 9B", "what": "Better notes", "detail": "Its notes leave out less, and more often say who does what. Needs 16 GB of memory, better 24.", "mb": 6599,
         "url": _QWEN9 + "Qwen3.5-9B-Q4_K_M.gguf", "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
         "eyes": (_QWEN9 + "mmproj-F16.gguf", "Qwen3.5-9B-mmproj-F16.gguf", "f70dc3509053962b0d0d3ee8a7eacebf5d60aa560cad78254ae8698516ae029f")},
 }
@@ -135,8 +136,17 @@ def for_notes(chosen: str = "") -> str:
     return next((m for m in (chosen, *reversed(NOTES_MODELS)) if m in NOTES_MODELS and installed(m)), "")
 
 
-def recommended_for_notes() -> str:
-    return "qwen3.5-9b" if memory_gb() > 23 else NOTES
+@cache
+def _fits_beside() -> bool:
+    """Is there room for the large notes model next to those that hear and tidy up, in the memory that is really free? Other programs have the rest.
+    Worked out once for as long as LibreWispr runs: what is free changes by the minute, and one page would recommend this model and the next one that."""
+    need = (NOTES_MODELS[LARGE]["mb"] + _SPEECH[SPEECH]["mb"] + MODELS["text-edit-2b"]["mb"]) * 1.2 / 1000
+    return memory_gb() > 23 and free_gb() > need
+
+
+def recommended_for_notes(coming: Iterable[str] = ()) -> str:
+    """The one to offer, on every page that does. coming: what somebody has already asked for, which settles it."""
+    return next((m for m in coming if m in NOTES_MODELS), LARGE if _fits_beside() else NOTES)
 
 
 def recommended_for_rewriting() -> str:
@@ -171,14 +181,21 @@ def _fetch_engine(build: int, asset: str, sha: str, step: Callable[..., None], s
         packed.unlink()
 
 
+def no_room(name: str) -> str:
+    """What to say if the disk is too full to download it, and "" if it isn't."""
+    mb = _ALL[name]["mb"] + (_runtime() or (0, "", "", 0))[3]
+    there = next(p for p in (root(), *root().parents) if p.exists())
+    return f"Not enough disk space. This needs about {mb * 3 // 2000 + 1} GB free" if shutil.disk_usage(there).free < mb * 1_500_000 else ""
+
+
 def download(name: str, progress: Callable[[float, str], None], stopped: Callable[[], bool] = lambda: False) -> None:
     m, runtime = _ALL[name], _runtime()
     if not runtime or not available(name):
         raise DownloadError("There's no version for this kind of computer yet")
     build, asset, sha, mb = runtime
     root().mkdir(parents=True, exist_ok=True)
-    if shutil.disk_usage(root()).free < (m["mb"] + mb) * 1_500_000:
-        raise DownloadError(f"Not enough disk space. This needs about {(m['mb'] + mb) * 3 // 2000 + 1} GB free")
+    if full := no_room(name):
+        raise DownloadError(full)
     done = 0
 
     def step(n: int, stage: str = "Downloading") -> None:

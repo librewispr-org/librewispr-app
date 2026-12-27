@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 import wave
+from collections.abc import Callable
 from contextlib import nullcontext, suppress
 from datetime import datetime
 from importlib.util import find_spec
@@ -64,6 +65,7 @@ from .updates import Updates
 UI = Path(__file__).parent / "ui"
 KINDS = {"chat": "personal chats", "work": "work chats", "email": "email", "prompts": "terminals and AI", "other": "documents"}
 PAGE = 40  # rows of history shown before scrolling further
+IN_LINE = "Comes after the others"  # a download that waits for its turn
 TYPED_S = 10  # somebody who stopped typing in our window so long ago has stopped for now, and an update may close it
 UNDO_MS = 6000  # for so long, what was deleted can be got back
 SOCKET = f"sotto-{getpass.getuser()}{os.environ.get('DISPLAY', '') if LINUX else ''}"  # on a Mac with XQuartz, DISPLAY is a path, and no name for a socket. The same in agent.connect
@@ -141,6 +143,7 @@ class Hub(QObject):
     answered = Signal(object, str)
     agentsChanged = Signal()
     _agents_found = Signal(list)
+    _plugged = Signal(dict)
     _handed = Signal(str, str)
     readyChanged = Signal()
     _prepared = Signal()
@@ -178,6 +181,7 @@ class Hub(QObject):
         self._voice = {"busy": False, "error": "", "said": ""}
         self._agents, self._running = [], {}
         self._agents_found.connect(self._set_agents)
+        self._plugged.connect(self._set_plugs)
         self._handed.connect(lambda name, why: self.toast.emit(f"{why}. Not sent" if why else f"{name} is on it"))
         self._studied.connect(self._set_studied)
         self._retried.connect(self._set_retried)
@@ -901,6 +905,50 @@ class Hub(QObject):
         """The coding agents that are running, for the list of who could take this on."""
         self._run(lambda: self._agents_found.emit(route.agents()))
 
+    # Connecting coding agents, as `librewispr connect` does: sotto/connect
+    knowsAgents = Property(bool, lambda s: bool(connect.here()), constant=True)  # is any of them installed?
+    agentsConnected = Property(bool, lambda s: bool(connect.Record().agents), notify=agentsChanged)
+    plugs = Property(dict, lambda s: s._plugs, notify=agentsChanged)
+    _plugs = {"agents": [], "busy": "looking", "said": {}}  # what could be connected, what is going on, and what came of it for each: {"ok", "text"}
+
+    def _set_plugs(self, now: dict) -> None:
+        if trouble := now.pop("trouble", ""):
+            self.toast.emit(trouble)
+        self._plugs = {**self._plugs, **now}
+        self.agentsChanged.emit()
+
+    def _plug(self, busy: str, work: Callable[[], dict]) -> None:
+        """In the background: each agent is asked for its version, and that can take a second."""
+        self._set_plugs({"busy": busy})
+
+        def run() -> None:
+            now = {}
+            try:
+                now["said"] = {**self._plugs["said"], **work()}
+                now["agents"] = connect.offers()
+            except Exception as e:
+                debug.error(e)
+                now["trouble"] = f"That didn't work: {type(e).__name__}"
+            self._plugged.emit({**now, "busy": ""})
+        self._run(run)
+
+    @Slot()
+    def lookForPlugs(self) -> None:
+        if self._plugs["busy"] in ("", "looking"):
+            self._plugs = {**self._plugs, "said": {}}
+            self._plug("looking", dict)
+
+    @Slot("QVariantList")
+    def connectAgents(self, keys: list) -> None:
+        """Somebody has ticked these, has seen what will be changed, and has pressed the button."""
+        if not self._plugs["busy"]:
+            self._plug("connecting", lambda: connect.plug(keys))
+
+    @Slot(str)
+    def disconnectAgent(self, key: str) -> None:
+        if not self._plugs["busy"]:
+            self._plug("disconnecting", lambda: connect.unplug(key))
+
     def _set_agents(self, found: list) -> None:
         self._running = {a.pane: a for a in found}
         names = [a.name for a in found]
@@ -1130,7 +1178,8 @@ class Hub(QObject):
     cleanupModels = Property(list, lambda s: [{"id": k, "label": m["label"], "detail": m["detail"], "mb": m["mb"], "installed": locallm.installed(k), **s._best.about(k)}
                                               for k, m in locallm.MODELS.items()] if locallm.available() else [], notify=modelsChanged)
 
-    notesModels = Property(list, lambda s: [{"id": k, "label": m["label"], "detail": m["detail"], "mb": m["mb"], "best": k == locallm.recommended_for_notes(), "installed": locallm.installed(k), "used": k == locallm.for_notes(s.config["notes_model"])}
+    notesModels = Property(list, lambda s: [{"id": k, "label": m["label"], "what": m["what"], "detail": m["detail"], "mb": m["mb"], "best": k == locallm.recommended_for_notes(), "installed": locallm.installed(k),
+                                             "used": k == locallm.for_notes(s.config["notes_model"]), "trouble": "" if locallm.installed(k) else locallm.no_room(k)}
                                             for k, m in locallm.NOTES_MODELS.items()] if locallm.available() else [], notify=modelsChanged)
 
     speakerModels = Property(list, lambda s: [{"id": k, "label": m["label"], "detail": m["detail"], "mb": m["mb"], "installed": localstt.installed(k)}
@@ -1168,12 +1217,23 @@ class Hub(QObject):
             self.config.set("coming", [m for m in self.config["coming"] if m != name])
 
     @Slot(str)
+    def alsoDownload(self, name: str) -> None:
+        """After what is on its way already, so that nobody waits longer for the first sentence because they want notes as well."""
+        if not self.loading:
+            self.downloadModel(name)
+        elif name not in self._jobs or self._jobs[name]["error"]:
+            self._stop.discard(name)
+            self._ask_for(name)
+            self._next = [*(m for m in self._next if m != name), name]
+            self._set_progress(name, 0.0, IN_LINE)
+
+    @Slot(str)
     def downloadModel(self, name: str) -> None:
-        if name in self._jobs and not self._jobs[name].get("error"):
+        if name in self._jobs and not self._jobs[name].get("error") and self._jobs[name].get("stage") != IN_LINE:
             return
         self._stop.discard(name)
         self._ask_for(name)
-        self._waited = True
+        self._waited = self._waited or name not in locallm.NOTES_MODELS
         self._set_progress(name, 0.0, "Starting")
 
         def work():
@@ -1243,6 +1303,8 @@ class Hub(QObject):
         self._next = [m for m, there in ((first, localstt.installed(first)), (cleaner, locallm.installed(cleaner) or not locallm.available()), *((m, localstt.installed(m)) for m in rest)) if not there]
         self._ask_for(*self._next)
         self._download_next()
+        for name in [m for m in self.config["coming"] if m in locallm.NOTES_MODELS and not locallm.installed(m)]:  # asked for before something went wrong
+            self.alsoDownload(name)
 
     @Slot(str)
     def useModel(self, name: str) -> None:
@@ -1299,7 +1361,12 @@ class Hub(QObject):
             start_at_login(autostart)
         except OSError:
             self.toast.emit("LibreWispr couldn't be set to start by itself")
-        self.configure({"setup_done": True})
+        self.configure({"setup_done": True, "setup_seen": True, "setup_at": {}})
+
+    @Slot(str, "QVariantList", bool)
+    def cameTo(self, step: str, uses: list, words_first: bool) -> None:
+        """A page of the first run. It goes on there, also if LibreWispr was closed in the middle: on a Mac, some permissions only hold after that."""
+        self.config.set("setup_at", {"step": step, "uses": list(uses), "words_first": words_first})
 
     def _setup(self) -> dict:
         """The first run's downloads as one: GB still to come, with how many of them it can be tried, how far it is, from which share on it can be tried and tidies up, and what went wrong."""
@@ -1333,7 +1400,11 @@ class Hub(QObject):
         self._done_with(name)
         self._next = [m for m in self._next if m != name]
         if (job := self._jobs.get(name)) and not job["error"]:
-            self._set_progress(name, job["progress"], "Stopping")  # with a bad line that takes some seconds
+            if job.get("stage") == IN_LINE:  # nothing is running that could say that it has stopped
+                self._jobs = {k: j for k, j in self._jobs.items() if k != name}
+                self.modelsChanged.emit()
+            else:
+                self._set_progress(name, job["progress"], "Stopping")  # with a bad line that takes some seconds
         if name in localstt.together(self.config["stt_coming"]):
             self.configure({"stt_coming": ""})
 
@@ -1422,7 +1493,7 @@ class Hub(QObject):
         self.modelsChanged.emit()
 
     def _set_progress(self, name: str, progress: float, stage: str) -> None:
-        self._jobs = {**self._jobs, name: {"progress": progress, "stage": stage, "error": "", "waits": localstt.BY_ITSELF in stage}}
+        self._jobs = {**self._jobs, name: {"progress": progress, "stage": stage, "error": "", "waits": localstt.BY_ITSELF in stage or stage == IN_LINE}}
         self.modelsChanged.emit()
         if stage == "Getting ready":
             self.readyChanged.emit()
@@ -1432,7 +1503,7 @@ class Hub(QObject):
         jobs.pop(name, None)
         if error:
             debug.log("download:", debug.own(error))
-            jobs[name] = {"progress": 0, "stage": "", "error": error}
+            jobs = {**{k: j for k, j in jobs.items() if j.get("stage") != IN_LINE}, name: {"progress": 0, "stage": "", "error": error}}
             self._next = []
         else:
             self._done_with(name)
@@ -1511,7 +1582,7 @@ class App:
         self.devices = Devices(self.config, self.store, self.notes, self.hub)
         self.capture = Capture(self.notes, self.engine)
         self.hub.configChanged.connect(self.capture.apply_config)
-        self.capture.needModel.connect(lambda: self.hub.downloadModel(locallm.recommended_for_notes()))
+        self.capture.needModel.connect(lambda: self.hub.downloadModel(self.capture.model))
         self.hub.modelsChanged.connect(self._write_waiting)
         self.capture.opened.connect(self._show_card)
         self.capture.configure = self.hub.configure

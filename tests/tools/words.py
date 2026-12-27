@@ -26,7 +26,7 @@ from sotto.desktop import macos  # noqa: E402
 config.CONFIG_DIR.mkdir(parents=True, exist_ok=True)
 here, url = Path(__file__).resolve().parent, serve()
 (tmp / "speech.pcm").write_bytes((here.parent / "data/speech.wav").read_bytes()[44:])
-(config.CONFIG_DIR / "config.json").write_text(json.dumps({"setup_done": True, "sound": "off", "cleanup": False, "stt_source": "server", "stt_url": url, "stt_model": "x", "llm_source": "server", "llm_url": url, "llm_model": "x",
+(config.CONFIG_DIR / "config.json").write_text(json.dumps({"setup_done": True, "setup_seen": True, "sound": "off", "cleanup": False, "stt_source": "server", "stt_url": url, "stt_model": "x", "llm_source": "server", "llm_url": url, "llm_model": "x",
                                                            "mic_command": f"{sys.executable} {here / 'fake_mic.py'} {tmp / 'speech.pcm'}", "capture_folder": str(tmp / "notes")}))
 a, failures = app.App(sys.argv[:1], hidden=True), []
 a.hub.poll.stop()

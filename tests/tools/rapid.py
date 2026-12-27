@@ -32,7 +32,7 @@ for i in range(len(said)):
 (tmp / "mic.py").write_text(f"import sys, runpy\nsys.argv = ['fake_mic.py', open({str(tmp / 'turn')!r}).read()]\nrunpy.run_path({str(here / 'fake_mic.py')!r})\n")
 for f in ("sotto", "librewispr"):
     (tmp / f).mkdir()
-    (tmp / f / "config.json").write_text(json.dumps({"setup_done": True, "sound": "off", "cleanup": os.environ.get("CLEAN", "1") != "0", "learn": False, "stt_source": "builtin", "stt_local": model, "language": "en", "hotkey": "Control_R",
+    (tmp / f / "config.json").write_text(json.dumps({"setup_done": True, "setup_seen": True, "sound": "off", "cleanup": os.environ.get("CLEAN", "1") != "0", "learn": False, "stt_source": "builtin", "stt_local": model, "language": "en", "hotkey": "Control_R",
                                                      "mic_command": f"{sys.executable} {tmp / 'mic.py'}"}))
 env = {**os.environ, **{f"XDG_{v}_HOME": str(tmp) for v in ("CONFIG", "DATA", "CACHE")}, "SOTTO_MODELS": os.path.abspath(models), "SOTTO_DEBUG": "1", "LIBGL_ALWAYS_SOFTWARE": "1"}
 box = tmp / "box"

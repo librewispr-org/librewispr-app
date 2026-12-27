@@ -19,7 +19,7 @@ os.environ["SOTTO_DEBUG"] = "1"
 from sotto.system import MAC  # noqa: E402
 
 config.CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-(config.CONFIG_DIR / "config.json").write_text(json.dumps({"setup_done": True, "sound": "off", "cleanup": False, "stt_source": "server"}))
+(config.CONFIG_DIR / "config.json").write_text(json.dumps({"setup_done": True, "setup_seen": True, "sound": "off", "cleanup": False, "stt_source": "server"}))
 a, failures, times = app.App(sys.argv[:1], hidden=True), [], []
 a.hub.poll.stop()
 e = a.engine

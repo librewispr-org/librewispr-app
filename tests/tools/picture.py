@@ -28,7 +28,7 @@ os.environ.update({"APPDATA": str(tmp), "LOCALAPPDATA": str(tmp)} if WINDOWS els
 if LINUX:
     os.environ.update({"HOME": str(tmp), "DBUS_SESSION_BUS_ADDRESS": "unix:path=/nonexistent", "TMUX_TMPDIR": str(tmp), "PATH": f"/usr/bin:/bin:{Path(claude).parent}", "SHELL": "/bin/bash", "XDG_RUNTIME_DIR": str(tmp)})
 for f in ("sotto", "librewispr"):
-    (tmp / f / "config.json").write_text(json.dumps({"setup_done": True, "sound": "off", "cleanup": False, "stt_source": "server", "picture_along": True}))
+    (tmp / f / "config.json").write_text(json.dumps({"setup_done": True, "setup_seen": True, "sound": "off", "cleanup": False, "stt_source": "server", "picture_along": True}))
 sent = []
 
 

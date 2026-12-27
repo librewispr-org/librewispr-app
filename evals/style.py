@@ -20,7 +20,7 @@ client, wrong = Client(Config()), 0
 client.config.data.update(cleanup=True, llm_source="builtin", llm_local="text-edit-2b")
 if not locallm.installed("text-edit-2b") or not client.local_llm.ensure("text-edit-2b"):
     sys.exit("Text Edit 2B isn't there")
-page = (app.UI / "StylePage.qml").read_text(encoding="utf-8")
+page = (app.UI / "StyleChoice.qml").read_text(encoding="utf-8")
 for key, said, samples in re.findall(r'\{ key: "(\w+)".*?said: ("(?:[^"\\]|\\.)*"),\s*samples: (\[.*?\]) \}', page, re.S):
     for style, shown in zip(("formal", "casual", "very_casual"), json.loads(samples)):
         wrote, polished = client.clean(json.loads(said), key, style, Personal())

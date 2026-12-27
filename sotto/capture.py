@@ -293,8 +293,9 @@ class Capture(QObject):
     folders = Property(list, _folders, notify=changed)
     folder = Property(str, lambda s: s._folder, notify=changed)
     offersModel = Property(bool, lambda s: s.config["notes_write"] and not s.notes.client.writer and locallm.available(), notify=changed)
-    model = Property(str, lambda s: locallm.recommended_for_notes(), constant=True)
-    modelSize = Property(str, lambda s: f"{locallm.NOTES_MODELS[locallm.recommended_for_notes()]['mb'] / 1000:.1f} GB", constant=True)
+    model = Property(str, lambda s: locallm.recommended_for_notes(s.config["coming"]), notify=changed)
+    modelSize = Property(str, lambda s: f"{locallm.NOTES_MODELS[s.model]['mb'] / 1000:.1f} GB", notify=changed)
+    rule = Property(str, lambda s: ASK_FIRST, constant=True)
 
     @Slot(str, "QVariant")
     def set(self, what: str, value) -> None:
@@ -526,6 +527,11 @@ class Capture(QObject):
     @Slot()
     def allow(self) -> None:
         playing.ask_permission()
+
+    @Slot()
+    def lookAtPermission(self) -> None:
+        """Somebody may be granting it right now, on a page that waits for it."""
+        self._check_permission()
 
     def _check_permission(self) -> None:
         if (now := playing.permission()) != self._permission:

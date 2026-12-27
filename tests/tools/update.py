@@ -197,7 +197,7 @@ def update(folder: Path, kind: str) -> None:
     (folder / "click").unlink(missing_ok=True)
     pc.install(FROM)
     expect(pc.version() == FROM, f"{FROM} is installed")
-    (pc.config / "config.json").write_text(json.dumps({"setup_done": True, "name": "Kyra", "updates": "yes", "sound": "off"}))
+    (pc.config / "config.json").write_text(json.dumps({"setup_done": True, "setup_seen": True, "name": "Kyra", "updates": "yes", "sound": "off"}))
     (folder / "own/list.txt").write_text("Anoushka\nTailscale\n")
     subprocess.run([str(pc.at.with_name("sotto-cli.exe") if WINDOWS else pc.program), "words", str(folder / "own/list.txt")], env=pc.env, check=True)
     words = pc.words()

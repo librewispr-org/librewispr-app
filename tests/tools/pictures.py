@@ -29,7 +29,7 @@ def demo(theme: str) -> None:
     (tmp / "speech.pcm").write_bytes(speech.read_bytes()[44:])
     (tmp / "sotto").mkdir()
     (tmp / "sotto/config.json").write_text(json.dumps({
-        "setup_done": True, "sounds": False, "theme": theme, "hotkey": "Control_R", "mic_command": f"{sys.executable} {here / 'fake_mic.py'} {tmp / 'speech.pcm'}",
+        "setup_done": True, "setup_seen": True, "sounds": False, "theme": theme, "hotkey": "Control_R", "mic_command": f"{sys.executable} {here / 'fake_mic.py'} {tmp / 'speech.pcm'}",
         "stt_source": "builtin", "stt_local": "cohere", "llm_source": "builtin", "llm_local": "text-edit-2b"}))
     from PySide6.QtCore import QPointF, QUrl
     from PySide6.QtGui import QPainter
@@ -136,7 +136,7 @@ def pages() -> None:
     s._personal = None
     s.db.commit()
     a.hub.poll.stop()
-    a.config.data.update(name="Sam", setup_done=True, updates="no", stt_source="builtin")
+    a.config.data.update(name="Sam", setup_done=True, setup_seen=True, updates="no", stt_source="builtin")
     a.hub.configChanged.emit()
     a.hub.dataChanged.emit()
     QCursor.setPos(0, 0)

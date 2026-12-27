@@ -14,7 +14,7 @@ MAC, program = sys.platform == "darwin", Path(sys.argv[1]).resolve()
 tmp, failures = Path(tempfile.mkdtemp(prefix="sotto-again-")), []
 env = os.environ | {f"XDG_{v}_HOME": str(tmp) for v in ("CONFIG", "DATA", "CACHE")}
 (tmp / "librewispr").mkdir()
-(tmp / "librewispr/config.json").write_text(json.dumps({"setup_done": True, "sound": "off", "stt_source": "server", "stt_url": "http://127.0.0.1:9/v1", "cleanup": False}))
+(tmp / "librewispr/config.json").write_text(json.dumps({"setup_done": True, "setup_seen": True, "sound": "off", "stt_source": "server", "stt_url": "http://127.0.0.1:9/v1", "cleanup": False}))
 
 
 def soon(what, seconds=10):

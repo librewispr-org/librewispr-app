@@ -24,7 +24,7 @@ sys.path.insert(0, str(here.parents[1]))
 (tmp / "silence.pcm").write_bytes(bytes(320000))
 (tmp / "speech.pcm").write_bytes((here.parent / "data/speech.wav").read_bytes()[44:])
 MIC = f"{sys.executable} {here / 'fake_mic.py'} {tmp}/%s.pcm"
-(tmp / "sotto/config.json").write_text(json.dumps({"setup_done": True, "sound": "off", "stt_source": "server", "stt_url": "http://127.0.0.1:9/v1", "cleanup": False, "mic_ready": False, "mic_command": MIC % "silence"}))
+(tmp / "sotto/config.json").write_text(json.dumps({"setup_done": True, "setup_seen": True, "sound": "off", "stt_source": "server", "stt_url": "http://127.0.0.1:9/v1", "cleanup": False, "mic_ready": False, "mic_command": MIC % "silence"}))
 
 from PySide6.QtCore import QPointF  # noqa: E402
 from PySide6.QtGui import QGuiApplication  # noqa: E402

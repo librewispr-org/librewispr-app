@@ -72,7 +72,7 @@ threading.Thread(target=server.serve_forever, daemon=True).start()
 env = {**os.environ, "SOTTO_DEBUG": "1", **{f"XDG_{v}_HOME": str(tmp) for v in ("CONFIG", "DATA", "CACHE")}}
 settings = tmp / "librewispr/config.json"
 settings.parent.mkdir(parents=True)
-settings.write_text(json.dumps({"setup_done": True, "sound": "off", "cleanup": False, "stt_source": "server", "stt_url": f"http://127.0.0.1:{server.server_port}/v1", "stt_model": "whisper",
+settings.write_text(json.dumps({"setup_done": True, "setup_seen": True, "sound": "off", "cleanup": False, "stt_source": "server", "stt_url": f"http://127.0.0.1:{server.server_port}/v1", "stt_model": "whisper",
                                 "mic_command": f"{sys.executable} {here / 'fake_mic.py'} {tmp / 'speech.pcm'}"}))
 (tmp / "note.txt").write_text("")
 for _ in range(3):  # one that has just been ended may still be there, and macOS then opens nothing

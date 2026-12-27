@@ -167,6 +167,7 @@ def test_the_first_run_teaches_a_name(step, monkeypatch, tmp_path):
     assert {x["word"] for x in w.store.words()} == {"Kyra", "Nguyen", "Kubernetes", "Priya"} and w.config["name"] == "Kyra"
     w.find("Next").click()
     w.wait()
+    w.first("end")
     w.find("Start using LibreWispr").click()
     w.wait()
     assert w.config["setup_done"] and w.asked == [True] and w.find(w.hub.greeting) and w.hub.greeting.endswith(", Kyra") and w.complaints == []
@@ -185,6 +186,7 @@ def test_words_can_be_added_without_saying_them(step):
     step.type("Kubernetes")
     step.find("Add them without saying them").click()
     step.wait()
+    step.first("end")
     step.find("Start using LibreWispr").click()
     step.wait()
     assert [w["word"] for w in step.store.words()] == ["Kubernetes", "Kyra", "Nguyen"] and step.config["name"] == "Kyra" and step.config["setup_done"]

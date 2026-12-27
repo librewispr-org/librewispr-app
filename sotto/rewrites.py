@@ -301,8 +301,12 @@ class Rewrites(QObject):
         return e.tell(result["error"], why)
 
     # --- the model for it -------------------------------------------------------------------------------------
+    def _wanted(self) -> str:
+        """Any of those that write notes can do it, so one that is on its way already will do."""
+        return next((n for n in self.config["coming"] if n in locallm.NOTES_MODELS), locallm.recommended_for_rewriting())
+
     def _model(self) -> dict:
-        name = locallm.recommended_for_rewriting()
+        name = self._wanted()
         m, job = locallm.NOTES_MODELS[name], self.hub._jobs.get(name, {})
         return {"there": self.client.can_edit, "name": m["label"], "size": f"{m['mb'] / 1000:.1f} GB", "possible": locallm.available(name), "busy": bool(job) and not job["error"], "share": job.get("progress", 0), "waits": job["stage"] if job.get("waits") else "", "trouble": job.get("error", "")}
 
@@ -318,8 +322,8 @@ class Rewrites(QObject):
 
     @Slot()
     def fetch(self) -> None:
-        self._fetching = locallm.recommended_for_rewriting()
-        self.hub.downloadModel(self._fetching)
+        self._fetching = self._wanted()
+        self.hub.alsoDownload(self._fetching)
 
     def _models(self) -> None:
         """A model came or went. Whether the key is ours depends on that."""

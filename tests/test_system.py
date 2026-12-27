@@ -33,7 +33,7 @@ def test_only_the_interface_clears_away_what_is_unused():
 
 
 def test_how_much_memory_there_is():
-    assert 0.5 < system.memory_gb() < 5000
+    assert 0.5 < system.memory_gb() < 5000 and 0 < system.free_gb() < system.memory_gb()
 
 
 def test_starting_at_login_survives_the_new_name(tmp_path, monkeypatch):

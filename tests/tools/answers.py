@@ -84,7 +84,7 @@ def shot(name):
 
 
 def start(**config):
-    (tmp / "sotto/config.json").write_text(json.dumps({"setup_done": True, "sound": "off", "cleanup": False, "project_names": True, "stt_source": "builtin", "stt_local": "parakeet-small",
+    (tmp / "sotto/config.json").write_text(json.dumps({"setup_done": True, "setup_seen": True, "sound": "off", "cleanup": False, "project_names": True, "stt_source": "builtin", "stt_local": "parakeet-small",
                                                        "mic_command": f"{sys.executable} {here / 'fake_mic.py'} {tmp / 'now.pcm'}", **config}))
     p = subprocess.Popen([sotto, "run", "--hidden"], env=env, stderr=open(tmp / "log", "a"))
     time.sleep(3)

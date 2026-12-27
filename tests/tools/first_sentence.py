@@ -114,7 +114,7 @@ def on():
     now = time.monotonic() - begun
     find("Next").click()
     pump(0.2)
-    print(f"{now:6.1f} s  Next{'' if ok else ' CAN NOT BE PRESSED'}, to: {next(t for t in ('Your own words', 'Now your own words', 'Hold the key and talk', 'Two taps for hands-free', 'Just talk') if find(t))}", flush=True)
+    print(f"{now:6.1f} s  Next{'' if ok else ' CAN NOT BE PRESSED'}, to: {next(t for t in ('Your own words', 'Now your own words', 'How your words are written', 'The key and the microphone', 'Hold the key and talk', 'Two taps for hands-free', 'Just talk') if find(t))}", flush=True)
 
 
 pump(5, lambda: find("Download"))
@@ -123,6 +123,7 @@ print(f"         {hub.setup['gb']:.1f} GB: {', '.join((*localstt.together(a.conf
 begun = time.monotonic()
 find("Download").click()
 pump(2)
+on()  # what else it's wanted for
 hold(2.5)
 on()
 if find("Your own words"):
@@ -133,6 +134,7 @@ if find("Your own words"):
         pump(20, lambda: hub.teach.rows)
         voice("speech")
     on()
+    on()  # their style
 took = []
 for n in range(6):
     if n in (1, 2):
