@@ -363,7 +363,9 @@ def test_whoever_is_elsewhere_hears_of_it_once_all_is_ready(first, monkeypatch):
 def slow(first, monkeypatch):
     """A clean-up model that has just arrived, and takes three seconds for its first texts."""
     w = first
-    ready(w, monkeypatch, heard="um can you send it by friday no wait thursday")
+    ready(w, monkeypatch)
+    w.says = lambda heard: monkeypatch.setattr(w.client, "transcribe", lambda pcm, *a, **k: heard)
+    w.says("Um the shopping list. New line. Milk and uh bread. New line. Three apples.")  # only a model can put that right, but nothing was taken back
     w.client.clean = MethodType(client.Client.clean, w.client)
     monkeypatch.setattr(client.Client, "_built_in", lambda s: "text-edit-2b")
     w.model = SimpleNamespace(key="a", url="http://127.0.0.1:1/v1", running=True, on_processor=False, busy=nullcontext, turn=threading.Lock(), fresh=False, loaded=True, stuck="",
@@ -377,8 +379,9 @@ def slow(first, monkeypatch):
             if over():
                 raise client.line.TakenBack
             time.sleep(0.005)
-        yield b'data: {"choices": [{"delta": {"content": "Can you send it by Thursday?"}}]}'
+        yield b'data: {"choices": [{"delta": {"content": "' + w.answer.encode() + b'"}}]}'
     monkeypatch.setattr(client.line, "ask", ask)
+    w.answer = "The shopping list."
     w.hub.readyChanged.emit()
     return w
 
@@ -389,13 +392,23 @@ def test_nobody_waits_for_a_model_that_is_used_for_the_first_time(slow):
     assert w.find("The part that tidies up is getting ready. For now, only the ums go.") and "no wait" not in w.win.activeFocusItem().property("placeholderText")
     hold(w, 1.0)
     begun = time.monotonic()
-    assert w.wait(lambda: w.pasted, 4) and time.monotonic() - begun < 1.6 and "friday" in w.pasted[0].lower(), "quick, and a little untidy"
+    assert w.wait(lambda: w.pasted, 4) and time.monotonic() - begun < 1.6 and w.pasted[0] != w.answer, "quick, and a little untidy"
     w.client._learning, w.taking = 0, 1.2
     w.hub.readyChanged.emit()
     w.wait()
     assert not says(w, "getting ready")
+
+
+@pytest.mark.parametrize("taking, tidy, least, most", [(1.6, True, 1.4, 2.4), (4.0, False, 2.3, 3.4)])
+def test_what_was_taken_back_is_worth_a_longer_wait(slow, taking, tidy, least, most):
+    """Without a model, it wouldn't be untidy but wrong. But that has an end, too."""
+    w = slow
+    w.says("Um can you send it by Friday, no wait, by Thursday?")
+    w.answer, w.taking = "Can you send it by Thursday?", taking
+    w.first("hold")
     hold(w, 1.0)
-    assert w.wait(lambda: len(w.pasted) == 2, 5) and w.pasted[1] == "Can you send it by Thursday?", "from then on, a change of mind is worth waiting for"
+    begun = time.monotonic()
+    assert w.wait(lambda: w.pasted, 6) and least < time.monotonic() - begun < most and (w.pasted[0] == w.answer) == tidy
 
 
 def test_nor_for_one_that_is_still_being_loaded(slow):

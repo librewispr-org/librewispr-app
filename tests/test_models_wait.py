@@ -124,9 +124,10 @@ def test_the_time_is_counted_from_the_key_or_from_the_last_words(monkeypatch, tm
     s._clean("no wait, four", "")
     assert limits[2] == limits[3] > limits[1], "one limit for all of it"
     talking.cold = True  # the model is used for the first time
-    s._clean("no wait, five", "")
-    assert limits[4] == pytest.approx(limits[3] - engine.TIDY_S + engine.COLD_S) and s._limit("no wait").strict
-    talking.cold, limit = True, s._limit("no wait")
+    for said, most in (("a list. New line. Milk", engine.COLD_S), ("I was, I was there", engine.COLD_S), ("on Friday, no wait, on Thursday", engine.BACK_S), ("am Freitag, ach nein, am Donnerstag", engine.BACK_S)):
+        s._clean(said, "")
+        assert limits[-1] == pytest.approx(limits[3] - engine.TIDY_S + most) and s._limit(said).strict, said
+    limit = s._limit("on Friday, no wait, on Thursday")
     talking.cold = False  # that ends while somebody waits
     assert limit() == limits[3]
 
