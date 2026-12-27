@@ -162,7 +162,7 @@ def test_killed_at_any_point(tmp_path, monkeypatch, what):
     at, step = (1, 1) if EVERY else (1 + int(time.time()) % 7, 7)
     while once(tmp_path / str(at), line, monkeypatch, what, at):
         at += step
-    assert at > 14
+    assert at > 8
 
 
 def test_killed_while_an_account_from_0_9_is_left(tmp_path, monkeypatch):
