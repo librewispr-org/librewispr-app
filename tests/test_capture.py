@@ -379,6 +379,40 @@ def test_sound_and_voice(made):
     notes.stop()
 
 
+def test_nothing_is_said_about_a_microphone_that_is_off(made, monkeypatch, qt):
+    """After a minute, notes of a lecture said "Nothing comes from the microphone. Use another one, then start the recording again." """
+    from sotto import audio, faults
+    from sotto import notes as notes_module
+    c, engine, notes, config, tmp = made
+    told, asked, why = [], [], [faults.Fault("Your microphone is muted", "Headset", "Unmute", lambda: None)]
+    notes.silent.connect(told.append)
+    monkeypatch.setattr(faults, "_microphone", lambda *a: asked.append(1) or why[0])
+    monkeypatch.setattr(audio.Recorder, "loud", property(lambda self: [-180.0] * 5000, lambda self, _: None), raising=False)
+    notes._tick.setInterval(5)
+
+    def minutes():
+        end = time.monotonic() + 0.4
+        while time.monotonic() < end and not told:
+            qt.processEvents()
+            time.sleep(0.005)
+    c.toggle()
+    minutes()
+    assert c.kind == "lecture" and not told and not asked, "it's off, so its silence means nothing"
+    c.change()
+    c.set("voice", True)
+    c.go()
+    minutes()
+    assert [f.said for f in told] == ["Your microphone is muted"], "switched on, it does"
+    notes.stop()
+    engine.desktop.one, why[0] = 2, None
+    told.clear()
+    asked.clear()
+    c.toggle()
+    minutes()
+    assert c.kind == "meeting" and asked and not told, "in a call people listen for minutes, and some microphones are silent then"
+    notes.stop()
+
+
 def test_all_sound_or_only_this_app(made):
     """The picture is always of the one window. The sound is that app's, or everything the computer plays: a choice that is remembered for each kind."""
     c, engine, notes, config, tmp = made

@@ -348,13 +348,14 @@ class Notes(QObject):
         if self._recorder:
             if int(self._recorder.seconds) % 15 == 0:
                 self._set_seconds(self.current, self._recorder.seconds)
-            if self._deaf < 2 and not self._paused:
+            if self._deaf < 2 and not self._paused and (not self._voice or self._voice.recorder.source.mic):  # for a lecture in a window, the microphone is off
                 self._check_sound((self._voice or self._take).recorder)
             self.changed.emit()
 
     def _check_sound(self, rec: audio.Recorder) -> None:
         """An hour of a lecture is gone for good, so whoever records it has to know at once when the microphone gives nothing, also when that begins in the middle. Some give nothing as long
-        as nobody talks, because they filter out the noise. So if the system knows no reason, it takes longer until it's said. Once for each recording."""
+        as nobody talks, because they filter out the noise. So if the system knows no reason, it takes longer until it's said, and in a call, where people listen for minutes, it isn't said
+        at all. Once for each recording."""
         def silent(seconds: int) -> bool:
             return len(rec.loud) >= seconds * 50 and max(rec.loud[-seconds * 50:]) <= audio.NOTHING_DB
 
@@ -367,7 +368,7 @@ class Notes(QObject):
         elif not self._deaf:
             self._deaf = 1
             threading.Thread(target=ask, name="sotto-silence", daemon=True).start()
-        elif silent(LONG_SILENT_S):
+        elif not self._voice and silent(LONG_SILENT_S):
             self._deaf = 2
             self.silent.emit(faults.Fault("Nothing comes from the microphone", ELSEWHERE))
 
