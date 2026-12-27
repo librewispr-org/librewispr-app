@@ -47,7 +47,7 @@ the next version.
 | Installed with | What happens |
 | --- | --- |
 | The Windows setup | The new setup runs in the background, for your account only |
-| The DMG, in Applications | `LibreWispr.app` is replaced. macOS may take the permission for your dictation key away, see [below](#macos) |
+| The DMG, in Applications | `LibreWispr.app` is replaced. The card says whether the permission for your dictation key stays, see [below](#macos) |
 | The AppImage | The file is replaced where it is, and keeps its name |
 | The `.deb` | Your computer asks for an administrator's password. If it can't, LibreWispr shows a line to copy into a terminal |
 | Anything else, such as the source | The card only links to the download page |
@@ -86,8 +86,10 @@ paste the text yourself from LibreWispr's history.
 
 The dictation key is **Right Option**, because MacBooks have no right Ctrl. [Other keys](#the-dictation-key) can be chosen, such as Fn. LibreWispr lives in the menu bar.
 
-**After an update**, also with **Update now**, macOS may take the permission from step 3 away, because without a paid certificate it takes the new version for another app. LibreWispr says so in its window. Its entry
-is still in the list and may look switched on. Select it, remove it with the minus button, then add it again with **+**. Switching it off and on isn't enough.
+**After an update**, macOS may take the permission from step 3 away. It knows an app by its signature. If both versions are signed with the project's certificate, they are the same app, and the permission stays. Otherwise the new version counts as another one. **That goes for every update from version 0.9.3 or
+earlier,** because those had no certificate. For later versions, the card with **Update now** says which it will be.
+
+If the permission is gone, LibreWispr says so in its window. Its entry is still in the list and may look switched on. Select it, remove it with the minus button, then add it again with **+**. Switching it off and on isn't enough.
 
 ## Linux
 

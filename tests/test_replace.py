@@ -358,6 +358,15 @@ def says(at: Path) -> str:
     return (at / "Contents/MacOS/LibreWispr").read_text().splitlines()[1][2:]
 
 
+def test_it_says_before_the_click_whether_a_mac_asks_for_the_permission_again(mac, monkeypatch):
+    """macOS goes by the signature. That it's taken away frightened everybody, also those with whom it stays."""
+    monkeypatch.setenv("PATH", mac.env["PATH"])
+    for said, stays in (('designated => identifier "io.github.buck3y.sotto" and certificate leaf = H"0a1b"', True), ('# designated => cdhash H"0a1b"', False), ("", False)):
+        mac.tool("codesign", f"echo '{said}'" if said else "exit 1")
+        note = replace.App(mac.at).note
+        assert ("stays, too" in note, "takes the permission" in note) == (stays, not stays), said
+
+
 def test_the_app_on_a_mac_is_replaced_and_opened(mac):
     assert mac.update("mac", mac.at) == 0
     assert says(mac.at) == NEW and not (mac.at / "Contents/Info.plist").exists() and alone(mac.at)  # nothing of the old one is mixed in

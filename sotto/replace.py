@@ -29,6 +29,7 @@ import sys
 import tempfile
 import time
 from contextlib import suppress
+from functools import cached_property
 from pathlib import Path
 
 from . import release
@@ -209,7 +210,6 @@ class Package(Way):
 class App(Way):
     """macOS: LibreWispr.app, from the disk image."""
     kind = "mac"
-    note = "macOS may take the permission for your dictation key away, because Apple hasn't signed the app. LibreWispr then says how to give it again."
     PROGRAM = "Contents/MacOS/LibreWispr"
     _seen = ""
 
@@ -226,6 +226,17 @@ class App(Way):
     @staticmethod
     def file(version: str) -> str:
         return f"LibreWispr-{version}-{'apple-silicon' if platform.machine() == 'arm64' else 'intel'}.dmg"
+
+    @cached_property
+    def note(self) -> str:
+        """macOS knows an app by its signature. With the project's certificate, the next version is the same app, and without one ("ad hoc") it's another."""
+        try:
+            said = subprocess.run(["codesign", "-d", "-r-", str(self.at)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=10).stdout
+        except (OSError, subprocess.SubprocessError):
+            said = ""
+        if re.search(r"designated => .*\bcertificate\b", said):
+            return "The permission for your dictation key stays, too."
+        return "macOS then takes the permission for your dictation key away, because this copy isn't signed with a certificate. LibreWispr says how to give it again."
 
     def helper(self) -> list[str]:
         return [str(self.at / self.PROGRAM)]
