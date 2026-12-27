@@ -213,7 +213,9 @@ jobs:
       - name: DMG
         if: runner.os == 'macOS'
         run: packaging/macos.sh
-        env: { MACOS_CERT: "${{ secrets.MACOS_CERT }}", MACOS_CERT_PASSWORD: "${{ secrets.MACOS_CERT_PASSWORD }}" }  # without them, as in a fork, the signature is "ad hoc"
+        env:  # only here, because every other step would have them too, and what is in it. Without them, as in a pull request or a fork, the signature is "ad hoc"
+          MACOS_CERT: "${{ github.event_name != 'pull_request' && secrets.MACOS_CERT || '' }}"
+          MACOS_CERT_PASSWORD: "${{ github.event_name != 'pull_request' && secrets.MACOS_CERT_PASSWORD || '' }}"
       - name: Mount the DMG and test the app inside
         if: runner.os == 'macOS'
         run: |
@@ -345,11 +347,10 @@ jobs:
       - run: uv sync --group build
       - name: A certificate for this run only (macOS)
         if: runner.os == 'macOS'
-        run: |
-          packaging/certificate.sh "$RUNNER_TEMP/certificate" > /dev/null
-          { echo 'MACOS_CERT<<END'; cat "$RUNNER_TEMP/certificate/certificate"; echo END; echo "MACOS_CERT_PASSWORD=$(cat "$RUNNER_TEMP/certificate/password")"; } >> "$GITHUB_ENV"
+        run: packaging/certificate.sh "$RUNNER_TEMP/certificate" > /dev/null
       - name: Build the three versions
         run: uv run python -u tests/tools/update.py build "$RUNNER_TEMP/update"
+        env: { MACOS_CERT_FOLDER: "${{ runner.os == 'macOS' && format('{0}/certificate', runner.temp) || '' }}" }  # where it is, and never the thing itself: this stands in the log
       - name: The AppImage
         if: runner.os == 'Linux'
         env: { APPIMAGE_EXTRACT_AND_RUN: "1" }

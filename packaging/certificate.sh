@@ -13,7 +13,7 @@ openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 7300 -config "$work/conf
 openssl rand -hex 24 > password
 # The older ways of locking it are the ones that macOS can open.
 openssl pkcs12 -export -name LibreWispr -inkey "$work/key" -in "$work/cert" -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1 -passout file:password -out "$work/p12"
-openssl base64 -in "$work/p12" -out certificate
+{ openssl base64 -A -in "$work/p12"; echo; } > certificate  # in one line, because GitHub takes a secret out of its logs line by line
 cat <<E2
 The certificate is in $PWD, and so is its password. Keep a copy of both in a safe place. Now give them to the build:
 

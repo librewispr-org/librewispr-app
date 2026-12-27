@@ -47,6 +47,7 @@ def build(tmp_path):
     def run(**env):
         said = subprocess.run(["bash", str(own / "packaging/macos.sh")], capture_output=True, text=True,
                               env={**{k: v for k, v in os.environ.items() if not k.startswith("MACOS_")}, "PATH": f"{bin_}:{os.environ['PATH']}", "STATE": str(tmp_path), "TMPDIR": str(tmp_path), **env})
+        run.printed = said.stdout + said.stderr
         assert (tmp_path / "list").read_text().split() == [str(tmp_path / "login")] and not list(tmp_path.rglob("*.p12")), "nothing of the certificate stays behind"
         return (own / "dist/LibreWispr.app/signature").read_text() if not said.returncode else said.stderr
     return run
@@ -66,7 +67,34 @@ def test_with_the_certificate_each_version_is_the_same_app(build, certificate):
     env = {"MACOS_CERT": (certificate.folder / "certificate").read_text(), "MACOS_CERT_PASSWORD": (certificate.folder / "password").read_text()}
     first = build(**env)
     assert re.search(r'identifier "io.github.buck3y.sotto" and certificate leaf = H"[0-9A-F]{40}"', first) and build(**env) == first
+    assert build(MACOS_CERT_FOLDER=str(certificate.folder)) == first, "and by way of the files"
     assert build(MACOS_CERT=env["MACOS_CERT"], MACOS_CERT_PASSWORD="another one") != first, "stopped, and not signed in another way without a word"
+
+
+def test_nothing_of_the_certificate_is_ever_printed(build, certificate):
+    """The log of a build can be read by everybody."""
+    certificate()
+    kept, password = ((certificate.folder / name).read_text().strip() for name in ("certificate", "password"))
+    assert "\n" not in kept, "GitHub takes a secret out of its logs line by line"
+    for env in ({"MACOS_CERT": kept, "MACOS_CERT_PASSWORD": password}, {"MACOS_CERT_FOLDER": str(certificate.folder)}, {"MACOS_CERT": kept, "MACOS_CERT_PASSWORD": "wrong-" + password}, {"MACOS_CERT": "broken" + kept, "MACOS_CERT_PASSWORD": password}):
+        build(**env)
+        assert kept[:60] not in build.printed and kept[-60:] not in build.printed and password not in build.printed
+    for script in ("macos.sh", "certificate.sh"):
+        assert not re.search(r"set -\w*[xv]|bash -\w*[xv]", (PACKAGING / script).read_text())
+
+
+def test_only_the_step_that_signs_gets_the_certificate():
+    """What is in the environment of a job stands at the head of each of its steps in the log. The certificate of a test did."""
+    for file in (PACKAGING.parent / ".github/workflows").glob("*.yml"):
+        text = file.read_text(encoding="utf-8")
+        outside, *steps = re.split(r"^ {6}- ", text, flags=re.M)
+        outside += "".join(re.split(r"^ {2,4}\S", s, maxsplit=1, flags=re.M)[1] for s in steps if re.search(r"^ {2,4}\S", s, re.M))  # what comes after the last step of a job
+        assert "GITHUB_ENV" not in text and "secrets." not in outside and "MACOS_CERT" not in outside, file.name
+        for step in steps:
+            if "secrets." in step or "MACOS_CERT" in step and "MACOS_CERT_FOLDER" not in step:
+                assert file.name == "build.yml" and "run: packaging/macos.sh\n" in step
+                found = re.findall(r"\$\{\{.*?\}\}", step)
+                assert len(found) == 2 and all(f.startswith("${{ github.event_name != 'pull_request' && secrets.MACOS_CERT") for f in found)
 
 
 def test_without_it_the_build_is_as_before(build):
@@ -79,7 +107,7 @@ def test_the_certificate_is_made_once_and_never_in_a_repository(certificate, tmp
     assert said.returncode == 0 and "gh secret set MACOS_CERT " in said.stdout and "gh secret set MACOS_CERT_PASSWORD " in said.stdout
     files = {f.name: f.read_bytes() for f in certificate.folder.iterdir()}
     assert set(files) == {"certificate", "password"} and all(f.stat().st_mode & 0o77 == 0 for f in certificate.folder.iterdir()) and files["password"].strip() not in said.stdout.encode()
-    (tmp_path / "p12").write_bytes(subprocess.run(["openssl", "base64", "-d", "-in", str(certificate.folder / "certificate")], capture_output=True, check=True).stdout)
+    (tmp_path / "p12").write_bytes(subprocess.run(["openssl", "base64", "-d", "-A", "-in", str(certificate.folder / "certificate")], capture_output=True, check=True).stdout)
     pem = subprocess.run(["openssl", "pkcs12", "-in", str(tmp_path / "p12"), "-passin", f"file:{certificate.folder / 'password'}", "-nodes"], capture_output=True, check=True).stdout
     about = subprocess.run(["openssl", "x509", "-noout", "-text"], input=pem, capture_output=True, check=True).stdout.decode()
     assert "Code Signing" in about and "Digital Signature" in about and "CA:FALSE" in about and "CN" in about

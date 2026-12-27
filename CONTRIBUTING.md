@@ -112,6 +112,7 @@ packaging/certificate.sh /path/to/a/folder
 Then run the two lines that it prints. From the next build on, everything is signed with it, and without the two secrets the build is as before. People have to allow the first version that has it once more, and none after that.
 
 - The folder is the only copy, because GitHub never shows a secret again. Keep it where the update key is. If it's lost or made anew, everybody has to allow LibreWispr once more. It's valid for 20 years.
+- Only the step that signs gets the two secrets. Pull requests and forks never do, and nothing prints them. Keep it that way: everybody can read the logs.
 - Unlike the update key, it's on GitHub, because the build needs it. Whoever gets hold of it can make an app that macOS takes for LibreWispr, but can't put it on anybody's computer: that needs the update key.
 - The warning at the first start stays. Only a paid Apple developer account takes that away. With one, name its certificate in `MACOS_IDENTITY`. Then everybody has to allow LibreWispr once more.
 
