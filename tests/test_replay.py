@@ -65,8 +65,8 @@ def test_the_format_is_small_and_nothing_is_missing(tmp_path):
 
 
 def test_nothing_is_kept_unless_somebody_wants_it(desk, monkeypatch):
-    dictate(desk, monkeypatch, "This is what I said to Anna about it", lambda: desk.desk.pasted)
-    desk.wait(seconds=0.4)
+    dictate(desk, monkeypatch, "This is what I said to Anna about it", lambda: desk.store.history())
+    settled(desk)
     assert desk.config["keep_said"] == 0 and len(desk.store.history()) == 1 and files(desk) == []
 
 
@@ -85,15 +85,30 @@ def test_a_real_dictation_can_be_heard_again(desk, monkeypatch, nothing_is_playe
     assert desk.hub.replay.playing == 0, "the microphone would hear it"
 
 
-def test_not_without_a_history_and_not_from_a_private_window(desk, monkeypatch):
+def settled(w):
+    """Whatever was going to be kept is there."""
+    w.wait(seconds=0.3)
+    assert w.wait(lambda: not w.engine._books and not any(t.name == "sotto-keep" for t in threading.enumerate()), 5)
+
+
+def test_not_from_a_private_window(desk, monkeypatch):
     desk.hub.set("keep_said", 7)
     desk.desk.front = {**desk.desk.front, "title": "Bank \u2014 Mozilla Firefox Private Browsing"}
-    dictate(desk, monkeypatch, "This is what I said to Anna about it", lambda: desk.desk.pasted)
-    desk.desk.front = {**desk.desk.front, "title": "Notes"}
+    dictate(desk, monkeypatch, "This is what I said to Anna about it", lambda: desk.store.history())
+    settled(desk)
+    assert files(desk) == [] and len(desk.store.history()) == 1
+    desk.desk.front = {**desk.desk.front, "title": "Bank \u2014 Mozilla Firefox"}
+    dictate(desk, monkeypatch, "And this is what I said to her after that", lambda: len(desk.store.history()) == 2)
+    settled(desk)
+    assert files(desk) == [desk.hub.replay.name(desk.store.history()[0])], "and from any other it is"
+
+
+def test_not_without_a_history(desk, monkeypatch):
+    desk.hub.set("keep_said", 7)
     desk.hub.set("history", False)
-    dictate(desk, monkeypatch, "And this is what I said to her after that", lambda: len(desk.desk.pasted) > 1)
-    desk.wait(seconds=0.4)
-    assert files(desk) == []
+    dictate(desk, monkeypatch, "This is what I said to Anna about it", lambda: desk.desk.pasted)
+    settled(desk)
+    assert files(desk) == [] and desk.store.history() == []
 
 
 @pytest.mark.parametrize("title, private", [("New Incognito Tab - Google Chrome", True), ("Start - [InPrivate] - Microsoft Edge", True), ("Bank \u2013 Mozilla Firefox Privater Modus", True), ("Banque \u2014 Navigation privée de Mozilla Firefox", True),
