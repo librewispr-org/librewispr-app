@@ -117,13 +117,19 @@ def test_only_a_window_that_asks_for_it_takes_the_keyboard(mac, monkeypatch):
     assert did == ["active", 7]
 
 
-@pytest.mark.parametrize("before, active, left, now", [
-    (31, True, None, 31), (31, True, "our own window", 31),  # a card opened over another program, whether or not LibreWispr's window lies behind that
-    (31, False, None, None),  # somebody clicked into another one while the card was still there
-    (0, True, "our own window", None), (0, True, None, 52), (0, True, "one that is hidden", 52)])  # LibreWispr was in front itself. Without its window, nothing would have the keyboard
-def test_whoever_had_the_keyboard_before_gets_it_back(mac, monkeypatch, before, active, left, now):
+@pytest.mark.parametrize("before, active, has, window, now", [
+    (31, True, None, None, 31), (31, True, None, "open", 31),  # a card opened over another program, whether or not LibreWispr's window lies behind that
+    (31, False, None, None, None),  # somebody clicked into another one while the card was still there
+    (0, True, "the window", "open", None), (0, True, None, "open", "ours"), (0, True, "the card", "open", "ours"),  # LibreWispr was in front itself, and macOS gives its window the keyboard or doesn't
+    (0, True, None, "closed", 52), (0, True, "the card", "closed", 52)])  # without that window, nothing would have it
+def test_whoever_had_the_keyboard_before_gets_it_back(mac, monkeypatch, before, active, has, window, now):
     m, did = mac.start(), []
-    m.AppKit.NSApp = SimpleNamespace(isActive=lambda: active, keyWindow=lambda: left and SimpleNamespace(isVisible=lambda: left == "our own window"))
+
+    def one(name, level, seen, takes=True):
+        return SimpleNamespace(level=lambda: level, isVisible=lambda: seen, canBecomeKeyWindow=lambda: takes, makeKeyWindow=lambda: did.append(name))
+    m.AppKit.NSNormalWindowLevel = 0
+    ours = {"the icon in the menu bar": one("the icon", 25, True), "the pill": one("the pill", 25, True, False), "the card": one("the card", 3, False), "the window": one("ours", 0, window == "open")}
+    m.AppKit.NSApp = SimpleNamespace(isActive=lambda: active, keyWindow=lambda: ours.get(has), windows=lambda: list(ours.values()))
     m.AppKit.NSRunningApplication = SimpleNamespace(runningApplicationWithProcessIdentifier_=lambda pid: SimpleNamespace(activateWithOptions_=lambda _: did.append(pid)) if pid else None)
     desktop = m.Desktop()
     monkeypatch.setattr(desktop, "programs", lambda: [{"id": os.getpid(), "app": "LibreWispr"}, {"id": 52, "app": "Mail"}, {"id": 31, "app": "TextEdit"}])
@@ -147,6 +153,22 @@ def test_a_card_that_follows_another_one_keeps_the_keyboard(window, monkeypatch)
     assert not w.wait(lambda: given, 0.3)
     w.engine.give_back({"window": 31})
     assert w.wait(lambda: given == [31], 1)
+
+
+def test_a_card_in_the_place_of_another_one_knows_who_had_the_keyboard_before_both():
+    """It has only seen the other card in front, and that's gone. LibreWispr's window would have come up instead of the program somebody was working in."""
+    program, first, a = {"window": 31}, {"window": os.getpid()}, app.App.__new__(app.App)
+    a.choices = a.right = SimpleNamespace()
+    a._open_card = lambda card: None
+    a.capture, a.fix = (SimpleNamespace(isOpen=True, before=program, close=lambda: None), SimpleNamespace(isOpen=True, front=first, close=lambda: None))
+    a._show_fix()
+    assert a.fix.front == program
+    a.capture.before = first
+    a._show_card()
+    assert a.capture.before == program
+    a.fix.isOpen, a.capture.before = False, first
+    a._show_card()
+    assert a.capture.before == first, "there was no other card"
 
 
 @pytest.mark.parametrize("refuses", [True, False])

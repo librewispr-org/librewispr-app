@@ -529,6 +529,7 @@ def test_a_long_dictation_is_cleaned_up_while_it_goes_on(thinker):
 
 
 def test_what_was_begun_without_the_open_project_makes_way(thinker):
+    thinker.ears.takes = lambda raw: 0.3 if len(thinker.ears.cleaned) > 1 else 60  # the first one only ends when it's told to
     thinker.look(sound(3))
     assert until(lambda: thinker.ears.cleaned)
     thinker.project = object()  # found in the meantime
@@ -548,6 +549,7 @@ def test_words_from_a_server_dont_wait_for_the_project(tmp_path, monkeypatch):
 
 
 def test_a_cancelled_dictation_stops_thinking(thinker):
+    thinker.ears.takes = lambda raw: 60  # it only ends when it's told to, however late a slow computer gets round to that
     thinker.look(sound(3))
     assert until(lambda: thinker.ears.cleaned)
     thinker.abandon()

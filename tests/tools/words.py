@@ -206,7 +206,9 @@ def with_hot(*names, also=()):
 
 
 def ours(what, window):
-    expect(pump(4, lambda: window() and window().isActive() and front() == "LibreWispr"), f"{what} has the keyboard: in front {front()!r}, active {bool(window()) and window().isActive()}")
+    if not (there := pump(4, lambda: window() and window().isActive() and front() == "LibreWispr")):
+        print("     LibreWispr's windows, with their level, and whether each is seen, has the keyboard and can have it:", [(type(w).__name__, w.level(), w.isVisible(), w.isKeyWindow(), w.canBecomeKeyWindow()) for w in AppKit.NSApp.windows()], flush=True)
+    expect(there, f"{what} has the keyboard: in front {front()!r}, active {bool(window()) and window().isActive()}")
 
 
 def back(after):
@@ -362,6 +364,16 @@ ours("the card for taking notes", lambda: a.choices)
 tap("escape")
 expect(pump(2, lambda: not a.capture.isOpen), "Escape closes it")
 back("after that")
+a.show()  # it stays open behind TextEdit, and mustn't come up in its place
+bring("TextEdit", doc)
+with_hot("n")
+ours("the card for taking notes", lambda: a.choices)
+with_hot("j")
+ours("the card for putting a word right, in its place,", lambda: a.right)
+tap("escape")
+back("after both cards, with LibreWispr's window behind TextEdit,")
+a.window.close()
+calm()
 if not a.capture._permission:
     with_hot("n")
     ours("the same card once more", lambda: a.choices)

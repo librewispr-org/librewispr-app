@@ -139,7 +139,7 @@ class Fix(QObject):
         self._id, self._text, self._raw = 0, "", ""
         self._unsure: set[str] = set()
         self._target: dict = {}   # what it was typed into
-        self._front: dict = {}    # who had the keyboard before the card
+        self.front: dict = {}    # who had the keyboard before the card
         self._open = self._active = False
         self._marks = self._go = None
         self._wait = QTimer(self, interval=50, singleShot=True)
@@ -159,7 +159,7 @@ class Fix(QObject):
     @property
     def target(self) -> dict:
         """What is said into the card is meant for the same place as the text in it."""
-        return self._target or self._front
+        return self._target or self.front
 
     @Slot()
     def open(self) -> None:
@@ -172,7 +172,7 @@ class Fix(QObject):
         if not found:
             return engine.tell("There's nothing to put right yet")
         self._id, self._text, self._raw = found
-        self._front = engine.desktop.focused() or {}
+        self.front = engine.desktop.focused() or {}
         self._target = engine.where(self._text)
         self._unsure = unsure(self._text, self._raw, self.store.personal())
         self._open, self._active = True, False
@@ -206,7 +206,7 @@ class Fix(QObject):
         """After Enter, that's when it comes up again. Any earlier, and it would repeat in the window that has the keyboard next."""
         if self._open:
             self.left()
-            self.engine.give_back(self._front)
+            self.engine.give_back(self.front)
             go, self._go = self._go, None
             if go:
                 go()
@@ -227,7 +227,7 @@ class Fix(QObject):
         known = {t.word.lower() for t in self.store.personal().terms}
         learned, problem = self.hub.correct(self._id, old, value)
         line = problem or thanks([w for w in learned if w.lower() not in known])
-        front = self._front
+        front = self.front
 
         def done(there: bool) -> None:
             if not there:
