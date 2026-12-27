@@ -135,6 +135,15 @@ def test_the_sound_goes_with_the_dictation(window):
     assert files(w) == []
 
 
+def test_files_from_before_have_another_name(window):
+    w = window(keep_said=30)
+    n = say(w)
+    file = w.hub.replay.of(w.store.entry(n))
+    file.rename(file.with_name(f"{n}-{file.name}"))
+    w.hub.replay.sweep()
+    assert w.hub.replay.of(w.store.entry(n)) == file
+
+
 def test_it_goes_after_as_many_days_as_somebody_chose(window):
     w = window(keep_said=30)
     say(w, ago=29), say(w, ago=5), say(w)

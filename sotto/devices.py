@@ -240,6 +240,7 @@ class Devices(QObject):
     def forgetAside(self) -> None:
         """For good, without waiting for 30 days."""
         self.notes.forget_audio(self.store.forget_aside())
+        self.hub.deleted.emit()  # and the sound of dictations
         self._ask(lambda: None)
 
     @Slot()

@@ -1,8 +1,8 @@
 """Hearing in the history what was said, and having it recognized once more.
 
 A dictation that failed has its sound anyway, until it has become text. That of the others is deleted at once, unless somebody chose otherwise in the settings ("keep_said", in days). Then it's
-in the folder "said" next to the database: one small file for each, named after the number of the dictation and the moment it was said, and known nowhere else. So nothing can sync it, hand it to
-an agent or put it into a report. A file whose dictation is gone, or that is older than was chosen, is deleted by `sweep`."""
+in the folder "said" next to the database: one small file for each, named after the moment it was said, and known nowhere else. So nothing can sync it, hand it to an agent or put it into a report.
+A file whose dictation is gone, or that is older than was chosen, is deleted by `sweep`. If another device has deleted the dictation, it's put aside here (aside.py), and so is its sound."""
 from __future__ import annotations
 
 import copy
@@ -170,7 +170,7 @@ class Replay(QObject):
     # --- the files ----------------------------------------------------------------------------------------------
     @staticmethod
     def name(row: dict) -> str:
-        return f"{row['id']}-{round(row['ts'] * 1000)}.opus"
+        return f"{round(row['ts'] * 1000)}.opus"  # not its number: that may be another one when it comes back from where it was put aside
 
     def of(self, row: dict) -> Path | None:
         """The sound of this dictation, if it's there."""
@@ -216,8 +216,12 @@ class Replay(QObject):
         if not names:
             return
         before = time.time() - days * 86400
-        there = {self.name(r) for r in self.hub.store._all("SELECT id, ts FROM history WHERE ts>=?", before)} if days else set()
+        there = {self.name(r) for r in self.hub.store._all("SELECT ts FROM history WHERE ts>=? UNION SELECT said FROM aside WHERE kind='history' AND said>=?", before, before)} if days else set()
         for name in names - there:
+            if "-" in name and days:  # as they were called before 0.10 was out
+                with suppress(OSError):
+                    (self.folder / name).rename(self.folder / name.split("-")[1])
+                continue
             if name.endswith(".part") and days and name.replace(".part", ".opus") in there:
                 continue  # it's just being written
             with suppress(OSError):  # on Windows, while something else is looking at it. In an hour there's another try

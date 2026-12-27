@@ -335,6 +335,56 @@ def test_words_that_a_backup_brings_back_in_the_window(app, tmp_path, monkeypatc
     w.done(lambda: w.state()["stage"] == "" and not w.state()["back"] and not w.state()["warnings"])
 
 
+def test_the_sound_of_a_dictation_is_put_aside_with_it(app, tmp_path):
+    w = app
+    on(w)
+    w.hub.set("keep_said", 7)
+    w.devices.switch("history", True)
+    w.done()
+    tablet = Device(tmp_path, "Tablet")
+    joins(w, tablet)
+    tablet.sync.switch("history", True)
+    replay = w.hub.replay
+
+    def say(words):
+        n = w.store.add(words.lower(), words, "Slack", 5, 500, True, True, kind="work", plain=words)
+        replay.keep(n, b"\1\0" * 32000)
+        assert w.wait(lambda: replay.of(w.store.entry(n)), 5)
+
+    def gone():
+        settle(tablet)
+        tablet.store.delete_history()
+        tablet.round()
+        w.devices.syncNow()
+        w.done(lambda: w.state()["aside"])
+        w.wait(seconds=0.2)
+        assert not w.store.history()
+    say("What I said this morning")
+    w.devices.syncNow()
+    w.done()
+    gone()
+    assert len(replay.there()) == 1, "its sound is still here"
+    say("And this is new")  # and has the number of the one before
+    w.devices.bringBack(0, 1e12)
+    w.done(lambda: not w.state()["aside"])
+    w.wait(seconds=0.2)
+    assert len({replay.of(w.store.entry(h["id"])) for h in w.store.history()} - {None}) == 2 and [h["sound"] for h in w.hub._rows.rows] == [True, True]
+    gone()
+    w.devices.forgetAside()
+    w.done(lambda: not w.state()["aside"])
+    assert not replay.there(), "it went for good, with the text"
+    say("One more")
+    w.devices.syncNow()
+    w.done()
+    gone()
+    w.hub.set("keep_said", 1)
+    assert len(replay.there()) == 1
+    with w.store.db:
+        w.store.db.execute("UPDATE aside SET said=said-90000")
+    w.hub.prune()
+    assert not replay.there() and w.state()["aside"], "never longer than somebody chose"
+
+
 def test_what_others_have_deleted_in_the_window(app, tmp_path, monkeypatch):
     """Home says so if it was a lot at once. A day comes back with one click, with the sound of a recording, and all of it goes for good with another. After sync was stopped, too."""
     w = app
