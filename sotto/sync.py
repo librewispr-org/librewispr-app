@@ -277,12 +277,13 @@ class Sync:
         """Makes a new account from what is on this device. It may be its first one, or the one that it leaves another one behind for. Returns the 12 words, which aren't kept anywhere.
         Nothing here depends on what the old account holds: if it can't be read, or the server doesn't know it, this goes on."""
         server, before = Server(check_address(address) if address else self.data["server"]), None
-        if self.data:
+        if self.on:
             try:
-                self._fetch(60)
+                self._in(lambda: self._pull(60))
             except Exception as e:  # whatever it is
                 if getattr(e, "why", "") != "ended":  # then all was fetched that there is
                     self.notice("The newest changes of your other devices couldn't be fetched before starting over. If something is missing here, they bring it along when they join again")
+        if self.data:
             try:
                 server.log_in(self.seed, self.account)
                 before = {"server": server.address, "account": b64(self.account), "sign": b64(self.seed), "at": int(time.time())}
@@ -299,11 +300,6 @@ class Sync:
         server.call("POST", "/v3/accounts", account + public(seed) + words.public + words.box(account, key) + invitation.encode())
         self._enter(server.address, name, account, key, seed, unwritten=True, before=before)
         return phrase
-
-    def _fetch(self, seconds: float) -> None:
-        if self.on:
-            self._log_in()
-            self._pull(seconds)
 
     @_sensible
     def delete_before(self) -> None:
@@ -359,9 +355,7 @@ class Sync:
         elif self.on:
             with suppress(Trouble, Broken):  # leaving has to work without the server too
                 self.items.here(0)  # so that it isn't in the list of the others any more
-                self._log_in()
-                self._pull(20)
-                self._push()
+                self._in(lambda: (self._pull(20), self._push()))
         self.forget()
 
     def forget(self) -> None:
@@ -375,15 +369,15 @@ class Sync:
             self.items.server_runs(self.server.log_in(self.seed, self.account)[0])
 
     def _in(self, ask):
-        """Something besides the rounds, logging in first if that's needed."""
-        for again in (True, False):
+        """Logs in first if that's needed. A server that has started again may have other things than before, so then everything that is asked begins again."""
+        for again in (True, True, False):
             self._log_in()
             try:
                 return ask()
             except Trouble as e:
-                self.server.token = b"" if e.why == "log in" else self.server.token
                 if e.why != "log in" or not again:
                     raise
+                self.server.token = b""
 
     @_sensible
     def round(self) -> None:
@@ -391,15 +385,7 @@ class Sync:
         now = int(time.time())
         if not 0 <= now - max([d["seen"] for d in self.devices() if d["here"]], default=0) < STILL_S:
             self.items.here(now)
-        for again in (True, True, False):
-            try:
-                self._log_in()  # a server that has started again may have other things than before, so everything begins with that
-                self._pull()
-                return self._push()
-            except Trouble as e:
-                if e.why != "log in" or not again:
-                    raise
-                self.server.token = b""
+        self._in(lambda: (self._pull(), self._push()))
 
     def _pull(self, seconds: float = PULL_S) -> None:
         i, end, joining = self.items, time.monotonic() + seconds, self.items.get("joining")

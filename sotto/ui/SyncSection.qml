@@ -100,6 +100,7 @@ ColumnLayout {
             Layout.fillWidth: true; spacing: 8
             Btn { primary: true; text: root.loss ? root.loss.go : ""; onClicked: root.form = root.loss.first }
             Btn { text: root.loss ? root.loss.other : ""; onClicked: root.form = root.loss.first === "over" ? "join" : "over" }
+            SureBtn { what: "Stop syncing"; ask: "Really stop on this computer"; about: root.s.lost; enabled: !root.s.busy; onConfirmed: devices.stop(false) }
         }
     }
 
