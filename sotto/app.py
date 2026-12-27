@@ -872,7 +872,7 @@ class Hub(QObject):
         left, self._draft = self._draft, id_
         if left and left != id_ and (row := self.store.note(left)) and not row["written"].strip() and not row["title"]:
             self.store.delete_note(left)
-            self.dataChanged.emit()
+            QTimer.singleShot(0, self.dataChanged.emit)  # the page that asks is just being built from this list
 
     @Slot(int, result=str)
     def draftText(self, id_: int) -> str:
@@ -882,7 +882,7 @@ class Hub(QObject):
     def saveDraft(self, id_: int, words: str) -> None:
         if (row := self.store.note(id_)) and row["written"] != words:
             self.store.set_note(id_, written=words, started=time.time())  # it's as old as its last change
-            self.dataChanged.emit()
+            QTimer.singleShot(0, self.dataChanged.emit)
 
     @Slot(int)
     def deleteDraft(self, id_: int) -> None:
