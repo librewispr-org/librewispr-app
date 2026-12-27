@@ -52,6 +52,9 @@ Item {
     onThinkingChanged: wake()
     onMovingChanged: if (calm) still()
     Component.onCompleted: if (on) { shown = true; wake() }
+    // The lines are drawn once before they're needed, too faint to be seen: the graphics driver takes 50 to 80 ms to get ready for the first ones, and the pill would open late after the first key.
+    property bool first: true
+    Connections { target: root.first ? root.Window.window : null; function onFrameSwapped() { root.step(1); root.first = false } }  // and the first step of all is the slowest too
     function wake() { settled = quiet = false; s.hush = s.last = 0; if (calm) still() }
 
     function near(value, goal, ms, dt) { return value + (goal - value) * (1 - Math.exp(-dt / ms)) }
@@ -149,6 +152,6 @@ Item {
     Repeater {
         id: lines
         model: root.count
-        Rectangle { radius: width / 2; color: root.ink; antialiasing: true; opacity: 0 }
+        Rectangle { width: root.thick; height: width; radius: width / 2; color: root.ink; antialiasing: true; opacity: 0.005 }
     }
 }
