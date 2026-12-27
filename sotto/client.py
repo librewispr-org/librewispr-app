@@ -506,7 +506,7 @@ class Client:
             return self.polish(raw, category, style, words, before, hints, who=who, until=until) if again else None  # led astray: without them, then
         if words and made_up(raw, clean, " ".join(words)):
             return self.polish(raw, category, style, [], before, hints, who=who, until=until) if again else None
-        if not text.plausible(raw, clean, known):
+        if not text.plausible(raw, clean, known) or text.answered(raw, clean):
             return None
         if cut := text.torn_out(raw, clean):  # one after the other, then neither can stand in for the other
             if not again:
@@ -532,6 +532,8 @@ class Client:
             if not text.corrects(clean, second) or text.invented(raw, second):
                 return None
             clean = second
+        if text.misnumbered(raw, clean, known):
+            return None
         if gone := text.lost(raw, clean):  # nothing that was said may disappear
             if text.is_tuned(model):  # it can't be asked for more
                 return clean if len(gone) < 3 else None

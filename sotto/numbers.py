@@ -398,3 +398,67 @@ def write(text: str, keep=()) -> str:
             done = end
         i = max(j, i + 1)
     return re.sub(r"\b(localhost) colon ([\d,]+\b)", lambda m: f"{m[1]}:{m[2].replace(',', '')}", "".join(out) + text[done:], flags=re.I)
+
+
+# --- other languages ---
+# Nothing is rewritten there, but a figure that a model has written can be compared with the words that were said. From one to twenty, then the tens.
+_COUNTED = [[w.split("|") for w in words.split()] for words in (
+    "ein|eine|einen|einem|einer|eins zwei|zwo drei vier fünf sechs sieben acht neun zehn elf zwölf dreizehn vierzehn fünfzehn sechzehn siebzehn achtzehn neunzehn zwanzig dreißig|dreissig vierzig fünfzig sechzig siebzig achtzig neunzig",
+    "un|une deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze seize dix-sept dix-huit dix-neuf vingt|vingts trente quarante cinquante soixante",
+    "un|uno|una dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciséis diecisiete dieciocho diecinueve veinte|veinti treinta cuarenta cincuenta sesenta setenta ochenta noventa",
+    "un|uno|una due tre|tré quattro cinque sei sette otto nove dieci undici dodici tredici quattordici quindici sedici diciassette diciotto diciannove venti|vent trenta|trent quaranta|quarant cinquanta|cinquant sessanta|sessant settanta|settant ottanta|ottant novanta|novant",
+    "um|uma dois|duas três quatro cinco seis sete oito nove dez onze doze treze catorze|quatorze quinze dezesseis|dezasseis dezessete|dezassete dezoito dezenove|dezanove vinte trinta quarenta cinquenta sessenta setenta oitenta noventa",
+    "een|één twee drie vier vijf zes zeven acht negen tien elf twaalf dertien veertien vijftien zestien zeventien achttien negentien twintig dertig veertig vijftig zestig zeventig tachtig negentig",
+    "jeden|jedna|jedno dwa|dwie|dwóch trzy|trzech cztery|czterech pięć|pięciu sześć|sześciu siedem|siedmiu osiem|ośmiu dziewięć|dziewięciu dziesięć|dziesięciu jedenaście dwanaście trzynaście czternaście piętnaście szesnaście siedemnaście osiemnaście "
+    "dziewiętnaście dwadzieścia trzydzieści czterdzieści pięćdziesiąt sześćdziesiąt siedemdziesiąt osiemdziesiąt dziewięćdziesiąt",
+    "один|одна|одно два|две|двух три|трёх|трех четыре пять|пяти шесть|шести семь|семи восемь девять|девяти десять|десяти одиннадцать двенадцать тринадцать четырнадцать пятнадцать шестнадцать семнадцать восемнадцать девятнадцать двадцать тридцать сорок "
+    "пятьдесят шестьдесят семьдесят восемьдесят девяносто",
+    "один|одна|одне два|дві три|трьох чотири п'ять|пять шість сім вісім дев'ять|девять десять одинадцять дванадцять тринадцять чотирнадцять п'ятнадцять шістнадцять сімнадцять вісімнадцять дев'ятнадцять двадцять тридцять сорок п'ятдесят шістдесят сімдесят "
+    "вісімдесят дев'яносто")]
+_WORTH = {w: n if n <= 20 else 10 * (n - 18) for words in _COUNTED for n, forms in enumerate(words, 1) for w in forms} | _ONES | _TENS | {"null": 0, "zéro": 0, "cero": 0, "nul": 0, "ноль": 0, "a": 1, "an": 1}
+_TOGETHER = re.compile(r"(\w+?)(?:und|en|ën)(\w+)")  # fünfundzwanzig, vijfentwintig
+# Hundreds, halves, ordinals and "noon": what they come to isn't worked out here.
+_MORE = re.compile(r"\b(?:\w*(?:hundert|tausend|milli[oa]|miljo|miljard|hundred|thousand|honderd|duizend|cient|cento|tysi|тысяч|тисяч|мил+ион|мільйон|dutzend|douzaine|docena|dozzin|dúzia|dozijn|tuzin|дюжин)\w*|cents?|cien|cem|mil|mille|mila|sto|dwieście|trzysta|czterysta|\w+set|"
+                   r"сто|двести|двісті|\w+сот|\w+ста|grand|k|dozens?|couple|paar|half|halb\w*|halve|quarters?|past|viertel|dreiviertel|kwart|demie?s?|quarts?|medi[ao]|mei[ao]|mezz[ao]|cuartos?|quart[oi]|pół\w*|wpół|kwadrans|пол\w*|пів\w*|четверть|чверть|point|komma|virgule|coma|virgola|"
+                   r"vírgula|przecinek|noon|midnight|mittags?|mitternacht|midi|minuit|mediodía|medianoche|mezzogiorno|mezzanotte|meio-dia|meia-noite|middag|middernacht|południe|północ|полдень|полночь|double|triple|twice|doppelt\w*|"
+                   # and ordinals: a day of the month, a floor
+                   r"first|second|third|(?:four|fif|six|seven|eigh|nin|ten|eleven|twelf|\w+teen|\w+tie)th|\w+ties|(?:ers|zwei|drit|vier|fünf|sechs|sieb|siebent|ach|neun|zehn|elf|zwölf|\w+zehn|\w+[zß]igs)te[nrsm]?|premi[eè]re?|\w+ième|primer[oa]?|segund[oa]|tercer[oa]?|"
+                   r"prim[oa]|second[oa]|terz[oa]|terceir[oa]|eerste|tweede|derde|vierde|vijfde|zesde|zevende|achtste|negende|\w*tiende|elfde|twaalfde|\w+tigste|pierwsz\w*|drug[ai]\w*|trzeci\w*|czwart\w*|(?:pią|dziewią|dziesią)t\w*|szóst\w*|siódm\w*|ósm\w*|\w+nast[aye]\w*|"
+                   r"\w+dziest\w*|перв\w*|втор\w*|трет\w*|четв[её]рт\w*|перш\w*|друг\w*)\b", re.I)
+_BETWEEN = set("uhr o'clock oclock heures heure h horas hora ore uur часов часа год oh o null zéro".split())  # "neun Uhr fünfzehn"
+
+
+def _value(w: str) -> int | None:
+    """What one word is worth: "zwölf", "fünfundzwanzig", "trentadue"."""
+    if w in _WORTH:
+        return _WORTH[w]
+    if (m := _TOGETHER.fullmatch(w)) and m[1] in _WORTH and m[2] in _WORTH:
+        return _WORTH[m[1]] + _WORTH[m[2]]
+    return next((_WORTH[w[:i]] + _WORTH[w[i:]] for i in range(4, len(w) - 1) if _WORTH.get(w[:i], 0) >= 20 and 0 < _WORTH.get(w[i:], 99) < 10), None)
+
+
+def worth(text: str) -> tuple[set[str], bool]:
+    """What the number words in a text are as figures, in any language that is known here, alone and as they follow each other: "neun Uhr fünfzehn" is 9, 15 and 915. And whether there
+    are some that aren't worked out."""
+    row: list[tuple[int, int]] = []  # where, and how much
+    words = [p for w in re.findall(r"[^\W\d_]+(?:['’-][^\W\d_]+)*", text.lower().replace("’", "'")) for p in ([w] if w in _WORTH or "-" not in w else w.split("-"))]
+    at = 0
+    for w in words:
+        if (n := _value(w)) is not None and w not in ("a", "an"):
+            row.append((at, n))
+        at += w not in _BETWEEN
+    out = {"1"} if {"a", "an"} & {*words} else set()
+
+    def follow(i: int, whole: str) -> None:
+        """Everything that word i and those right after it can be read as."""
+        for much, k in [(row[i][1], i + 1), *([(row[i][1] + row[i + 1][1], i + 2)] if i + 1 < len(row) and row[i][1] >= 20 and row[i][1] % 10 == 0 and 0 < row[i + 1][1] < 20 and row[i + 1][0] - row[i][0] < 3 else [])]:
+            now = f"{whole}{much}"
+            out.add(now)
+            if len(now) < 12 and k < len(row) and row[k][0] - row[k - 1][0] == 1:
+                follow(k, now)
+    if len(row) < 13:
+        for i in range(len(row)):
+            follow(i, "")
+    if {"4", "20"} <= out:  # quatre-vingt-dix
+        out |= {str(80 + n) for _, n in row if n < 20} | {"80"}
+    return out, bool(_MORE.search(text)) or len(row) > 12

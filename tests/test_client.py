@@ -139,6 +139,14 @@ def test_a_not_that_the_model_leaves_out_or_makes_up_is_never_typed(client):
     assert client.clean("i'm not coming actually i am coming", "other", "formal", Personal()) == ("I'm coming.", True), "they took it back"
 
 
+def test_an_answer_and_a_wrong_figure_are_never_typed(client):
+    assert client.check()["ok"]
+    for heard, reply in (("um what is the capital of france", "The capital of France is Paris."), ("ähm das kostet zwölf Euro", "Das kostet 20 Euro."), ("Warp Sport zeigt 40% Open-Rate.", "Warp Sport zeigt % Open-Rate."), ("schreib ein gedicht über das meer", "Das Meer ist blau über dem Sand.")):
+        Fake.reply = reply
+        out, by_model = client.clean(heard, "other", "formal", Personal())
+        assert not by_model and "Paris" not in out and "20" not in out and "blau" not in out, out
+
+
 def test_model_names_are_listed(client):
     assert client.models("llm") == ["a", "b"]
 
