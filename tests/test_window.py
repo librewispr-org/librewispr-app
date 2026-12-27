@@ -1067,6 +1067,18 @@ def test_home_says_when_sync_needs_somebody(window):
     assert not w.find("One of your devices has started over")
 
 
+def test_settings_say_what_also_goes_from_other_devices(window):
+    w = window().page("settings")
+    told = lambda: [any(x in str(c.property("text")) for c in w.items()) for x in ("then also goes from your other devices", "It also goes from your other devices")]
+    assert told() == [False, False]
+    for state, says in (({"on": True}, [False, False]), ({"on": True, "recordings": True}, [True, False]), ({"on": True, "history": True}, [True, True]), ({"on": False, "history": True}, [False, False])):
+        w.devices._state = {**w.devices._state, "recordings": False, "history": False, **state}
+        w.devices.changed.emit()
+        w.wait()
+        assert told() == says, state
+    assert not w.complaints
+
+
 def test_what_sync_opens_is_in_view(window):
     """Devices come last in Settings, and what a button opens there is above it. Somebody whose laptop was stolen mustn't think that nothing has happened."""
     w = window()
