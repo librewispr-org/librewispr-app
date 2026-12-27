@@ -417,7 +417,7 @@ class Hub(QObject):
     def copyNotes(self, markdown: str) -> None:
         """For a mail or a document, with headings and lists. Where only plain text goes, it's the Markdown."""
         data = plain(markdown)
-        data.setHtml(rich.UTF8 + rich.html(markdown))
+        data.setHtml(rich.page(rich.html(markdown)))
         QGuiApplication.clipboard().setMimeData(data)
         self.toast.emit("Copied")
 
@@ -902,6 +902,11 @@ class Hub(QObject):
         names = [a.name for a in found]
         self._agents = [{"id": a.pane, "label": a.name if names.count(a.name) == 1 else f"{a.name} ({a.place})", "kind": a.kind} for a in found]
         self.agentsChanged.emit()
+
+    @Slot(result=bool)
+    def hasAgents(self) -> bool:
+        """Is any coding agent connected, by `librewispr connect` or by hand?"""
+        return bool(connect.Record().agents) or self.engine.cards.heard or not self.config["agent_cards"]
 
     @Slot(int, str)
     def handOver(self, note: int, pane: str) -> None:
@@ -1994,6 +1999,8 @@ class App:
                 aside = {"error": "The user set this question aside. Ask it in the conversation instead."}
                 card = self.cards.news({**q, "event": "asks", "questions": [{"text": q["question"]}]},
                                        lambda got: reply({"text": got["answers"][0]} if "answers" in got else aside))
+                if not card:
+                    return reply({"error": "The user doesn't want questions on cards. Ask it in the conversation instead."})
                 c.disconnected.connect(lambda: self.cards.drop(card))
             elif what == "record":
                 notes, to = self.notes, str(q.get("to", ""))

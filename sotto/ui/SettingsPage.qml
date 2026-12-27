@@ -69,6 +69,9 @@ Page {
     SettingRow { title: "Write an answer"; detail: asking.writer; last: !asking.canSpeak; Toggle { checked: page.s.memory_write; onClicked: hub.set("memory_write", checked) } }
     SettingRow { visible: asking.canSpeak; title: "Read answers aloud"; detail: "When you asked out loud. Uses the voice that came with your system."; last: true; Toggle { checked: page.s.read_aloud; onClicked: hub.set("read_aloud", checked) } }
 
+    Heading { text: "Coding agents"; visible: cards.visible }
+    SettingRow { id: cards; visible: hub.hasAgents(); last: true; title: "Show what agents ask as a card"; detail: "At the pill, when a connected agent has a question or needs your permission. Off leaves that to the agent's own terminal."; Toggle { checked: page.s.agent_cards; onClicked: hub.set("agent_cards", checked) } }
+
     Heading { text: "App" }
     SettingRow { title: "Appearance"; Segments { value: page.s.theme; options: [{ value: "system", label: "Match my system" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" }]; onPicked: v => hub.set("theme", v) } }
     SettingRow { title: "Start when I log in"; Toggle { checked: page.s.autostart; onClicked: hub.set("autostart", checked) } }

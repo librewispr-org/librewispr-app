@@ -90,6 +90,7 @@ DEFAULTS: dict = {
     "ask_key": "?",        # with the dictation key: ? | m | a, or empty for none
     "memory_dictations": True,
     "memory_recordings": True,
+    "agent_cards": True,  # what a coding agent asks, and the permission it needs, is shown as a card at the pill
     "memory_agents": True,  # what was said to coding agents and in terminals
     "memory_write": True,  # let the general model write an answer from the passages found. Off shows only those
     "read_aloud": False,   # read answers aloud, with a voice that the system has
@@ -230,7 +231,7 @@ class Config:
             raw = str(self.data[name]).strip()
             if raw.startswith("!"):
                 try:
-                    raw = subprocess.run(raw[1:], shell=True, capture_output=True, text=True, timeout=10).stdout.strip()
+                    raw = subprocess.run(raw[1:], shell=True, capture_output=True, text=True, errors="replace", timeout=10).stdout.strip()
                 except subprocess.TimeoutExpired:  # such as a password manager waiting to be unlocked: go on without, and ask again next time
                     return ""
             elif raw.startswith("$"):

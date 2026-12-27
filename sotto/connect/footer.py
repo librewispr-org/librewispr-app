@@ -25,7 +25,7 @@ def _short(folder: str) -> str:
 
 def _git(folder: str, *args: str) -> str:
     try:
-        return subprocess.run(["git", "-C", folder, *args], capture_output=True, text=True, timeout=1).stdout.strip()
+        return subprocess.run(["git", "-C", folder, *args], capture_output=True, encoding="utf-8", errors="replace", timeout=1).stdout.strip()
     except (OSError, subprocess.TimeoutExpired):
         return ""
 

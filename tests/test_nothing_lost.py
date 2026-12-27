@@ -1,10 +1,12 @@
 """What somebody said is kept, also when nothing was understood, and nobody is cut off without a word."""
+import threading
 import time
 from types import SimpleNamespace
 
+import pytest
 from test_paste import desk  # noqa: F401
 
-from sotto import engine
+from sotto import audio, engine
 
 
 def heard(desk, raw, seconds, voice=True, session=None):
@@ -140,3 +142,86 @@ def test_a_tap_on_the_key_leaves_it_there(desk, monkeypatch):
     cancelled(desk, "", 0.2)
     desk.engine.pasteLast()
     assert desk.wait(lambda: desk.desk.pasted == ["Still here."], 2)
+
+
+# --- a dictation that never ends -------------------------------------------------------------------------------------
+
+@pytest.fixture
+def stuck(desk, monkeypatch):  # noqa: F811
+    """The speech model hangs until somebody ends it. After that it's started anew, and hears."""
+    monkeypatch.setattr(engine, "HANGS_S", 1)
+    c, ended = desk.client, threading.Event()
+    desk.config.data.update(stt_source="builtin", project_names=False)
+    c.calls = []
+
+    def transcribe(pcm, talk="", over=None):
+        c.calls.append(len(pcm))
+        if not ended.is_set():
+            ended.wait(30)
+            raise engine.ServerError("The speech model stopped working")
+        return "These words are typed after all."
+    monkeypatch.setattr(c, "transcribe", transcribe)
+    monkeypatch.setattr(c, "unblock", ended.set)
+    monkeypatch.setattr(audio, "voice", lambda *a, **k: True)
+    c.ended = ended
+
+    def begin(seconds=0.5):
+        s = desk.engine._new_session(desk.desk.front)
+        desk.engine.pending.append(s)
+        s.start()
+        s.finish(b"\1\0" * int(audio.RATE * seconds), time.monotonic())
+        desk.engine._set("processing")
+        return s
+    desk.begin = begin
+    yield desk
+    ended.set()
+
+
+def test_a_dictation_that_never_ends_is_given_up_and_can_be_tried_again(stuck):
+    """It held up every later one for six seconds, and the pill said that it's working until LibreWispr was started anew."""
+    e = stuck.engine
+    first = stuck.begin()
+    assert not stuck.wait(lambda: e.state != "processing", 1), "it has all the time that it may need"
+    assert stuck.wait(lambda: e.notice == "That took too long", 10) and e.action == "Try again" and "history" in e.detail
+    row = next(iter(e.store.history(limit=1)))
+    assert row["failed"] and engine.Path(row["audio"]).stat().st_size > audio.RATE * 0.9 and e.pending == [] and not stuck.desk.pasted
+    assert stuck.wait(stuck.client.ended.is_set, 2), "whoever listened to it is started anew"
+    e.act()
+    assert stuck.wait(lambda: stuck.desk.pasted, 3) and stuck.desk.pasted == ["These words are typed after all."]
+    assert stuck.wait(lambda: not e.store.history(limit=1)[0]["failed"], 2) and first not in e.pending and stuck.wait(lambda: not e._patient.isActive(), 2)
+
+
+def test_those_behind_it_have_their_time_again(stuck):
+    e = stuck.engine
+    stuck.begin()
+    second = stuck.begin(1)
+    assert stuck.wait(lambda: e.notice == "That took too long", 10) and e.pending == [second]
+
+
+def test_a_model_that_is_being_loaded_is_waited_for(stuck, monkeypatch):
+    monkeypatch.setattr(type(stuck.client), "loading", True)
+    stuck.begin()
+    assert not stuck.wait(lambda: stuck.engine.state != "processing", 3), "it wouldn't be there any sooner for the next try"
+    monkeypatch.setattr(type(stuck.client), "loading", False)
+    assert stuck.wait(lambda: stuck.engine.notice == "That took too long", 10)
+
+
+def test_nor_is_the_last_piece_lost_if_the_microphone_hangs(stuck):
+    e = stuck.engine
+    s = e._new_session(stuck.desk.front)
+    s.spool = e._untranscribed() / "live-2.pcm"
+    s.spool.write_bytes(b"\1\0" * audio.RATE * 2)
+    s.pcm = [b"\1\0" * audio.RATE]
+    e.pending.append(s)
+    e._set("processing")
+    assert stuck.wait(lambda: e.notice == "That took too long", 10)
+    assert engine.Path(next(iter(e.store.history(limit=1)))["audio"]).stat().st_size > audio.RATE * 4, "all that was on the disk"
+
+
+def test_editing_has_more_time(stuck):
+    e = stuck.engine
+    s = e._new_session(stuck.desk.front, editing=True)
+    e.pending.append(s)
+    e._set("processing")
+    assert not stuck.wait(lambda: e.state != "processing", 3)
+    e.pending.clear()

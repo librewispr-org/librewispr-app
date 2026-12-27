@@ -276,6 +276,47 @@ def test_a_new_sotto_refreshes_its_own_files_only(home, monkeypatch):
     assert now == good
 
 
+@pytest.mark.parametrize("filled", [False, True], ids=["fresh", "with settings"])
+def test_an_update_of_librewispr_leaves_every_agent_connected(home, filled, monkeypatch):
+    """The files that `connect` had made, such as ~/.codex/hooks.json, were deleted by the first start of a new version."""
+    for key in KEYS if filled else ():
+        fill(home, key)
+    before = look(home)
+    connect.connect(["--yes"])
+    good = look(home)
+    monkeypatch.setattr(connect, "__version__", "99.0")
+    connect.refresh()
+    assert look(home) == good and all(a["sotto"] == "99.0" for a in connect.Record().agents.values())
+    assert connect.disconnect([]) == 0 and look(home) == before
+
+
+def test_the_app_does_not_know_the_folders_that_a_terminal_does(home, monkeypatch):
+    """CODEX_HOME and the like stand in the settings of the shell, and the app is started from the menu."""
+    with monkeypatch.context() as shell:
+        for v in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "PI_CODING_AGENT_DIR", "OPENCODE_CONFIG_DIR", "GEMINI_CLI_HOME", "GROK_HOME", "COPILOT_HOME"):
+            shell.setenv(v, str(home / "elsewhere" / v))
+        connect.connect(["--yes"])
+    good = look(home)
+    (path := home / "elsewhere/CODEX_HOME/skills/sotto-recap/SKILL.md").write_text("from an older sotto")
+    monkeypatch.setattr(connect, "__version__", "99.0")
+    connect.refresh()
+    assert look(home) == good and path.exists()
+
+
+def test_what_an_update_to_0_9_3_deleted_comes_back(home, monkeypatch):
+    connect.connect(["codex", "copilot", "--yes"])
+    good, record = look(home), connect.Record()
+    for key, name in (("codex", ".codex/hooks.json"), ("copilot", ".copilot/mcp-config.json")):
+        (home / name).unlink()
+        del record.agents[key]["files"][str(home / name)]
+    record.save()
+    (home / ".copilot/settings.json").unlink()  # and this one was the user
+    monkeypatch.setattr(connect, "__version__", "99.0")
+    connect.refresh()
+    good.pop(str(Path(".copilot/settings.json")), None)
+    assert look(home) == good
+
+
 @pytest.mark.parametrize("line,mine", [("/home/me/.local/share/sotto/connect/sotto hook codex", True), ("'/Users/Jane Doe/Library/Application Support/LibreWispr/connect/sotto' hook grok", True),
                                        ('"C:\\Users\\Jane Doe\\AppData\\Local\\Programs\\LibreWispr\\sotto-cli.exe" hook codex', True), ("C:\\x\\.venv\\Scripts\\sotto.exe hook codex", True),
                                        ("say done", False), ("/home/sotto/hooks/mine.sh", False), ("sottovoce hook", False)])

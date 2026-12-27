@@ -17,6 +17,7 @@ class FakeEngine(QObject):
     def __init__(self):
         super().__init__()
         self.keys, self.session, self.said, self.reply, self.escape = self, None, [], None, False
+        self.config = {"agent_cards": True}
 
     recorder = property(lambda s: s.session)
 
@@ -65,6 +66,16 @@ def q(monkeypatch):
         pump(q, 0.02)
     q.say = say
     return q
+
+
+def test_somebody_who_wants_no_cards_gets_none(q):
+    """The agent's own prompt is in its terminal, and nobody tells when that's answered. So "say who" asks before it sends anything there."""
+    q.engine.config["agent_cards"] = False
+    assert q.news({"event": "permission", "does": "run", "text": "npm test", "name": "api", "pane": "tmux:s:1", "session": "1", "ask": "1"}, lambda got: None) is None
+    assert q.news({"event": "asks", "questions": [{"text": "Which?"}], "name": "api", "pane": "tmux:s:1", "session": "1", "ask": "2"}, lambda got: None) is None
+    assert not q._cards and not q.heard
+    q.news({"event": "finished", "pane": "tmux:s:1", "session": "1"}, lambda got: None)
+    assert q.heard and not q._open
 
 
 def title(q):

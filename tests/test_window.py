@@ -1,3 +1,4 @@
+import itertools
 import re
 import time
 from pathlib import Path
@@ -872,6 +873,44 @@ def test_nothing_is_looked_up_for_a_closed_window(window, monkeypatch):
     w.win.show()
     w.wait()
     assert w.find("The newest.") and w.find("102 words said, not typed") is None and "history" in asked
+
+
+def test_the_switch_for_cards_is_there_for_those_who_have_agents(window, tmp_path, monkeypatch):
+    import json
+    from types import SimpleNamespace as Some
+
+    from sotto import app, connect
+    monkeypatch.setattr(connect, "FOLDER", tmp_path / "connect")
+    w = window()
+    pages = range(w.win.property("pageCount"))
+
+    def shown():
+        for n in pages:
+            w.page(n)
+            w.wait()
+            if (row := w.find("Show what agents ask as a card")) and row.isVisible():
+                return True
+        return False
+    assert not shown(), "nobody without an agent has to read about them"
+    record = connect.Record()
+    record.agents["claude"] = {"home": str(tmp_path), "files": {}, "folders": []}
+    record.save()
+    assert shown() and w.complaints == []
+    answers = []
+    w.hub.answered.connect(lambda key, answer: answers.append(json.loads(answer)))
+    me = Some(hub=w.hub, store=w.store, notes=w.notes, engine=w.engine, cards=w.cards, _asking={}, _serial=itertools.count(1))
+
+    def ask(**q):
+        answers.clear()
+        app.App._request(me, Some(disconnected=Some(connect=lambda do: None), write=lambda b: answers.append(json.loads(b)), flush=lambda: None), json.dumps(q))
+        w.wait(lambda: answers, 1)
+        return answers[:1]
+    permission = dict(do="hook", event="permission", does="run", text="npm test", name="api", session="1", ask="1", pane="p")
+    assert ask(**permission) == [{"card": True}] and w.cards._cards
+    w.cards.later()
+    w.hub.set("agent_cards", False)
+    assert ask(**permission) == [{}] and not w.cards._cards, "it goes on at once, and shows its own prompt"
+    assert "conversation" in ask(do="ask_by_voice", question="Which one?")[0]["error"] and not w.cards._cards
 
 
 def test_long_names_fit(window, monkeypatch):

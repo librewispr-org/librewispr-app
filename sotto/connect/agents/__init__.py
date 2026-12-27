@@ -48,7 +48,7 @@ class Change:
 class Agent:
     key = name = program = ""
     oldest: tuple[int, ...] = (0,)  # the first version this works with
-    gives: tuple[str, ...] = ()     # tools, names, recap, icon
+    gives: tuple[str, ...] = ()     # tools, names, cards, recap, icon
     look = ""      # where the mark shows
     look_needs_a_shell = False  # its status line runs a command, which LibreWispr only has for Linux and macOS
     after = ""     # what is left for the user to do
@@ -75,7 +75,7 @@ def which(program: str) -> str | None:
 
 def version_of(program: str) -> tuple[int, ...]:
     try:
-        r = subprocess.run([which(program) or program, "--version"], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
+        r = subprocess.run([which(program) or program, "--version"], capture_output=True, text=True, errors="replace", timeout=20, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired):
         return ()
     m = re.search(r"\d+(?:\.\d+)+", r.stdout + r.stderr)

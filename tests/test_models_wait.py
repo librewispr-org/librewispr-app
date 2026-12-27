@@ -314,7 +314,7 @@ def test_nobody_waits_long_for_a_comma(client, monkeypatch):  # noqa: F811
 def test_the_last_look_is_left_to_whichever_model_will_be_done_in_time():
     from test_ahead import RATE, sound
     asked = []
-    quick = SimpleNamespace(short_s=8, quick="nano", quick_is_ready=True, pace=localstt.Pace(), thinks_ahead=False, config={"press_enter": False},
+    quick = SimpleNamespace(short_s=8, quick="nano", quick_is_ready=True, large_is_ready=True, pace=localstt.Pace(), thinks_ahead=False, config={"press_enter": False},
                             peek_quickly=lambda pcm, wanted: asked.append(("quick", len(pcm) // RATE // 2)), peek=lambda pcm, talk, wanted: asked.append(("large", len(pcm) // RATE // 2)))
     s = SimpleNamespace(client=quick, _finished=0, _ahead=None, _hearing=None, closing=False, ticket=1, _up=threading.Event(), released=0.0, abandoned=False)
     s._large = lambda *a: engine.Session._large(s, *a)
@@ -322,3 +322,21 @@ def test_the_last_look_is_left_to_whichever_model_will_be_done_in_time():
         s._newest, s.closing = (0, sound(seconds)), closing
         engine.Session._peek(s, 0)
     assert asked == [("large", 2), ("large", 6), ("large", 2), ("quick", 6)], "there's no time to hear a long one once more with the large one"
+
+
+def test_what_comes_to_nothing_is_noted(small, monkeypatch):
+    noted, here = [], small.local_llm
+    monkeypatch.setattr(here, "answered", lambda: noted.append("answered"))
+    monkeypatch.setattr(here, "unanswered", lambda error=False: noted.append("error" if error else "nothing"))
+    assert small.clean(SAID, "other", "formal", Personal())[1] and noted == ["answered"]
+    noted.clear()
+    assert not small.clean(SAID, "other", "formal", Personal(), "", None, None, soon(0.2))[1] and noted == ["nothing"]
+    noted.clear()
+    halt = threading.Event()
+    running, _ = begin(small, SAID, halt)
+    time.sleep(0.1)
+    halt.set()
+    running.join()
+    assert noted == [], "the text has changed, and that's no fault of the model"
+    monkeypatch.setattr(Fake, "do_POST", lambda self: (self.rfile.read(int(self.headers["content-length"])), self._send(500, b"{}")))
+    assert not small.clean(SAID, "other", "formal", Personal())[1] and noted == ["error"]

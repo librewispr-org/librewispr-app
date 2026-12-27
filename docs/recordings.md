@@ -50,6 +50,10 @@ ends the notes too. There is no way to capture a window without it.
 On Linux, slides are also kept while you're on another workspace, if your desktop goes on drawing windows there, as Cinnamon and GNOME do. The outline is then where the window is, and the pill still shows
 that LibreWispr is taking notes. While the window is minimised, and on Windows and macOS also while it's on another desktop, only the sound is captured until it's back.
 
+**Another tab isn't in the notes.** All tabs of a browser are in one window, so LibreWispr goes by the window's title. If you open your mail in another tab, it keeps no pictures until you're back at the lecture or the call. Meanwhile the outline is grey and says
+**LibreWispr only takes in the sound**, and the sound goes on. The next slide, chapter or lecture of a series doesn't stop the pictures, and neither does a number of new messages in the title. If LibreWispr isn't sure, it keeps none. To go on with another page, press **Change** on the
+outline and choose the window again. If you've chosen **Screen** or **Selection**, everything that is shown there gets in.
+
 - **Pressed it by mistake?** Escape in the first 5 seconds throws everything away. A file of your own that you had chosen with `--to` stays, with exactly what was in it before.
 - **The first time,** a small card asks what to take in and where to save. Your choices are remembered for lectures and for meetings, the window never is. **Change** on the outline or the pill opens the card again.
 - **Files** go to `Documents/LibreWispr`, one for each capture, with the pictures in a folder next to it. You can choose another folder, or keep everything only in LibreWispr.
@@ -72,8 +76,10 @@ a window. The slides still come from the one window only. LibreWispr remembers t
 Until the app you chose has made a sound, it records everything the computer plays, so that nothing is lost if a call's sound comes from an unexpected place.
 If the app can't be told apart, it stays that way, and the outline says "all sound". Browsers count as one app: other tabs that play something are heard as well.
 
-In calls, your microphone is kept apart from the rest, so the transcript can say **You** and **Call**, or [tell the others apart](#who-said-what) too. Use headphones if you can: with speakers, your
-microphone hears the call too. LibreWispr leaves out what is only an echo, but not always all of it.
+In calls, your microphone is kept apart from the rest, so the transcript can say **You** and **Call**, or [tell the others apart](#who-said-what) too.
+
+**Use headphones if you can.** With speakers, your microphone hears the call as well. LibreWispr leaves that out and keeps the moments in which you talk, also if it's only a "Yes". What you say while the others are talking can get lost, though,
+and now and then a few of their words end up under your name. With headphones, neither happens.
 
 **Watching at a higher speed?** Up to 1.5x, the text is nearly as good as at normal speed. At 2x, a speech model on your computer gets about one and a half times as many words wrong. LibreWispr notices this and draws the
 sound out again before it listens, which brings back about half of what was lost. If every word matters, stay at 1.5x. The times in the notes are those of the recording, so at 2x they are half of the video's.
@@ -175,14 +181,14 @@ Drafts stay on this computer: [sync](sync.md) doesn't send them, and agents don'
 ## Files
 
 **Transcribe a file** turns a voice memo, a Zoom recording, a podcast or a video into the same kind of text. It reads almost any format, including MP3, M4A, MP4
-and WebM, and works through an hour in a few minutes. Your file isn't changed or copied.
+and WebM, and works through an hour in a few minutes. Your file isn't changed or copied. If you close LibreWispr in the middle of it, the rest follows at the next start.
 
 From a terminal, `librewispr transcribe interview.mp4` prints the text as it's ready, and `--times` adds when it was said.
 
 ### A folder that does it by itself
 
 Open **Options** on the Recordings page and choose a folder under **Transcribe what lands in a folder**. Every new sound or video file in it becomes a recording, with notes if you've turned those on. What's in the
-folder already is left alone, and your files aren't changed or moved.
+folder already is left alone, and your files aren't changed or moved. While you record something, new files wait.
 
 It's an easy way to bring your phone along: record a voice memo while you walk, let iCloud Drive, Google Drive, Syncthing or whatever you use bring the file to that folder, and the text is waiting when you sit down. It also suits the folder where
-Zoom or OBS save what they record.
+Zoom or OBS save what they record. Zoom makes a folder for each meeting, so LibreWispr looks into those as well, but not into folders inside them. It starts a minute after Zoom has finished, takes the sound and not the video, and names the recording after the meeting.

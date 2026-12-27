@@ -54,7 +54,7 @@ uv run sotto             # SOTTO_DEBUG=1 prints state changes and timings, never
 - **Changed `engine.py` or `desktop/`?** `tests/tools/platform_e2e.py` presses real keys and pastes into a real window. Its own boxes are widgets, because the words go into LibreWispr's window without a paste. It takes over the keyboard for 20 seconds.
   On Linux, `tests/tools/nested.sh` runs it on a hidden display instead. CI runs it on all three systems.
 - **Changed capture or `playing/`?** On Linux, `tests/tools/quiet.sh tests/tools/nested.sh .venv/bin/python tests/tools/capture.py MODELS_FOLDER` plays a film in a window on a hidden display with a
-  sound system of its own, and checks the outline, the sound and the notes. `tests/tools/hearing.py` checks that only the captured app is heard, and CI runs it on all three systems.
+  sound system of its own, and checks the outline, the sound and the notes. `tests/tools/nested.sh .venv/bin/python tests/tools/tabs.py CHROME` opens another tab in a real browser and checks that no picture of it is kept. `tests/tools/hearing.py` checks that only the captured app is heard, and CI runs it on all three systems.
 - **Changed how a dictation is played?** `tests/tools/quiet.sh .venv/bin/python tests/tools/replay.py` plays one and listens to what comes out, on a sound system of its own. CI runs it on all three systems.
 - **Changed `consent.py`?** Add the command that must stay forbidden to `tests/test_consent.py` first. `tests/tools/answers.py` tries cards and "say who" for real, with stand-in agents, on a hidden display.
 - **Changed the pill?** `tests/tools/nested.sh .venv/bin/python tests/tools/pill.py` points at it, clicks around it, drags it to every edge and measures how fast it answers. Where it goes is in `sotto/spot.py`.
