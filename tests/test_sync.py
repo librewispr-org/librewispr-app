@@ -1,11 +1,13 @@
 """Three devices and a real server."""
+import json
 import os
 import socket
+import time
 from itertools import pairwise
 
 import pytest
 
-from sotto import sealed
+from sotto import items, sealed
 from sotto.sync import COMMIT, DEVICE, NEW, ComeIn, LetIn, Server, Sync, Trouble, check_address, read_link
 from syncing import Device, RealServer, first, let_in, settle
 
@@ -617,6 +619,33 @@ def test_what_another_device_deletes_is_gone_from_the_index_at_once(three):
         held = b"".join(f.read_bytes().lower() for f in d.folder.glob("sotto.db*"))
         assert not [w for w in (b"zeppelin", b"balalaika", b"xylophone", b"theodora", b"orchestra") if w in held], f"{d.name}: nor anywhere in its files"
         m.close()
+
+
+def test_words_from_a_deleted_history_do_not_come_back(three, monkeypatch):
+    """The other device has used the same word since, so both sides have changed what is said near it."""
+    monkeypatch.setattr(items, "QUIET_S", 0)
+    laptop, desktop, *_ = three
+    near = lambda d: json.loads(d.store.db.execute("SELECT near FROM dictionary WHERE word='Qwen'").fetchone()[0])
+    for d in (laptop, desktop):
+        d.sync.switch("history", True)
+        d.store.saves(True)
+    laptop.store.add_word("Qwen")
+
+    def dictate(d, x):
+        d.say(x)
+        d.store.learn_use(x)
+    dictate(laptop, "Qwen pregnant doctor hospital")
+    settle(laptop, desktop)
+    assert {"pregnant", "doctor", "hospital"} <= near(desktop).keys()
+    dictate(desktop, "Qwen makes music")
+    laptop.store.delete_history()
+    settle(laptop, desktop)
+    assert not {"pregnant", "doctor", "hospital"} & (near(laptop).keys() | near(desktop).keys())
+    laptop.sync.items.set("counts_at", time.time() + 5 * 86400)  # while its clock was ahead
+    monkeypatch.setattr(items, "QUIET_S", 3600)
+    dictate(laptop, "Qwen sings a song")
+    settle(laptop, desktop)
+    assert "song" in near(desktop)
 
 
 def test_what_another_device_deletes_takes_its_words_along(three):

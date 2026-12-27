@@ -1744,6 +1744,43 @@
    "beside": null
   },
   {
+   "what": "one has deleted the history that near comes from",
+   "kind": "word",
+   "base": {
+    "word": "Qwen",
+    "sounds": "quen",
+    "source": "used",
+    "uses": 5,
+    "near": {
+     "model": 3
+    }
+   },
+   "here": {
+    "word": "Qwen",
+    "sounds": "quen",
+    "source": "used",
+    "uses": 5,
+    "near": {}
+   },
+   "there": {
+    "word": "Qwen",
+    "sounds": "quen",
+    "source": "used",
+    "uses": 6,
+    "near": {
+     "model": 4
+    }
+   },
+   "becomes": {
+    "word": "Qwen",
+    "sounds": "quen",
+    "source": "used",
+    "uses": 6,
+    "near": {}
+   },
+   "beside": null
+  },
+  {
    "what": "only the 30 largest counts of near are kept",
    "kind": "word",
    "base": {

@@ -82,6 +82,8 @@ def merge(kind: str, base: dict, mine: dict, theirs: dict) -> tuple[dict, dict |
             out[f] = t + m - base[f] if f in base else max(t, m, key=abs)
         elif f not in they_did or m == t:
             out[f] = m
+        elif f == "near" and not (t and m) and f in base:  # somebody has deleted their history, and these words came from there
+            out[f] = {}
         elif f == "near":
             top = {w: max(t.get(w, 0), m.get(w, 0)) for w in t | m}
             out[f] = dict(sorted(top.items(), key=lambda x: (-x[1], x[0]))[:30])
@@ -461,10 +463,14 @@ class Items:
             with self:
                 self.db.execute("INSERT INTO devices(id, name, at, keep) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, at=excluded.at, keep=excluded.keep", (self.kept.me, self.kept.name, now, self.kept.keep))
 
+    def _quiet(self) -> bool:
+        """Was it long ago that counts went out? A clock that was ahead for a while doesn't hold them up."""
+        return not 0 <= time.time() - float(self.get("counts_at", 0)) <= QUIET_S
+
     def waiting(self) -> bool:
         """Is there anything to send now? Cheap, and may say yes for things that turn out not to be."""
         self.scan({"style"})  # nothing points at changes in the settings
-        quiet = time.time() - float(self.get("counts_at", 0)) > QUIET_S
+        quiet = self._quiet()
         return any(not r["held"] and r["state"] != "off" and (r["seen"] != r["bseen"] or quiet or r["kind"] != "word" or r["state"] != "here" or changed(json.loads(r["now"]), self.kept.read("word", r["local"]) or {}) - QUIET)
                    for r in self.db.execute("SELECT * FROM sync_items WHERE dirty OR seen<>bseen LIMIT 200").fetchall())
 
@@ -499,7 +505,7 @@ class Items:
         """Batches of [(id, the server's id for it, the number of what it replaces, the item)]. Call `sent` for what has arrived. outside: makes the server's id. They go in the order of those, because the order of ours
         would say which is which."""
         self.scan({"style"})
-        quiet = time.time() - float(self.get("counts_at", 0)) > QUIET_S
+        quiet = self._quiet()
         ids = sorted(((outside(r["id"]), r["id"]) for r in self.db.execute("SELECT id FROM sync_items WHERE dirty OR seen<>bseen")), reverse=True)
         while ids:
             batch, weight = [], 0

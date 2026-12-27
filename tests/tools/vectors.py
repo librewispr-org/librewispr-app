@@ -170,6 +170,7 @@ CASES = [
     ("only this side changed it", "snippet", {"trigger": "sig", "text": "Best"}, {"text": "Regards"}, {}),
     ("both changed a snippet", "snippet", {"trigger": "sig", "text": "Best"}, {"text": "Regards"}, {"text": "Cheers"}),
     ("both changed how it's misheard, and used it", "word", WORD, {"sounds": "quen, kwen", "uses": 7, "near": {"model": 4, "slow": 1}}, {"sounds": "queen, quen", "uses": 6, "near": {"model": 3, "fast": 2}}),
+    ("one has deleted the history that near comes from", "word", WORD, {"near": {}}, {"uses": 6, "near": {"model": 4}}),
     ("only the 30 largest counts of near are kept", "word", WORD, {"near": {f"w{n:02}": n for n in range(1, 21)}}, {"near": {f"v{n:02}": n for n in range(1, 21)}}),
     ("both added the same word", "word", None, {**WORD, "uses": 2}, {**WORD, "uses": 9, "source": "you", "sounds": ""}),
     ("a correction that was undone here", "heard", HEARD, {"n": -1}, {"n": 2}),
