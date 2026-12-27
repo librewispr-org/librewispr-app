@@ -21,6 +21,7 @@ GROUPS = {"words": ("device", "word", "heard", "ignored", "habit", "unwanted", "
 COUNTS = ("uses", "n")          # numbers that go up on several devices at once
 QUIET = {"uses", "near"}        # changes with every dictation. Sending it every time would tell the server how many of your words you just used
 QUIET_S = 3600
+STILL_S = 3600                  # say "still here" this often, for "last synced" on the other devices
 BY_ITSELF = {"habit"}           # kinds that only LibreWispr changes. A person can delete one, and that counts, whatever another device has worked out meanwhile
 ASKED = ("text", "written", "title", "trigger", "word", "note", "style", "names", "parts", "slides")  # what a person wrote or said. If it differs when this device joins, they choose
 MANY = 20                       # when more than this vanishes at once, it may be an accident, or somebody else
@@ -365,12 +366,14 @@ class Items:
                 self.db.execute("UPDATE sync_items SET there=0, bseen='{}', base='{}' WHERE there<0")
                 self.db.execute("DELETE FROM sync_meta WHERE key IN ('joining', 'looking')")
         rows = self.db.execute("SELECT id, kind, local FROM sync_items WHERE held IS NOT NULL AND state='here'").fetchall()
-        if rows:
-            theirs = {(k, x) for k in self.kinds for x in self.kept.of_others(k)}
-            whole = self._one("SELECT COUNT(*) AS n FROM sync_items WHERE state='here'")["n"] - len(theirs)
-            if not (n := sum((r["kind"], r["local"]) not in theirs for r in rows)) > MANY or n * 10 <= whole:
-                self.delete_held()
+        if rows and not any(self._too_many(kind, {r["local"] for r in rows if r["kind"] == kind}) for kind in {r["kind"] for r in rows} - BY_ITSELF):
+            self.delete_held()
+        self.kept.look_at_clearing()
         return lost
+
+    def _too_many(self, kind: str, gone: set[str]) -> bool:
+        n = len(gone - self.kept.cleared(kind))
+        return n > MANY and n * 10 > self._one("SELECT COUNT(*) AS n FROM sync_items WHERE state='here' AND kind=?", kind)["n"]
 
     # --- what somebody decides ----------------------------------------------------------------------------------
     def held(self) -> int:
@@ -408,7 +411,8 @@ class Items:
     def keep_held(self) -> None:
         """They go back to the others."""
         with self:
-            for r in self.db.execute("SELECT id, held FROM sync_items WHERE held IS NOT NULL AND state='here'").fetchall():
+            for r in self.db.execute("SELECT * FROM sync_items WHERE held IS NOT NULL AND state='here'").fetchall():
+                self.kept.adopt(r["kind"], r["local"])
                 self._keep(r["id"], json.loads(r["held"]))
 
     def differ(self) -> list[dict]:
@@ -434,9 +438,11 @@ class Items:
 
     # --- what goes out ------------------------------------------------------------------------------------------
     def here(self, now: int) -> None:
-        """Notes for the other devices that this one is still in use."""
-        with self:
-            self.db.execute("INSERT INTO devices(id, name, at) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, at=excluded.at", (self.kept.me, self.kept.name, now))
+        """Notes for the other devices, once an hour, that this one is still in use, and how long it keeps things."""
+        me = self._one("SELECT at, keep FROM devices WHERE id=?", self.kept.me)
+        if not me or not 0 <= now - me["at"] < STILL_S or me["keep"] != self.kept.keep:
+            with self:
+                self.db.execute("INSERT INTO devices(id, name, at, keep) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, at=excluded.at, keep=excluded.keep", (self.kept.me, self.kept.name, now, self.kept.keep))
 
     def waiting(self) -> bool:
         """Is there anything to send now? Cheap, and may say yes for things that turn out not to be."""

@@ -61,7 +61,7 @@ A device takes an item only if it has **exactly this form**: these fields and no
 | `history` | `ts` (time), `raw`, `text`, `app`, `folder` (texts), `words`, `latency_ms` (counts), `speech_s` (seconds), `polished` (yes), `device` (id of where it was said) | `ts`, `raw` |
 | `note` | A recording: `started` (time), `title`, `kind`, `written` (texts), `seconds` (seconds), `private` (yes: never for agents), `parts` (list of [count, seconds, raw text, text, time]), `slides` (list of [count, seconds, text, time]), both with rising counts, `device` (id) | `started` |
 | `speakers` | `started` (time), `voices` (list of [count of the part, text], rising), `names` ({text: text}), `device` (id) | `started` |
-| `device` | `id` (id), `name` (line, at most 60 letters), `at` (time when it last synced, noted once an hour. 0 if it isn't in this account) | `id` |
+| `device` | `id` (id), `name` (line, at most 60 letters), `at` (time when it last synced, noted once an hour. 0 if it isn't in this account), `keep` (count: after so many days it deletes what was said on it. 0: never) | `id` |
 
 An app leaves an item alone if it doesn't know the kind (1 to 20 letters from a to z) or the category of a style. Something new needs a new kind, because a field that an app doesn't know makes the item invalid.
 
@@ -96,7 +96,12 @@ It doesn't matter what the server says about the order. If something doesn't ope
 
 If the same thing has two ids, the lower one stays, and the other is deleted. If two kinds of things have the same id, which only a member can bring about, the one that is here gets a new one.
 
-**A mass deletion is held.** If more than 20 things and more than a tenth of what is here would vanish at once, nothing happens until somebody says yes. Dictations and recordings of another device don't count in this, because that device may tidy them up. This is for accidents, and for a thief in a hurry: somebody who deletes slowly, or changes things, isn't noticed.
+**A mass deletion is held.** If more than 20 things of a kind, and more than a tenth of those that are here, would vanish at once, nothing happens until somebody says yes. This is for accidents, and for a thief in a hurry: somebody who deletes slowly, or changes things, isn't noticed. Two things don't count:
+
+- Habits, because LibreWispr changes those by itself.
+- What a device deletes after `keep` days by itself, as soon as it is that old. But `keep` only counts from when nothing of that device is left here that is older, by a day. So the first time that somebody chooses "Keep for 7 days", the other devices ask once, and a thief who chooses it gets no further than one who deletes everything.
+
+What somebody keeps after such a question belongs to that device from then on, or the one where it was said would delete it again.
 
 ## Starting over
 

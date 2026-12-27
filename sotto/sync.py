@@ -30,7 +30,6 @@ from .system import HERE
 TOO_SLOW_S = 60      # for one request, however slowly the answer trickles in
 ANSWER = 12_000_000  # bytes in one answer
 PULL_S = 900         # after this long, go on in the next round
-STILL_S = 3600       # say "still here" this often, for "last synced" on the other devices
 
 
 class Trouble(Exception):
@@ -400,9 +399,7 @@ class Sync:
     @_sensible
     def round(self) -> None:
         """Fetch what others changed, and send what changed here."""
-        now = int(time.time())
-        if not 0 <= now - max([d["seen"] for d in self.devices() if d["here"]], default=0) < STILL_S:
-            self.items.here(now)
+        self.items.here(int(time.time()))
         self._in(lambda: (self._pull(), self._push()))
         self._look_at_words()
 

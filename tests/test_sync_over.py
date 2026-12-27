@@ -352,7 +352,7 @@ def wrong_kinds(d: Device) -> None:
 def same_names(d: Device) -> None:
     """Things that take the names of others."""
     for n, r in enumerate(d.sync.items.db.execute("SELECT * FROM sync_items WHERE kind IN ('snippet', 'device', 'word') AND state='here'").fetchall()):
-        data = {"snippet": {"trigger": "same", "text": str(n)}, "device": {"id": "x" * 22, "name": "Laptop", "at": 1}, "word": {"word": "Same", "sounds": "", "source": "you", "uses": 1, "near": {}}}[r["kind"]]
+        data = {"snippet": {"trigger": "same", "text": str(n)}, "device": {"id": "x" * 22, "name": "Laptop", "at": 1, "keep": 0}, "word": {"word": "Same", "sounds": "", "source": "you", "uses": 1, "near": {}}}[r["kind"]]
         change(d, r["id"], r["kind"], data)
         change(d, os.urandom(16), r["kind"], data)
 
@@ -571,22 +571,100 @@ def test_a_mass_deletion_waits_also_when_a_device_joins(three):
     assert len(laptop.snippets()) == 41 == len(tablet.snippets()) and laptop.stands() == tablet.stands()
 
 
-def test_what_another_device_tidies_up_needs_no_yes(three):
-    """Keep for 7 days, on a computer where somebody dictates all day."""
+def talked(d: Device, days: int) -> None:
+    """Somebody has dictated something every hour, and recorded something three times a day."""
+    now = time.time()
+    with d.store.db as db:
+        db.executemany("INSERT INTO history(ts,raw,text,words,speech_s,latency_ms) VALUES(?,?,?,3,2,500)", [(now - n * 3600 - 60, f"raw {n}", f"Said {n}") for n in range(days * 24)])
+        for n in range(days * 3):
+            note = db.execute("INSERT INTO notes(started,title,seconds) VALUES(?,?,600)", (now - n * 8 * 3600 - 60, f"Meeting {n}")).lastrowid
+            db.execute("INSERT INTO parts(note,n,start,raw,text) VALUES(?,0,0,'x',?)", (note, f"what was decided in meeting {n}"))
+
+
+def keeps(d: Device, days: int) -> None:
+    """Keep for so many days. The app deletes what is older at once, and looks again every hour."""
+    d.config.update({"keep_days": days})
+    d.store.prune(days)
+
+
+def test_what_goes_by_age_is_asked_once(three, monkeypatch):
     laptop, tablet, _ = three
-    with laptop.store.db as db:
-        db.executemany("INSERT INTO history(ts,raw,text,words,speech_s,latency_ms) VALUES(?,?,?,3,2,500)", [(time.time() - 9 * 86400 + n, f"raw {n}", f"Said {n}") for n in range(60)])
+    talked(laptop, 10)
     settle(laptop, tablet)
-    assert len(tablet.said()) == 63
-    laptop.store.prune(7)
+    assert len(tablet.said()) == 243 and len(tablet.store.notes()) == 31
+    keeps(laptop, 7)
     settle(laptop, tablet)
-    assert len(tablet.said()) == 3 and not tablet.sync.items.held()
-    with tablet.store.db as db:
-        db.executemany("INSERT INTO history(ts,raw,text,words,speech_s,latency_ms) VALUES(?,?,?,3,2,500)", [(time.time() - 9 * 86400 + n, f"raw {n}", f"Said {n}") for n in range(60)])
+    assert tablet.sync.items.held() == 72 + 9 and len(tablet.said()) == 243, "the first time"
+    tablet.sync.items.delete_held()
     settle(tablet, laptop)
-    laptop.store.delete_history()
+    assert len(tablet.said()) == 171 and len(tablet.store.notes()) == 22
+    now = time.time
+    for days in (3, 6):  # nobody was here for the weekend, so three days go at once
+        monkeypatch.setattr(time, "time", lambda: now() + days * 86400)
+        laptop.store.prune(7)
+        settle(laptop, tablet)
+        assert len(tablet.said()) == 171 - 24 * days and len(tablet.store.notes()) == 22 - 3 * days and not tablet.sync.items.held() and laptop.stands() == tablet.stands()
+    keeps(laptop, 30)  # longer needs no question, and doesn't make one later
     settle(laptop, tablet)
-    assert len(tablet.said()) >= 60 and tablet.sync.items.held() > 60, "but what was said on this one is a question"
+    monkeypatch.setattr(time, "time", lambda: now() + 40 * 86400)
+    laptop.store.prune(30)
+    settle(laptop, tablet)
+    assert not tablet.sync.items.held() and len(tablet.said()) == 2 and len(tablet.store.notes()) == 1, "only what was said on the others"
+
+
+@pytest.mark.parametrize("how", ["history", "recordings", "days"])
+@pytest.mark.parametrize("used_to", [0, 30])
+def test_a_thief_who_deletes_everything_that_was_said(three, how, used_to):
+    """With nothing but the window of LibreWispr. The sound of a recording is only on the stolen device, so its text is all that is left of it."""
+    laptop, tablet, stolen = three
+    stolen.config.update({"keep_days": used_to})
+    talked(stolen, 10)
+    settle(stolen, laptop, tablet)
+    before = has(laptop)
+    assert len(before["said"]) == 243 and len(before["notes"]) == 31
+    if how == "history":
+        stolen.store.delete_history()
+    elif how == "recordings":
+        for n in stolen.store.notes():
+            stolen.store.delete_note(n["id"])
+    else:
+        keeps(stolen, 1)
+    settle(stolen, laptop, tablet)
+    for d in (laptop, tablet):
+        assert has(d) == before and d.sync.items.held() >= {"history": 243, "recordings": 31, "days": 200}[how], "also on the second one, although the first one has it from the thief"
+    laptop.start_over()
+    laptop.round()
+    let_in(laptop, tablet)
+    settle(tablet, laptop)
+    assert has(laptop) == has(tablet) == before
+
+
+def test_what_is_kept_is_not_deleted_again_by_age(three, monkeypatch):
+    laptop, tablet, stolen = three
+    talked(laptop, 10)
+    settle(laptop, tablet)
+    before = has(tablet)
+    keeps(laptop, 7)
+    settle(laptop, tablet)
+    tablet.sync.items.keep_held()
+    now = time.time
+    for hours in range(4):
+        monkeypatch.setattr(time, "time", lambda: now() + hours * 3600)
+        settle(tablet, laptop, stolen)
+        laptop.store.prune(7)
+        settle(laptop, tablet, stolen)
+        assert has(tablet)["notes"] == before["notes"] and len(tablet.said()) >= len(before["said"]) - hours and not tablet.sync.items.held() + stolen.sync.items.held()
+    assert len(laptop.said()) < 175, "here it's too old all the same"
+
+
+def test_a_few_are_deleted_without_a_question(three):
+    laptop, tablet, _ = three
+    talked(laptop, 10)
+    settle(laptop, tablet)
+    for h in laptop.store.history(limit=20):
+        laptop.store.delete_history(h["id"])
+    settle(laptop, tablet)
+    assert len(tablet.said()) == 223 and not tablet.sync.items.held()
 
 
 def test_a_recording_that_stays_keeps_who_said_what(three):

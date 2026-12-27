@@ -78,7 +78,7 @@ ColumnLayout {
     Box {
         visible: root.s.held > 0 && root.s.stage === ""; Layout.bottomMargin: 18
         Heading { text: "Another of your devices has deleted " + root.s.held + " things" }
-        Body { text: "They're still on this computer. If that was you, delete them here too. If it wasn't, keep them, and they go back to your other devices. And if somebody else may have one of your devices, start over below." }
+        Body { text: "They're still on this computer. If that was you, or if you've just told that device to keep things for a shorter time, delete them here too. If it wasn't, keep them, and they go back to your other devices. And if somebody else may have one of your devices, start over below." }
         Flow {
             Layout.fillWidth: true; spacing: 8
             Btn { primary: true; text: "Keep them"; enabled: !root.s.busy; onClicked: devices.deleteHeld(false) }

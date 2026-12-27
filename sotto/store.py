@@ -187,7 +187,8 @@ class Store:
                  # What it is, the notes written from it, the Markdown file it goes to, the last part that is in there, whether agents may never have it, the device it came
                  # from, and what was in that file before: "new" if it wasn't there, otherwise its size and a hash.
                  "notes": {"kind": "TEXT NOT NULL DEFAULT 'lecture'", "written": text, "file": text, "filed": "INTEGER NOT NULL DEFAULT -1", "private": number, "device": text, "before": text},
-                 "devices": {"at": number}}  # when it last synced. 0: only the name is still needed, for what came from it
+                 # When it last synced (0: only the name is still needed, for what came from it), after how many days it says that it deletes what was said on it, and the same as it was seen to do.
+                 "devices": {"at": number, "keep": number, "clears": number}}
         have = {table: {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")} for table in later}
         return [(table, col, kind) for table, cols in later.items() for col, kind in cols.items() if col not in have[table]]
 

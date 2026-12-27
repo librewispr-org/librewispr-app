@@ -61,8 +61,8 @@ If somebody has used the device before you started over, look through your dicti
 ## Good to know
 
 - **Offline** everything works as usual. LibreWispr catches up when it can.
-- **Deleting** something deletes it on all devices that sync it, and on the server. Backups of the server still have the sealed copy. If more than 20 things and a tenth of all vanish at once because of another device, LibreWispr asks before it deletes them here.
-- **"Keep for"** counts for what you dictate on that device. After that time it's deleted everywhere. What came from other devices then goes from this device only.
+- **Deleting** something deletes it on all devices that sync it, and on the server. Backups of the server still have the sealed copy. If more than 20 dictations, recordings, words or snippets, and more than a tenth of them, vanish at once because of another device, LibreWispr asks before it deletes them here. So if you delete your whole history, you confirm that once on each of your other devices.
+- **"Keep for"** counts for what you dictate on that device. After that time it's deleted everywhere, without a question. Only when you choose a shorter time, and a lot is older already, do your other devices ask once. What came from other devices then goes from this device only.
 - **If you change the same thing on two devices** while one is offline, nothing is lost quietly. Two different texts for one snippet both stay, one with the device's name behind it. If one of them deletes what the other changes by hand, it stays. [All the rules](sync-protocol.md#newer-older-or-both)
 - **"Last synced"** is what a device says of itself, about once an hour.
 - **A recording** syncs up to about 15 hours of talking. One that you marked private stays private on all your devices, so LibreWispr doesn't hand it to agents there either.

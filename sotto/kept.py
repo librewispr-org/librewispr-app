@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
 
 from .config import DEFAULTS, Config
 from .store import NEXT_NOTE, Store
@@ -14,6 +15,9 @@ KINDS = {  # kind -> its table, and what tells its rows apart. Styles are in the
     "device": ("devices", "{}.id"), "word": ("dictionary", "{}.id"), "heard": ("confusions", "{0}.heard || char(10) || {0}.typed"), "ignored": ("ignored", "{}.word"),
     "habit": ("habits", "{}.id"), "unwanted": ("unwanted", "{0}.said || char(10) || {0}.typed"),
     "snippet": ("snippets", "{}.id"), "history": ("history", "{}.id"), "note": ("notes", "{}.id"), "speakers": ("speakers", "{}.id")}
+
+SAID = {"history": "ts", "note": "started", "speakers": "started"}  # what was said, and when. "Keep for" is about these
+CLOCK_S = 3600  # so far may the clocks of two devices be apart
 
 
 def in_words(kind: str, d: dict) -> str:
@@ -95,9 +99,24 @@ class Kept:
             if on:
                 self.db.execute(f"CREATE TRIGGER sync_{rule} BEGIN {do} END")
 
-    def of_others(self, kind: str) -> set[str]:
-        """What was said on another device. That one may tidy it up."""
-        return {r[0] for r in self.db.execute(f"SELECT CAST(id AS TEXT) FROM {KINDS[kind][0]} WHERE device<>''")} if kind in ("history", "note", "speakers") else set()
+    @property
+    def keep(self) -> int:
+        """After so many days, what was said on this device is deleted. 0: never."""
+        return int(self.styles.config["keep_days"])
+
+    def cleared(self, kind: str) -> set[str]:
+        """What was said on another device so long ago that it is known to delete that by itself."""
+        return {r[0] for r in self.db.execute(f"SELECT CAST(t.id AS TEXT) FROM {KINDS[kind][0]} t JOIN devices d ON d.id=t.device WHERE clears>0 AND {SAID[kind]}<?-clears*86400", (time.time() + CLOCK_S,))} if kind in SAID else set()
+
+    def look_at_clearing(self) -> None:
+        """Another device says that it deletes what is older than some days. That counts from when nothing older is left here. So the first time, a lot may vanish at once, and somebody is asked."""
+        older = " OR ".join(f"EXISTS(SELECT 1 FROM {KINDS[k][0]} WHERE device=devices.id AND {at}<?-(keep+1)*86400)" for k, at in SAID.items())
+        self.db.execute(f"UPDATE devices SET clears=keep WHERE clears<>keep AND (keep=0 OR clears BETWEEN 1 AND keep OR NOT ({older}))", [time.time()] * len(SAID))
+
+    def adopt(self, kind: str, local: str) -> None:
+        """Somebody wants to keep this here, although the device where it was said has deleted it. So it's this one's from now on, or that one would do it again."""
+        if kind in SAID:
+            self.db.execute(f"UPDATE {KINDS[kind][0]} SET device='' WHERE id=? AND device<>''", (local,))
 
     def read(self, kind: str, local: str) -> dict | None:
         """The row as it goes into an envelope. None if it isn't there, or there's nothing to send of it yet. See also `unfinished`."""
@@ -120,7 +139,7 @@ class Kept:
         if kind == "habit":
             return {"said": d["said"], "typed": d["typed"], "kinds": sorted(json.loads(d["kinds"])), "fixed": d["fixed"]}
         if kind == "device":
-            return {"id": d["id"], "name": d["name"], "at": d["at"]} if d["name"] else None
+            return {f: d[f] for f in ("id", "name", "at", "keep")} if d["name"] else None
         if kind == "snippet":
             return {"trigger": d["trigger"], "text": d["text"]}
         if kind == "history":
@@ -176,7 +195,7 @@ class Kept:
             return d["category"]
         if kind == "device":
             # No name: that was this computer itself, before it was set up again.
-            self.db.execute("INSERT INTO devices(id, name, at) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, at=excluded.at WHERE devices.name<>''", (d["id"], d["name"], d["at"]))
+            self.db.execute("INSERT INTO devices(id, name, at, keep) VALUES(:id,:name,:at,:keep) ON CONFLICT(id) DO UPDATE SET name=excluded.name, at=excluded.at, keep=excluded.keep WHERE devices.name<>''", d)
             return d["id"]
         if kind == "heard":
             self.db.execute("INSERT INTO confusions(heard, typed, n) VALUES(?,?,?) ON CONFLICT(heard,typed) DO UPDATE SET n=excluded.n", (str(d["heard"]), str(d["typed"]), int(d["n"])))

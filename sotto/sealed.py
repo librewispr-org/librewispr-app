@@ -203,7 +203,7 @@ FORMS = {
     "note": {"started": _time, "title": _text, "kind": _text, "written": _text, "seconds": _seconds, "private": _yes, "device": _id,
              "parts": _list(_count, _seconds, _text, _text, _time), "slides": _list(_count, _seconds, _text, _time)},
     "speakers": {"started": _time, "voices": _list(_count, _text), "names": _map(_text), "device": _id},
-    "device": {"id": _id, "name": lambda v: _line(v) and len(v) <= 60, "at": _time}}
+    "device": {"id": _id, "name": lambda v: _line(v) and len(v) <= 60, "at": _time, "keep": _count}}
 
 
 def read_item(raw: bytes) -> Item:

@@ -119,7 +119,7 @@ def small_number() -> str:
 def forms() -> list[tuple]:
     """Something of each kind, and everything that can be wrong with it."""
     seen = {ME: 1}
-    device = {"id": "aB3_-x", "name": "Laptop", "at": 1766570000}
+    device = {"id": "aB3_-x", "name": "Laptop", "at": 1766570000, "keep": 7}
     good = {"word": WORD, "heard": HEARD | {"n": -2}, "ignored": {"word": "colour"}, "habit": {"said": "number <1>", "typed": "#<1>", "kinds": ["chat", "work"], "fixed": 3}, "unwanted": {"said": "(earlier dictations)", "typed": ""},
             "snippet": {"trigger": "a", "text": ""}, "style": STYLE, "history": SAID, "note": NOTE | {"slides": [[1, 5.5, "Slide", 1766570005.5]]}, "speakers": PEOPLE, "device": device}
     out = [(f"a {k}", {"kind": k, "data": d, "seen": seen}, True) for k, d in good.items()]
@@ -131,7 +131,7 @@ def forms() -> list[tuple]:
                       ("heard", {"n": 0.5}), ("heard", {"heard": "a\nb"}), ("habit", {"kinds": "chat"}), ("habit", {"kinds": [1]}), ("snippet", {"trigger": 5}), ("snippet", {"text": "\ud800"}), ("snippet", {"text": "a\0b"}), ("snippet", {"text": ["a"]}),
                       ("history", {"ts": -1}), ("history", {"ts": 1e300}), ("history", {"ts": "1"}), ("history", {"polished": 2}), ("history", {"device": ""}), ("history", {"device": "a b"}), ("history", {"device": "x" * 65}), ("note", {"private": True}),
                       ("note", {"parts": [[0, 0.0, "", "Hello"]]}), ("note", {"parts": [[1, 0.0, "", "a", 0], [1, 0.0, "", "b", 0]]}), ("note", {"parts": [[1, 0.0, "", "a", 0], [0, 0.0, "", "b", 0]]}), ("note", {"slides": [["1", 0.0, "a", 0]]}), ("note", {"seconds": 1e10}),
-                      ("speakers", {"voices": {"0": "s1"}}), ("speakers", {"names": {"s1": 5}}), ("device", {"id": "x\n"}), ("device", {"name": ""}), ("device", {"name": "x" * 61}), ("device", {"at": 1e12})):
+                      ("speakers", {"voices": {"0": "s1"}}), ("speakers", {"names": {"s1": 5}}), ("device", {"id": "x\n"}), ("device", {"name": ""}), ("device", {"name": "x" * 61}), ("device", {"at": 1e12}), ("device", {"keep": -1})):
         out.append((f"{k}: {next(iter(change))} is {next(iter(change.values()))!r:.40}", {"kind": k, "data": good[k] | change, "seen": seen}, False))
     s, d = {"trigger": "a", "text": "b"}, '"data":{"trigger":"a","text":"b"}'
     whole = f'{{"kind":"snippet",{d},"seen":{{"{ME}":1}}}}'
