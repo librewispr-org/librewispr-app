@@ -3,7 +3,7 @@ import json
 
 import pytest
 from PySide6.QtCore import QMetaObject, QMimeData, QObject, QPointF, Qt
-from PySide6.QtGui import QFont
+from PySide6.QtGui import QFont, QImage
 from PySide6.QtTest import QTest
 from test_paste import desk  # noqa: F401
 from test_paste_turns import ready
@@ -238,6 +238,23 @@ def test_what_is_pasted_keeps_its_formatting(form):
     paste = [o for top in w.qt.topLevelWindows() for o in top.findChildren(QObject) if o.property("text") == "Paste" and "Action" in o.metaObject().className()]
     QMetaObject.invokeMethod(paste[0], "trigger")
     assert w.area.property("text") == "see [us](https://acme.com)" and w.complaints == []
+
+
+@pytest.mark.parametrize("html", ["", '<meta charset="utf-8"><img src="https://example.com/cat.png" alt="A cat"/>'])
+def test_a_picture_on_the_clipboard_doesnt_delete_what_is_marked(form, html):
+    """A file or a screenshot, and one that was copied in a browser."""
+    w, there, picture = form, QMimeData(), QImage(8, 8, QImage.Format.Format_RGB32)
+    picture.fill(0)
+    there.setImageData(picture)
+    if html:
+        there.setHtml(html)
+    w.qt.clipboard().setMimeData(there)
+    write(w, "keep these words", 5, 10)
+    w.press(Qt.Key.Key_V, Qt.KeyboardModifier.ControlModifier)
+    assert w.area.property("text") == "keep these words" and w.area.property("selectedText") == "these"
+    w.qt.clipboard().setText("those")
+    w.press(Qt.Key.Key_V, Qt.KeyboardModifier.ControlModifier)
+    assert w.area.property("text") == "keep those words" and w.complaints == []
 
 
 def test_the_words_look_as_they_will_arrive_and_the_list_shows_them_so(form):
