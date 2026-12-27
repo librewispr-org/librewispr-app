@@ -100,5 +100,5 @@ librewispr sync startover                               # a device was stolen
 | The server doesn't know this computer any more | The server was set up again, your account was deleted, or a backup from before this device joined was restored. Join another device that still syncs. If there is none, start over here |
 | The server went back to an older state | Normal after restoring a backup: your devices put back what's missing. If nobody restored one, ask whoever runs the server |
 | … on the server were damaged | Something there isn't as your devices sent it. What this device has of that, it sends again. If it keeps happening, check the server's disk, or start over |
-| There's no room left on the server | Everything that fits goes on syncing. Delete something, or ask for more room |
+| There's no room left on the server | Everything that fits goes on syncing. Delete long recordings, or ask for more room. What was left out is sent as soon as there is some. Deleting short dictations doesn't help, because the server also has to remember that they're gone |
 | The server is older than this LibreWispr | [Update the server](self-hosting-upkeep.md#updates) |

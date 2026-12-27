@@ -214,7 +214,7 @@ class Sync:
         self.data: dict = {}
         self.server: Server | None = None
         self._draft: tuple | None = None  # an account that was asked for, and the answer got lost
-        self._no_room, self._no_room_at = set(), -1  # what the server had no room for, until something has changed there
+        self._no_room, self._no_room_at = {}, None  # what the server had no room for, and whether it's more than a deletion, until something has changed or was deleted there, or it has started again
         try:
             data = json.loads(self.file.read_text(encoding="utf-8"))
         except FileNotFoundError:
@@ -499,9 +499,9 @@ class Sync:
             raise Trouble(SAYS["ended"], "ended")
 
     def _push(self) -> None:
-        i, had = self.items, len(self._no_room)
-        if int(i.get("cursor", 0)) != self._no_room_at:
-            self._no_room, had = set(), 0
+        i, had, freed = self.items, sum(self._no_room.values()), False
+        if (i.get("cursor", 0), i.get("run")) != self._no_room_at:
+            self._no_room, had = {}, 0
         for _ in range(3):  # if others are quicker each time, the next round goes on
             behind = False
             for batch in i.outgoing(lambda id_: sealed.outside(self.key, id_)):
@@ -521,19 +521,19 @@ class Sync:
                 with i:
                     for (id_, c, _), number in zip(rows, numbers):
                         if number == NO_ROOM:
-                            self._no_room.add((id_, json.dumps(c.seen)))
+                            self._no_room[id_, json.dumps(c.seen)] = bool(c.data)
                         elif number:
                             i.sent(id_, number, c)
+                            freed = freed or not c.data
                     if done == [int(i.get("cursor", 0)) + 1 + n for n in range(len(done))] != []:  # nobody else wrote meanwhile, so there's nothing to fetch
                         i.set("cursor", done[-1])
                 behind = behind or 0 in numbers
             if not behind:
                 break
             self._pull()
-        self._no_room_at = int(i.get("cursor", 0))
-        if len(self._no_room) > had:
-            n = len(self._no_room)
-            self.notice(f"There's no room left on the server for {n} thing{'s' * (n != 1)}. Everything else goes on syncing. Delete something, or ask whoever runs the server for more room")
+        self._no_room_at = None if freed else (i.get("cursor", 0), i.get("run"))
+        if (n := sum(self._no_room.values())) > had:
+            self.notice(f"There's no room left on the server for {n} thing{'s' * (n != 1)}. Everything else goes on syncing. Delete long recordings, or ask whoever runs the server for more room")
 
 
 # --- letting a device in ----------------------------------------------------------------------------------------

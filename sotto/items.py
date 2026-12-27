@@ -298,7 +298,7 @@ class Items:
         clash = c.seen == ours and theirs not in (now, base)  # the same numbers and something else. A copy of this device's folder is in use, for example
         if ours and not lacks(ours, c.seen) and not clash:
             self._put(id_, **known, held=None)
-            return "older" if c.seen != ours else ""
+            return "older" if lacks(c.seen, bseen) else ""  # than what was there before. If ours was never sent, nobody has lost anything
         both = together(ours, c.seen)
         misses = clash or lacks(c.seen, ours)  # whoever made this hadn't heard of all that is here
         if clash or lacks(c.seen, bseen):

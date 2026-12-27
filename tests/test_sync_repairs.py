@@ -229,6 +229,27 @@ def test_one_large_thing_does_not_hold_up_the_small_ones(two, line):
     laptop.store.delete_note(n)
     settle(laptop, desktop, laptop)
     assert "too much" in [x["title"] for x in laptop.store.notes()]
+    # The same when it's this device that makes room, or when the server gets more of it.
+    record(desktop, "larger", 1100)
+    desktop.store.change_word(next(w["id"] for w in desktop.store.words() if w["word"] == "Ghostty"), "Ghostty", "x" * 450_000)
+    desktop.round()
+    assert any("no room left on the server for 2 things" in x for x in desktop.notices)
+    line.server.stop()
+    line.server.start()
+    desktop.notices.clear()
+    settle(desktop, laptop)
+    assert not any("older state" in x for x in desktop.notices + laptop.notices), "it never had what was too large for it"
+    desktop.store.delete_note(next(x["id"] for x in desktop.store.notes() if x["title"] == "too much"))
+    desktop.round()
+    desktop.round()
+    desktop.notices.clear()
+    settle(desktop, laptop)
+    assert laptop.words()["Ghostty"].startswith("xxx") and not desktop.notices and "larger" not in [x["title"] for x in laptop.store.notes()]
+    line.server.stop()
+    line.server.settings["LIBREWISPR_ACCOUNT_MB"] = "500"
+    line.server.start()
+    settle(desktop, laptop)
+    assert "larger" in [x["title"] for x in laptop.store.notes()] and not desktop.notices
 
 
 # --- deleted here, changed there ------------------------------------------------------------------------------------------
