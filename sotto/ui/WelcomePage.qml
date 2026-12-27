@@ -133,7 +133,7 @@ Item {
         Loader { id: lesson; active: root.step === "words"; visible: active; Layout.fillWidth: true; Layout.bottomMargin: 14; sourceComponent: SayWords { before: early; onAnswered: { page.reach = lesson.y + below; page.follow = true } } }
 
         ColumnLayout {
-            visible: root.step === "end"; Layout.fillWidth: true; Layout.bottomMargin: 18; spacing: 22
+            visible: root.step === "end"; Layout.fillWidth: true; Layout.bottomMargin: 18; spacing: page.height < 460 ? 14 : 22
             Card {
                 visible: hub.tries.speed > 0
                 component Number: ColumnLayout {
@@ -141,29 +141,22 @@ Item {
                     property alias shade: number.color
                     property alias what: what.text
                     Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop; spacing: 3
-                    Text { id: number; text: parent.of; font.family: Theme.serif; font.pixelSize: 48; lineHeight: 0.9; color: Theme.ink }
+                    Text { id: number; text: parent.of; font.family: Theme.serif; font.pixelSize: page.height < 460 ? 40 : 48; lineHeight: 0.9; color: Theme.ink }
                     Text { id: what; font.family: Theme.sans; font.pixelSize: 15; font.weight: Font.Medium; color: Theme.ink }
                 }
                 RowLayout {
                     spacing: 24
-                    Number { of: hub.tries.speed; what: "words a minute, just now"; Detail { font.pixelSize: 13; text: "You said " + hub.tries.words + " words in " + hub.tries.seconds + " seconds, with every pause." } }
+                    Number { of: hub.tries.speed; what: "words a minute, just now"; Detail { font.pixelSize: 13; text: hub.tries.words + " words in " + hub.tries.seconds + " seconds" } }
                     Number {
                         of: 52; shade: Theme.faint; what: "words a minute, typing"
                         LinkText {
-                            Layout.fillWidth: true; font.pixelSize: 13; linkColor: Theme.soft; text: "The average of <a href='study'>168,000 people</a> who copied sentences."; label: "The study with 168,000 people"
+                            Layout.fillWidth: true; font.pixelSize: 13; linkColor: Theme.soft; text: "The average of <a href='study'>168,000 people</a>"; label: "The study with 168,000 people"
                             onFollowed: Qt.openUrlExternally("https://userinterfaces.aalto.fi/136Mkeystrokes/")
                         }
                     }
                 }
             }
-            ColumnLayout {
-                visible: hub.tries.places.length > 0; spacing: 10
-                Strong { text: "Try it now in a program that is open" }
-                Flow {
-                    Layout.fillWidth: true; spacing: 10
-                    Repeater { model: hub.tries.places; Btn { required property var modelData; text: modelData.label; onClicked: { const w = root.Window.window; hub.tries.go(modelData.id); root.finish(); w.close() } } }
-                }
-            }
+            // Before the way out, so that nobody leaves without having seen them, in a small window either.
             component Choice: RowLayout {
                 property alias label: title.text
                 property alias detail: detail.text
@@ -178,6 +171,14 @@ Item {
             }
             Choice { id: autostart; visible: !root.again; label: "Start LibreWispr when I log in"; detail: "So that the key still works after a restart" }
             Choice { id: news; visible: !root.again; label: "Tell me about new versions"; detail: "Once a day, LibreWispr asks GitHub which version is the newest. Nothing but that question is sent." }
+            ColumnLayout {
+                visible: hub.tries.places.length > 0; spacing: 10
+                Strong { text: "Try it now in a program that is open" }
+                Flow {
+                    Layout.fillWidth: true; spacing: 10
+                    Repeater { model: hub.tries.places; Btn { required property var modelData; text: modelData.label; onClicked: { const w = root.Window.window; hub.tries.go(modelData.id); root.finish(); w.close() } } }
+                }
+            }
         }
     }
 

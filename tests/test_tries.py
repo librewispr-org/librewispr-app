@@ -198,7 +198,7 @@ def test_three_tries_and_how_fast_that_was(first, monkeypatch):
     w.wait()
     w.find("Next").click()  # without words of their own
     w.wait()
-    assert w.find(str(w.hub.tries.speed)) and w.find("words a minute, just now") and w.find("words a minute, typing") and w.find(f"You said 20 words in {round(seconds)} seconds, with every pause.")
+    assert w.find(str(w.hub.tries.speed)) and w.find("words a minute, just now") and w.find("words a minute, typing") and w.find(f"20 words in {round(seconds)} seconds")
     assert w.complaints == []
 
 
@@ -468,4 +468,6 @@ def test_the_way_on_is_always_in_view(first, monkeypatch, width, height):
         assert at.x() < width and at.y() < height and page.width() > 0
         title = w.find({"check": "The key and the microphone", "hold": "Hold the key and talk", "free": "Two taps for hands-free", "talk": "Just talk", "words": "Now your own words", "end": "That's all there is to it"}[step])
         assert title.property("contentWidth") <= title.width(), step
+    asks = w.find("Once a day, LibreWispr asks GitHub which version is the newest. Nothing but that question is sent.")
+    assert w.find("words a minute, just now") and asks.mapToScene(QPointF(0, asks.height())).y() < on.mapToScene(QPointF(0, 0)).y(), "nobody leaves without having seen what is on"
     assert w.complaints == []
