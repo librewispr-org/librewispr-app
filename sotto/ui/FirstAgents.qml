@@ -42,5 +42,5 @@ ColumnLayout {
         Btn { primary: enabled; enabled: root.wanted.length > 0 && root.plugs.busy === ""; text: root.plugs.busy === "connecting" ? "Connecting" : "Connect"; onClicked: hub.connectAgents(root.wanted) }
         Detail { Layout.bottomMargin: 0; font.pixelSize: 13; text: root.plugs.busy === "connecting" ? "This can take a minute, because each of them is asked whether it knows LibreWispr now." : "Nothing is changed before you press Connect, and Disconnect puts everything back as it was." }
     }
-    Detail { visible: root.ids !== ""; Layout.topMargin: 8; font.pixelSize: 13; text: "It can also read your dictations and recordings, and passes what it reads to its own model. Recordings that you mark as private are left out." }
+    Detail { visible: root.ids !== ""; Layout.topMargin: 8; font.pixelSize: 13; text: "A connected agent can also read your dictations and recordings, and passes what it reads to its own model. Recordings that you mark as private are left out." }
 }
