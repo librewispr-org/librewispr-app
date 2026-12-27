@@ -458,3 +458,40 @@ def test_the_pill_shows_a_whisper_and_a_shout_and_no_empty_room():
         aloud, whispered, shouted = (float(np.median([v for v in top[at:at + 100] if v > 0.05] or [0])) for at in (100, 250, 400))
         assert max(top[:98]) < 0.15 and max(top[215:248]) < 0.15, "an empty room is flat, also in the first second"
         assert 0.6 < aloud < shouted <= 1 and 0.12 < whispered < aloud - 0.2, (room, aloud, whispered, shouted)
+
+
+@pytest.mark.parametrize("belongs", [True, False])
+def test_what_is_kept_aside_comes_in_at_its_place_or_not_at_all(belongs):
+    """The call seems to be over, and nobody knows yet whether what is heard now is still a part of it."""
+    chunks = [np.full(320, n, "<i2").tobytes() for n in range(1, 13)]
+
+    class Source:
+        at = 0
+
+        def read(self):  # while the recorder waits for the next sound, somebody else decides
+            self.at += 1
+            if self.at == 4:
+                r.hold()
+            if self.at == 9 and belongs:
+                r.let_in()
+            return chunks[self.at - 1] if self.at <= len(chunks) else b""
+        stop = close = lambda self: None
+    r = audio.Recorder(Source(), lambda pcm: None, lambda bands: None, lambda why: None)
+    r._run()
+    got = np.frombuffer(r.stop(), "<i2")[::320].tolist()
+    assert got == (list(range(1, 13)) if belongs else [1, 2, 3]) and r.total == len(got) * audio.CHUNK
+
+
+def test_what_is_kept_aside_is_not_lost_if_the_microphone_ends_just_then():
+    chunks = iter([b"\1\0" * 320] * 5)
+
+    class Source:
+        def read(self):
+            got = next(chunks, b"")
+            r.hold() if got and not r.total else None
+            r.let_in() if not got else None
+            return got
+        stop = close = lambda self: None
+    r = audio.Recorder(Source(), lambda pcm: None, lambda bands: None, lambda why: None)
+    r._run()
+    assert r.total == 5 * audio.CHUNK

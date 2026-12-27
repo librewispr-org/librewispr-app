@@ -615,6 +615,8 @@ class Recorder:
         self._now = False  # look at once, whether it's quiet or not
         self._since, self._new = 0, 0  # how much had been recorded at the last look, and how many 20 ms have sounded like something since then
         self._top = -30.0  # the loudest moment of the last seconds, for the lines in the pill
+        self._held: deque[bytes] | None = None  # what is heard while nobody knows whether it belongs in
+        self._late: deque[bytes] = deque()      # it did, and comes in now
 
     @classmethod
     def pause_needed(cls, seconds: float, soon: bool | str = False) -> float:
@@ -635,11 +637,22 @@ class Recorder:
 
     def _run(self) -> None:
         while True:
-            chunk = self.source.read()
-            if len(chunk) < CHUNK:
-                break
-            if self.paused():
-                continue
+            if self._late:
+                chunk = self._late.popleft()
+            else:
+                chunk = self.source.read()
+                if len(chunk) < CHUNK:
+                    if self._late:  # let in at the last moment
+                        continue
+                    break
+                if self.paused():
+                    continue
+                if (held := self._held) is not None:
+                    held.append(chunk)
+                    continue
+                if self._late:  # let in while this one was being read
+                    self._late.append(chunk)
+                    chunk = self._late.popleft()
             self._buf += chunk
             self.total += CHUNK
             if self._spool_at:  # here, because a busy disk can take a second for it, and nobody should wait for the microphone
@@ -692,6 +705,18 @@ class Recorder:
         height = min(1.0, max(0.0, (db - room - 5) / (max(self._top / 2 - 2, room + 25) - room - 5))) ** 1.15  # it goes only half the way with how loud somebody is: a whisper stays a small one
         v = np.sqrt(np.add.reduceat(sound[:_EDGES[-1]], _EDGES[:-1])) * _TILT
         return (height * (v / (v.max() + 1e-9)) ** 0.6).tolist()
+
+    def hold(self) -> None:
+        """From now on, keep what is heard aside. let_in() puts it in its place, and stop() throws it away."""
+        if self._held is None:
+            self._held = deque()
+
+    def let_in(self) -> None:
+        held, self._held = self._held, None
+        if self._late:
+            self._late.extend(held or ())
+        elif held is not None:
+            self._late = held  # the same one, because the other thread may be putting something into it right now
 
     def stop(self) -> bytes:
         """Stop and return whatever hasn't been handed to on_segment yet."""

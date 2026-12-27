@@ -16,7 +16,7 @@ from PySide6.QtGui import QImage, QPainter
 from PySide6.QtWidgets import QFileDialog
 
 from . import audio, locallm, microphones, playing, slides
-from .calls import OFFER_S, SHORT_S, CallBegins, CallWatch, others_talk
+from .calls import OFFER_S, SHORT_S, CallBegins, CallWatch, Others
 from .notes import FULL, NO_MB, Notes
 from .outline import Outline, real
 from .pick import Picker, under
@@ -199,7 +199,8 @@ class Capture(QObject):
         self._mouth: playing.Mixed | None = None  # the microphone, kept apart: then the transcript can say who is who
         self._everything = False  # the sound of the whole computer, by choice
         self.before: dict = {}    # who had the keyboard before pick mode or the card
-        self._talking: bool | None = False  # does another program use a microphone? None: it can't be told
+        self._talking: bool | None = False  # does another program use a microphone? None: it can't be told, or not yet
+        self._question: Others | None = None  # it was asked as pick mode opened
         self._said_kind = ""      # meeting or lecture, if somebody has said which: on the card or with the command
         self._said_to = ""        # and where to write
         self._answers: dict[tuple, str] = {}  # which of the two a page was, where only the user could tell
@@ -302,9 +303,9 @@ class Capture(QObject):
             self._window = next((w for w in self._windows if w["id"] == int(value)), {})
             self._guess()
         elif what == "kind":
-            if self.note and value == "meeting" != self._kind:  # the switches are those of the lecture it was taken for
+            if self.note and value == "meeting" and self._kind != "meeting":  # the switches are those of the lecture it was taken for
                 self._voice, self._quiet = True, not self._voice
-            elif self.note and value != self._kind and self._quiet:  # it was one after all
+            elif self.note and value != "meeting" and self._quiet:  # it was one after all
                 self._voice = self._quiet = False
             self._kind = self._said_kind = str(value)
             self._recall()
@@ -389,7 +390,7 @@ class Capture(QObject):
             self.begin(kind=kind, to=to, among=among or [-1])
             return
         self._said_voice = self._said_all = None
-        self._said_kind, self._said_to, self._talking = kind, to, False
+        self._said_kind, self._said_to, self._talking, self._question = kind, to, None, None
         self.picking_starts.emit()
         QTimer.singleShot(60, lambda: self._pick(among))  # time for a menu or our own window to go away
 
@@ -399,7 +400,7 @@ class Capture(QObject):
         self.engine.keys.capture_escape(True)
         self.picker.open(windows)
         self.changed.emit()
-        threading.Thread(target=lambda: self._others.emit(playing.mic_in_use()), name="sotto-call", daemon=True).start()  # it shows at the switch for the microphone
+        self._question = Others(self._others.emit)  # it shows at the switch for the microphone
 
     def _hear_others(self, talking: bool | None) -> None:
         if self.picker.is_open:
@@ -418,6 +419,8 @@ class Capture(QObject):
 
     def _picked(self, w: dict) -> None:
         self.engine.keys.capture_escape(False)
+        if self._question:  # somebody can be quicker with the mouse than the sound system with its answer
+            self._talking, self._question = self._question.answer(), None
         kind = self._kind_of(w)
         voice, everything = self._would_hear(), self._would_hear_all()
         if w.get("area"):
@@ -473,7 +476,7 @@ class Capture(QObject):
             self._windows = [self._window, *self._windows]
         if not target:
             self._said_kind = kind
-        self._talking = self._talking if target else None if kind else others_talk()
+        self._talking = self._talking if target else None if kind else Others().answer()
         self._kind = kind or (self._takes_for(self._window) if self._window else "meeting" if self._talking or self.config["notes_kind"] == "meeting" else "lecture")
         unsure = not kind and self._talking is None and self._kind == "lecture" and not (self._window and _watched(self._window["app"], self._window["title"]))
         if unsure:  # it may be a call, and then half of it would be missing. So the card asks, once for each page
@@ -618,7 +621,7 @@ class Capture(QObject):
             self._over.begin(lambda: self._window.get("id", 0))
         elif self._kind == "meeting":  # only the microphone has given it away, or the user
             title, alone = w.get("title", ""), not w or bool(w.get("area"))
-            self._over.begin(lambda: 0 if alone else self._window.get("id", 0), lambda now: alone or same_page(title, now) or kind_of(w["app"], now) == "meeting")
+            self._over.begin(lambda: 0 if alone else self._window.get("id", 0), lambda now: alone or same_page(title, now) or kind_of(w["app"], now) == "meeting", self._talking is True)
         else:
             self._over.stop()
 

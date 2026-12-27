@@ -21,17 +21,28 @@ ENDS_S = 15    # so long there is to say that it goes on
 OFFER_S = 30   # and to answer a question that nothing hangs on
 SHORT_S = 60   # notes of less than this were a try, and no reason to ask whether to offer them for every call
 ASK_S = 0.5    # so long the beginning of notes waits for the system to say who uses a microphone
+SURE_S = 60    # a microphone that was in use for less than this in all may have been a voice message
 QUIET_S = 120  # so long nobody else has used one, though the window hasn't changed. Somebody who is muted may give it back
 CALM_S = 6     # how often to ask during a lecture, and during a call that only the microphone gave away
 
 
-def others_talk(limit: float = ASK_S) -> bool | None:
-    """Does another program use a microphone? Then it's a call, whatever its window is called and in whatever language. None: the system can't say, or not in time."""
-    said: list[bool | None] = []
-    asking = threading.Thread(target=lambda: said.append(playing.mic_in_use()), name="sotto-call", daemon=True)
-    asking.start()
-    asking.join(limit)
-    return said[0] if said else None
+class Others:
+    """The question whether another program uses a microphone. Then it's a call, whatever its window is called and in whatever language. It is asked in a thread, because a sound system can hang."""
+
+    def __init__(self, then: Callable[[bool | None], None] = lambda used: None):
+        self._said: list[bool | None] = []
+        self._until = time.monotonic() + ASK_S
+
+        def ask() -> None:
+            self._said.append(playing.mic_in_use())
+            then(self._said[0])
+        self._asking = threading.Thread(target=ask, name="sotto-call", daemon=True)
+        self._asking.start()
+
+    def answer(self) -> bool | None:
+        """Waits for it, but not for longer than ASK_S after it was asked. None: the system can't say, or hasn't yet."""
+        self._asking.join(max(0.0, self._until - time.monotonic()))
+        return self._said[0] if self._said else None
 
 
 class CallBegins(QObject):
@@ -94,16 +105,19 @@ class CallWatch(QObject):
         self._since = 0.0       # when both signs were gone
         self._asked = False     # and it was said, so not once more until the call is back
         self._doubted = False   # it was asked although the window hadn't changed
+        self._sure = False      # it was a call, and not only another program that listened for a moment
+        self._total, self._using = 0.0, 0.0  # for how long a microphone was in use, and when that was last seen
         self._blind = False     # the system can't say who uses a microphone
         self._looked = 0.0
         self._paused = False    # by us
         self._asking: threading.Thread | None = None
 
-    def begin(self, window: Callable[[], int], same: Callable[[str], bool] | None = None) -> None:
+    def begin(self, window: Callable[[], int], same: Callable[[str], bool] | None = None, talking: bool = False) -> None:
         """`window`: the number of the one with the call, which can change. 0: there is none, as for the whole screen. `same`, for a call that isn't known by its title: does a title
-        say that the window still shows what it did?"""
+        say that the window still shows what it did? `talking`: another program used a microphone when the notes began."""
         self._number += 1
         self._clear()
+        self._sure = talking or not same
         self._window, self._same = window, same
         self._look.start()
 
@@ -146,6 +160,11 @@ class CallWatch(QObject):
             return
         if self._there or self._same:
             self._used = self._used or bool(used)
+        now = time.monotonic()
+        if used and self._using:
+            self._total += now - self._using
+            self._sure = self._sure or self._total >= SURE_S
+        self._using = now if used else 0.0
         if self._there and not self._same:
             return
         if used:
@@ -153,8 +172,8 @@ class CallWatch(QObject):
         self._blind = used is None
         if self._same and not self._used:  # nobody has used one from the beginning, so it isn't a sign for anything
             return
-        self._since = self._since or time.monotonic()
-        if time.monotonic() - self._since >= (QUIET_S if self._there else OVER_S) and not self._asked and not self.engine.recorder:  # not into the middle of a dictation
+        self._since = self._since or now
+        if now - self._since >= (QUIET_S if self._there else OVER_S) and not self._asked and not self.engine.recorder:  # not into the middle of a dictation
             self._seems_over()
         return None
 
@@ -169,14 +188,14 @@ class CallWatch(QObject):
         if self._there and self._doubted:
             return
         self._doubted = self._doubted or self._there
-        if not self._used or self._there or self._blind:  # somebody only listened, is muted, or the microphone can't be seen: then nothing is certain
+        if not self._used or not self._sure or self._there or self._blind:  # somebody only listened, is muted, has recorded something else, or it can't be seen: then nothing is certain
             self.engine.offer("Is the call over?", "End the notes", self.notes.stop, "Otherwise they go on until you end them.", OFFER_S)
             return
         if not self.notes.paused:
             self._paused = True
-            self.notes.pause()
+            self.notes.hold()
         self._ends.start(ENDS_S * 1000)
-        self.engine.offer("The call seems to be over", "Keep going", self.go_on, f"The notes are paused, and end in {ENDS_S} seconds.", ENDS_S)
+        self.engine.offer("The call seems to be over", "Keep going", self.go_on, f"The notes end in {ENDS_S} seconds. If you go on, nothing is missing.", ENDS_S)
 
     def go_on(self) -> None:
         self._ends.stop()

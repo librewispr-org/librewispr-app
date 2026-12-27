@@ -1,4 +1,5 @@
 """The sound of one app during a capture, when the sound system hiccups. With real programs: tests/tools/hearing.py."""
+import json
 import sys
 import threading
 import time
@@ -79,6 +80,38 @@ def test_the_sound_system_starts_again(zoom):
     time.sleep(0.5)
     zoom.answer = [{**ZOOM[0], "index": 3}]  # the call is back, under another number, before anybody listens for news again
     assert until(lambda: zoom.running == ["--monitor-stream=3"]) and until(lambda: len(zoom.listening) == 2)
+
+
+def recording(index, source=1, driver="PipeWire", method="PipeWire", **about):
+    return {"index": index, "driver": driver, "owner_module": "9", "source": source, "corked": False, "resample_method": method, "properties": {k.replace("__", "-").replace("_", "."): v for k, v in about.items()}}
+
+
+NATIVE = "../src/pulsecore/protocol-native.c"
+FIREFOX = {"application_name": "Firefox", "application_process_id": "77", "media_name": "AudioStream"}
+
+
+@pytest.mark.parametrize("there,used", [
+    ([], False),
+    ([recording(1, **FIREFOX)], True),
+    ([recording(1, driver=NATIVE, method="speex-float-1", **FIREFOX)], True),  # PulseAudio has a module for programs, too
+    ([recording(1, node_name="input.rnnoise", node_link__group="filter-chain-12-34")], False),  # PipeWire's filter-chain, which NoiseTorch uses as well
+    ([recording(1, driver="../src/modules/module-loopback.c", method="copy", media_role="abstract")], False),  # NoiseTorch in PulseAudio
+    ([recording(1, driver="../src/modules/echo-cancel/module-echo-cancel.c", method="copy")], False),
+    ([recording(1, stream_monitor="true", application_id="org.PulseAudio.pavucontrol")], False),  # the level meter of the sound settings
+    ([recording(1, driver=NATIVE, method="peaks", application_id="org.gnome.VolumeControl")], False),
+    ([recording(1, node_link__group="filter-chain-12-34"), recording(2, source=3, **FIREFOX)], True),  # a call that uses the filter's microphone
+    ([recording(1, driver="module-loopback.c", method="copy"), recording(2, source=3, driver=NATIVE, method="copy", **FIREFOX)], True),
+    ([recording(1, source=2, **FIREFOX)], False),  # it records what the computer plays
+    ([recording(1, application_name="LibreWispr")], False)])
+def test_who_is_in_a_call(monkeypatch, tmp_path, there, used):
+    """Filters and level meters hold a microphone open all day. If those counted, every film would be a call."""
+    sources = [{"index": 1, "name": "alsa_input.pci"}, {"index": 2, "name": "alsa_output.pci.monitor"}, {"index": 3, "name": "rnnoise_source"}]
+    (tmp_path / "sources.json").write_text(json.dumps(sources))
+    (tmp_path / "source-outputs.json").write_text(json.dumps(there))
+    (tmp_path / "pactl").write_text(f"#!/bin/sh\nwhile read -r line; do echo \"$line\"; done < {tmp_path}/$4.json\necho \"$line\"\n")
+    (tmp_path / "pactl").chmod(0o755)
+    monkeypatch.setattr(linux, "_ENV", {"PATH": str(tmp_path)})
+    assert linux.mic_in_use() is used
 
 
 def test_a_failure_is_not_nothing(monkeypatch, tmp_path):

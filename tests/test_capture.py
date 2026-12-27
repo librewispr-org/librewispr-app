@@ -646,9 +646,33 @@ def test_if_nobody_can_tell_the_card_asks_once(made, monkeypatch):
 
 def test_a_sound_system_that_hangs_holds_nothing_up(monkeypatch):
     from sotto import calls
+    monkeypatch.setattr(calls, "ASK_S", 0.05)
     monkeypatch.setattr(playing, "mic_in_use", lambda: time.sleep(1) or True)
     begun = time.monotonic()
-    assert calls.others_talk(0.05) is None and time.monotonic() - begun < 0.6
+    assert calls.Others().answer() is None and time.monotonic() - begun < 0.6
+
+
+@pytest.mark.parametrize("takes,answer", [(0.15, True), (0.15, False), (30, None)])
+def test_somebody_clicks_before_the_sound_system_has_answered(made, monkeypatch, takes, answer):
+    """In pick mode, "no answer yet" was taken for "nobody", and a call with an unknown name became a lecture."""
+    from sotto import calls
+    c, engine, notes, config, tmp = made
+    monkeypatch.setattr(calls, "ASK_S", 2 if answer is not None else 0.1)
+    monkeypatch.setattr(playing, "mic_in_use", lambda: time.sleep(takes) or answer)
+    monkeypatch.setattr(c.picker, "open", lambda windows: None)
+    engine.desktop.here, engine.desktop.one = [window(3, "librewolf", SYNC)], 3
+    pick, c._pick = c._pick, lambda among: None  # at once, and not after a moment
+    c.choose()
+    pick(None)
+    begun = time.monotonic()
+    c._picked(dict(window(3, "librewolf", SYNC), rect=(0, 0, 800, 600)))
+    assert time.monotonic() - begun < 1.5
+    if answer is None:
+        assert c.isOpen and c.kind == "meeting" and not notes.active, "nobody can tell, so the card asks"
+        c.close()
+    else:
+        assert notes.active and c.kind == ("meeting" if answer else "lecture") and c.voice == answer
+        notes.stop()
 
 
 def test_choosing_meeting_while_it_runs_takes_in_the_voice(made):

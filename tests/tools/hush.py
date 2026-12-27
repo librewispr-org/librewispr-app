@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from sotto import hush, playing, sounds  # noqa: E402
-from sotto.system import LINUX, MAC  # noqa: E402
+from sotto.system import LINUX  # noqa: E402
 
 if LINUX and not os.environ.get("SOTTO_QUIET"):
     sys.exit("only through quiet.sh")
@@ -46,18 +46,24 @@ speakers = system.speakers()
 print(f"     speakers: {speakers!r}, {(time.monotonic() - begun) * 1000:.0f} ms")
 begun = time.monotonic()
 print(f"     does another program record? {playing.mic_in_use()}, {(time.monotonic() - begun) * 1000:.0f} ms", flush=True)
-if MAC:
+if not LINUX:
     import sounddevice as sd
-    record = "import sounddevice as sd, time; s = sd.RawInputStream(channels=1, samplerate=16000); s.start(); time.sleep({}); s.stop()"
-    ours = sd.RawInputStream(channels=1, samplerate=16000)
-    ours.start()
-    time.sleep(0.5)
-    expect(not playing.mic_in_use(), "our own recording is no call")
-    other = subprocess.Popen([sys.executable, "-c", record.format(6)])
-    expect(until(playing.mic_in_use, 6), "and that of another program is one")
-    other.kill()
-    expect(until(lambda: not playing.mic_in_use(), 6), "until it ends")
-    ours.stop()
+    record = "import sounddevice as sd, time; s = sd.RawInputStream(channels=1, samplerate=16000); s.start(); time.sleep(60)"
+    try:
+        ours = sd.RawInputStream(channels=1, samplerate=16000)
+        ours.start()
+    except sd.PortAudioError as e:
+        expect(False, f"there is a microphone to try it with: {e}")
+    else:
+        time.sleep(0.5)
+        expect(playing.mic_in_use() is False, "our own recording is no call")
+        other = subprocess.Popen([sys.executable, "-c", record])
+        took = until(playing.mic_in_use, 12)
+        expect(took, f"and that of another program is one, after {took}")
+        other.kill()  # as in a crash: it doesn't get to say that it's over
+        took = until(lambda: playing.mic_in_use() is False, 6)
+        expect(took, f"until it's killed, {took} later")
+        ours.stop()
 if not speakers:
     print("this computer has no speakers that can be muted")
     sys.exit(1 if LINUX else 3)
@@ -81,4 +87,18 @@ except OSError:
     expect(True, "speakers that aren't there are reported")
 if player:
     os.kill(player, 15)
+if LINUX:
+    def load(*what):
+        return subprocess.check_output(["pactl", "load-module", *what], text=True).strip()
+    load("module-virtual-source", "source_name=sotto_mic", "master=sotto_test.monitor")
+    passes_on = load("module-loopback", "source=sotto_mic", "sink=sotto_test")  # holds the microphone open, as a filter does
+    time.sleep(1)
+    expect(playing.mic_in_use() is False, "a program that only passes the microphone on is no call")
+    call = subprocess.Popen(["parecord", "--raw", "--client-name=Chrome", "--device=sotto_mic", "/dev/null"])
+    took = until(lambda: playing.mic_in_use() is True)
+    expect(took, f"and one that records beside it is, after {took}")
+    call.kill()
+    took = until(lambda: playing.mic_in_use() is False)
+    expect(took, f"until it's killed, {took} later")
+    subprocess.run(["pactl", "unload-module", passes_on])
 sys.exit(bool(failures))

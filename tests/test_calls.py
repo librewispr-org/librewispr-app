@@ -87,6 +87,27 @@ def test_if_its_window_says_nothing_it_asks_once(call):
     assert call.notes.active and not call.notes.paused, "it was only another tab"
 
 
+@lecture
+def test_a_voice_message_does_not_end_a_meeting_in_the_room(call, monkeypatch):
+    """Notes of a meeting, chosen by hand over a document. Somebody records five seconds for somebody else, and later opens another document: that isn't the end of a call."""
+    c, engine = call.c, call.engine
+    c.change()
+    c.set("kind", "meeting")
+    c.go()
+    call.mic = True
+    call.wait(0.2)
+    call.mic = False
+    call.title(MAIL)
+    assert call.until(lambda: engine.offers) and engine.offers[-1][:2] == ("Is the call over?", "End the notes")
+    call.wait(0.6)
+    assert call.notes.active and not call.notes.paused and len(engine.offers) == 1
+    monkeypatch.setattr(calls, "SURE_S", 0.1)
+    call.mic = True
+    call.wait(0.3)
+    call.mic = False
+    assert call.until(lambda: not call.notes.active), "but whoever talked for a minute was in one"
+
+
 @pytest.mark.parametrize("call", [(SYNC, True), (MEET, True)], indirect=True)
 def test_nothing_ends_by_itself_if_nobody_can_tell_who_uses_the_microphone(call):
     call.title(MAIL)
@@ -106,6 +127,7 @@ def test_somebody_joins_the_call_after_the_notes_began(call):
     assert c.kind == "lecture" and not c.voice, "nothing changes without the click"
     engine.do()
     assert c.kind == "meeting" and c.voice and call.notes._voice.who == "you" and call.notes.store.note(call.notes.current)["kind"] == "meeting" and c._over.running
+    c._over._sure = True  # a minute goes by
     call.wait(0.15)
     call.title(MAIL)
     call.mic = False
@@ -173,14 +195,27 @@ def test_keep_going(call):
     call.title(MAIL)
     call.mic = False
     assert call.until(lambda: call.engine.offers)
+    before = call.notes.seconds
+    call.wait(0.12)
+    assert call.notes.seconds - before < 0.1, "nothing comes into the notes while the question stands"
+    held = min(len(take.recorder._held) for take in (call.notes._take, call.notes._voice)) * 0.02
     call.engine.do()
-    assert not call.notes.paused
+    assert not call.notes.paused and held > 0.05
+    assert call.until(lambda: call.notes.seconds >= before + held), "and then nothing is missing"
     call.wait(0.7)
     assert call.notes.active and len(call.engine.offers) == 1, "it isn't asked again"
     call.title(MEET)
     call.wait(0.1)
     call.title(MAIL)
     assert call.until(lambda: len(call.engine.offers) == 2), "until the call has come back and ends once more"
+
+
+def test_what_was_heard_after_the_end_stays_out(call):
+    call.title(MAIL)
+    call.mic = False
+    assert call.until(lambda: call.notes.paused)
+    before, note = call.notes.seconds, call.notes.current
+    assert call.until(lambda: not call.notes.active) and call.notes.store.note(note)["seconds"] - before < 0.1
 
 
 @pytest.mark.parametrize("sign", ["title", "microphone", "by hand"])
