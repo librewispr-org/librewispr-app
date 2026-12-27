@@ -2,7 +2,7 @@
 
 ```sh
 uv sync
-uv run pytest            # rules, learning, storage, downloads, recordings: about 10 seconds
+uv run pytest -n auto    # everything: a few minutes. One file, such as tests/test_learn.py, takes seconds
 uv run sotto             # SOTTO_DEBUG=1 prints state changes and timings, never what you said
 ```
 
