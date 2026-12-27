@@ -307,7 +307,10 @@ jobs:
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           $quiet = '/VERYSILENT','/SUPPRESSMSGBOXES','/CURRENTUSER'
+          $runs = { Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like "$env:LOCALAPPDATA\Programs\*" } | Format-List Name, ProcessId, ParentProcessId, CreationDate, CommandLine | Out-String }
+          Write-Output "Before it is taken away, there runs: $(& $runs)"
           Start-Process "$env:LOCALAPPDATA\Programs\LibreWispr\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES' -Wait
+          if (Test-Path "$env:LOCALAPPDATA\Programs\LibreWispr\LibreWispr.exe") { Write-Output "It is still there, and there runs: $(& $runs)"; exit 1 }
           gh release download v0.6.0 -R librewispr-org/librewispr-app -p '*-setup.exe' -D old
           Start-Process (Get-Item old/*.exe) -ArgumentList $quiet -Wait
           $links = [Environment]::GetFolderPath('Programs')

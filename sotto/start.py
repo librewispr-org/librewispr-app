@@ -6,14 +6,17 @@ closing, as after an update, and never answers: then the new one waits, and take
 from __future__ import annotations
 
 import io
+import os
 import shutil
+import signal
 import sqlite3
 import sys
 import time
+from contextlib import suppress
 from pathlib import Path
 
 from .config import DATA_DIR
-from .system import WINDOWS
+from .system import FROZEN, WINDOWS
 
 WAIT_S = 60  # for another copy to say that it's there, or to be gone
 
@@ -40,15 +43,28 @@ def lock(path: Path):
     return f
 
 
-def ended(seconds: float = 20) -> bool:
-    """Wait until no copy is running any more, and nothing uses its files."""
+def ended(seconds: float = 20, helpers: float = 3) -> bool:
+    """Wait until no copy is running any more, and nothing uses its files. On Windows nobody can delete a file that a program runs from. So there, whatever is left by then is ended: the helper that hears
+    or a copy that hangs."""
     end = time.monotonic() + seconds
-    while (DATA_DIR / "running").exists():
+    while there := (DATA_DIR / "running").exists():
         if mine := lock(DATA_DIR / "running"):
             mine.close()
             break
         if time.monotonic() > end:
+            break
+        time.sleep(0.1)
+    free = not there or bool(mine)
+    if not (WINDOWS and FROZEN):
+        return free
+    from .desktop.windows import running_from
+    program, patience = str(Path(sys.executable).with_name("LibreWispr.exe")), time.monotonic() + (helpers if free else 0)
+    while left := running_from(program):
+        if time.monotonic() > patience + 5:
             return False
+        for pid in left if time.monotonic() > patience else ():
+            with suppress(OSError):
+                os.kill(pid, signal.SIGTERM)  # on Windows that's at once
         time.sleep(0.1)
     return True
 

@@ -1,4 +1,5 @@
 """The dictation key on Windows, on a stand-in for its keyboard. With real keys: tests/tools/platform_e2e.py, on GitHub."""
+import os
 import sys
 import time
 
@@ -315,6 +316,14 @@ TERMINAL = {1: (0, "explorer"), 10: (1, "windowsterminal"), 11: (10, "openconsol
 
 def fill(value):
     return lambda window, buf, n: setattr(buf, "value", value) or len(value)
+
+
+def test_what_else_runs_from_the_same_file(windows, monkeypatch):
+    module, here = windows[0], r"C:\Users\Ann\Programs\LibreWispr\LibreWispr.exe"
+    files = {os.getpid(): here, 11: here.lower(), 12: r"D:\Other\LibreWispr.exe", 13: r"C:\Windows\notepad.exe", 14: "", 15: here.replace("LibreWispr.exe", "sotto-cli.exe")}
+    monkeypatch.setattr(module, "_processes", lambda: {pid: (1, module.PureWindowsPath(file or here).stem.lower()) for pid, file in files.items()})
+    monkeypatch.setattr(module, "_file", files.get)
+    assert module.running_from(here) == [11]
 
 
 @pytest.mark.parametrize("processes, target, there", [

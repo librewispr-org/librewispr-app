@@ -66,6 +66,26 @@ def test_whoever_takes_it_away_waits_until_it_has_ended(tmp_path, monkeypatch):
     assert start.ended(5) and start.ended(5)
 
 
+def test_on_windows_nothing_is_left_that_runs_from_its_file(tmp_path, monkeypatch):
+    """Nobody can delete a file that a program runs from. The uninstaller left it there, next to a helper that had outlived the app."""
+    sleeps, asked = [sys.executable, "-c", "import time; time.sleep(60)"], []
+    programs = {"goes by itself": subprocess.Popen([sys.executable, "-c", "import time; time.sleep(0.5)"]), "stays": subprocess.Popen(sleeps)}
+    windows = SimpleNamespace(running_from=lambda file: asked.append(file) or [p.pid for p in programs.values() if p.poll() is None])
+    monkeypatch.setitem(sys.modules, "sotto.desktop.windows", windows)
+    for name, value in (("WINDOWS", True), ("FROZEN", True), ("DATA_DIR", tmp_path / "none")):
+        monkeypatch.setattr(start, name, value)
+    monkeypatch.setattr(start.sys, "executable", str(tmp_path / "sotto-cli.exe"))
+    begun = time.monotonic()
+    assert start.ended(5, helpers=1) and 1 <= time.monotonic() - begun < 4 and all(p.poll() is not None for p in programs.values())
+    assert programs["goes by itself"].returncode == 0, "whatever ends by itself is given the time"
+    assert set(asked) == {str(tmp_path / "LibreWispr.exe")}, "the program itself, and not the one that agents talk to"
+    programs["hangs"] = subprocess.Popen(sleeps)
+    monkeypatch.setattr(start, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(start, "lock", lambda path: None)  # the app is there and never ends
+    (tmp_path / "running").touch()
+    assert start.ended(0.3, helpers=30) and programs["hangs"].poll() is not None, "that one is ended as well, or nobody could take it away"
+
+
 def test_a_second_start_waits_until_the_first_has_come_up(place):
     first, answers = start.lock(place), [None, None, b"here"]
     assert start.alone(lambda what, wait: answers.pop(0)) is None and not answers

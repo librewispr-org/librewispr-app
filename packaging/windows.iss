@@ -42,6 +42,8 @@ Filename: "{app}\LibreWispr.exe"; Description: "Open LibreWispr"; Flags: nowait 
 [UninstallRun]
 ; while the program is still there: what it has written into coding agents would call one that is gone, and its files are in use until it has ended
 Filename: "{app}\sotto-cli.exe"; Parameters: "disconnect --yes"; RunOnceId: "disconnect"; Flags: runhidden skipifdoesntexist
+; what a coding agent has running of it
+Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM sotto-cli.exe"; RunOnceId: "agents"; Flags: runhidden
 Filename: "{app}\LibreWispr.exe"; Parameters: "quit --wait"; RunOnceId: "quit"; Flags: runhidden skipifdoesntexist
 
 [Registry]

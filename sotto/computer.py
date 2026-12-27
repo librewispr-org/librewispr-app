@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 from pathlib import Path
 
+from . import children
 from .system import FROZEN, MAC, WINDOWS, memory_gb
 
 ASK_S = 15          # a driver gets this long to answer. Usually it's a tenth of a second
@@ -85,13 +86,16 @@ def _question() -> list[dict]:
     os.close(fd)
     try:
         quiet = {"creationflags": 0x08000000} if WINDOWS else {}
-        p = subprocess.Popen(_program(path), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **quiet)
+        p = children.start(_program(path), **quiet)
         try:
             if p.wait(ASK_S):
                 return []
         except subprocess.TimeoutExpired:
             p.kill()  # and don't wait for the end of it: stuck in a driver, there may be none
             return []
+        finally:
+            if p.stdin:
+                p.stdin.close()  # its watcher isn't needed any more
         return [{**f, "version": tuple(f["version"])} for f in json.loads(Path(path).read_text(encoding="utf-8"))]
     except (OSError, ValueError, KeyError, TypeError):
         return []
