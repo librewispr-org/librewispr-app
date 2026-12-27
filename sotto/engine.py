@@ -890,8 +890,9 @@ class Engine(QObject):
             self._clear.stop() if on else self._clear.start(1500)
 
     def _on_level(self, bands: list) -> None:
-        self._bands = bands
-        self.bandsChanged.emit()
+        if bands != self._bands:  # a pause is all zeros, and nothing has to be drawn again for that
+            self._bands = bands
+            self.bandsChanged.emit()
 
     def _on_sound(self, session: Session, bands: list) -> None:
         if session is not self.session:

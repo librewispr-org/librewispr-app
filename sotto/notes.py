@@ -189,8 +189,9 @@ class Notes(QObject):
         self._level.emit([max(b) for b in zip(bands, self._mine)] if self._mine and self._voice else bands)
 
     def _set_bands(self, bands: list) -> None:
-        self._bands = bands
-        self.bandsChanged.emit()
+        if bands != self._bands:
+            self._bands = bands
+            self.bandsChanged.emit()
 
     @Slot()
     def toggle(self) -> None:
