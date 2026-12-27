@@ -24,9 +24,9 @@ SAID = {"history": "ts", "note": "started", "speakers": "started"}  # what was s
 
 
 def _same(kind: str, rows: dict[str, list[dict]], now: dict) -> bool:
-    """Does it still say what somebody said or wrote in it when it was put aside?"""
+    """Does it still say what somebody said or wrote in it when it was put aside? A snippet may have another name by now."""
     main = rows[KINDS[kind][0] if kind in KINDS else ""][0]
-    return all((json.loads(main[f]) if f == "names" else main[f]) == now[f] for f in ASKED if f in main) and [(p["n"], p["text"]) for p in rows.get("parts", [])] == [(p[0], p[3]) for p in now.get("parts", [])]
+    return all((json.loads(main[f]) if f == "names" else main[f]) == now[f] for f in ASKED if f in main and f != "trigger") and [(p["n"], p["text"]) for p in rows.get("parts", [])] == [(p[0], p[3]) for p in now.get("parts", [])]
 
 
 def in_words(kind: str, d: dict) -> str:

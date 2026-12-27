@@ -350,6 +350,18 @@ def test_another_version_comes_back_while_the_name_is_taken(three):
     assert "of the tablet" in tablet.snippets().values()
 
 
+def test_the_same_text_under_another_name_is_not_brought_back_twice(three):
+    laptop, tablet, stolen = three
+    laptop.store.add_snippet("sig", "Best")
+    settle(laptop, tablet, stolen)
+    delete(stolen, "lists")
+    settle(stolen, laptop, tablet)
+    laptop.bring_back()
+    laptop.store.change_snippet(laptop.store.snippets()[0]["id"], "signature", "Best")
+    settle(laptop, tablet)
+    assert tablet.snippets() == {"signature": "Best"} and tablet.aside() == {}
+
+
 def test_nobody_can_push_out_what_was_here_before(three, monkeypatch):
     """A thief with a program of their own makes things and deletes them, as many as the server takes."""
     laptop, _, stolen = three
