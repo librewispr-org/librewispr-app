@@ -25,12 +25,9 @@ from .system import LINUX, WINDOWS
 RATE = 16000
 CHUNK = 640  # bytes: 20 ms
 BANDS = 7
-_EDGES = np.geomspace(110, 5200, BANDS + 1)
-_WINDOW = np.hanning(640)
-_FREQS = np.fft.rfftfreq(640, 1 / RATE)
-_BINS = [np.flatnonzero((_FREQS >= lo) & (_FREQS < hi)) for lo, hi in zip(_EDGES, _EDGES[1:])]
-_BINS = [b if len(b) else np.array([int(np.argmin(abs(_FREQS - (lo + hi) / 2)))])
-         for b, lo, hi in zip(_BINS, _EDGES, _EDGES[1:])]
+_NEAR = np.hanning(480)
+_EDGES = (np.geomspace(110, 5200, BANDS + 1) * len(_NEAR) / RATE).round().astype(int)  # where each band begins in the spectrum of 30 ms
+_TILT = np.linspace(1, 3.2, BANDS) / np.sqrt(np.diff(_EDGES))  # speech tilts down
 
 
 def slower(pcm: bytes, by: float = 1.5) -> bytes:
@@ -520,14 +517,15 @@ def loudness(x: np.ndarray) -> float:
     return float(20 * np.log10(np.sqrt(np.mean(x * x)) / 32768 + 1e-9))
 
 
-_NEAR = np.hanning(480)
+def spectrum(x: np.ndarray) -> np.ndarray:
+    """Of 30 ms, in steps of 33 Hz."""
+    return np.abs(np.fft.rfft((x - x.mean()) * _NEAR)) ** 2
 
 
-def voice_level(x: np.ndarray) -> float:
+def voice_level(s: np.ndarray) -> float:
     """How loud these 30 ms are where voices are, from 100 Hz to 4 kHz. A fan or a desk hums below that, and swings by several dB from one moment to the next: in such a room
     the end of a sentence couldn't be told from the room, so nearly every dictation was heard twice."""
-    s = np.abs(np.fft.rfft((x - x.mean()) * _NEAR)[3:120]) ** 2
-    return float(10 * np.log10(s.sum() * 2 / (_NEAR ** 2).sum() / len(x) / 32768 ** 2 + 1e-18))
+    return float(10 * np.log10(s[3:120].sum() * 2 / (_NEAR ** 2).sum() / len(_NEAR) / 32768 ** 2 + 1e-18))
 
 
 def loudest(pcm: bytes) -> float:
@@ -596,7 +594,7 @@ class Recorder:
         self._still = 0   # so many 20 ms were as quiet as the room, up to now
         self._now = False  # look at once, whether it's quiet or not
         self._since, self._new = 0, 0  # how much had been recorded at the last look, and how many 20 ms have sounded like something since then
-        self._ref = 1.0  # loudest band seen recently, for scaling the waveform
+        self._top = -30.0  # the loudest moment of the last seconds, for the lines in the pill
 
     @classmethod
     def pause_needed(cls, seconds: float, soon: bool | str = False) -> float:
@@ -616,8 +614,6 @@ class Recorder:
         self._thread.start()
 
     def _run(self) -> None:
-        recent = np.zeros(640, dtype=np.float32)
-        n = 0
         while True:
             chunk = self.source.read()
             if len(chunk) < CHUNK:
@@ -638,7 +634,8 @@ class Recorder:
                     self._spool = None
             x = np.frombuffer(chunk, dtype="<i2").astype(np.float32)
             near, self._past = np.concatenate([self._past, x]), x[-160:]
-            db = voice_level(near) if near[:80].any() and near[-80:].any() else -180.0  # the edge of digital silence isn't a quiet room
+            sound = spectrum(near)
+            db = voice_level(sound) if near[:80].any() and near[-80:].any() else -180.0  # the edge of digital silence isn't a quiet room
             self.loud.append(db)
             if self.total > RATE * 2 * 0.1:  # ignore the microphone's switch-on pop
                 self.vad.feed(db)
@@ -650,10 +647,7 @@ class Recorder:
                 if self._begun < 10:  # a click or a breath isn't the next word
                     self.pause = max(self.pause, self.vad.quiet_ms / 1000)
                     self._begun += self.vad.quiet_ms == 0
-            recent = np.concatenate([recent[320:], x])
-            n += 1
-            if n % 2 == 0:
-                self.on_level(self._bands(recent))
+            self.on_level(self._bands(sound, db))
             if self.vad.quiet_ms >= self.pause_needed(len(self._buf) / (RATE * 2), self._soon):
                 # Leave half the pause on each side so no word loses its edge.
                 keep = max(CHUNK, min(self.vad.quiet_ms, 600) // 40 * CHUNK)
@@ -670,11 +664,14 @@ class Recorder:
         if not self._stopping:
             self.on_error("The microphone stopped" if self.total else "Can't open the microphone")
 
-    def _bands(self, x: np.ndarray) -> list[float]:
-        mag = np.abs(np.fft.rfft(x * _WINDOW)) / 640
-        vals = np.array([np.sqrt(np.mean(mag[b] ** 2)) for b in _BINS]) * np.linspace(1, 3.2, BANDS)  # speech tilts down
-        self._ref = max(float(vals.max()), self._ref * 0.995, 12.0)
-        return [float(v) for v in np.clip((vals / self._ref) ** 0.6, 0, 1)]
+    def _bands(self, sound: np.ndarray, db: float) -> list[float]:
+        """How high the lines in the pill are, for low sounds to high ones. The highest says where this moment is between the room and the loudest one of the last seconds,
+        so that a room is flat, a whisper can be seen and a shout still fits in."""
+        room = max(-75.0, min(-50.0 if len(self._room) < 50 else 0.0, -50.0 if self.vad.floor is None else self.vad.floor))  # in the first second, what sounds like the room may be a voice
+        self._top = max(db, self._top - 0.1, room + 25)
+        height = min(1.0, max(0.0, (db - room - 5) / (max(self._top / 2 - 2, room + 25) - room - 5))) ** 1.15  # it goes only half the way with how loud somebody is: a whisper stays a small one
+        v = np.sqrt(np.add.reduceat(sound[:_EDGES[-1]], _EDGES[:-1])) * _TILT
+        return (height * (v / (v.max() + 1e-9)) ** 0.6).tolist()
 
     def stop(self) -> bytes:
         """Stop and return whatever hasn't been handed to on_segment yet."""

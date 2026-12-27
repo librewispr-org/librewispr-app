@@ -240,7 +240,7 @@ def trouble(kind: str, before: str, after: str, order: str = "") -> str:
         return "It had a greeting in it that you hadn't written."
     if kind == "tidy" and _unlike(before, new):
         return "It had become another text."
-    return _turned(kind, before, new, was or now)
+    return _turned(kind, before, new, was or now) or "One sentence said the opposite of yours." * text.turned(before, new, reworded=True)
 
 
 # --- who is who ----------------------------------------------------------------------------------------------

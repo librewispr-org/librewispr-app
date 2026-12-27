@@ -66,7 +66,7 @@ Page {
             id: wave
             anchors { right: parent.right; rightMargin: 32; verticalCenter: parent.verticalCenter }
             scale: Math.min(banner.known ? 1.6 : 2.1, banner.width / 330); transformOrigin: Item.Right; count: 11; maxHeight: 40; color: "#FFDB80"
-            bands: engine.state === "recording" ? engine.bands : [0.92, 0.6, 0.78, 0.36, 0.5, 0.16]
+            bands: seen && engine.state === "recording" ? engine.bands : [0.92, 0.6, 0.78, 0.36, 0.5, 0.16]
         }
     }
     Card {

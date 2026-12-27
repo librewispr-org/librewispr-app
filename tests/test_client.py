@@ -128,6 +128,17 @@ def test_an_answer_instead_of_a_cleanup_is_rejected(client):
     assert client.clean("what's um the capital of france", "other", "formal", Personal()) == ("What's the capital of france", False)
 
 
+def test_a_not_that_the_model_leaves_out_or_makes_up_is_never_typed(client):
+    """What was heard is typed then, tidied up by the rules."""
+    assert client.check()["ok"]
+    Fake.reply = "The backup must run on the production server."
+    assert client.clean("um the backup must never run on the production server", "other", "formal", Personal()) == ("The backup must never run on the production server", False)
+    Fake.reply = "We can't come tomorrow at three."
+    assert client.clean("um we can come tomorrow at three", "other", "formal", Personal()) == ("We can come tomorrow at three", False)
+    Fake.reply = "I'm coming."
+    assert client.clean("i'm not coming actually i am coming", "other", "formal", Personal()) == ("I'm coming.", True), "they took it back"
+
+
 def test_model_names_are_listed(client):
     assert client.models("llm") == ["a", "b"]
 

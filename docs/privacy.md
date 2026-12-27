@@ -19,6 +19,13 @@ If that database was ever damaged, the old file is kept beside the new one until
 With **Learn overnight** on, that database also holds the replacements learned from your corrections, and with each dictation the clean-up model may see how you corrected three earlier ones. That only happens with a model on this computer or in your home network, never with an API key. Both can be read only by your user account. They aren't encrypted, so use disk encryption if others can get at the computer. API
 keys can be kept elsewhere: enter `$VARIABLE` or `!command` instead of the key.
 
+**What learning keeps.** To [learn your words](learning.md), LibreWispr notes in the same database which unusual words you have said, and how often. After three times such a word goes into your dictionary. For each word in the dictionary it also keeps how often you use it, which everyday words you say near it, and
+what it was heard as when it was misheard. If you've said no to a word, that is kept as well, so that you aren't asked again.
+
+- **With the history off,** none of this is written down. LibreWispr only counts how often the words that are in your dictionary were used, and picks up no new ones. What you add or correct yourself still goes into the dictionary. Switching the history off also deletes what was noted until then.
+- **When you delete a dictation or a recording,** or it's deleted because of its age, the words noted from it go too. Deleting the whole history deletes all of them.
+- **What is in your dictionary stays** until you delete it there. A word that you've deleted there is remembered in a list of its own, so that it isn't learned again. **Settings > Forget what you've learned** empties that list too, and leaves only the words that you've added yourself.
+
 If you drag the pill to another place, the settings also keep where that is on each screen. In place of the screen's name there is a short code, which is made from its model and serial number and tells neither.
 
 | | Settings | Database |

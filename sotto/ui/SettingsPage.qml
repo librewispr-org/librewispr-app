@@ -75,7 +75,7 @@ Page {
     SettingRow { last: true; title: "Look for a new version once a day"; detail: "Asks GitHub which version is the newest, and shows it on Home. Nothing is installed without your click."; Toggle { checked: page.s.updates === "yes"; onClicked: hub.set("updates", checked ? "yes" : "no") } }
 
     Heading { text: "History" }
-    SettingRow { title: "Save what I dictate"; detail: "The text, stored on this computer."; Toggle { checked: page.s.history; onClicked: hub.set("history", checked) } }
+    SettingRow { title: "Save what I dictate"; detail: "The text, stored on this computer. When this is off, no word of it is kept, and LibreWispr picks up no new words by itself."; Toggle { checked: page.s.history; onClicked: hub.set("history", checked) } }
     SettingRow {
         title: "Keep the sound of dictations"; detail: "To hear in the history what you said, for example if a word is wrong. It stays on this computer, 10 MB for an hour of talking, and is deleted with the dictation or after this time."; opacity: page.s.history ? 1 : 0.4
         Dropdown { width: 200; enabled: page.s.history; model: [{ value: 0, label: "Don't keep it" }, { value: 1, label: "For 1 day" }, { value: 7, label: "For 1 week" }, { value: 30, label: "For 30 days" }]; value: page.s.keep_said; onPicked: v => hub.set("keep_said", v) }

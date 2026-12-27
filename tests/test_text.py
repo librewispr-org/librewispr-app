@@ -530,3 +530,52 @@ def test_what_is_worth_waiting_for():
         assert text.needs_sense(said), said
     for said in ("The page, um, loads too slowly on it.", "We need fifteen thirty six of them.", "this begins small and doesn't end"):
         assert not text.needs_sense(said), said
+
+
+# --- a "not" that is gone, or that nobody said --------------------------------------------------------------------
+
+# (heard, typed): it says the opposite, and reads well
+TURNED = [("I don't want to cancel the contract.", "I want to cancel the contract."), ("The backup must never run on the production server.", "The backup must run on the production server."), ("Patient no by mouth from 2 or M.", "Patient by mouth from 2 or M."),
+ ("Please do not send the invoice yet.", "Please send the invoice yet."), ("I'm not sure if we should do it.", "I'm sure if we should do it."), ("I can't come tomorrow.", "I can come tomorrow."), ("We never got the money.", "We got the money."), ("I won't be there.", "I will be there."),
+ ("This isn't urgent.", "This is urgent."), ("There's no problem with the brakes.", "There's a problem with the brakes."), ("He left without paying.", "He left paying."), ("I can hardly hear you.", "I can hear you."), ("It doesn't work.", "It works."), ("We didn't get the parts.", "We got the parts."),
+ ("The key hasn't arrived.", "The key has arrived."), ("Neither the lawyer nor the client agreed.", "The lawyer and the client agreed."), ("I can come tomorrow.", "I can't come tomorrow."), ("The tests pass.", "The tests don't pass."), ("I like it.", "I don't like it."), ("Tell her that I am not angry, and that I will call.", "Tell her that I am angry, and that I will call."),
+ ("Das Medikament darf man nicht mit Alkohol nehmen.", "Das Medikament darf man mit Alkohol nehmen."), ("Ich komme morgen nicht.", "Ich komme morgen."), ("Wir haben kein Geld bekommen.", "Wir haben Geld bekommen."), ("Das geht nie gut.", "Das geht gut."), ("Bitte ohne Zwiebeln.", "Bitte mit Zwiebeln."), ("Das ist erlaubt.", "Das ist nicht erlaubt."), ("Weder Anna noch Peter kommen.", "Anna und Peter kommen."),
+ ("Il ne faut pas ouvrir la porte.", "Il faut ouvrir la porte."), ("Je sais pas nager.", "Je sais nager."), ("Un café sans sucre.", "Un café avec sucre."), ("Il n'est jamais venu.", "Il est venu."), ("Je n'en veux plus.", "J'en veux."), ("Je viendrai demain.", "Je ne viendrai pas demain."),
+ ("No quiero cancelar el contrato.", "Quiero cancelar el contrato."), ("Mañana no puedo.", "Mañana puedo."), ("Nunca lo he visto.", "Lo he visto."), ("Un café sin azúcar.", "Un café con azúcar."),
+ ("Non voglio disdire il contratto.", "Voglio disdire il contratto."), ("Domani non posso.", "Domani posso."), ("Un caffè senza zucchero.", "Un caffè con zucchero."),
+ ("Não quero cancelar o contrato.", "Quero cancelar o contrato."), ("Amanhã não posso.", "Amanhã posso."), ("Um café sem açúcar.", "Um café com açúcar."),
+ ("Ik wil het contract niet opzeggen.", "Ik wil het contract opzeggen."), ("Ik heb geen tijd.", "Ik heb tijd."), ("Koffie zonder suiker.", "Koffie met suiker."), ("Hij komt nooit te laat.", "Hij komt te laat."),
+ ("Nie chcę rozwiązać umowy.", "Chcę rozwiązać umowy."), ("Jutro nie mogę.", "Jutro mogę."), ("Kawa bez cukru.", "Kawa z cukru."), ("Nigdy tam byłem.", "Tam byłem."),
+ ("Я не хочу отменять договор.", "Я хочу отменять договор."), ("Я не можу прийти завтра.", "Я можу прийти завтра."),
+ # What the built-in model really made of it
+ ("Is the bladder scanner on Juniper or did Rowan Ward take it again?", "Is the bladder scanner on Juniper or the drone won't take it again?"), ("So Dieter sent the wrong tuners, these aren't Rubner.", "So data sent the wrong tuners, they sent Rubner."),
+ ("Non Non ehm, hai il passaporto lussemburghese.", "Hai il passaporto lussemburghese."), ("Non ehm, andiamo a costruire arene in Australia.", "Andiamo a costruire arene in Australia."),
+ ("A co jeśli coś pójdzie coś pójdzie nie yyy, tak?", "A co jeśli coś pójdzie, tak?"), ("Ik heb geen eh, wasmachine, daarom moet ik naar de wasserette.", "Ik wasmachine, daarom moet ik naar de wasserette.")]
+# (heard, typed): taken back, said twice, an answer, or the same in other words
+NOT_TURNED = [("I'm not coming, actually I am coming.", "I'm coming."), ("I'm not coming. No wait, I am coming.", "I am coming."), ("On Tuesday, no, Wednesday.", "On Wednesday."), ("On Tuesday no Wednesday.", "On Wednesday."), ("Send it Monday, no, not Monday, Tuesday.", "Send it Tuesday."),
+ ("I don't, I don't think it works.", "I don't think it works."), ("I do not do not want that.", "I do not want that."), ("I cannot come.", "I can't come."), ("i dont know if he can come", "I don't know if he can come."), ("I don't know if he comes.", "idk if he comes"), ("I do not have any time.", "I have no time."), ("I didn't see nobody.", "I didn't see anybody."),
+ ("No, I think we should go.", "I think we should go."), ("no I think we should go", "I think we should go."), ("It's good, isn't it?", "It's good."), ("I wonder whether or not we should go.", "I wonder whether we should go."), ("Never mind, let's stay home.", "Let's stay home."), ("Let's go to the park. Never mind let's stay home.", "Let's stay home."), ("Look at number five.", "Look at No. 5."),
+ ("If x is not equal to y, stop.", "If x != y, stop."), ("Um, not, uh, not today.", "Not today."), ("It's, um, not ready.", "It's not ready."), ("Without sugar please, I mean with sugar.", "With sugar please."), ("Let's not order pizza. You know what? Let's order tacos.", "Let's order tacos."), ("Don't delete it. Actually, delete it.", "Delete it."), ("I can't make it at three, but four works.", "I can't make it at 3, but 4 works."),
+ ("Ich komme nicht, ach doch, ich komme.", "Ich komme."), ("Am Dienstag, nein, am Mittwoch.", "Am Mittwoch."), ("Nein, das geht so.", "Das geht so."), ("Das ist gut, nicht wahr?", "Das ist gut."), ("Das ist ähm, nicht, nicht gut.", "Das ist nicht gut."), ("Wir sind nicht da. Quatsch, wir sind da.", "Wir sind da."), ("Ich hab keine keine Zeit.", "Ich habe keine Zeit."), ("Hast du Zeit oder nicht?", "Hast du Zeit?"),
+ ("Je sais pas.", "Je ne sais pas."), ("J'ai jamais vu ça.", "Je n'ai jamais vu ça."), ("Je viens pas, enfin si, je viens.", "Je viens."), ("Mardi, non, mercredi.", "Mercredi."), ("Non, je pense qu'on y va.", "Je pense qu'on y va."), ("Je peux pas pas venir.", "Je ne peux pas venir."), ("Le trois mai je pars.", "Le 03/05 je pars."),
+ ("El martes, no, el miércoles.", "El miércoles."), ("No voy, bueno sí, sí voy.", "Sí voy."), ("No no quiero eso.", "No quiero eso."), ("Está bien, ¿no?", "Está bien."), ("No tengo ningún problema.", "No tengo problema."),
+ ("Martedì, no, mercoledì.", "Mercoledì."), ("Non ho visto nessuno.", "Non ho visto alcuno."), ("No, penso che vada bene.", "Penso che vada bene."), ("Va bene, no?", "Va bene."),
+ ("Na terça, não, na quarta.", "Na quarta."), ("Eu não não quero.", "Eu não quero."), ("Vou no sábado no no carro dele.", "Vou no sábado no carro dele."), ("Não é, é bom.", "É bom.") ,
+ ("Dinsdag, nee, woensdag.", "Woensdag."), ("Ik heb geen geen tijd.", "Ik heb geen tijd."), ("Nee, ik denk dat het goed is.", "Ik denk dat het goed is."),
+ ("We wtorek, nie, w środę.", "W środę."), ("No, idziemy jutro.", "Idziemy jutro."), ("Nie, nie mam czasu.", "Nie mam czasu."), ("To jest nie ważne.", "To jest nieważne."), ("Fajne, nie?", "Fajne."),
+ ("Во вторник, нет, в среду.", "В среду."), ("Нет, я приду.", "Я приду."),
+ # The same
+ ("Dear MS Marchetti, it's regrettable that the defendant hasn't engaged with ADR.", "Dear Ms Marchetti, it is regrettable that the defendant has not engaged with ADR."), ("Non ehm, può restare a lungo. Tom Tom è molto distratto.", "Non può restare a lungo. Tom è molto distratto."),
+ ("They couldn't couldn't um, find out why your car won't start.", "They couldn't find out why your car won't start."), ("Certains professeurs ne comprennent pas pas ce problème.", "Certains professeurs ne comprennent pas ce problème."),
+ ("Ich konnte ähm, nicht verstehen, was er gesagt hatte. Ich konnte nicht verstehen, nicht verstehen, was er gesagt hatte.", "Ich konnte nicht verstehen, was er gesagt hatte."), ("Tom ehm, non non ha trovato ciò che ho nascosto.", "Tom non ha trovato ciò che ho nascosto."),
+ ("Wait a Wait a minute! Don't hang up! uh, Wait a minute! Don't hang up!", "Wait a minute! Don't hang up!"), ("Roubaram o carro dele no no estacionamento.", "Roubaram o carro dele no estacionamento.")]
+
+
+@pytest.mark.parametrize("heard, typed", TURNED)
+def test_the_opposite_is_noticed(heard, typed):
+    assert text.turned(heard, typed) and text.turned(heard.replace("'", "’"), typed)
+
+
+@pytest.mark.parametrize("heard, typed", NOT_TURNED)
+def test_and_nothing_else_is_taken_for_it(heard, typed):
+    assert not text.turned(heard, typed) and not text.turned(heard, heard) and not text.turned(typed, typed)

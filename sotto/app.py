@@ -100,6 +100,8 @@ def interface() -> QQmlApplicationEngine:
     QNetworkProxy.setApplicationProxy(QNetworkProxy(QNetworkProxy.ProxyType.HttpProxy, "", 0))
     engine = QQmlApplicationEngine()
     engine.addImportPath(str(UI))
+    kind = os.environ.get("SOTTO_PILL", "")
+    engine.rootContext().setContextProperty("pillKind", int(kind) if kind in ("1", "2", "3") else 1)  # three drawings of the voice, until one is chosen
     return engine
 
 
@@ -220,6 +222,7 @@ class Hub(QObject):
         self._sweep.timeout.connect(self.lookAtTheme)
         self._sweep.start()
         with suppress(sqlite3.Error):
+            store.saves(config["history"])
             store.come_home(DATA_DIR)
         self.prune()
 
@@ -1061,6 +1064,9 @@ class Hub(QObject):
         if "notes_clock" in values:
             self.store.by_the_clock = self.config["notes_clock"]
             self.dataChanged.emit()
+        if "history" in values:
+            with suppress(sqlite3.Error):  # if the disk is full, the next start does it
+                self.store.saves(self.config["history"])
         if "keep_days" in values:  # the window has asked before it got here
             self.prune(sure=True)
         if "keep_said" in values:  # a shorter time holds at once

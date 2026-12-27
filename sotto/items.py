@@ -8,11 +8,13 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
+from contextlib import suppress
 from pathlib import Path
 
 from . import memory
 from .kept import Kept, Styles
 from .sealed import Broken, H, b64, dumps, u64
+from .store import Store
 
 # What can be switched on by itself -> the kinds of items in it. The first is always on.
 GROUPS = {"words": ("device", "word", "heard", "ignored", "habit", "unwanted", "snippet", "style"), "history": ("history",), "recordings": ("note", "speakers")}
@@ -119,6 +121,10 @@ class Items:
         return self
 
     def __exit__(self, kind, *_):
+        gone, self.kept.unsaid = self.kept.unsaid, []
+        if gone and not kind:
+            with suppress(sqlite3.Error):
+                Store.reading(self.db).unsay(gone)
         self.db.execute("ROLLBACK" if kind else "COMMIT")
         if self.kept.said_gone and not kind:
             memory.wipe(self.db)
