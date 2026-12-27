@@ -739,6 +739,88 @@ expect(not [w for w in words if w in a.hub.report.text.lower()] and "paste: keys
 pump(0.4)
 a.window.grabWindow().save(str(shots / f"{sys.platform}-report.png"))
 a.window.setProperty("reporting", False)
+
+
+# the first run, once the models are there: the key and the microphone, two tries, and on into another program
+def shown(text, at=None, whole=True):
+    for c in (at or a.window.contentItem()).childItems():
+        if c.isVisible():
+            has = str(c.property("text") or "")
+            if has == text if whole else text in has:
+                return c
+            if got := shown(text, c, whole):
+                return got
+
+
+def to_us():
+    a.show()
+    if hasattr(a.engine.desktop, "to_front"):
+        a.engine.desktop.to_front(int(a.window.winId()))
+    return pump(4, a.window.isActive)
+
+
+app.start_at_login, app.rival = lambda on: None, lambda: ""
+if KEY == "Fn":
+    a.hub.set("hotkey", "Fn")
+if sys.platform == "darwin":
+    from sotto.desktop import macos as mac_desktop
+    print("     the microphone is allowed:", mac_desktop.microphone_allowed(), flush=True)
+    (tmp / "letter.txt").write_text("")
+    subprocess.run(["open", "-g", "-a", "TextEdit", str(tmp / "letter.txt")], check=True)
+    other, name = None, "TextEdit"
+else:
+    other, name = subprocess.Popen(["notepad.exe"] if sys.platform == "win32" else [sys.executable, here / "textbox.py", tmp / "letter.txt", "notepad"]), "Notepad"
+pump(4)
+box.hide()
+a.config.data.update(setup_done=False, cleanup=True)
+a.hub.configChanged.emit()
+a.window.setProperty("page", 0)
+front = to_us()
+expect(front and pump(20, lambda: shown("The key and the microphone") and shown("Next").property("enabled")), "the first run begins with the key and the microphone")
+key("hot", True)
+pump(3)
+a.window.grabWindow().save(str(shots / f"{sys.platform}-first-check.png"))
+key("hot", False)
+expect(pump(3, lambda: shown("It works.") and shown("It hears you.")), "one movement ticks off both")
+shown("Next").click()
+expect(pump(2, lambda: shown("Hold the key and talk")), "then the first try")
+key("hot", True)
+pump(5.4)
+key("hot", False)
+expect(pump(15, lambda: shown("seconds after you", whole=False)) and "report" in a.window.activeFocusItem().property("text"), f"the words land in LibreWispr's own window: {a.window.activeFocusItem().property('text')!r}")
+pump(2)
+a.window.grabWindow().save(str(shots / f"{sys.platform}-first-try.png"))
+expect(pump(5, lambda: shown("Next").property("enabled")), "and it goes on")
+shown("Next").click()
+expect(pump(2, lambda: shown("Two taps for hands-free")), "the second try")
+tap("hot")
+pump(0.12)
+tap("hot")
+expect(pump(1, lambda: a.engine.free and shown("once when you're done")), "two taps, and it says how to end it")
+pump(5.4)
+tap("hot")
+expect(pump(15, lambda: shown("seconds after you tapped the key.", whole=False)), "one more tap, and the words are there")
+shown("Skip the rest").click()
+tries = a.hub.tries
+print("     open programs:", [p["app"] for p in a.engine.desktop.programs()], flush=True)
+expect(pump(3, lambda: shown("words a minute, just now")) and 60 < tries.speed < 250, f"how fast that was: {tries.words} words in {tries.seconds} s are {tries.speed} a minute")
+pump(0.4)
+a.window.grabWindow().save(str(shots / f"{sys.platform}-first-end.png"))
+expect(bool(shown(name)), f"{name} is among the programs to go on with: {[p['label'] for p in tries.places]}")
+if shown(name):
+    shown(name).click()
+    expect(pump(5, lambda: name.lower() in str((a.engine.desktop.focused() or {}).get("class", "")).lower()) and not a.window.isVisible(), f"and one click brings it to the front: {(a.engine.desktop.focused() or {}).get('class')!r}")
+    expect(a.config["setup_done"], "that was the first run")
+    pump(1)
+if other:
+    other.terminate()
+else:
+    subprocess.run(["killall", "TextEdit"])
+if KEY == "Fn":
+    a.hub.set("hotkey", "Alt_R")
+    pump(0.5)
+    macos.globe(globe_before)
+box.show()
 QGuiApplication.primaryScreen().grabWindow(0).save(str(shots / f"{sys.platform}-screen.png"))
 a.notes.shutdown()
 a.engine.shutdown()

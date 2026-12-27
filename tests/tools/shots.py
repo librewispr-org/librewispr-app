@@ -4,6 +4,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 tmp = tempfile.mkdtemp(prefix="sotto-shots-")
 for v in ("CONFIG", "DATA", "CACHE"):
@@ -17,6 +18,7 @@ from PySide6.QtCore import QObject, QTimer  # noqa: E402
 from sotto import app  # noqa: E402
 
 app.Client.check = lambda self, warm=False, about=None: {"ok": True, "llm": True, "message": "", "clean": ""}
+app.rival = lambda: ""  # another one may really be running here
 app.microphones = lambda: [{"value": v, "label": v or "System default"} for v in ("", "Built-in microphone", "USB headset")]
 a = app.App(sys.argv[:1])
 s = a.store
@@ -96,11 +98,33 @@ def items(at=None):
             yield from items(c)
 
 
-def own_words():
-    """The second step of the first run, with an answer of each kind."""
-    a.hub._server = {"ok": True, "llm": True, "message": "", "clean": ""}
-    a.hub.statusChanged.emit()
-    next(c for c in items() if c.property("words") is False).setProperty("words", True)
+def first(step):
+    """The first run with the models there, at one of its steps."""
+    def go():
+        a.hub._server = {"ok": True, "llm": True, "message": "", "clean": ""}
+        a.hub.statusChanged.emit()
+        root = next(c for c in items() if c.property("steps") is not None)
+        root.turn(["check", "hold", "free", "talk", "words", "end"].index(step))
+    return go
+
+
+def ticked():
+    a.engine._set("recording")
+    a.engine._set("idle")
+    a.engine.rehearsed.emit(True)
+
+
+def tried():
+    raw, words = "Um, let's meet on Friday, no wait, Thursday at three.", "Let's meet on Thursday at three."
+    a.hub.tries.on = True
+    a.hub.tries._take(SimpleNamespace(editing=False, as_heard=False, released=time.monotonic() - 0.6, seconds=5.2), {"raw": raw, "text": words})
+    next(c for c in items() if c.property("placeholderText")).setProperty("text", words)
+
+
+def ended():
+    a.hub.tries._words, a.hub.tries._seconds = 74, 31.4
+    a.hub.tries._places = [{"label": n, "id": 0} for n in ("Firefox", "Slack", "Thunderbird", "LibreOffice Writer")]
+    a.hub.tries.changed.emit()
 
 
 def own_words_said():
@@ -137,8 +161,10 @@ for theme in ("light", "dark"):
             steps.append(lambda n=f"{theme}-{name}" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png")))
         steps += [lambda: a.window.setProperty("reporting", True), lambda: None, lambda: None, lambda: None, lambda n=f"{theme}-report" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png")),
                   lambda: a.window.setProperty("reporting", False)]
-        steps += [welcome(True), lambda: None, lambda n=f"{theme}-welcome" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png")), own_words, lambda: None, own_words_said, lambda: None,
-                  lambda n=f"{theme}-own-words" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png")), welcome(False)]
+        steps += [welcome(True), lambda: None, lambda n=f"{theme}-welcome" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png"))]
+        for step, name, does in (("check", "first-check", ticked), ("hold", "first-try", tried), ("free", "first-hands-free", None), ("words", "own-words", own_words_said), ("end", "first-end", ended)):
+            steps += [first(step), lambda: None, does or (lambda: None), *[lambda: None] * 5, lambda n=f"{theme}-{name}" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png"))]
+        steps += [welcome(False)]
         steps += [news(True), lambda: None, lambda n=f"{theme}-new-version" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png")), news(False)]
 
 
@@ -183,8 +209,6 @@ steps += [note_pill(), lambda: None, lambda: a.pill.grabWindow().save(str(out / 
 
 
 # --- cards, as they look above the pill on a light and on a dark desktop ---
-from types import SimpleNamespace  # noqa: E402
-
 from PySide6.QtCore import QPointF, QRectF  # noqa: E402
 from PySide6.QtGui import QColor, QCursor, QImage, QPainter  # noqa: E402
 
