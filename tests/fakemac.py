@@ -97,6 +97,28 @@ class Board:
             self.writeObjects_([i])
 
 
+ALPHABETS = {"en": "", "de": "äöüß", "pl": "ąćęłńóśźż", "fr": "éèàçù", "es": "ñáéíóú"}
+
+
+class CharacterSet:
+    """What a locale says about its letters. PyObjC hands it over as a thing of CoreFoundation, and the methods that Apple describes for NSCharacterSet can't be called on that. On a real Mac this
+    kept LibreWispr from starting."""
+
+    def __init__(self, letters):
+        self.letters = {*"abcdefghijklmnopqrstuvwxyz", *letters}
+
+    def _not_here(self, *_):
+        raise TypeError("Expecting instance of __NSCFCharacterSet as self, got one of CFMutableCharacterSetRef")
+    characterIsMember_ = longCharacterIsMember_ = bitmapRepresentation = _not_here
+
+
+def is_member(letters, sign):
+    """CFCharacterSetIsLongCharacterMember, as PyObjC describes it: a set, and a number."""
+    if not isinstance(letters, CharacterSet) or not isinstance(sign, int):
+        raise ValueError("depythonifying")
+    return chr(sign) in letters.letters
+
+
 class AppleEvents:
     """NSAppleEventManager: who is told when somebody opens the program that is running already. It holds on to nobody, and when the event loop begins, AppKit's own answers replace what was set before that."""
 
@@ -244,12 +266,15 @@ def load(monkeypatch, tmp_path, listed=True, version="26.4"):
     quartz.CGEventGetFlags, quartz.CGEventGetIntegerValueField = (lambda e: e["flags"]), lambda e, field: e.get(field, 0)
     appkit.NSObject, objc.protocolNamed = NSObject, lambda name: name
     appkit.NSPasteboard, appkit.NSPasteboardItem = mac.board, Item
-    appkit.NSAppleEventManager = mac.events
+    appkit.NSAppleEventManager, appkit.NSLocaleExemplarCharacterSet = mac.events, "kCFLocaleExemplarCharacterSetKey"
+    appkit.NSLocale = types.SimpleNamespace(localeWithLocaleIdentifier_=lambda name: types.SimpleNamespace(
+        objectForKey_={"kCFLocaleExemplarCharacterSetKey": CharacterSet(ALPHABETS[name])}.get))
     appkit.NSPasteboardTypeString = "public.utf8-plain-text"
     appkit.NSData = types.SimpleNamespace(data=lambda: b"")
     cf = types.ModuleType("CoreFoundation")
     cf.CFPreferencesCopyAppValue = lambda key, domain: mac.prefs.get((domain, key))
     cf.CFPreferencesSetAppValue = lambda key, value, domain: mac.prefs.update({(domain, key): value})
+    cf.CFCharacterSetIsLongCharacterMember = is_member
     cf.CFPreferencesAppSynchronize = lambda domain: mac.calls.append(domain)
     for name, module in (("CoreFoundation", cf), ("ApplicationServices", ax), ("objc", objc), ("AppKit", appkit), ("Quartz", quartz)):
         monkeypatch.setitem(sys.modules, name, module)

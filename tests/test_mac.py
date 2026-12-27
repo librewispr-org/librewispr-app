@@ -297,7 +297,6 @@ LAYOUTS = {  # what stands on none of the other keys is left out of the first li
     "French": Layout("fr", "!!$%&/()=?_:;,.-+*#'<>^`@\"éèàçù", "5={ 7=\\ r=®", "n=~"),
     "Spanish": Layout("es", "!!$%&/()=?_:;,.-+*'<>^`´ñ\"", "2=@ 3=# e=€ r=® j=~", "n=~"),  # J is where the ñ is there
 }
-ALPHABETS = {"en": "", "de": "äöüß", "pl": "ąćęłńóśźż", "fr": "éèàçù", "es": "ñáéíóú"}
 LOST = {("Polish", "n"): "ń", ("German", "n"): "˜", ("French", "n"): "~", ("Spanish", "j"): "~"}  # what a letter writes, and so does nothing else
 
 
@@ -311,7 +310,6 @@ def option(mac, monkeypatch):
         board, said, reached = LAYOUTS[layout], [], ""
         monkeypatch.setattr(m, "_signs", board.signs)
         monkeypatch.setattr(m, "_layout", lambda: (layout, board.language), raising=False)
-        monkeypatch.setattr(m, "_alphabet", lambda language: type("Set", (), {"longCharacterIsMember_": lambda self, n: chr(n) in ALPHABETS[language]})(), raising=False)
         k = m.KeyWatcher(hotkey, lambda what, at: said.append(what))
         k.set_letters(does or {"h": "hide", "j": "fix", "n": "notes", "r": "rewrite"})
         k.set_ask("?")
@@ -346,6 +344,30 @@ def test_what_the_letters_do_together_with_option_takes_a_moment(option, layout)
     for keys in "eiua" if layout == "US" else "":  # there, these write an accent or an å, but every sign that people need has a key of its own
         assert option(layout, keys, 0.4, does={keys: "notes"})[:2] == ("", ["notes"])
     assert option(layout, "n", 0.1, hotkey="Super_R")[1] == [] and option(layout, "n", 0.4, hotkey="Super_R")[:2] == ("", ["notes"]), "Command with a letter is a shortcut, but writes nothing"
+
+
+@pytest.mark.parametrize("what, wrong", [("_layout", lambda: ("Klingon", "tlh")), ("_layout", lambda: ("Klingon", 7)), ("NSLocale", None), ("CFCharacterSetIsLongCharacterMember", None), ("_load", None)])
+def test_nothing_that_macos_answers_keeps_a_key_from_working(mac, monkeypatch, what, wrong):
+    """A set of letters that couldn't be asked kept LibreWispr from starting, on every real Mac."""
+    m, q, said, logged = mac.start(), mac.quartz, [], []
+
+    def fails(*_):
+        raise TypeError("Expecting instance of something else")
+    monkeypatch.setattr(m, "error", lambda e, about="": logged.append(about))
+    monkeypatch.setattr(m, "_signs", LAYOUTS["Polish"].signs) if what != "_load" else None
+    monkeypatch.setattr(m, "_layout", lambda: ("PolishPro", "pl")) if what != "_load" else None
+    owner = {"NSLocale": m.AppKit, "CFCharacterSetIsLongCharacterMember": m.CF}.get(what, m)
+    monkeypatch.setattr(owner, what, type("Locale", (), {"localeWithLocaleIdentifier_": fails}) if what == "NSLocale" else wrong or fails)
+    for _ in range(3):
+        k = m.KeyWatcher("Alt_R", lambda what, at: said.append(what))
+        k.set_ask("?")
+        k.set_letters({"n": "notes"})
+        k.capture_escape(True)
+        assert k.typed() == ({}, []), "then no sign is protected"
+        k._handle(q.kCGEventFlagsChanged, {"flags": 0x40, q.kCGKeyboardEventKeycode: 61})
+        k._handle(q.kCGEventFlagsChanged, {"flags": 0, q.kCGKeyboardEventKeycode: 61})
+    assert said == ["down", "up"] * 3 and m.key_for("v") == 9
+    assert logged and len(logged) == len(set(logged)), "and each is written down once"
 
 
 def test_a_letter_that_cant_be_had_is_known(option):
