@@ -16,7 +16,7 @@ from typing import NamedTuple
 from PySide6.QtCore import Property, QMimeData, QObject, QTimer, Signal, Slot
 from PySide6.QtGui import QClipboard, QGuiApplication, QImage
 
-from . import audio, faults, learn, localstt, microphones, project, providers, route, sounds, text
+from . import audio, faults, learn, localstt, microphones, project, providers, rich, route, sounds, text
 from .client import Client, ServerError
 from .config import DATA_DIR, Config
 from .debug import error, log, own
@@ -561,7 +561,7 @@ def same(words: str, there: str) -> bool:
 class ClipboardText(QMimeData):
     """Remembers when apps asked what is on the clipboard, and when one actually fetched the text."""
 
-    def __init__(self, value: str):
+    def __init__(self, value: str, html: str = ""):
         super().__init__()
         self.asked = self.served = 0.0
         self.reads: list[float] = []
@@ -569,6 +569,8 @@ class ClipboardText(QMimeData):
         self.taken = False  # a clipboard manager holds the words now, in our place
         self.words = value  # for ourselves: asking for text() would count as an app that fetched it
         self.setText(value)
+        if html:
+            self.setHtml(html)
         # Clipboard managers and Windows' clipboard history skip entries marked like this.
         self.setData(PASSING, b"secret")
         marked(self)
@@ -706,6 +708,8 @@ class Engine(QObject):
         self._swapped.connect(self._on_swapped)
         self._swap = None  # what to do when that has ended
         self._last_text = ""
+        self._styled = "", ""   # a text that is on its way in, and the same as HTML
+        self._spelled = "", "", ""  # the same text, with the signs of Markdown, and what is seen of it where it's formatted
         self._menu = False  # the pill's menu is open
         self._rehearsing = False
         self._begun: Session | None = None  # the beginning of its text is being typed already
@@ -1681,6 +1685,7 @@ class Engine(QObject):
         if getattr(self.desktop, "may_ask", False):  # a question from the desktop would take the focus away, so not in the middle of it
             self._typing = False
             return self.offer("Your desktop has to allow this first", "Ask it", lambda: self.desktop.ask_soon(lambda: self._told.emit("Now choose it once more")))
+        words = self._fit_for(words, target)
         stop = self._stop_typing
         self.keys.ignore_for(len(words) * 0.05 + 2)  # ours, not the user's
         self.keys.capture_escape(True)
@@ -1839,8 +1844,31 @@ class Engine(QObject):
             self._over()
         self._keep_clipboard(copy)
 
+    def dressed(self, words: str) -> tuple[str, str, str] | None:
+        """If a formatted snippet stands in it: the letters alone, the same as HTML, and what is seen of that."""
+        with suppress(sqlite3.Error):
+            return rich.dressed(words, [s["text"] for s in self.store.snippets()])
+        return None
+
+    def ready(self, words: str) -> QMimeData:
+        """For somebody who pastes it by hand, wherever that will be."""
+        letters, page, _ = self.dressed(words) or (words, "", "")
+        data = plain(letters)
+        if page:
+            data.setHtml(page)
+        return data
+
+    def _fit_for(self, words: str, target: dict) -> str:
+        """The signs of a formatted snippet are only for programs that know them. All others get the letters, and next to them the HTML, if they want it."""
+        if target.get("terminal") or target.get("parts") or text.knows_markdown(target.get("class", ""), target.get("title", "")) or not (found := self.dressed(words)):
+            return words
+        self._styled, self._spelled = found[:2], (found[0], words, found[2])
+        return found[0]
+
     def _paste(self, out: str, target: dict, waited: int = 0, picture: bool = False) -> None:
         self._pasting = True
+        if self._styled[0] != out:
+            out = self._fit_for(out, target)
         if (target.get("terminal") or target.get("parts")) and not self._parts:
             out, *self._parts = text.in_parts(out) or [out]
         if self.desktop.modifiers_down():  # held keys would turn the paste into some other shortcut
@@ -1857,7 +1885,7 @@ class Engine(QObject):
     def _put(self, out: str, target: dict, since: float = 0.0, again: int = 0) -> None:
         log("paste: start", "terminal" if target.get("terminal") else "")
         board, now, number = QGuiApplication.clipboard(), time.monotonic(), self.desktop.clipboard_serial()
-        self._ours = mine = ClipboardText(out)
+        self._ours = mine = ClipboardText(out, self._styled[1] if self._styled[0] == out else "")
         self._show(mine)
 
         def once_more() -> None:
@@ -1869,7 +1897,7 @@ class Engine(QObject):
             return QTimer.singleShot(50, once_more) if not since or now - since < CLIPBOARD_S else self._unanswered(out, "Another program was using the clipboard")
         self._also = None
         if hasattr(self.desktop, "prepare") or target.get("insert"):  # Shift+Insert, which terminals take from here
-            self._also = ClipboardText(out)
+            self._also = ClipboardText(self._spelled[1] if self._spelled[0] == out else out)  # these can do more with the signs
             board.setMimeData(self._also, board.Mode.Selection)
         self._send_keys(mine, target, time.monotonic(), self._ask(target), again)
         if self._state == "processing" and not self.pending:
@@ -1968,22 +1996,22 @@ class Engine(QObject):
             if self._begun:  # all of it will say so
                 return self._unanswered(mine.words)
             self._ours = self._saved = None
-            QGuiApplication.clipboard().setMimeData(plain(self._last_text or mine.words))
+            QGuiApplication.clipboard().setMimeData(self.ready(self._last_text or mine.words))
             if getattr(self.desktop, "may_ask", False):
                 self.offer(f"Copied. Press {PASTE} to paste it", "Paste for me", lambda: self.desktop.ask_soon(self._allowed.emit))
             else:
                 self.tell(f"Copied. Press {PASTE} to paste it")
             return self._over()
         log("paste: keys sent")
-        before, self._caret, self._touched = self._ended, Caret(target["class"], now, mine.words, target, self._stop, self._broke_off), time.monotonic()
+        before, self._caret, self._touched = self._ended, Caret(target["class"], now, self._spelled[2] if self._spelled[0] == mine.words else mine.words, target, self._stop, self._broke_off), time.monotonic()
         self._ended = self._caret
         self._pasted_to = target
-        self.typed.emit(mine.words, bool(before and (before.app, before.target.get("window")) == (target["class"], target.get("window"))))
+        self.typed.emit(self._caret.text, bool(before and (before.app, before.target.get("window")) == (target["class"], target.get("window"))))
         self._restore(mine, now, target, self._ask(target))
 
     def _over(self) -> None:
         """A paste has ended, whatever came of it. What has waited for that goes on."""
-        self._pasting, self._enter_after, self._begun, self._parts = False, False, None, []
+        self._pasting, self._enter_after, self._begun, self._parts, self._styled = False, False, None, [], ("", "")
         self._flush()
 
     def _finish(self, target: dict, then, since: float = 0.0) -> None:
@@ -2013,7 +2041,7 @@ class Engine(QObject):
             self.tell(f"{why}. Copied, so press {PASTE}", left.strip())
         else:
             whole = self._last_text.strip() or left
-            self._leave(whole, f"{why}, so the end is missing there. All of it is copied" if len(left.strip()) < len(whole) else f"{why}. Copied, so press {PASTE}")
+            self._leave(whole, f"{why}, so the end is missing there. All of it is copied" if len(left.strip()) < len(whole) and left != self._spelled[0] else f"{why}. Copied, so press {PASTE}")
         self._over()
 
     def _fetched(self, mine: ClipboardText, since: float) -> float:
@@ -2045,7 +2073,7 @@ class Engine(QObject):
             deaf = not answer and self.desktop.answers(target) and now - asked > (0.3 if heard else 0)
             if awake and answer and not came and now - asked > 1:  # is it still there? It may have stopped halfway
                 awake, asked = self._ask(target), now
-            words = self._last_text.strip() or mine.words.strip()
+            words = mine.words.strip() if self._spelled[0] == mine.words else self._last_text.strip() or mine.words.strip()
             if deaf and not came:
                 if now - since > PATIENT_S and not stuck:
                     stuck = True
@@ -2108,7 +2136,7 @@ class Engine(QObject):
                 self._dismiss()  # it only took its time
             if nobody and not begun and over and now - since > 7:  # what had been copied before would be of less use now
                 self._ours = self._saved = None
-                self._copy(lambda: plain(words))
+                self._copy(lambda: self.ready(self._last_text.strip() or words))
                 if not told:
                     self._unsaid = self._left(target), words
                     self._overdue()
@@ -2136,8 +2164,8 @@ class Engine(QObject):
 
     def _leave(self, words: str, why: str = LEFT) -> None:
         """The words can't be typed now: leave them on the clipboard, and show that they aren't lost."""
-        self._copy(lambda: plain(words))
-        self._unsaid = why, words
+        self._copy(lambda: self.ready(words))
+        self._unsaid = why, self.ready(words).text()
         self._overdue(at_once=True)
 
     def _overdue(self, at_once: bool = False) -> None:
@@ -2278,7 +2306,7 @@ class Engine(QObject):
     def leave(self, words: str, line: str, front: dict) -> None:
         """The right version is ready to be pasted by hand."""
         keys = "Ctrl+Shift+V" if front.get("terminal") and not MAC else PASTE
-        QGuiApplication.clipboard().setMimeData(plain(words))
+        QGuiApplication.clipboard().setMimeData(self.ready(words))
         self.tell(line or f"Copied. Press {keys} to paste it", f"The right version is copied. Press {keys} to paste it." if line else "")
 
     def give_back(self, front: dict) -> None:

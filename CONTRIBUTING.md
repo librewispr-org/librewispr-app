@@ -21,7 +21,8 @@ uv run sotto             # SOTTO_DEBUG=1 prints state changes and timings, never
 | `sotto/capture.py`, `outline.py`, `pick.py` | Taking notes of a window: which one, the outline around it, and pointing at it |
 | `sotto/playing/` | One file per operating system: the sound of one app, or of the computer |
 | `sotto/shared.py`, `slides.py` | Finding the slide in a window, and telling slides apart |
-| `sotto/sheet.py`, `rich.py` | The finished notes as a page, and as HTML for the clipboard |
+| `sotto/sheet.py`, `rich.py` | The finished notes as a page, and as HTML for the clipboard. `rich.py` also has formatted snippets: what counts as a sign, and what each program gets |
+| `sotto/signs.py` | The box in which formatted text is written |
 | `sotto/memory.py`, `recall.py`, `asking.py`, `ask.py` | Asking what was said: finding, answering, in the window, in the terminal |
 | `sotto/hooks.py`, `cards.py`, `consent.py`, `route.py` | Coding agents: what they ask, the cards, what a spoken yes may allow, and which terminal they're in |
 | `sotto/sealed.py`, `items.py`, `kept.py`, `sync.py`, `devices.py` | Sync: the cryptography, what syncs and how changes merge, where it's kept, the network, and the Devices section. See [the protocol](docs/sync-protocol.md) |
@@ -53,6 +54,7 @@ uv run sotto             # SOTTO_DEBUG=1 prints state changes and timings, never
 - **Changed the first run?** `tests/tools/firstrun.py` goes through it, from an empty computer to the first dictation.
 - **Changed anything for Wayland?** `tests/tools/wayland/run.sh MODELS_FOLDER kde gnome sway` goes through a first dictation on each desktop, system dialogs included, in a Docker container. `SOTTO_SHOTS=folder` keeps the
   pictures. The models folder is LibreWispr's own, with Parakeet small in it.
+- **Changed what a formatted snippet becomes?** `tests/tools/nested.sh tests/tools/quiet.sh .venv/bin/python tests/tools/formatted.py BROWSER…` dictates one into text boxes, a terminal, LibreOffice and the browsers you name, and looks at what arrived. CI does it on all three systems.
 - **Changed anything about updates?** `release.py` decides what gets installed on other people's computers: add the way in to `tests/test_release.py` first. `uv sync --group build` and `tests/tools/update.py build FOLDER` make
   real installers of three made-up versions, and `tests/tools/nested.sh .venv/bin/python tests/tools/update.py run FOLDER appimage` updates from one to the next on a hidden display, with a stand-in for GitHub. CI does the same on Windows and macOS, and
   with the `.deb`.

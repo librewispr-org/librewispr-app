@@ -76,7 +76,7 @@ When you dictate into a chat or an email, unusual names in the title of that win
 It never stores a voice print and never recognises anyone from one recording to the next: that would be biometric data about people who didn't ask for it. What is kept is only the text, "Speaker 1", and the names you type in. They belong to that recording and are deleted with it. If you sync recordings, they go along to your other devices, encrypted like everything else.
 
 **The clipboard.** LibreWispr pastes your text through the clipboard, then puts back what you had there. The entry is marked so that clipboard
-managers skip it.
+managers skip it. A [formatted snippet](snippets.md) also goes there as HTML, for programs that can show it. In the box for a snippet, the button for a link looks whether an address is on the clipboard when you press it, and what you paste there keeps its formatting. Nothing of that is stored unless you save the snippet.
 
 If you turn on **Paste a new screenshot before my words**, a picture that you have just copied is pasted before your words when you dictate to a coding agent in a terminal. It goes nowhere else, nothing is sent until you press Enter, and it happens only once for each picture. For as long as a new picture is on the clipboard, LibreWispr notices when you press Ctrl+V, so that it doesn't paste the picture a second time. This is off unless you turn it on.
 

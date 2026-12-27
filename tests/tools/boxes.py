@@ -2,14 +2,14 @@
 import sys
 
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QApplication, QLineEdit, QPlainTextEdit
+from PySide6.QtWidgets import QApplication, QLineEdit, QPlainTextEdit, QTextEdit
 
 kind, file = sys.argv[1:]
 a = QApplication(sys.argv[:1])
 a.setApplicationName(f"box-{kind}")
 line = kind in ("line", "password")
-e = QLineEdit() if line else QPlainTextEdit()
-read = e.text if line else e.toPlainText
+e = QLineEdit() if line else QTextEdit() if kind == "formats" else QPlainTextEdit()
+read = e.text if line else e.toHtml if kind == "formats" else e.toPlainText
 
 
 def changed():

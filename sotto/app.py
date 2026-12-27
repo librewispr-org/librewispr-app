@@ -24,7 +24,7 @@ from PySide6.QtQuick import QQuickTextDocument
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QSystemTrayIcon
 
-from . import __version__, bring, connect, debug, locallm, localstt, memory, overnight, playing, presence, project, providers, recall, rescue, rich, route, sheet, sounds, spot, text, voice
+from . import __version__, bring, connect, debug, locallm, localstt, memory, overnight, playing, presence, project, providers, recall, rescue, rich, route, sheet, signs, sounds, spot, text, voice
 from .asking import Asking
 from .best import Best
 from .capture import Capture
@@ -50,6 +50,7 @@ from .outline import real
 from .report import Report
 from .retouch import Retouch
 from .rows import Rows
+from .signs import Signs
 from .store import NO_SHOWING, Store, label
 from .system import LINUX, MAC, desktop_entry, first_name, microphones, prefers_dark, prefers_still, refresh_login, rival, start_at_login, starts_at_login, tidy
 from .teach import Teach
@@ -215,7 +216,7 @@ class Hub(QObject):
     shownEntry = Property(int, lambda s: s._around, notify=listsChanged)
     shownDay = Property(str, lambda s: next((h["day"] for h in s.store.history(around=s._around)), "") if s._around else "", notify=listsChanged)
     words = Property(list, lambda s: [w for w in s.store.words() if w["id"] not in s._gone["word"]], notify=listsChanged)
-    snippets = Property(list, lambda s: [x for x in s.store.snippets() if x["id"] not in s._gone["snippet"]], notify=listsChanged)
+    snippets = Property(list, lambda s: [{**x, "looks": rich.glimpse(x["text"]) if rich.shaped(x["text"]) else ""} for x in s.store.snippets() if x["id"] not in s._gone["snippet"]], notify=listsChanged)
     recordings = Property(list, lambda s: s.store.notes(), notify=listsChanged)
 
     @Slot(QQuickTextDocument, int)
@@ -229,6 +230,20 @@ class Hub(QObject):
             doc.setUndoRedoEnabled(False)  # not something to undo
             cursor.mergeBlockFormat(form)
             doc.setUndoRedoEnabled(True)
+
+    @Slot(QQuickTextDocument, QColor)
+    def showSigns(self, document: QQuickTextDocument, faint: QColor) -> None:
+        """What **is bold** looks bold, while somebody writes it."""
+        Signs.on(document.textDocument(), faint)
+
+    @Slot(result=str)
+    def pasted(self) -> str:
+        """The clipboard, for a box with such signs."""
+        return signs.pasted(QGuiApplication.clipboard().mimeData())
+
+    @Slot(str, result=bool)
+    def isShaped(self, words: str) -> bool:
+        return rich.shaped(words)
 
     @Slot(QQuickTextDocument)
     def narrowLists(self, document: QQuickTextDocument) -> None:
@@ -364,14 +379,14 @@ class Hub(QObject):
 
     @Slot(str)
     def copy(self, value: str) -> None:
-        QGuiApplication.clipboard().setMimeData(plain(value))
+        QGuiApplication.clipboard().setMimeData(self.engine.ready(value))
         self.toast.emit("Copied")
 
     @Slot(str)
     def copyNotes(self, markdown: str) -> None:
         """For a mail or a document, with headings and lists. Where only plain text goes, it's the Markdown."""
         data = plain(markdown)
-        data.setHtml(rich.html(markdown))
+        data.setHtml(rich.UTF8 + rich.html(markdown))
         QGuiApplication.clipboard().setMimeData(data)
         self.toast.emit("Copied")
 
