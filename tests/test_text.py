@@ -623,6 +623,24 @@ def test_but_a_figure_stays_a_figure_there_too(heard, typed):
     assert text.misnumbered(heard, typed)
 
 
+@pytest.mark.parametrize("heard, typed", [
+    ("Der Code ist neun acht sieben sechs ähm fünf vier.", "Der Code ist 987654."), ("The code is nine eight seven six um five four.", "The code is 987654."), ("De code is negen acht zeven zes, eh, vijf vier.", "De code is 987654."), ("Il numero è tre tre otto, ehm, quattro.", "Il numero è 3384."),
+    ("Il a quatre-vingt-dix-huit ans, euh, je crois.", "Il a 98 ans, je crois."), ("Ça coûte soixante-dix-huit euros.", "Ça coûte 78 euros."), ("soixante dix sept personnes", "77 personnes"), ("C'est au quatre-vingt-dix-neuf.", "C'est au 99."), ("Il a quatre-vingt-onze ans.", "Il a 91 ans."),
+    ("dial nine one one um right now", "Dial 911 right now."), ("O código é três, um, dois.", "O código é 312."), ("quatre-vingt-dix euros", "90 euros"), ("quatre-vingts euros", "80 euros"), ("soixante et onze", "71"), ("dix-sept ans", "17 ans"),
+])
+def test_an_um_among_the_figures_changes_nothing(heard, typed):
+    assert text.misnumbered(heard, typed) == []
+
+
+@pytest.mark.parametrize("heard, typed", [  # what the built-in model has made of them
+    ("ça fait quatre-vingt-dix-neuf euros euh", "Ça fait 49 euros."), ("Ça coûte soixante-dix-huit euros, euh, je crois.", "Ça coûte 68 euros, je crois."), ("Il a quatre-vingt-onze ans, euh, je crois.", "Il a 49 ans, je crois."), ("Es sind achtundsiebzig Leute, ähm, da.", "Es sind 87 Leute, da."),
+    ("De code is negen acht zeven zes, eh, vijf vier.", "Decode is 7654."), ("Meine Nummer ist null eins sieben sechs, acht neun, ähm, acht neun.", "Meine Nummer ist 0176, 89."), ("meine Nummer ist null eins sieben sechs acht neun ähm acht neun vier zwo eins", "Meine Nummer ist 017689."), ("Ruf an unter null dreißig, zwölf, vierunddreißig, ähm, sechsundfünfzig.", "Ruf an unter 65, 12, 45, 65."), ("Meine Nummer ist null eins sieben sechs dreiundzwanzig.", "Meine Nummer ist 0176320."),
+    ("meine Nummer ist null eins sieben sechs dreiundzwanzig vierundfünfzig ähm achtundsiebzig", "Meine Nummer ist 01763245876."), ("het kost vijfendertig euro vijftig uh", "Het kost 55 euro."), ("Il mio numero è tre tre otto, ehm, quarantacinque, sessantasette.", "Il mio numero è 308, 415, 697."),
+])
+def test_and_a_wrong_figure_is_still_noticed(heard, typed):
+    assert text.misnumbered(heard, typed)
+
+
 def test_a_name_may_have_a_figure_in_it():
     assert text.misnumbered("ask ess four about it", "Ask S4 about it.", ["S4"]) == [] and text.misnumbered("the pee ninety five latency", "The p95 latency.", ["p95"]) == []
 

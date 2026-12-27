@@ -926,6 +926,7 @@ _SOMEBODY = set("it you he she they we i there".split())
 _LIGHT = _GLUE | set("have has had does did can could will would should just really very too any more longer yet all been want need going think know mind".split())
 _DENIES = set("instead rather avoid avoids avoiding stop prevent unable refuse unless except lacking missing statt anstatt vermeiden vermeide außer éviter évitez lieu sauf evitar evita evite vez lugar salvo evitare invece tranne vermijd".split())
 _UMS = _HUMS | set("uhh umm yy yyy eee э ээ эм".split())
+_BETWEEN_FIGURES = re.compile(rf"[,.…\s]*(?<!\w)(?:{'|'.join(sorted(_UMS - {'um', 'er', 'ah', 'oh'}))})(?!\w)[,.…\s]*", re.I)  # "um acht" is a time in German
 _BANG = re.compile(r"(?<!\w)!(?=[\w(])|!(?==)")  # "!ready", "!="
 _STEP = re.compile(r"\bw/o\b|[^\W_]+(?:['’][^\W_]+)*|[.,;:!?…\n–—()\"«»„“”¬]")
 
@@ -1162,6 +1163,7 @@ def _judged(a: list[str], b: list[str], n: str) -> bool:
 def misnumbered(raw: str, clean: str, known=()) -> list[str]:
     """Figures that were heard and are gone, and those that nobody said, in any language. Numbers in words aren't always worked out, and then nothing is said about them."""
     raw, clean = (t if t.isascii() else "".join(str(d) if (d := unicodedata.decimal(c, None)) is not None else c for c in t) for t in (raw, clean))  # Arabic and Hindi have figures of their own
+    raw = _BETWEEN_FIGURES.sub(" ", _drop_hums(raw) if is_english(raw) or english(_FILLER.sub(" ", raw)) else raw)  # in Portuguese "um" is one. And "sechs, ähm, fünf" is 65 as well
     items = {n for t in (raw, clean) for m in _ITEM.findall(t) for n in re.findall(r"\d+", m)}  # of a list
     raw, clean = (_ITEM.sub("", t) for t in (raw, clean))
     if not re.search(r"\d", raw + clean) or re.sub(r"\D", "", raw) == re.sub(r"\D", "", clean):
@@ -1192,6 +1194,8 @@ def misnumbered(raw: str, clean: str, known=()) -> list[str]:
             out.append(m[0])
     if not unsure:
         out += [n for n in _NUMBER.findall(clean) if not there(n, heard | said) and _bare(n) not in names | alike(raw)]
+    row = re.sub(r"\D", "", clean)
+    out += [n for whole in numbers.one_by_one(raw) if whole not in row for n in re.findall(r"\d{2,}", clean) if n in whole and n not in out]  # only a part of it
     a, b = _norm(raw), _norm(clean)
     speaks_english = speaks_english and any(w in common() for w in a)  # two words can be anything
     return [n for n in out if speaks_english or _judged(*((b, a) if n in raw else (a, b)), n)]
