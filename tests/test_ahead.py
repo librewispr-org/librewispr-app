@@ -211,7 +211,7 @@ class Ears:
         self.asked.append(("all", len(pcm), bool(talk)))
         return f"heard {len(pcm)}"
 
-    checked, thinks_ahead, quick, short_s, short_pieces, is_writing = True, False, "", 8, False, False
+    checked, thinks_ahead, quick, short_s, short_pieces, is_writing, large_is_ready = True, False, "", 8, False, False, True
 
     def clean(self, raw, *a):
         return raw, False
@@ -741,6 +741,19 @@ def test_one_that_is_still_being_loaded_is_no_help(pair, monkeypatch):
     pair.ears.quick_is_ready = False
     pair.finish(sound(2), time.monotonic())
     assert pair.there.wait(2) and pair.got["text"] == "large2"
+
+
+def test_nobody_waits_for_a_large_one_that_is_still_being_loaded(pair):
+    pair.ears.large_is_ready = False
+    begun = time.monotonic()
+    pair.finish(sound(2), begun)
+    assert pair.there.wait(2) and pair.got["text"] == "quick2" and time.monotonic() - begun < 0.2
+
+
+def test_nor_does_a_look(pair):
+    pair.ears.large_is_ready = False
+    pair.look(sound(2))
+    assert until(lambda: pair._ahead) and pair.heard == [("quick", 2)]
 
 
 def test_a_pause_is_listened_to_by_the_quick_one(pair):

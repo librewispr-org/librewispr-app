@@ -4,6 +4,7 @@ Both are downloaded when the user asks for them, checked against the checksums b
 models. The server listens on this computer only, behind a random key, and ends after a while without use."""
 from __future__ import annotations
 
+import math
 import os
 import platform
 import secrets
@@ -75,6 +76,7 @@ SILENT_S = 60  # as long as the engine says at least this often that it's still 
 AGAIN_S = 300  # after the graphics chip had no room, or its driver wasn't back yet: when to try it again
 BLOCKED = (225, 226, 1260, 4551)  # what Windows says when a virus scanner, a rule of the company or Smart App Control keeps a program from running
 TRIES = 3      # a driver that crashes each time isn't tried more often than this
+ANSWERS_S = 15  # one word takes no longer than this, however busy the computer is
 
 
 def _runtime() -> tuple[int, str, str, int] | None:
@@ -220,7 +222,10 @@ class LocalServer:
         self.on_processor = False  # the one that is running
         self.fresh = False         # it has just been started, and hasn't been given anything yet
         self._closed = False
-        self.stuck = ""  # it doesn't start at all, also not on the processor: "blocked" by the system, or "broken"
+        self.stuck = ""  # it doesn't start at all, also not on the processor: "blocked" by the system, or "broken". Or it's "silent": it starts, but answers nothing
+        self._bad, self._looking = 0, False  # how many questions in a row came to nothing, and whether that is being looked into
+        self._useless = 0  # how often the graphics chip gave nothing but errors
+        self._off, self._rounds = 0.0, 0  # until when it's left alone, because starting it anew didn't help, and how often it didn't
         self._ready = threading.Event()
         self.first: Callable[[], None] | None = None  # what a model does once it's loaded, before anybody needs it
         self.name = ""
@@ -274,9 +279,58 @@ class LocalServer:
         return False
 
     def _without_graphics(self, name: str) -> bool:
-        if self._failures and (self._failures >= TRIES or time.monotonic() < self._failed + AGAIN_S):
+        if self._useless >= TRIES or self._failures and (self._failures >= TRIES or time.monotonic() < self._failed + AGAIN_S):
             return True
         return name in ON_PROCESSOR if self._processor is None else self._processor
+
+    def _chip_failed(self) -> None:
+        """On the processor, then, and later once more."""
+        self._failed, self._failures = time.monotonic(), self._failures + 1
+        if self._failures < TRIES:
+            later = threading.Timer(AGAIN_S + 1, self._try_again)
+            later.daemon = True
+            later.start()
+
+    def answered(self) -> None:
+        self._bad = 0
+
+    def unanswered(self, error: bool = False) -> None:
+        """A question had an error for an answer, or none in time. After a graphics driver was reset, an engine can go on like that for ever: it's running, but it's no good."""
+        self._bad += 2 if error else 1
+        if self._bad > 1 and not self._looking:
+            self._looking = True
+            threading.Thread(target=self._look_into_it, name="sotto-anew", daemon=True).start()
+
+    def _look_into_it(self) -> None:
+        """Is it only busy? Otherwise it's started anew, then once without the graphics chip, and after that it's left alone for a while and people are told."""
+        try:
+            name, key = self.name, self.key
+            if self._answers() or not self._bad or key != self.key:
+                return
+            for on_processor in (False, True):
+                log("only errors or nothing from:", name, "so it starts anew")
+                self.stop()
+                if on_processor:
+                    self._useless += 1
+                    self._chip_failed()
+                if not self.ensure(name):  # and `stuck` says why
+                    return
+                if self._answers():
+                    self._rounds = 0
+                    return
+            self._rounds += 1
+            self._off = time.monotonic() + AGAIN_S if self._rounds < TRIES else math.inf
+            self.stop()
+            self.stuck = "silent"
+        finally:
+            self._bad, self._looking = 0, False
+
+    def _answers(self) -> bool:
+        """One word, whatever it is."""
+        with suppress(httpx.HTTPError):
+            return httpx.post(self.url.removesuffix("/v1") + "/completion", headers={"Authorization": f"Bearer {self.key}"}, json={"prompt": [1000], "n_predict": 1},
+                              timeout=httpx.Timeout(ANSWERS_S, connect=2), trust_env=False).is_success
+        return False
 
     def _end(self) -> None:
         if self._proc:
@@ -317,6 +371,8 @@ class LocalServer:
 
     def ready(self, name: str, wait: float) -> bool:
         """Like ensure(), but gives up waiting after a while. The start-up carries on, so the next try finds it ready."""
+        if self._looking:  # it had no answer twice in a row
+            return False
         if self._ready.is_set() and self.name == name and self.running:
             return self.ensure(name)
         over = threading.Event()
@@ -335,7 +391,7 @@ class LocalServer:
                 if self._proc and self._proc.poll() is None and self.name == name and (self._asked or self.on_processor == self._without_graphics(name)):
                     return True
                 self._end()
-                if self._closed or not installed(name):
+                if self._closed or not installed(name) or name == self.name and time.monotonic() < self._off:
                     return False
                 if self._launch(name):
                     self._failures, self.stuck = self._failures if self.on_processor else 0, ""
@@ -343,11 +399,7 @@ class LocalServer:
                 if self.on_processor or self._closed:
                     self.stuck = "" if self._closed else "broken"
                     return False
-                self._failed, self._failures = time.monotonic(), self._failures + 1  # some graphics drivers crash it
-                if self._failures < TRIES:
-                    later = threading.Timer(AGAIN_S + 1, self._try_again)
-                    later.daemon = True
-                    later.start()
+                self._chip_failed()  # some graphics drivers crash it
                 self.stuck = "" if self._launch(name, on_processor=True) else "broken"
                 return not self.stuck
             except Exception as e:  # whatever it was: nothing may stay behind that is running, but that nobody can use
