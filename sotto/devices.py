@@ -26,12 +26,13 @@ SOON_MS = 3000           # after a change here, wait for more of them before sen
 LOOK_S = 1.5             # while another device is being let in
 KEEN_S, KEEN_FOR_S = 3, 45  # and when it's in, until it shows up in the list
 NOTHING = {"on": False, "stage": "", "busy": False, "error": "", "notices": [], "warnings": [], "server": "", "name": "", "devices": [], "history": False, "recordings": False,
-           "last": "", "link": "", "qr": "", "code": "", "number": "", "words": "", "replaces": False, "unwritten": False, "guest": False, "agreed": False, "lost": "", "invite": False, "before": False, "held": 0, "differ": []}
+           "last": "", "link": "", "qr": "", "code": "", "number": "", "words": "", "replaces": False, "unwritten": False, "back": False, "guest": False, "agreed": False, "lost": "", "invite": False, "before": False, "held": 0, "differ": []}
 LEFT_FOR_S = 30 * 86400  # so long does the server keep an account that was left behind
 HOME = {  # what somebody has to know who doesn't look into the settings, see HomePage.qml
     "ended": "This account has ended, because one of your devices has started over or deleted it. Until you join that one again, nothing syncs here.",
     "unknown": "The server doesn't know this computer any more, so nothing syncs.",
     "old": "Sync works in a new way since version 0.10, and your account from before has to begin once more. Until then, nothing syncs. What is on this computer stays.",
+    "back": "The server went back to a backup, and with it your earlier 12 words count again. Make new ones, or whoever has the old paper can read everything.",
     "held": "Another of your devices has deleted a lot at once. Nothing is deleted here until you say so.",
     "differ": "When this computer joined your other devices, some things were different here. Both versions are kept until you choose."}
 
@@ -47,7 +48,7 @@ def when(at: float) -> str:
 
 class Devices(QObject):
     """`state` is all that the interface and the command line see. stage: empty, "phrase" (show the words), "waiting" (for the other device), "check" (compare the number) or "finishing". replaces: the words that are shown
-    don't count until the user has them. unwritten: nobody has said that the words are on paper. busy: something was asked for and isn't done. lost: the account can't be used any more, because it has "ended", is "unknown" to the
+    don't count until the user has them. unwritten: nobody has said that the words are on paper. back: earlier ones count again, because the server was restored. busy: something was asked for and isn't done. lost: the account can't be used any more, because it has "ended", is "unknown" to the
     server, or from an "old" version. invite: starting over needs an invitation. before: the account that was left behind is still there. held: so many things were deleted elsewhere at once. differ: what was different when this device joined."""
     changed = Signal()
     _told = Signal(dict)
@@ -422,9 +423,9 @@ class Devices(QObject):
         if s.data:
             now |= {"server": s.data["server"], "name": s.data["name"], "history": bool(s.data["on"].get("history")), "recordings": bool(s.data["on"].get("recordings"))}
         if s.on:
-            now |= {"on": True, "unwritten": bool(s.data.get("unwritten")), "last": when(self._last), "devices": [{**d, "seen": when(d["seen"])} for d in s.devices()],
+            now |= {"on": True, "unwritten": bool(s.data.get("unwritten")), "back": s.data.get("unwritten") == "back", "last": when(self._last), "devices": [{**d, "seen": when(d["seen"])} for d in s.devices()],
                     "before": time.time() - s.data.get("before", {"at": 0})["at"] < LEFT_FOR_S, "held": s.items.held() if self._last else 0, "differ": s.items.differ()}
-        now["warnings"] = [HOME[k] for k in (now["lost"], "held" if now["held"] else "", "differ" if now["differ"] else "") if k]
+        now["warnings"] = [HOME[k] for k in (now["lost"], "back" if now["back"] else "", "held" if now["held"] else "", "differ" if now["differ"] else "") if k]
         if m:
             now |= {"guest": isinstance(m, ComeIn), "number": f"{m.number[:3]} {m.number[3:]}" if m.stage == "check" else "", "stage": "waiting" if m.stage == "meeting" else m.stage,
                     "agreed": m.agreed}

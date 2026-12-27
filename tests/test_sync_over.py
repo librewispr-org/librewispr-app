@@ -627,7 +627,7 @@ def test_a_lost_answer_for_new_words(three, tmp_path, line):
     laptop, *_ = three
     laptop.sync.written()
     assert not laptop.sync.data.get("unwritten")
-    line.after = lambda s, m, p, got: (_ for _ in ()).throw(Trouble("Can't reach the server", "offline")) if p == "/v3/words" else None
+    line.after = lambda s, m, p, got: (_ for _ in ()).throw(Trouble("Can't reach the server", "offline")) if (m, p) == ("POST", "/v3/words") else None
     new = sealed.phrase_of(os.urandom(16))
     with pytest.raises(Trouble, match="Keep the old words as well"):
         laptop.sync.new_words(new)

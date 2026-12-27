@@ -35,7 +35,7 @@ device         an Ed25519 pair, new for each account, only for logging in to the
                box     = lock(kdf(master, 3, "sottorec"), account ‖ content key, "sotto words 3" ‖ public key of the pair)
 ```
 
-The words are shown once and stored nowhere. The server keeps the box. New words replace it, and then the old ones open nothing. But whoever has used the old ones has the content key, and that takes starting over.
+The words are shown once and stored nowhere. The server keeps the box. New words replace it, and then the old ones open nothing, unless the server is set back to a backup from before. The device that replaced them notices that and asks for new ones. And whoever has used the old ones has the content key, and that takes starting over.
 
 ## Items
 

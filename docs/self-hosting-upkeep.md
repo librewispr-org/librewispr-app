@@ -40,7 +40,7 @@ docker start librewispr
 
 With the service, it is `sudo systemctl stop librewispr-server`, then `sudo librewispr-server restore librewispr.db`, then `sudo systemctl start librewispr-server`.
 
-Your devices then put back what the backup doesn't have, and say so. A device that joined after the backup was made has to join again. If somebody has started over since then, do that once more on one device, with [an invitation](#more-people), and join the others to it.
+Your devices then put back what the backup doesn't have, and say so. A device that joined after the backup was made has to join again. If somebody has made new 12 words since then, the earlier ones count again: the device that made them says so, and shows new ones. If somebody has started over since then, do that once more on one device, with [an invitation](#more-people), and join the others to it.
 
 ## Updates
 

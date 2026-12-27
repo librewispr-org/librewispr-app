@@ -340,6 +340,34 @@ def test_an_answer_that_was_packed(between):
     laptop.round()
 
 
+def test_a_backup_brings_back_the_words_from_before(two, line, tmp_path):
+    """Somebody has made new ones, because the paper was seen by others. Only the device that made them knows that."""
+    laptop, phone = two
+    laptop.sync.written()
+    line.server.run("backup", str(tmp_path / "first.db"))
+    new = [sealed.phrase_of(os.urandom(16)) for _ in range(3)]
+    laptop.sync.new_words(new[0])
+    line.server.run("backup", str(tmp_path / "second.db"))
+    laptop.sync.new_words(new[1])
+    line.restore(tmp_path / "second.db")  # the ones in between
+    for d in two:
+        d.again()
+        d.round()
+        d.round()
+    assert laptop.sync.data["unwritten"] == "back" and not phone.sync.data.get("unwritten")
+    laptop.again()
+    assert laptop.sync.data["unwritten"] == "back", "it's said until there are new ones"
+    laptop.sync.new_words(new[2])
+    line.server.stop()
+    line.server.start()  # it has only started again
+    laptop.round()
+    assert not laptop.sync.data.get("unwritten")
+    line.restore(tmp_path / "first.db")
+    laptop.round()
+    assert laptop.sync.data["unwritten"] == "back"
+    Device(tmp_path, "Whoever has the first paper").sync.recover("http://localhost", laptop.words12, "x")
+
+
 def test_only_the_envelopes_say_anything(two, line):
     """What the server has of two devices that sync everything: four tables, and nothing in them that isn't random or a counter."""
     laptop, phone = two

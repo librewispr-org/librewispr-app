@@ -237,7 +237,7 @@ ColumnLayout {
             visible: root.s.unwritten
             Layout.fillWidth: true; Layout.topMargin: 6; Layout.bottomMargin: 8; implicitHeight: Math.max(reminder.implicitHeight, 32) + 28; radius: 14; color: Theme.accent
             Btn { id: again; anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter } text: "Show me new ones"; implicitHeight: 32; enabled: !root.s.busy; onClicked: devices.newPhrase() }
-            Text { textFormat: Text.PlainText; id: reminder; anchors { left: parent.left; right: again.left; margins: 16; verticalCenter: parent.verticalCenter } text: "You haven't written down your 12 words yet. Without them, nobody can get your things back if you lose your devices."; wrapMode: Text.Wrap; lineHeight: 1.3; font.family: Theme.sans; font.pixelSize: 14; color: Theme.accentInk }
+            Text { textFormat: Text.PlainText; id: reminder; anchors { left: parent.left; right: again.left; margins: 16; verticalCenter: parent.verticalCenter } text: root.s.back ? "The server went back to a backup, and with it your earlier 12 words count again. Whoever has that paper can read everything, and the one that you have now opens nothing." : "You haven't written down your 12 words yet. Without them, nobody can get your things back if you lose your devices."; wrapMode: Text.Wrap; lineHeight: 1.3; font.family: Theme.sans; font.pixelSize: 14; color: Theme.accentInk }
         }
         Box {
             visible: root.s.before; Layout.topMargin: 6; Layout.bottomMargin: 8

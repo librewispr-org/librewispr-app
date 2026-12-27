@@ -120,7 +120,8 @@ def _status(s: dict) -> None:
         print(f"  {d['name']}" + (" (this one)" if d["here"] else f", last synced {d['seen']}"))
     print("\nIf somebody else may have one of these, leave it behind: `librewispr sync startover`")
     if s["unwritten"]:
-        print("\nYou haven't written down your 12 words yet. Without them, nobody can get your things back if you lose your devices. `librewispr sync words` shows you new ones")
+        print("\n" + ("The server went back to a backup, and with it your earlier 12 words count again. Whoever has that paper can read everything, and the one that you have now opens nothing" if s["back"] else
+                       "You haven't written down your 12 words yet. Without them, nobody can get your things back if you lose your devices") + ". `librewispr sync words` shows you new ones")
     if s["before"]:
         print("\nYour other devices have to join again: `librewispr sync connect`. When all are in, `librewispr sync joined` deletes the old account. The server does it by itself after 30 days")
     if s["held"]:

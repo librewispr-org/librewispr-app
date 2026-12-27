@@ -338,12 +338,28 @@ class Sync:
     def new_words(self, phrase: str) -> None:
         """These take the place of the old ones. Only for words that the user has on paper already: if the answer gets lost, nobody knows which of the two work, and then LibreWispr goes on asking for new ones."""
         words = Words(phrase)
-        self._set(unwritten=True)
+        self._set(unwritten=self.data.get("unwritten") or True)
         try:
+            old = [*self.data.get("words", {"old": []})["old"], self._box()]
             self._in(lambda: self.server.call("POST", "/v3/words", words.public + words.box(self.account, self.key)))
         except Trouble as e:
             raise Trouble(f"{e}. Keep the old words as well, and try once more", e.why) from None
-        self._set(unwritten=None)
+        self._set(unwritten=None, words={"old": old, "run": self.items.get("run")})
+
+    def _box(self) -> str:
+        """Which box the server has for the 12 words. It says nothing about them."""
+        try:
+            return b64(sealed.H(self._in(lambda: self.server.call("GET", "/v3/words")))[:9])
+        except Trouble as e:
+            if e.why != "no words":
+                raise
+            return ""
+
+    def _look_at_words(self) -> None:
+        """A restored backup also has the 12 words from then. If this device has replaced those, whoever found that paper can use it again. The user has to hear that until there are new ones."""
+        if (w := self.data.get("words")) and w["run"] != self.items.get("run"):
+            back = self._box() in w["old"]
+            self._set(words={**w, "run": self.items.get("run")}, **({"unwritten": "back"} if back else {}))
 
     def written(self) -> None:
         self._set(unwritten=None)
@@ -388,6 +404,7 @@ class Sync:
         if not 0 <= now - max([d["seen"] for d in self.devices() if d["here"]], default=0) < STILL_S:
             self.items.here(now)
         self._in(lambda: (self._pull(), self._push()))
+        self._look_at_words()
 
     def _pull(self, seconds: float = PULL_S) -> None:
         i, end, joining = self.items, time.monotonic() + seconds, self.items.get("joining")

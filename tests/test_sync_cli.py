@@ -6,7 +6,7 @@ import pytest
 
 from sotto import devices, sync, sync_cli
 from sotto.sync import ComeIn, LetIn, Trouble, read_link
-from syncing import Device, RealServer, settle
+from syncing import Device, RealServer, Tables, settle
 
 STATE = {**devices.NOTHING, "on": True, "server": "https://a.example", "devices": [{"id": "x", "name": "Laptop", "here": True, "seen": "just now"}, {"id": "y", "name": "Phone", "here": False, "seen": "Today, 3:05 PM"}]}
 
@@ -257,6 +257,28 @@ def test_an_invitation_is_asked_for_only_if_the_server_wants_one(app):
     assert "invitation" in w.state()["error"]
     w.devices.startOver(f"sotto:setup?server={w.server.url}&invite={w.server.invite()}")
     w.done(lambda: w.state()["stage"] == "phrase" and not w.state()["invite"] and not w.state()["lost"])
+
+
+def test_words_that_a_backup_brings_back_in_the_window(app, tmp_path, monkeypatch, capsys):
+    w = app
+    on(w)
+    w.server.run("backup", str(tmp_path / "old.db"))
+    w.devices.newPhrase()
+    w.done(lambda: w.state()["stage"] == "phrase")
+    w.devices.wordsWritten()
+    w.done(lambda: w.state()["stage"] == "" and not w.state()["warnings"])
+    Tables.restore(w.server.folder, tmp_path / "old.db")
+    w.devices.syncNow()
+    w.done(lambda: w.state()["back"])
+    assert "earlier 12 words count again" in w.state()["warnings"][0]
+    w.page("settings")
+    assert any("Whoever has that paper" in str(c.property("text")) for c in w.items()) and not w.complaints
+    say(monkeypatch, {**STATE, "unwritten": True, "back": True})
+    assert sync_cli.command([]) == 0 and "earlier 12 words count again" in capsys.readouterr().out
+    w.devices.newPhrase()
+    w.done(lambda: w.state()["stage"] == "phrase")
+    w.devices.wordsWritten()
+    w.done(lambda: w.state()["stage"] == "" and not w.state()["back"] and not w.state()["warnings"])
 
 
 def test_a_mass_deletion_in_the_window(app, tmp_path):
