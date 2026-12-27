@@ -113,9 +113,10 @@ bring("TextEdit", doc)
 if layout("Dvorak"):
     print("Dvorak: Command+V is key", macos.key_for("v"), flush=True)
     expect(macos.key_for("v") == 47, "on Dvorak, V is where the full stop is on a US keyboard")
+    before = text()
     dictate("And with Dvorak.")
     shoot("dvorak")
-    expect(text().endswith("And with Dvorak."), f"a dictation with Dvorak: {text()!r}")
+    expect(text() == before + " and with Dvorak.", f"a dictation with Dvorak, once, and with a small letter behind a line without a full stop: {text()!r}")
     layout("US")
 else:
     print("     this Mac can't change to Dvorak")
