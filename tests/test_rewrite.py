@@ -386,6 +386,31 @@ def test_escape_stops_it(marked, monkeypatch):
     assert not marked.desk.pasted
 
 
+def html(w, words, markup):
+    """The program copies this text, and the same with its links and pictures."""
+    def copy(target):
+        data = engine.plain(words)
+        data.setHtml(markup)
+        w.board.setMimeData(data)
+    w.desk.copy = copy
+
+
+def test_a_link_in_a_mail_survives(marked):
+    html(marked, "Please read the plan.", "<p>Please read <a href='https://example.com/7'>the plan</a>.</p>")
+    marked.answers[:] = ["Have a look at [the plan](https://example.com/7)."]
+    given, paste = [], marked.desk.paste
+    marked.desk.paste = lambda target: (given.append(marked.board.mimeData().html()), paste(target))
+    marked.rewrites.command("")
+    assert marked.wait(lambda: given, 3) and marked.asked == [("tidy", "Please read [the plan](https://example.com/7).", [])]
+    assert given == ['Have a look at <a href="https://example.com/7">the plan</a>.']
+
+
+def test_a_picture_would_be_gone(marked):
+    html(marked, "Look at this.", "<p>Look at this.<img src='x' alt='chart of the year'></p>")
+    marked.rewrites.command("")
+    assert marked.wait(lambda: marked.engine.notice == "Left as it was", 3) and "a picture" in marked.engine.detail and not marked.asked and not marked.desk.pasted
+
+
 # --- the last dictation ---------------------------------------------------------------------------------------
 
 def test_without_a_mark_it_is_the_last_dictation_if_that_can_surely_be_replaced(marked, monkeypatch):
