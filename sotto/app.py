@@ -1747,7 +1747,10 @@ class App:
                 getattr(e.desktop, "back_from_menu", lambda: None)()
                 QTimer.singleShot(150, do)
             return lambda: QTimer.singleShot(150, back)
-        for label, fn, *key in (("Open LibreWispr", self.show), ("Start or stop dictating", there(e.toggle)),
+
+        def dictate() -> None:  # at once, unless the program for the words has to come back first
+            there(e.toggle)() if hasattr(e.desktop, "back_from_menu") and not e.recorder else e.toggle()
+        for label, fn, *key in (("Open LibreWispr", self.show), ("Start or stop dictating", dictate),
                                 ("Start or stop a long recording", self.notes.toggle), ("Take notes of a window", there(self.capture.choose)), ("Ask what you've said", self.asking.talk),
                                 ("Fix my last dictation", there(self.fix.open), lambda: e.fixLabel), ("Paste my last dictation", there(e.pasteLast), lambda: self.config["paste_key"] and e.lastLabel),
                                 ("Type it out, key by key", there(e.typeLast)), (None, None), ("Quit", self.qt.quit)):
