@@ -1082,7 +1082,8 @@ class Notes(QObject):
         info = next((n for n in self.store.notes() if n["id"] == note), None)
         if not info or info["private"] or not info["parts"]:
             return ""
-        return handoff.message(handoff.write(self.folder / str(note), info, self.as_text(note, markdown=True)), info)
+        todo = handoff.mine(info, self.config["name"])
+        return handoff.message(handoff.write(self.folder / str(note), info, self.as_text(note, markdown=True), todo), info, todo)
 
     def take_back(self) -> None:
         """Recordings that are private now: the files that agents got of them go."""

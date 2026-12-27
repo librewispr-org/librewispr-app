@@ -48,7 +48,7 @@ class Change:
 class Agent:
     key = name = program = ""
     oldest: tuple[int, ...] = (0,)  # the first version this works with
-    gives: tuple[str, ...] = ()     # tools, names, recap, icon
+    gives: tuple[str, ...] = ()     # tools, names, cards, recap, icon
     look = ""      # where the mark shows
     look_needs_a_shell = False  # its status line runs a command, which LibreWispr only has for Linux and macOS
     after = ""     # what is left for the user to do

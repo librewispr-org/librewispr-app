@@ -1,5 +1,6 @@
 """Long recordings: nothing that was said may get lost."""
 import os
+import re
 import sys
 import time
 
@@ -589,6 +590,29 @@ def test_a_recording_is_handed_to_an_agent_unless_it_is_private(qt, tmp_path):
     assert n.hand_over(note) == ""
     n.delete(note)
     assert not path.exists()
+    n.shutdown()
+
+
+def test_an_agent_gets_only_the_to_dos_of_the_user_and_begins_with_a_plan(qt, tmp_path):
+    store, n, note = recording(tmp_path)
+    n.config.data["name"] = "Kira Nguyen"
+    store.add_part(note, 0, 0, "x", "Dana sends the logo by Friday.")
+    todo = "**To do**\n\n- [ ] Dana: send the logo, Friday\n- [ ] You: book the room\n- [ ] Kira: answer the shop\n- [ ] You and Tom: test the form\n- [ ] Pay the invoice\n- [x] You: done already"
+    store.set_note(note, title="Bike shop", kind="meeting", written=todo)
+    path = tmp_path / "recordings" / str(note) / "Bike shop.md"
+    said = n.hand_over(note)
+    top = path.read_text().split("# Bike shop")[0]
+    assert re.findall(r"- \[ \] (.+)", top) == ["book the room", "answer the shop", "test the form"]
+    assert '"My to-dos"' in said and "belong to other people" in said and "Begin with a plan" in said and "wait for my go" in said and "do the to-dos" not in said and "\n" not in said
+    assert "Pay the invoice" in path.read_text(), "the notes themselves are complete"
+    store.set_note(note, written="**To do**\n\n- [ ] Speaker 2: send the logo")
+    said = n.hand_over(note)
+    assert "doesn't say which of the to-dos are mine" in said and "My to-dos" not in path.read_text()
+    store.set_note(note, written="## Topics\n\nThe shop.")
+    assert "to-dos" not in n.hand_over(note)
+    store.set_note(note, kind="lecture", written="**To do**\n\n- [ ] Hand in sheet 3 by Monday\n- [ ] Exam: on March 3\n- [ ] Speaker 1: put the slides online")
+    n.hand_over(note)
+    assert re.findall(r"- \[ \] (.+)", path.read_text().split("# Bike shop")[0]) == ["Hand in sheet 3 by Monday", "Exam: on March 3"], "nobody else is meant"
     n.shutdown()
 
 

@@ -32,7 +32,7 @@ USAGE = """usage: librewispr connect [AGENT...] [--yes] [--dry-run]    plug Libr
        librewispr disconnect [AGENT...] [--dry-run]     put everything back as it was
 
 agents: """ + ", ".join(a.key for a in ALL)
-GIVES = {"tools": "LibreWispr's tools", "names": "file and function names from the project", "recap": "\"recap\"", "icon": "the mark"}
+GIVES = {"tools": "LibreWispr's tools", "names": "file and function names from the project", "cards": "a card when it asks something", "recap": "\"recap\"", "icon": "the mark"}
 
 
 # --- how agents reach LibreWispr -----------------------------------------------------------------------------------
@@ -373,6 +373,8 @@ def connect(args: list[str]) -> int:
             if more:
                 print(f"  {more}")
     print("\nHold your dictation key in any of them and talk. The mark shows when LibreWispr is ready, listening or tidying up.")
+    if any("cards" in p.agent.gives for p in todo):
+        print("When one of them has a question or needs your permission, a card appears at the pill. If you don't want that: Settings > Show what agents ask as a card.")
     return int(failed)
 
 

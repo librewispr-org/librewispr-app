@@ -18,7 +18,7 @@ PROVIDER = 'status_line_provider = { server = "sotto", tool = "statusline" }  # 
 class Codex(Agent):
     key, name, program = "codex", "OpenAI Codex", "codex"
     oldest = (0, 176)
-    gives = ("tools", "names", "recap", "icon")
+    gives = ("tools", "names", "cards", "recap", "icon")
     look = "at the end of the footer"
     after = "The next time it starts, Codex asks about four new hooks. They are LibreWispr's: trust them, or names from the project won't work. Type $sotto-recap to go on where you left off."
     proof = ("mcp", "list")

@@ -831,6 +831,11 @@ class Hub(QObject):
         self._agents = [{"id": a.pane, "label": a.name if names.count(a.name) == 1 else f"{a.name} ({a.place})", "kind": a.kind} for a in found]
         self.agentsChanged.emit()
 
+    @Slot(result=bool)
+    def hasAgents(self) -> bool:
+        """Is any coding agent connected, by `librewispr connect` or by hand?"""
+        return bool(connect.Record().agents) or self.engine.cards.heard or not self.config["agent_cards"]
+
     @Slot(int, str)
     def handOver(self, note: int, pane: str) -> None:
         """Give a recording to a running agent, or with no agent, copy what to tell one."""
@@ -1869,6 +1874,8 @@ class App:
                 aside = {"error": "The user set this question aside. Ask it in the conversation instead."}
                 card = self.cards.news({**q, "event": "asks", "questions": [{"text": q["question"]}]},
                                        lambda got: reply({"text": got["answers"][0]} if "answers" in got else aside))
+                if not card:
+                    return reply({"error": "The user doesn't want questions on cards. Ask it in the conversation instead."})
                 c.disconnected.connect(lambda: self.cards.drop(card))
             elif what == "record":
                 notes, to = self.notes, str(q.get("to", ""))
