@@ -130,7 +130,7 @@ def test_history_and_recordings_only_when_switched_on(three, server):
     settle(laptop, desktop, phone)
     assert phone.said() == ["Look at the parser"] and desktop.said() == [] and len(laptop.sync.items.marks()) == before + 1
     assert phone.store.history()[0]["from"] == "Laptop" and laptop.store.history()[0]["from"] == ""
-    assert phone.store.words_said() == 0, "counts belong to the device where you spoke"
+    assert phone.store.words_said() == laptop.store.words_said() == 4, "what is in the history counts, wherever it was said"
     desktop.sync.switch("history", True)  # later, and it still gets everything
     for d in three[:3]:
         d.sync.switch("recordings", True)

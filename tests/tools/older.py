@@ -81,7 +81,7 @@ def rows(table, what="*"):
         return [dict(r) for r in c.execute(f"SELECT {what} FROM {table}")] if c.execute("SELECT 1 FROM sqlite_master WHERE name=?", (table,)).fetchone() else []
 
 
-TABLES = ("history", "dictionary", "confusions", "snippets", "notes", "parts", "daily", "habits", "unwanted", "seen")
+TABLES = ("history", "dictionary", "confusions", "snippets", "notes", "parts", "habits", "unwanted", "seen")
 
 
 def everything():

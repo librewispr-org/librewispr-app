@@ -14,6 +14,7 @@ The built-in models, and the engine for clean-up, are downloaded once, from Hugg
 LibreWispr's own window fetches nothing from the internet. If written notes or a title contain a link to a picture, for example because it was on a slide that somebody shared, the picture isn't loaded.
 
 **On your computer** LibreWispr keeps your settings (with any API keys) and one database with your history, recordings, dictionary and snippets.
+The number of words on Home, and [the page behind it](history.md#your-numbers), are worked out from this history each time you look. They aren't stored, and with the history off, nothing is counted.
 If that database was ever damaged, the old file is kept beside the new one until you delete your history.
 With **Learn overnight** on, that database also holds the replacements learned from your corrections, and with each dictation the clean-up model may see how you corrected three earlier ones. That only happens with a model on this computer or in your home network, never with an API key. Both can be read only by your user account. They aren't encrypted, so use disk encryption if others can get at the computer. API
 keys can be kept elsewhere: enter `$VARIABLE` or `!command` instead of the key.
@@ -52,6 +53,11 @@ dictionary. It begins only with a key that moves in that text or deletes, and en
 
 **Sound.** While you talk, a copy of the sound is kept next to the database, and deleted the moment it has become text. If a dictation fails, or the computer
 stops halfway, that copy stays so you can try again from the history, until you do or delete it. With history off, dictations are never written to disk. Long recordings are saved piece by piece and each piece is deleted once it's text, unless you choose to keep them.
+
+**The sound of dictations, if you want it.** With **Settings > Keep the sound of dictations**, which is off unless you turn it on, you can [hear in the history](history.md#hear-it-again) what you said. Each dictation is then a small file in the folder `said` next to the database, which only your user account can read. It isn't
+encrypted, like the database itself. It's deleted together with the dictation, and at the latest after the time that you chose: 1, 7 or 30 days. LibreWispr looks for that once an hour while it runs, and when it starts. If you choose a shorter time, or none, what is older is deleted at once. The sound never syncs, no agent gets it, and it isn't in a report.
+It leaves your computer only if you have a dictation recognized again, and only if speech is recognized on a server or through an API key, as with the dictation itself.
+Keep in mind that a microphone also hears others in the room. Nothing is kept with the history off. A browser window that says in its title that it's private ("Private Browsing", "Incognito", "InPrivate") is left out too. Not every browser says it there, and then LibreWispr can't know. The code is in [`sotto/replay.py`](../sotto/replay.py).
 
 **The microphone** is opened when you press the dictation key. It stays open for two minutes after a dictation on GNU/Linux, and for half a minute on macOS and Windows, so that the next one starts at once and its first word is complete. Your system shows it as in use during that time. In between, LibreWispr keeps only the last second of sound in memory, overwrites it all the time, and uses a fifth of a second of it when you press the key again. It isn't saved, recognized or sent. To close the microphone after every dictation, turn off **Keep the microphone ready** in Settings. With Bluetooth headphones it is always closed at once.
 

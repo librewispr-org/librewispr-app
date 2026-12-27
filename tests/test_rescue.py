@@ -50,7 +50,7 @@ def test_a_sound_one_is_left_alone(tmp_path):
 
 def test_one_bad_page_costs_only_what_was_on_it(tmp_path):
     path = full_of(tmp_path / "sotto.db")
-    zero(path, root(path, "daily"))  # there the app used to start, and every dictation vanished
+    zero(path, root(path, "seen"))  # nobody reads that one at the start, so the app would run on with the damage
     waiting = tmp_path / "untranscribed" / "1.wav"
     waiting.parent.mkdir()
     waiting.write_bytes(bytes(64000))
@@ -98,7 +98,7 @@ def test_a_locked_one_is_not_damaged(tmp_path, monkeypatch):
 
 def test_without_room_for_a_new_one_the_damaged_one_stays(tmp_path, monkeypatch):
     path = full_of(tmp_path / "sotto.db", 50)
-    zero(path, root(path, "daily"))
+    zero(path, root(path, "seen"))
     before = path.read_bytes()
 
     def full(*a):

@@ -75,7 +75,11 @@ Page {
     SettingRow { last: true; title: "Look for a new version once a day"; detail: "Asks GitHub which version is the newest, and shows it on Home. Nothing is installed without your click."; Toggle { checked: page.s.updates === "yes"; onClicked: hub.set("updates", checked ? "yes" : "no") } }
 
     Heading { text: "History" }
-    SettingRow { title: "Save what I dictate"; detail: "Text only, stored on this computer."; Toggle { checked: page.s.history; onClicked: hub.set("history", checked) } }
+    SettingRow { title: "Save what I dictate"; detail: "The text, stored on this computer."; Toggle { checked: page.s.history; onClicked: hub.set("history", checked) } }
+    SettingRow {
+        title: "Keep the sound of dictations"; detail: "To hear in the history what you said, for example if a word is wrong. It stays on this computer, 10 MB for an hour of talking, and is deleted with the dictation or after this time."; opacity: page.s.history ? 1 : 0.4
+        Dropdown { width: 200; enabled: page.s.history; model: [{ value: 0, label: "Don't keep it" }, { value: 1, label: "For 1 day" }, { value: 7, label: "For 1 week" }, { value: 30, label: "For 30 days" }]; value: page.s.keep_said; onPicked: v => hub.set("keep_said", v) }
+    }
     SettingRow { title: "Know my project's names"; detail: "In a terminal, file and function names come out the way the open project spells them. Names stay on this computer."; Toggle { checked: page.s.project_names; onClicked: hub.set("project_names", checked) } }
     SettingRow { title: "Know the names of common tools"; detail: "In terminals, editors and AI chats, \"cube control\" becomes kubectl and \"git hub\" becomes GitHub. In English."; Toggle { checked: page.s.tool_names; onClicked: hub.set("tool_names", checked) } }
     SettingRow { title: "Learn the words I use"; detail: "From finished dictations and your corrections in the history."; Toggle { checked: page.s.learn; onClicked: hub.set("learn", checked) } }
@@ -97,7 +101,7 @@ Page {
     }
     SettingRow { title: "Keep the sound of long recordings"; detail: "Off deletes each piece of audio once it's been turned into text. On uses about 115 MB an hour."; Toggle { checked: page.s.keep_audio; onClicked: hub.set("keep_audio", checked) } }
     SettingRow {
-        title: "Delete history"; detail: "Removes every dictation. Long recordings and your word count stay."
+        title: "Delete history"; detail: "Removes every dictation. Long recordings stay."
         SureBtn { danger: true; what: "Delete history"; ask: "Really delete everything"; onConfirmed: hub.clearHistory() }
     }
     SettingRow {

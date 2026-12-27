@@ -58,6 +58,7 @@ DEFAULTS: dict = {
     "learn": True,         # pick up the user's words from their dictations and corrections
     "dictionary_seen": -1,  # the newest word when the Dictionary page was last open; -1 = never
     "overnight": False,    # go over the corrections while the computer is idle, and learn how the user likes things written
+    "keep_said": 0,        # keep the sound of dictations for so many days, to hear them again in the history; 0 = delete it as soon as it's text
     "keep_days": 0,        # delete history and recordings after this many days; 0 = keep forever
     "computer_sound": False,  # long recordings also hear what the computer plays (Linux)
     "keep_audio": False,   # keep the sound of long recordings, not just their text
@@ -93,6 +94,7 @@ DEFAULTS: dict = {
     "read_aloud": False,   # read answers aloud, with a voice that the system has
     "theme": "system",  # system | light | dark
     "name": "",
+    "typing_speed": 0,     # in words a minute, to compare with talking on the page behind the number on Home; 0 = not known, so that of the average
     "setup_done": False,
     "updates": "",         # look for a new version once a day: yes | no, or empty while nobody has been asked
     "updates_seen": {},    # when GitHub was last asked, what it said, and which version was put away

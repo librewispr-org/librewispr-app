@@ -24,7 +24,7 @@ from PySide6.QtQuick import QQuickTextDocument
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QSystemTrayIcon
 
-from . import __version__, bring, connect, debug, locallm, localstt, memory, overnight, playing, presence, project, providers, recall, rescue, rich, route, sheet, sounds, spot, text, voice
+from . import __version__, bring, connect, debug, locallm, localstt, memory, overnight, playing, presence, project, providers, recall, replay, rescue, rich, route, sheet, sounds, spot, text, voice
 from .asking import Asking
 from .best import Best
 from .capture import Capture
@@ -53,6 +53,7 @@ from .rewrites import Rewrites
 from .rows import Rows
 from .store import NO_SHOWING, Store, label
 from .system import LINUX, MAC, desktop_entry, first_name, microphones, prefers_dark, prefers_still, refresh_login, rival, start_at_login, starts_at_login, tidy
+from .tally import Tally
 from .teach import Teach
 from .tries import Tries
 from .updates import Updates
@@ -196,6 +197,8 @@ class Hub(QObject):
         self._allowed.connect(self._set_permission)
         self._best = Best(self)
         self._report = Report(self)
+        self._tally = Tally(self)
+        self._replay = replay.Replay(self)
         self.poll = QTimer(self, interval=30000)
         self.poll.timeout.connect(self.checkServer)
         self._sweep = QTimer(self, interval=3600_000)
@@ -269,6 +272,7 @@ class Hub(QObject):
         if on:
             return self._show_lists()
         self.emptyBin()
+        self._replay.stop()
         if not editing:
             self._shown = PAGE
             self._show_history()
@@ -286,6 +290,9 @@ class Hub(QObject):
             self._around = 0
         gone, day = self._gone["history"], None
         rows = [h for h in self.store.history(self._query, self._shown + len(gone), self._around) if h["id"] not in gone]
+        there = self._replay.there()
+        for h in rows:  # can it be heard?
+            h["sound"] = bool(h["audio"]) or self._replay.name(h) in there
         for h in rows if gone else ():  # the day stands above its first row, which may be the one that is gone
             h["first"], day = h["day"] != day, h["day"]
         self._rows.show(rows if self._around else rows[:self._shown])
@@ -429,6 +436,9 @@ class Hub(QObject):
         if out:
             self.engine.paste_text(out) if wanted else self.copy(out)
             self.store.recovered(id_, raw, out)
+            if self.config["keep_said"]:
+                with suppress(RuntimeError):
+                    self._replay.keep(id_, replay.unpack(Path(row["audio"])))
         else:
             self.store.delete_history(id_)
             tell("There was no speech in it")
@@ -632,6 +642,7 @@ class Hub(QObject):
         for f in (DATA_DIR / "untranscribed").glob("*.wav"):
             if f.name not in kept:
                 f.unlink(missing_ok=True)
+        self._replay.sweep()
         self.dataChanged.emit()
 
     @Slot(str, str)
@@ -871,6 +882,8 @@ class Hub(QObject):
     tries = Property(QObject, lambda s: s._tries, constant=True)
     best = Property(QObject, lambda s: s._best, constant=True)
     report = Property(QObject, lambda s: s._report, constant=True)
+    tally = Property(QObject, lambda s: s._tally, constant=True)
+    replay = Property(QObject, lambda s: s._replay, constant=True)
 
     # Those that are here, and those that are wanted and aren't: they have "away".
     mics = Property(list, lambda s: [*s._mics, *({"value": m["value"], "label": f"{m['label']} (not connected)", "away": True} for m in s.config["mics"] if m["value"] not in s._here())], notify=micsChanged)
@@ -974,6 +987,9 @@ class Hub(QObject):
             self.dataChanged.emit()
         if "keep_days" in values:  # the window has asked before it got here
             self.prune(sure=True)
+        if "keep_said" in values:  # a shorter time holds at once
+            self._replay.sweep()
+            self.dataChanged.emit()
         if "updates" in values:
             self._updates.refresh()
 
