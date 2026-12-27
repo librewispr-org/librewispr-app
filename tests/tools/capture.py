@@ -61,6 +61,7 @@ def pcm(path):
 said = (silence(1) + pcm(speech[0]) + silence(1.2) + pcm(speech[1]) + silence(1.2)) * 3
 (tmp / "film.pcm").write_bytes(said)
 (tmp / "mic.pcm").write_bytes(silence(8) + pcm(speech[1]))
+(tmp / "others.pcm").write_bytes((silence(1) + pcm(speech[0]) + silence(6)) * 4)  # what the others in a call say, with a pause in which the microphone hears somebody
 for n in range(4):
     for t in range(3):
         im = QImage(1280, 720, QImage.Format.Format_RGB32)
@@ -499,11 +500,14 @@ if "nameless" in wanted:
     began = files()
     move()
     expect(wait(outline, 3), "now it's a call from the beginning")
-    new = lambda: next(iter(files() - began), None)  # noqa: E731
-    expect(wait(lambda: new() and "you:" in new().read_text().lower(), 45), "with what the user says in the notes")
+    others = subprocess.Popen(["pacat", "--raw", "--format=s16le", "--rate=16000", "--channels=1", "--client-name=Chrome", str(tmp / "others.pcm")])  # a single voice gets no name, so there have to be two
+    text = lambda: next((f.read_text().lower() for f in files() - began), "")  # noqa: E731
+    both = wait(lambda: re.search(r"you: .*(function|code|test)", text()) and re.search(r"call: .*report", text()), 45)
+    expect(both, "with what the user says in the notes, and what the others say" + ("" if both else f": {text()[-400:]!r}"))
     page.set_wm_name("Inbox - Mail - Google Chrome")
     d.sync()
     mic.kill()
+    others.kill()
     expect(wait(lambda: "The call is over" in log(), 60), "and it ends when the microphone is free and the page shows something else")
     page.destroy()
     d.sync()
@@ -724,7 +728,7 @@ if "screens" in wanted:
 other.kill()
 if failures:  # what the app had to say, without the keys
     print("\n".join(line for line in log().splitlines() if " key " not in line and "portal" not in line)[-6000:])
-print(f"{len(failures)} failures: {failures}" if failures else "all good", tmp)
+print(f"{len(failures)} failures: {failures}" if failures else "all good", tmp, flush=True)  # or os._exit would lose it
 if not failures and "KEEP" not in os.environ:
     shutil.rmtree(tmp, ignore_errors=True)
 os._exit(bool(failures))

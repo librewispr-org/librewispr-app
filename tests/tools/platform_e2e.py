@@ -233,6 +233,7 @@ expect(pump(5, lambda: len(box.toPlainText()) > len(before) + 15), f"and typed w
 
 
 # one other window's picture, for slides
+import shutil  # noqa: E402
 import subprocess  # noqa: E402
 
 from sotto import slides  # noqa: E402
@@ -314,8 +315,9 @@ if other:
         a.engine.desktop.place(other["id"])
     one = (time.perf_counter() - begun) / 200
     print(f"     looking where a window is takes {one * 1e6:.0f} µs, {1000 / a.engine.desktop.glance:.0f} times a second at rest: {one * 1000 / a.engine.desktop.glance * 100:.2f} % of one processor", flush=True)
+    sound = not sys.platform.startswith("linux") or shutil.which("pactl") is not None and subprocess.run(["pactl", "info"], capture_output=True, timeout=20).returncode == 0
     begun, talking = time.perf_counter(), Others().answer()
-    expect(talking is not None, f"it can be told whether another program uses a microphone: {talking}, after {(time.perf_counter() - begun) * 1000:.0f} ms")
+    expect((talking is not None) == sound, f"it {'can' if sound else 'can not'} be told whether another program uses a microphone, {'with' if sound else 'without'} a sound system: {talking}, after {(time.perf_counter() - begun) * 1000:.0f} ms")
     a.capture.begin(other["id"], "lecture")
     pump(1)
     expect(a.capture.running and framed(other["id"]), "another app's window has its outline too")
