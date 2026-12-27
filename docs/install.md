@@ -28,7 +28,7 @@ This downloads the right file, checks it against `SHA256SUMS.txt`, and installs 
 
 1. Choose the language you speak and press **Download**. How much that is depends on your computer. You can start once the first part is here, after 0.5 to 1 GB. If you have a [server](models.md#my-own-server) or an API key, choose **Choose something else** instead.
 2. **The key and the microphone.** While it downloads, hold the dictation key and say something. The window shows whether the key arrives and whether the microphone hears you. If one of them doesn't, it says [why](#something-doesnt-work), if that can be known, and you can choose another one right there. Nothing you say on this page is written down.
-3. **Three short tries:** hold the key and talk, tap it twice for hands-free, and just talk and let LibreWispr tidy up. Say what you like.
+3. **Three short tries:** hold the key and talk, tap it twice for hands-free, and just talk and let LibreWispr tidy up. Say what you like. If the part that tidies up has only just arrived, it needs some seconds to get ready. The page says so, and "Just talk" waits for it, up to 40 seconds.
 4. **Your name and a few words you use often,** typed and said once, so that they come out right from the first day. You can type them while you wait for the download. If the part that tidies up isn't here yet by then, this comes before the tries, because it doesn't need it.
 5. At the end you see how fast you talked, in words a minute. One click brings a program to the front that is open, so that you can go on there.
 

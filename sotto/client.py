@@ -26,11 +26,12 @@ from .habits import Earlier, made_up
 from .learn import Personal
 from .system import HERE
 
-MAKE_WAY_S = 15    # practising goes on once nobody has dictated for this long
 PRACTICE = ("um so I think we should uh go with the first one", "yes please do that", "can you check the the second page again and tell me what is wrong with it",
             "okay so remember to buy milk and eggs and uh bread no wait not bread", "send it to her no sorry to him", "um what time is it",
             "I was thinking that we could maybe move the meeting to thursday at three because um nobody has time on wednesday and then we can talk about the new design as well",
             "the button on the left does not work when you click it twice in a row")
+SIZES = 13         # so many words at once make a difference to a graphics chip. With an AMD chip, its driver builds something new for 3, 7, 9, 10, 11 and 12 of them, one to two seconds for each, and for nothing else
+MAKE_WAY_S = 15    # what is seldom needed is practised once nobody has wanted a model for this long
 FIRST_TOKEN_S = 5  # a busy or cold model: after this long, basic clean-up is the better answer
 PROMPT_S = 0.7     # and for a server, if a model on this computer can take over
 HEARS_S = 3        # the same for speech: so long, and as long again as somebody talked
@@ -95,9 +96,11 @@ class Client:
         self._here = threading.local()
         self._warmed = 0.0  # when the clean-up model on this computer was last asked something
         self._has_read = ("", "")  # which one that was, and what came before the words
-        self._talked = 0.0  # when a dictation last wanted something
+        self._needed: set = set()  # what somebody waits for at this moment, or may in the next
+        self._wanted = 0.0         # when that was the last time
         self._learning = 0         # how many are practising: a model that was started anew has one of its own
-        self.practised: Callable[[], None] = lambda: None  # called when they are
+        self.learned = 0.0         # how much there is of what ordinary texts need, 0 to 1
+        self.practised: Callable[[], None] = lambda: None  # called when there's more of it, and when all is over
         self.away = False  # the speech server couldn't be reached at the last check
         self._deaf_for, self._deaf_until = 0, 0.0  # it can be reached, but didn't answer in time
         self.stood_in = ""  # why a model on this computer heard the last dictation in place of the server
@@ -187,7 +190,6 @@ class Client:
         c = self.config
         speech = ""
         if warm:
-            self._talked = time.monotonic()
             self._asking = threading.Thread(target=self._find_cleaner, name="sotto-cleaner", daemon=True)
             self._asking.start()
         if c["stt_source"] == "builtin":
@@ -312,11 +314,17 @@ class Client:
                 self._local(c["stt_local"], hush)
         if c["cleanup"] and c["llm_source"] == "server" and self._built_in():
             self.warm_up()  # should the server keep somebody waiting
-        self.nobody_talks()  # that was only us
 
-    def nobody_talks(self) -> None:
-        """What was said last was the last for now, so practising can go on at once."""
-        self._talked = 0.0
+    @contextmanager
+    def _first(self) -> Iterator[None]:
+        """Around everything that a dictation wants from a model: practising steps aside for that long."""
+        mine = object()
+        self._needed.add(mine)
+        try:
+            yield
+        finally:
+            self._wanted = time.monotonic()
+            self._needed.discard(mine)
 
     def warm_up(self, about: tuple[str, str, list[str]] | None = None) -> None:
         """Get the built-in model into memory while the user is still talking, and have it read what comes before their words. It goes on from there, if that is exactly what it's asked
@@ -326,36 +334,45 @@ class Client:
             if time.monotonic() - self._warmed > 120 or about and self._has_read != (self.local_llm.key, msgs[0]["content"]):
                 self._stream(self._body(msgs, 1, False, "http://127.0.0.1", "local"), 1, builtin=True, cut=True)
         if self.local_llm.fresh:
-            self.local_llm.fresh = False
+            self.learned, self.local_llm.fresh = 0.0, False
             self._learning += 1
             threading.Thread(target=self.practise, name="sotto-practice", daemon=True).start()
 
     def practise(self) -> None:
         """The first time that a graphics chip is given two words at once, or seven, or ten, it takes a second or two for it, and the same goes for its first answers. So
-        the first five or six dictations after a start were slow. This goes through all of that once, in about fifteen seconds, and makes way for whoever talks."""
+        the first five or six dictations after a start were slow: the driver builds a program for each, on the processor and in one go. This goes through all of that once, in about fifteen
+        seconds. It steps aside whenever a dictation wants a model. With the sizes, which ordinary texts need, it goes on right after that: while somebody is still talking, the chip has next to nothing to do."""
         try:
             self._first_times()
         finally:
             self._learning = max(0, self._learning - 1)
+            self.learned = self.learned if self._learning else 1.0
             self.practised()
 
     @property
     def practising(self) -> bool:
-        """The clean-up model has been loaded, and its first times aren't over yet. Until then, a text can take seconds."""
-        return self._learning > 0
+        """The clean-up model has been loaded, and the first times that matter aren't over yet."""
+        return self._learning > 0 and self.learned < 1
+
+    @property
+    def cold(self) -> bool:
+        """The clean-up model on this computer is still being loaded, or used for the first time. Until that is over, a text can take seconds, and nobody should wait for it."""
+        return self.polisher == "builtin" and (self.practising or not self.local_llm.loaded or self.local_llm.fresh)
 
     def _first_times(self) -> None:
         server, begun = self.local_llm, self.local_llm.key
         about = {"stream": True, "cache_prompt": True, "temperature": 0}
-        sizes = [("/completion", {**about, "n_predict": 1, "prompt": [*range(1000, 1150), *range(2000 + 20 * n, 2000 + 21 * n)]}) for n in range(1, 14)]  # any words will do: these are only their numbers
+        sizes = [("/completion", {**about, "n_predict": 1, "prompt": [*range(1000, 1150), *range(2000 + 20 * n, 2000 + 21 * n)]}) for n in range(1, SIZES + 1)]  # any words will do: these are only their numbers
         answers = [("/v1/chat/completions", self._body(text.tuned_messages(t, "prompts", "casual", []), 80, False, "http://127.0.0.1", "local")) for t in PRACTICE]
-        steps = [] if server.on_processor else [*sizes, *answers]
+        steps, put_off, done = [] if server.on_processor else [*sizes, *answers], 0, 0  # ordinary texts need the first part
 
         def over() -> bool:
-            return time.monotonic() - self._talked < MAKE_WAY_S
+            if done >= SIZES:
+                return bool(self._needed) or time.monotonic() - self._wanted < MAKE_WAY_S
+            return bool(self._needed) and put_off < 3  # this has to come to its end, also if somebody talks without a pause
         while steps:
             while over():
-                time.sleep(0.1)
+                time.sleep(0.02)
             if server.key != begun or not server.running:  # it has ended, or was started anew
                 return
             path, body = steps[0]
@@ -364,11 +381,16 @@ class Client:
                 with server.busy(), self._turn(_whenever):
                     for _ in line.ask(httpx.Request("POST", server.url.removesuffix("/v1") + path, headers={"Authorization": f"Bearer {server.key}"}, json=body), 20, over):
                         pass
-            except line.TakenBack:  # somebody talks: once more, later
+            except line.TakenBack:  # once more, in a moment. What the driver has built stays
+                put_off += 1
                 continue
-            except httpx.HTTPError:
-                pass
+            except httpx.HTTPError as e:  # nothing for 20 seconds, or only an error
+                server.unanswered(error=isinstance(e, httpx.HTTPStatusError) and e.response.status_code >= 500)
             steps.pop(0)
+            put_off, done = 0, done + 1
+            if done <= SIZES and server.key == begun:
+                self.learned = done / SIZES
+                self.practised()
 
     def wake(self) -> None:
         """Have the clean-up model ready before going on. check() only starts it."""
@@ -423,11 +445,11 @@ class Client:
             raise
 
     def _local(self, model: str, pcm: bytes, talk: str = "", over: Callable[[], bool] | None = None) -> str:
-        self._talked = time.monotonic()
         self._hand_over()
         try:
             # Cohere can leave out ums by itself. With a clean-up model on hand, let that decide instead.
-            return self.local.transcribe(model, pcm, self.config["language"], clean=self.config["cleanup"] and not self.polisher, talk=talk, over=over)
+            with self._first():
+                return self.local.transcribe(model, pcm, self.config["language"], clean=self.config["cleanup"] and not self.polisher, talk=talk, over=over)
         except localstt.SpeechError as e:
             raise ServerError(str(e)) from None
 
@@ -468,7 +490,7 @@ class Client:
     def transcribe_quickly(self, pcm: bytes) -> str:
         """With the quick model, or the usual one if that doesn't work."""
         if len(pcm) >= audio.RATE * 2 * 0.2 and (name := self.quick):
-            with suppress(localstt.SpeechError):
+            with suppress(localstt.SpeechError), self._first():
                 return self._tidy(self.local_quick.transcribe(name, pcm, self.config["language"]))
         return self.transcribe(pcm)
 
@@ -500,7 +522,7 @@ class Client:
 
     def peek_quickly(self, pcm: bytes, wanted: Callable[[], bool]) -> str | None:
         """peek(), with the quick model."""
-        with suppress(localstt.SpeechError):
+        with suppress(localstt.SpeechError), self._first():
             heard = self.local_quick.peek(self.quick, pcm, self.config["language"], False, "", wanted)
             return None if heard is None else self._tidy(heard)
         return None
@@ -509,7 +531,8 @@ class Client:
         """The words so far. None if something more important came in between, or if it's no longer `wanted` once it's its turn."""
         self._hand_over()
         try:
-            heard = self.local.peek(self.config["stt_local"], pcm, self.config["language"], self.config["cleanup"] and not self.polisher, talk, wanted)
+            with self._first():
+                heard = self.local.peek(self.config["stt_local"], pcm, self.config["language"], self.config["cleanup"] and not self.polisher, talk, wanted)
         except localstt.SpeechError:
             return None  # the real thing will say so
         return None if heard is None else self._tidy(heard)
@@ -590,7 +613,7 @@ class Client:
         if builtin:
             url, model = "http://127.0.0.1", self._built_in()
             with self.local_llm.busy():
-                if not self.local_llm.ready(model, max(0.0, min(FIRST_TOKEN_S, until() - time.monotonic()))):
+                if not self.local_llm.ready(model, max(0.0, min(FIRST_TOKEN_S, until() - time.monotonic())), lambda: self._halted or time.monotonic() > until()):
                     return None
         limit = text.length(raw) * 3 + 80
         spare = not builtin and getattr(self._here, "hurried", False) and bool(self._built_in())  # somebody waits, and somebody else can take over
@@ -805,7 +828,7 @@ class Client:
         """seen: it's about a picture, where a model can get stuck: then what it wrote before that counts. first: seconds to wait for the first word; pace: the fewest tokens a second worth waiting for.
         until: tells by when the first word has to be there, or all of them if it's `strict`."""
         local, out, asked, begun, about = local or (self.local_llm if builtin else None), [], time.monotonic(), 0.0, {}
-        sent = False
+        sent, cold = False, builtin and self.cold
         strict = getattr(until, "strict", False)
         try:
             with local.busy() if local else nullcontext(), self._turn(until) if builtin else nullcontext():
@@ -843,7 +866,7 @@ class Client:
         except (httpx.HTTPError, httpx.InvalidURL, ValueError, line.TakenBack) as e:
             if not local and isinstance(e, (httpx.ConnectError, httpx.ConnectTimeout)):
                 self.llm_ready = False  # until it answers again. So one that sleeps keeps somebody waiting once, and not with every text
-            if builtin and sent and not begun and not self._halted:
+            if builtin and sent and not begun and not self._halted and not cold:  # giving up on a cold one after a moment says nothing about it. Practising notices if it hangs
                 local.unanswered()
             return 0, None
         if builtin and about:
@@ -897,7 +920,6 @@ class Client:
         until: tells by when it has to be there, once somebody waits for it."""
         if self._asking and not self.checked:  # the very first time: is there a model at all? After that, what was known before counts until there's a new answer
             self._asking.join(3)
-        self._talked = time.monotonic()
         blocks = text.blocks(raw)
         if len(blocks) > 1:
             done = []
@@ -922,7 +944,8 @@ class Client:
             if hints or self.config["style_notes"].get(category) or text.needs_llm(fixed, style, category, small=bool(rules)):
                 try:
                     self._here.hurried = True
-                    done = self.polish(fixed, category, style, named, before, hints, earlier.like(raw, category) if earlier else (), who, until)
+                    with self._first():
+                        done = self.polish(fixed, category, style, named, before, hints, earlier.like(raw, category) if earlier else (), who, until)
                 except _Slow:  # from the beginning, because the smaller model gets its text prepared
                     return self.clean(raw, category, style, personal, before, project, earlier, until)
                 finally:

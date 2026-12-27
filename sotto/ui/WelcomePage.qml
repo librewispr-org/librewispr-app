@@ -20,11 +20,12 @@ Item {
     readonly property bool busy: download.busy
     property bool asked: false          // they came by the step with their own words
     readonly property bool more: ready && !again && hub.server.clean === "none" && download.gb > 0  // LibreWispr was closed before the part that tidies up was here, or that failed
-    readonly property bool untidy: busy && hub.server.clean === "none"
-    // The first sentence should come out as quickly as the tenth. A graphics chip is slow at everything that it does for the first time, so that has to be over: a few seconds, and never for long.
-    readonly property bool settling: hub.gettingReady && steps[at + 1] === "hold" && !impatient
+    readonly property bool untidy: busy && hub.server.clean === "none"  // it's still being downloaded
+    // The first sentence should come out as quickly as the tenth. A graphics chip is slow at everything that it does for the first time, so that has to be over: some seconds, and never for long.
+    // "Just talk" waits for the part that tidies up in the same way, if it has come meanwhile: that's what this page is about.
+    readonly property bool settling: !impatient && (hub.gettingReady && steps[at + 1] === "hold" || hub.tidiesSoon && steps[at + 1] === "talk")
     property bool impatient: false
-    Timer { interval: 25000; running: root.ready && root.settling; onTriggered: root.impatient = true }
+    Timer { interval: 40000; running: root.ready && root.settling; onTriggered: root.impatient = true }
     property bool pressed: false
     readonly property bool begun: ready || busy || pressed  // before that, there's one thing to do: Download
     onBusyChanged: { since = busy ? Date.now() : 0; before = download.share }  // share may still be the old one
@@ -40,7 +41,7 @@ Item {
     }
 
     function turn(n) {
-        page.follow = false; at = Math.max(0, Math.min(steps.length - 1, n)); page.contentY = 0
+        page.follow = impatient = false; at = Math.max(0, Math.min(steps.length - 1, n)); page.contentY = 0
         if (!again) Window.window.reached = at
         if (step === "end") { hub.tries.look(); next.forceActiveFocus() } else if (step === "check") check.forceActiveFocus(); else if (step === "words") asked = true
         root.Accessible.announce(page.title + ". " + page.subtitle)
@@ -74,7 +75,7 @@ Item {
         subtitle: ({ check: root.begun ? "Both can be tried in one go." + (root.ready ? "" : " The download goes on meanwhile.") : "Hold a key, talk, and let go. Your words land where your cursor is.",
                      hold: "Let go, and the words are typed where the cursor is. It works like this in every program.",
                      free: "For longer texts. Tap the key twice, take your hand away and talk. One more tap ends it.",
-                     talk: root.untidy ? "Say it as it comes. For now, only the ums go. What you take back goes too, once the part that tidies up is here."
+                     talk: root.untidy || hub.tidiesSoon ? "Say it as it comes. For now, only the ums go. What you take back goes too, once the part that tidies up is " + (root.untidy ? "here." : "ready.")
                          : "Say it as it comes, and change your mind on the way. LibreWispr leaves out the ums and what you take back.",
                      words: "Names are easily misheard. Type yours and a few words you use often, then say them once. LibreWispr compares what it heard with what you typed, and puts it right from then on.",
                      end: "Click where you want to write, hold " + engine.hotkeyLabel + " and talk. Or tap it twice." })[root.step]
@@ -205,10 +206,10 @@ Item {
                 visible: root.busy || root.ready && root.settling; spacing: 7; Layout.fillWidth: true; Layout.rightMargin: 6
                 Detail {
                     Layout.bottomMargin: 0; font.pixelSize: 13; elide: Text.ElideRight; maximumLineCount: 2
-                    text: root.ready && root.settling ? "Getting ready, a few seconds" : root.download.waits ? root.download.waits : !root.ready ? "Downloading. You can start" + (root.until(root.download.start) || " soon")
+                    text: root.ready && root.settling ? hub.tidiesSoon ? "The part that tidies up is getting ready" : "Getting ready, a few seconds" : root.download.waits ? root.download.waits : !root.ready ? "Downloading. You can start" + (root.until(root.download.start) || " soon")
                         : (hub.server.clean === "none" ? "The part that tidies up comes" : "A more accurate model comes") + (root.until(hub.server.clean === "none" ? root.download.tidy : 1) || " soon")
                 }
-                Progress { visible: root.busy && (foot.width > 640 || root.step === "check"); value: root.share; Layout.fillWidth: true }
+                Progress { visible: root.settling ? hub.tidiesSoon : root.busy && (foot.width > 640 || root.step === "check"); value: root.settling ? hub.learned : root.share; Layout.fillWidth: true }
             }
             Btn { visible: root.busy && !root.ready; text: "Stop"; onClicked: { root.pressed = false; hub.stopSetUp() } }
             Item { visible: !root.busy && !root.settling; Layout.fillWidth: true; implicitHeight: 1 }

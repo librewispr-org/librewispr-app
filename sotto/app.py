@@ -1216,6 +1216,10 @@ class Hub(QObject):
 
     gettingReady = Property(bool, lambda s: bool(s._preparing or s.client.practising or any(j["stage"] == "Getting ready" for j in s._jobs.values())), notify=readyChanged)
 
+    # The part that tidies up is here, but texts don't wait for it yet: only simple rules tidy them, for some seconds
+    tidiesSoon = Property(bool, lambda s: s.client.cold, notify=readyChanged)
+    learned = Property(float, lambda s: s.client.learned, notify=readyChanged)  # how far that is
+
     def _say_ready(self) -> None:
         """To somebody who is doing something else while everything is downloaded, once the first sentence comes out as quickly and as tidy as all others."""
         cleaner = self.config["llm_local"]
