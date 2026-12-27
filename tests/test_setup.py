@@ -26,7 +26,7 @@ class Hub(app.Hub):
 
 def test_one_click_downloads_speech_and_then_clean_up(tmp_path, monkeypatch):
     monkeypatch.setenv("SOTTO_MODELS", str(tmp_path))
-    monkeypatch.setattr(locallm, "available", lambda: True)
+    monkeypatch.setattr(locallm, "available", lambda name="": True)
     monkeypatch.setattr(locallm, "memory_gb", lambda: 8)
     hub = Hub(tmp_path)
     hub.config.data.update(stt_local="ribbon", setup_done=True, cleanup=False)
@@ -38,7 +38,7 @@ def test_one_click_downloads_speech_and_then_clean_up(tmp_path, monkeypatch):
 
 def test_a_failed_or_stopped_download_doesnt_start_the_next(tmp_path, monkeypatch):
     monkeypatch.setenv("SOTTO_MODELS", str(tmp_path))
-    monkeypatch.setattr(locallm, "available", lambda: True)
+    monkeypatch.setattr(locallm, "available", lambda name="": True)
     hub = Hub(tmp_path)
     hub.config.data.update(setup_done=True)
     hub.setUp()
@@ -224,7 +224,7 @@ def test_the_graphics_chip_is_known_a_moment_later(pair, monkeypatch):
 
 def test_the_first_run_says_what_to_do_next(window, monkeypatch, tmp_path):
     monkeypatch.setenv("SOTTO_MODELS", str(tmp_path / "none"))
-    monkeypatch.setattr(locallm, "available", lambda: True)
+    monkeypatch.setattr(locallm, "available", lambda name="": True)
     w = window(setup_done=False, stt_source="builtin", stt_local="ribbon", cleanup=True)
     assert w.find("Welcome to LibreWispr"), "from the first moment on, before anybody has looked whether there are models"
     w.hub._set_status({"ok": False, "llm": False, "message": "The speech model isn't downloaded yet", "clean": "none", "permission": "Let LibreWispr type into your other apps."})
@@ -273,7 +273,7 @@ def test_the_part_that_tidies_up_is_still_missing(window, monkeypatch, tmp_path)
     """LibreWispr was closed in the middle, or it failed."""
     monkeypatch.setattr(localstt, "installed", lambda name: True)
     monkeypatch.setattr(locallm, "installed", lambda name: False)
-    monkeypatch.setattr(locallm, "available", lambda: True)
+    monkeypatch.setattr(locallm, "available", lambda name="": True)
     w = window(setup_done=False, stt_source="builtin", stt_local="ribbon", cleanup=True)
     w.hub._set_status({"ok": True, "llm": False, "message": "", "clean": "none"})
     asked = []
@@ -294,7 +294,7 @@ def test_the_part_that_tidies_up_is_still_missing(window, monkeypatch, tmp_path)
 def test_a_speech_server_stays_when_the_part_that_tidies_up_is_downloaded(window, monkeypatch):
     monkeypatch.setattr(localstt, "installed", lambda name: False)
     monkeypatch.setattr(locallm, "installed", lambda name: False)
-    monkeypatch.setattr(locallm, "available", lambda: True)
+    monkeypatch.setattr(locallm, "available", lambda name="": True)
     w = window(setup_done=False, stt_source="server", stt_url="https://example.com/v1", cleanup=True)
     w.hub._set_status({"ok": True, "llm": False, "message": "", "clean": "none"})
     w.first("check")
@@ -346,7 +346,7 @@ def test_choosing_a_language_changes_the_download(window, monkeypatch, tmp_path)
     monkeypatch.setattr(computer, "MAC", False)
     monkeypatch.setattr(computer, "_known", None)
     monkeypatch.setattr(localstt.os, "cpu_count", lambda: 16)
-    monkeypatch.setattr(locallm, "available", lambda: False)
+    monkeypatch.setattr(locallm, "available", lambda name="": False)
     w = window(setup_done=False, stt_source="builtin", stt_local="cohere")
     w.hub._set_status({"ok": False, "llm": False, "message": "", "clean": "none"})
     w.wait()
