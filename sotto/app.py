@@ -1057,6 +1057,7 @@ class Hub(QObject):
         if name in self._jobs and not self._jobs[name].get("error"):
             return
         self._stop.discard(name)
+        self._waited = True
         self._set_progress(name, 0.0, "Starting")
 
         def work():
@@ -1074,7 +1075,7 @@ class Hub(QObject):
                 self._finished.emit(name, f"Something went wrong: {type(e).__name__}")
         self._run(work)
 
-    _preparing, _said_ready = 0, False  # how many are at it, and whether somebody who is elsewhere has been told
+    _preparing, _waited = 0, False  # how many are at it, and whether somebody has been waiting for a download since they were last told
 
     @Slot()
     def prepare(self) -> None:
@@ -1099,9 +1100,9 @@ class Hub(QObject):
     def _say_ready(self) -> None:
         """To somebody who is doing something else while everything is downloaded, once the first sentence comes out as quickly and as tidy as all others."""
         cleaner = self.config["llm_local"]
-        if self.gettingReady or self._said_ready or self.config["setup_done"] or not self._server["ok"] or cleaner in self._next or not self._jobs.get(cleaner, {"error": "none"})["error"]:
+        if self.gettingReady or not self._waited or self.config["setup_done"] or not self._server["ok"] or cleaner in self._next or not self._jobs.get(cleaner, {"error": "none"})["error"]:
             return
-        self._said_ready = True
+        self._waited = False
         if not QGuiApplication.focusWindow():
             self.engine.tell("LibreWispr is ready", f"Hold {self.engine.hotkeyLabel} and talk.")
 

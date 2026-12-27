@@ -345,8 +345,8 @@ def test_whoever_is_elsewhere_hears_of_it_once_all_is_ready(first, monkeypatch):
     monkeypatch.setattr(app.QGuiApplication, "focusWindow", lambda: None)
     w.config.data["llm_local"] = cleaner
     ready(w, monkeypatch)
-    w.hub._next, w.hub._said_ready = [cleaner], False
-    told.clear()
+    assert told == [], "nobody has waited for anything"
+    w.hub._next, w.hub._waited = [cleaner], True  # as after a download
     w.hub.prepare()
     assert w.wait(lambda: not w.hub.gettingReady, 2) and told == [], "the part that tidies up is still to come"
     w.hub._next, w.hub._jobs = [], {cleaner: {"progress": 0.5, "stage": "", "error": ""}}
