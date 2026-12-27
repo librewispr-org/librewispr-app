@@ -83,6 +83,20 @@ def test_they_fit_into_what_is_there(w):
     assert box.property("text").endswith("on Friday. See you there."), "a space is always needed"
 
 
+def test_the_cursor_counts_and_not_the_clock(w, monkeypatch):
+    """On Windows, the clock can stand still for 16 ms. What was marked since the last words then wasn't seen, and a second space was typed."""
+    box, now = draft(w), time.monotonic()
+    monkeypatch.setattr(engine.time, "monotonic", lambda: now)
+    for words in ("We meet on", "Friday"):
+        s = w.engine._new_session(w.desk.front)
+        s.ready = now
+        w.engine._deliver(s, {"raw": words, "text": words, "polished": False})
+    box.select(0, 2)
+    w.engine._deliver(s, {"raw": "they", "text": "They", "polished": False})
+    monkeypatch.undo()
+    assert box.property("text") == "They meet on Friday"
+
+
 def test_with_no_cursor_in_any_box_it_says_so_at_once(w):
     w.page("models")
     w.win.contentItem().forceActiveFocus()
