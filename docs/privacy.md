@@ -53,6 +53,11 @@ stops halfway, that copy stays so you can try again from the history, until you 
 
 **The microphone** is opened when you press the dictation key. It stays open for two minutes after a dictation on GNU/Linux, and for half a minute on macOS and Windows, so that the next one starts at once and its first word is complete. Your system shows it as in use during that time. In between, LibreWispr keeps only the last second of sound in memory, overwrites it all the time, and uses a fifth of a second of it when you press the key again. It isn't saved, recognized or sent. To close the microphone after every dictation, turn off **Keep the microphone ready** in Settings. With Bluetooth headphones it is always closed at once.
 
+If nothing comes from the microphone, LibreWispr asks the system why: whether it's allowed, whether there is one, whether it's muted, and on GNU/Linux and macOS whether the laptop is closed. It doesn't do that as long as the microphone works.
+
+**What can be in the way.** On a Mac, LibreWispr looks every two seconds whether macOS still gives it the dictation key, and, if that is an F-key, whether another program keeps the keyboard to itself. If so, it looks whether Terminal, iTerm2 or Ghostty is in front, to say where it can be switched off.
+On Windows, if nothing took the words after a paste, it asks whether the program in front runs as administrator. If a language is set, it checks by the little words of a dictation, such as "the" and "und", whether that was the one you spoke. All of this stays in memory, on this computer.
+
 **The programs that run.** During the first run, LibreWispr looks at the names of the running programs to see whether Wispr Flow is one of them, and asks you to quit it. On the last page of the first run, and of **Settings > Practise**, it looks once at which programs have a window, and offers up to four in which
 people write, so that you can go on there. It only asks what the programs are called, not what is written on their windows. Neither list is kept.
 
@@ -79,7 +84,7 @@ managers skip it.
 If you turn on **Paste a new screenshot before my words**, a picture that you have just copied is pasted before your words when you dictate to a coding agent in a terminal. It goes nowhere else, nothing is sent until you press Enter, and it happens only once for each picture. For as long as a new picture is on the clipboard, LibreWispr notices when you press Ctrl+V, so that it doesn't paste the picture a second time. This is off unless you turn it on.
 
 **Reporting a problem.** While LibreWispr runs, it keeps the last 300 things it did in memory: that the dictation key went down or up, that it listened or typed, how long each step took, how many words it was, and what went wrong. It keeps no words, no names, no titles, and nothing about
-what else you type. None of it is written to disk, and it is gone when you quit. **Settings > Report a problem** shows it to you, together with the kind of computer you have, the models, and the settings you've changed. Of a setting that can contain something personal, such as a
+what else you type. None of it is written to disk, and it is gone when you quit. **Settings > Report a problem** shows it to you, together with the kind of computer you have, the models, the settings you've changed, and what is in the way at that moment, such as a muted microphone. Of a setting that can contain something personal, such as a
 folder, a server or a microphone, it only says that it is set. LibreWispr sends none of this. If you press **Open GitHub**, the browser opens a form there. Its address contains what you wrote about the problem and the first lines about your version, system and models, and you paste the rest yourself. The code is in
 [`sotto/report.py`](../sotto/report.py).
 

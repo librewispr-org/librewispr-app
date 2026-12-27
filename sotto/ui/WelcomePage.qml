@@ -53,9 +53,9 @@ Item {
         if (!again && ready && Window.window.reached > 0) return turn(Window.window.reached)
         hub.tries.begin(); if (!again) check.forceActiveFocus()
     }
-    Component.onDestruction: engine.rehearsing = false
-    // Here the key only tries itself and the microphone, also if the model came meanwhile.
-    Binding { target: engine; property: "rehearsing"; value: root.front && root.step === "check"; restoreMode: Binding.RestoreNone }
+    Component.onDestruction: hub.tries.page = ""
+    // On the first page the key only tries itself and the microphone, also if the model came meanwhile.
+    Binding { target: hub.tries; property: "page"; value: !root.front ? "" : root.step === "check" ? "check" : root.trying ? "try" : ""; restoreMode: Binding.RestoreNone }
     Timer { running: root.visible && !root.again; interval: 3000; repeat: true; triggeredOnStart: true; onTriggered: hub.lookForRival() }
     Timer { running: root.visible && hub.permission !== ""; interval: 1500; repeat: true; onTriggered: hub.lookAtPermission() }
 

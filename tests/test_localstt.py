@@ -185,6 +185,20 @@ def test_a_look_at_what_was_said_makes_way_for_the_real_thing(llama):
     assert llama.peek("cohere-2b", PCM, "en", False, "a", lambda: False) is None and len(llama.asked) == 3
 
 
+@to_the_moment
+def test_it_says_when_the_first_words_are_there(llama):
+    """From then on, little is left to do."""
+    look = threading.Thread(target=lambda: llama.peek("cohere-2b", PCM, "en", False, "a", lambda: True))
+    look.start()
+    time.sleep(0.03)
+    assert not llama.writing
+    time.sleep(0.2)
+    assert llama.writing
+    llama.hurry()
+    look.join(1)
+    assert not llama.writing
+
+
 def test_nothing_but_a_look_is_given_up(llama):
     got = []
     real = threading.Thread(target=lambda: got.append(llama.transcribe("cohere-2b", PCM, "en")))

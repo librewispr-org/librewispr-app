@@ -10,9 +10,6 @@ Rectangle {
     property bool arrived: false
     property bool heard: false
     property bool deaf: false       // they held it, and there was no voice
-    property bool forbidden: false  // because the system doesn't let LibreWispr listen
-    property bool asked: false      // macOS asks for the microphone while the key is held for the first time, and until there's an answer it hears nothing
-    property bool once: false
     property bool another: false    // a key went down, but not this one
     readonly property bool done: arrived && heard
     readonly property bool talking: engine.state === "recording"
@@ -27,9 +24,10 @@ Rectangle {
             if (!root.arrived && !engine.free) { root.arrived = true; root.Accessible.announce("The key works.") }  // free: the pill was clicked
         }
         function onRehearsed(heard) {
-            root.heard = root.heard || heard; root.deaf = !heard; root.asked = !heard && !root.once && Qt.platform.os === "osx"; root.once = true; root.forbidden = !heard && hub.micForbidden()
-            root.Accessible.announce(heard ? "The microphone hears you." : mic.detail)
+            root.heard = root.heard || heard; root.deaf = !heard
+            if (heard) root.Accessible.announce("The microphone hears you.")
         }
+        function onChooseMicrophone() { if (root.visible && hub.tries.telling) { mics.forceActiveFocus(); mics.popup.open() } }
     }
     // The window gets every key while it's in front. If one comes here and not to the part that listens for the dictation key, it was another one, most often the same on the left.
     Timer { id: stray; interval: 300; onTriggered: root.another = !root.arrived && hub.permission === "" }
@@ -77,12 +75,11 @@ Rectangle {
             Dropdown { visible: key.ours; implicitWidth: inside.width > 560 ? 180 : 150; label: "Dictation key"; model: hub.hotkeys; value: hub.settings.hotkey; onPicked: v => { hub.set("hotkey", v); root.arrived = root.another = false; root.forceActiveFocus() } }
         }
         Point {
-            id: mic
-            good: root.heard; label: "The microphone"; wrong: root.deaf
-            detail: root.forbidden ? (Qt.platform.os === "osx" ? "macOS" : "Windows") + " keeps it from LibreWispr. Allow it in the settings, then hold the key once more."
-                : root.asked ? "No voice came through. If macOS has just asked you, hold the key once more." : root.deaf ? "No voice came through. Speak up, or choose another one." : root.heard ? "It hears you." : "The bars move. Nothing you say here is written down."
-            Btn { visible: root.forbidden; text: "Open settings"; onClicked: hub.openMicSettings() }
-            Dropdown { visible: !root.forbidden; implicitWidth: inside.width > 560 ? 180 : 150; label: "Microphone"; model: hub.mics; value: hub.settings.mic; onPicked: v => { hub.set("mic", v); root.heard = root.deaf = false; root.forceActiveFocus() } }
+            good: root.heard; label: "The microphone"
+            detail: root.heard ? "It hears you." : root.deaf ? "It hasn't heard you yet." : "The bars move. Nothing you say here is written down."
+            Dropdown { id: mics; implicitWidth: inside.width > 560 ? 180 : 150; label: "Microphone"; model: hub.mics; value: hub.settings.mic; onPicked: v => { hub.set("mic", v); root.heard = root.deaf = false; root.forceActiveFocus() } }
         }
+        Rectangle { visible: trouble.on; Layout.fillWidth: true; implicitHeight: 1; color: "#2B645C" }
+        Trouble { id: trouble }
     }
 }

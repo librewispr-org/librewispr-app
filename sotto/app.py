@@ -36,12 +36,11 @@ from .desktop import BUTTONS, HOTKEYS, ask_permission
 from .desktop import permission as permission_needed
 from .devices import Devices
 from .engine import Engine, plain
+from .faults import Faults
 from .fix import Fix
 from .habits import Habits
 from .learn import study
-from .microphones import forbidden as mic_forbidden
 from .microphones import for_now as mic_for_now
-from .microphones import open_settings as open_mic_settings
 from .microphones import order as mics_in_order
 from .microphones import saved as mics_saved
 from .microphones import use as use_mic
@@ -1007,14 +1006,6 @@ class Hub(QObject):
             self._permission = needed
             self.statusChanged.emit()
 
-    @Slot(result=bool)
-    def micForbidden(self) -> bool:
-        return mic_forbidden()
-
-    @Slot()
-    def openMicSettings(self) -> None:
-        open_mic_settings()
-
     # --- models -------------------------------------------------------------------------------------------
     server = Property(dict, lambda s: s._server, notify=statusChanged)
     speechProviders = Property(list, lambda s: providers.SPEECH, constant=True)
@@ -1362,6 +1353,8 @@ class App:
         self.capture.ours = self._ours
         self.choices = self.bar = self.right = None  # the capture card, what to choose from in pick mode, and the card that puts the last text right. Loaded when they're first needed
         self.fix = Fix(self.hub)
+        self.faults = Faults(self.engine, self.hub, lambda: self.window.isVisible(), self._home, self.qt.quit)
+        self.notes.silent.connect(self.faults.now)
         self.retouch = Retouch(self.engine, self.store, self.qt)
         self.engine.wordsLearned.connect(self.hub.dataChanged)
         self.retouch.teaching.connect(self.hub.emptyBin)  # a word that was just deleted may be the one that is taught again

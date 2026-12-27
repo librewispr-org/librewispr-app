@@ -116,7 +116,7 @@ def ticked():
 
 def tried():
     raw, words = "Um, let's meet on Friday, no wait, Thursday at three.", "Let's meet on Thursday at three."
-    a.hub.tries.on = True
+    a.hub.tries.page = "try"
     a.hub.tries._take(SimpleNamespace(editing=False, as_heard=False, released=time.monotonic() - 0.6, seconds=5.2), {"raw": raw, "text": words})
     next(c for c in items() if c.property("placeholderText")).setProperty("text", words)
 

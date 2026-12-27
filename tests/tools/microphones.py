@@ -94,6 +94,66 @@ if source:
         print(f"     {m['label']!r} goes by {by!r}, so it stays open: {not microphones.wireless(m['value'])}", flush=True)
         expect(by != "" or m["label"].startswith("Microsoft Sound Mapper"), "the system says how it's connected")  # that one is only another name for the default
 
+from sotto import faults  # noqa: E402
+
+part = microphones._part()
+print(f"     allowed: {microphones.access()!r}, none there: {microphones.none_there()}, lid closed: {microphones.shut_in('')}. So: {faults.microphone('')}", flush=True)
+expect(microphones.none_there() == (len(found) < 2), "whether there is a microphone at all")
+for m in found[1:]:
+    name = m["value"]
+    if WINDOWS:
+        if not part._microphone(name):  # the sound mapper is only another name for the default one
+            continue
+        mute = lambda on, name=name: part.mute(part._microphone(name), on)  # noqa: E731
+    else:
+        def mute(on, name=name):
+            """As the programs with a key for it do: muted if that can be done, or turned down to nothing."""
+            device, coreaudio = part._microphone(name), ctypes.CDLL("/System/Library/Frameworks/CoreAudio.framework/CoreAudio")
+            for what, value in ((b"mute", ctypes.c_uint32(on)), *([(b"volm", ctypes.c_float(0))] if on else [])):
+                where = part._Address(int.from_bytes(what, "big"), int.from_bytes(b"inpt", "big"), 0)
+                coreaudio.AudioObjectSetPropertyData(ctypes.c_uint32(device), ctypes.byref(where), 0, None, ctypes.c_uint32(4), ctypes.byref(value))
+    was = microphones.off(name)
+    try:
+        mute(True)
+    except OSError as e:
+        print(f"     NOT PROVEN: {name!r} can't be muted: {e}", flush=True)
+        continue
+    time.sleep(0.3)
+    if not microphones.off(name):
+        print(f"     NOT PROVEN: {name!r} has no switch for that", flush=True)
+        continue
+    said = faults.microphone(name, m["label"])
+    expect(not was and said and said.button == "Unmute", f"{m['label']!r} is muted, and that's noticed: {said and said.said}")
+    microphones.switch_on(name)
+    time.sleep(0.3)
+    expect(not microphones.off(name), "and the button switches it on again")
+if WINDOWS:  # a program for music may take a microphone for itself alone
+    import sounddevice as sd
+    wasapi = next((i for i, h in enumerate(sd.query_hostapis()) if "WASAPI" in h["name"]), -1)
+    alone = None
+    for i, d in enumerate(sd.query_devices()):
+        if d["hostapi"] == wasapi and d["max_input_channels"] and not alone:
+            for rate, channels, kind in ((44100, 2, "int16"), (48000, 2, "int16"), (48000, 2, "int24"), (48000, 1, "int16"), (44100, 1, "int16")):
+                try:
+                    alone = sd.RawInputStream(device=i, samplerate=rate, channels=channels, dtype=kind, extra_settings=sd.WasapiSettings(exclusive=True))
+                    alone.start()
+                    break
+                except Exception as e:
+                    print(f"     {d['name']!r} for one program alone, {rate} Hz: {e}", flush=True)
+                    alone = None
+            whose = d["name"]
+    if alone:
+        name = next((m["value"] for m in found if whose.startswith(m["value"]) or m["label"] == whose), "")
+        try:
+            audio.DeviceSource([name]).close()
+            print("     NOT PROVEN: it can be opened all the same", flush=True)
+        except RuntimeError as e:
+            expect(microphones.taken(), f"another program has it to itself, and that's noticed: {e.__cause__}, {microphones._refused}")
+        alone.stop()
+        alone.close()
+    else:
+        print("     NOT PROVEN: no microphone can be taken for one program alone here", flush=True)
+
 if WINDOWS:
     from sotto.playing import windows
     cable = next((m for m in found if m["label"].startswith("CABLE Output")), None)

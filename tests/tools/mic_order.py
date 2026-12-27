@@ -93,6 +93,18 @@ expect(set(heard[2:]) == {"headset"}, f"and as soon as the first one is back, th
 heard, told, _ = dictate(awake, wanted, 6, lambda: awake._source._proc.kill())  # a slow computer needs a second to open one
 expect(set(heard) - {"-"} == {"headset"} and heard.count("-") <= 3 and told == ["Headset"], f"what records may even crash: {told} {heard}")
 awake.close()
+# Muted with a key of the laptop, and the button that takes it back.
+for name in ("headset", ""):
+    source = name or pactl("get-default-source")
+    pactl("set-source-mute", source, "1")
+    expect(microphones.off(name), f"{source} is muted, and that's noticed")
+    microphones.switch_on(name)
+    expect(not microphones.off(name) and pactl("get-source-mute", source).endswith("no"), "and the button switches it on again")
+    pactl("set-source-volume", source, "0")
+    expect(microphones.off(name), "turned down to nothing is the same")
+    microphones.switch_on(name)
+    expect(not microphones.off(name), "and the button turns it up")
+expect(not microphones.none_there() and not microphones.shut_in("headset"), "there are microphones, and none of them is under a lid")
 for p in players:
     p.kill()
 print("ALL GOOD" if not failures else f"{len(failures)} FAILED")

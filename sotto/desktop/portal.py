@@ -242,5 +242,19 @@ class RemoteKeys:
             return False
 
 
+def remote() -> bool:
+    """Does this desktop have the service that presses keys for others?"""
+    try:
+        p = Portal()
+    except (PortalError, OSError, KeyError):
+        return False
+    try:
+        return bool(p.version(REMOTE))
+    except (OSError, EOFError, KeyError):
+        return False
+    finally:
+        p.close()
+
+
 def available() -> bool:
     return bool(os.environ.get("DBUS_SESSION_BUS_ADDRESS"))

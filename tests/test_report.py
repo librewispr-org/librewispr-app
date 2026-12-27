@@ -184,13 +184,13 @@ def test_only_sentences_of_librewispr_itself_are_noted():
 
 
 def test_what_a_report_says(window, monkeypatch):
-    w = window(hush=True, sound="drop", keep_days=30, notes_folder="/somewhere", hotkey="F9" if sys.platform != "darwin" else "Control_R")
+    w = window(hush=True, sound="drop", keep_days=30, notes_folder="/somewhere", hotkey="F9")
     w.hub._server = {"ok": False, "message": "Can't reach the speech server", "llm": False, "clean": ""}
     text = written(w)
     first = text.splitlines()[0]
     assert re.match(r"LibreWispr \d+\.\d+\.\d+ \(from source, Python 3\.\d+\.\d+, Qt 6\.\d+\.\d+\)$", first)
     for part in ("Screens: ", " x ", "threads", "Graphics chip: ", "Speech: a server on", "Clean-up: off", "State: Can't reach the speech server", "hush on", "sound drop", "keep_days 30", "notes_folder set",
-                 "Dictation key: " + ("F9" if sys.platform != "darwin" else "Right Ctrl"), "What happened last"):
+                 "Dictation key: F9. ", "What happened last"):
         assert part in text, part
     assert "Not allowed yet" not in text or sys.platform == "darwin"
 

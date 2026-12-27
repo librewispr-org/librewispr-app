@@ -11,6 +11,7 @@ Rectangle {
     readonly property var last: hub.tries.last
     property bool landed: false  // the words are in the box, which is a moment after they are known
     readonly property bool done: !!last.text && landed
+    readonly property bool shows: done && !trouble.on  // or there's something about the one after it
     readonly property bool talking: engine.state === "recording"
     signal answered()  // there's something to read
     readonly property real below: result.y  // the box ends here
@@ -19,15 +20,16 @@ Rectangle {
     function begin() { hub.tries.next(); box.clear(); box.forceActiveFocus() }
     onHowChanged: begin()
     Component.onCompleted: begin()
-    Component.onDestruction: hub.tries.on = false
-    Binding { target: hub.tries; property: "on"; value: root.visible && root.Window.active; restoreMode: Binding.RestoreNone }
-    Connections { target: engine; function onChanged() { if (root.talking && root.Window.active) box.forceActiveFocus() } }
+    Connections {
+        target: engine
+        function onChanged() { if (root.talking && root.Window.active) box.forceActiveFocus() }
+        function onChooseMicrophone() { if (hub.tries.telling) { mics.asked = true; mics.forceActiveFocus(); mics.popup.open() } }
+    }
     Connections {
         target: hub.tries
-        function onChanged() {
+        function onTried() {
             root.landed = false; landing.stop()
             if (root.last.text) landing.start()
-            else if (root.last.trouble) { Qt.callLater(root.answered); root.Accessible.announce(trouble.text) }
         }
     }
     function land() { landing.stop(); landed = true; said.done = 0; said.draw(); Qt.callLater(root.answered); root.Accessible.announce("Typed: " + last.text) }
@@ -67,19 +69,24 @@ Rectangle {
         }
         ColumnLayout {
             id: result
-            visible: root.done || !!root.last.trouble; spacing: 8
+            visible: root.done || trouble.on || mics.asked; spacing: 8
             component Line: Text { Layout.fillWidth: true; wrapMode: Text.Wrap; lineHeight: 1.35; textFormat: Text.PlainText; font.family: Theme.sans; font.pixelSize: 14; color: "#C9DDD6" }
             Heard {
                 id: said
-                visible: root.done && comparable && groups.length > 0; Layout.fillWidth: true; pen: 2; color: "#FDFCF0"; faded: "#A9C4BC"
+                visible: root.shows && comparable && groups.length > 0; Layout.fillWidth: true; pen: 2; color: "#FDFCF0"; faded: "#A9C4BC"
                 heard: root.last.raw ?? ""; wrote: root.last.text ?? ""
             }
-            Line { visible: root.done && !said.comparable; text: "Heard: " + (root.last.raw ?? ""); maximumLineCount: 4; elide: Text.ElideRight }
-            Line { visible: root.done; text: root.done ? "Typed " + root.last.seconds.toFixed(1) + " seconds after you " + (root.last.free ? "tapped the key." : "let go.") : "" }
-            Line { visible: root.done && !!root.last.rough; color: "#FFDB80"; text: "This one wasn't tidied up in time, so it stands there as you said it. Try it once more." }
-            Line { visible: root.done && root.how === "free" && !root.last.free; color: "#FFDB80"; text: "That was with the key held down. Tap it twice, quickly, and you can take your hand away." }
-            Line { id: trouble; visible: !!root.last.trouble; color: "#FFDB80"; text: root.last.deaf ? root.last.trouble + ". Try it once more, a little louder, or with another microphone:" : root.last.trouble ? root.last.trouble + "." : "" }
-            Dropdown { visible: !!root.last.deaf; Layout.fillWidth: true; Layout.maximumWidth: 380; label: "Microphone"; model: hub.mics; value: hub.settings.mic; onPicked: v => { hub.set("mic", v); box.forceActiveFocus() } }
+            Line { visible: root.shows && !said.comparable; text: "Heard: " + (root.last.raw ?? ""); maximumLineCount: 4; elide: Text.ElideRight }
+            Line { visible: root.shows; text: root.done ? "Typed " + root.last.seconds.toFixed(1) + " seconds after you " + (root.last.free ? "tapped the key." : "let go.") : "" }
+            Line { visible: root.shows && !!root.last.rough; color: "#FFDB80"; text: "This one wasn't tidied up in time, so it stands there as you said it. Try it once more." }
+            Line { visible: root.shows && root.how === "free" && !root.last.free; color: "#FFDB80"; text: "That was with the key held down. Tap it twice, quickly, and you can take your hand away." }
+            Trouble { id: trouble; onOnChanged: if (on) Qt.callLater(root.answered) }
+            Dropdown {
+                id: mics
+                property bool asked: false  // for another one
+                visible: asked; Layout.fillWidth: true; Layout.maximumWidth: 380; label: "Microphone"; model: hub.mics; value: hub.settings.mic
+                onPicked: v => { hub.set("mic", v); asked = false; box.forceActiveFocus() }
+            }
         }
     }
 }

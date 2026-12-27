@@ -9,7 +9,7 @@ from PySide6.QtCore import QPointF, Qt
 
 import fakemac
 import fakewindows
-from sotto import app, teach, tries
+from sotto import app, faults, teach, tries
 
 HERE = Path(__file__).parent
 READY = {"ok": True, "llm": True, "message": "", "clean": ""}
@@ -89,7 +89,7 @@ def test_one_movement_checks_the_key_and_the_microphone(first, monkeypatch):
     assert says(w, "It turns gold.") and says(w, "The bars move. Nothing you say here is written down.") and not w.find("While you wait")
     w.voice(loud=0.0)  # a microphone that is switched off
     hold(w)
-    assert w.wait(lambda: w.find("It works."), 3) and w.wait(lambda: says(w, "No voice came through."), 3)
+    assert w.wait(lambda: w.find("It works."), 3) and w.wait(lambda: w.find("It hasn't heard you yet."), 3) and w.wait(lambda: w.engine.notice, 3) and w.find(w.engine.notice)
     assert not w.find("While you wait"), "what doesn't work comes first"
     w.voice()
     hold(w, 2.5)
@@ -158,16 +158,57 @@ def test_the_window_notices_a_permission_soon(first, monkeypatch):
     assert w.wait(lambda: not w.find(asked), 3)
 
 
-def test_a_system_that_keeps_the_microphone_back(first, monkeypatch):
-    w, opened = first, []
-    monkeypatch.setattr(app, "mic_forbidden", lambda: True)
-    monkeypatch.setattr(app, "open_mic_settings", lambda: opened.append(True))
+@pytest.fixture
+def pill(first):
+    """The real pill, next to the window."""
+    from PySide6.QtCore import QUrl
+    first.qml.load(QUrl.fromLocalFile(str(app.UI / "Pill.qml")))
+    pill = first.qml.rootObjects()[-1]
+    return lambda: next(c for c in first.items(pill.contentItem()) if c.property("shown") is not None and c.property("lift") is not None) if any(c.property("lift") is not None for c in first.items(pill.contentItem())) else None
+
+
+@pytest.mark.parametrize("step", ["check", "hold"])
+def test_what_is_in_the_way_stands_on_the_page_and_not_at_the_pill(first, pill, monkeypatch, step):
+    """In the same words, with the same button."""
+    w, did = first, []
+    fault = faults.Fault("Your microphone is muted", "USB headset", "Unmute", lambda: did.append(1), goes_on=True)
+    monkeypatch.setattr(w.engine, "_why", lambda rec, silent=True: fault)
     ready(w, monkeypatch)
-    w.engine.rehearsed.emit(False)
+    w.first(step)
+    w.voice(loud=0.0)
+    w.engine._on_key("down", 100.0)
+    assert w.wait(lambda: w.find("Your microphone is muted") and w.find("USB headset") and w.find("Unmute"), 4) and w.engine.quiet, "while they are still talking"
     w.wait()
-    assert says(w, "keeps it from LibreWispr. Allow it in the settings")
-    w.find("Open settings").click()
-    assert opened == [True]
+    assert pill() is None
+    w.find("Unmute").click()
+    assert did == [1] and w.engine.recorder, "and the dictation goes on, as with the button at the pill"
+    w.engine._on_key("up", 103.0)
+    assert w.wait(lambda: w.engine.state == "notice", 4) and w.find("Your microphone is muted"), "and when they have let go"
+    w.wait()
+    assert pill() is None and not w.engine._clear.isActive(), "it stays until the next one"
+    w.find("Unmute").click()
+    assert w.wait(lambda: not w.find("Your microphone is muted"), 1) and did == [1, 1] and w.complaints == []
+
+
+def test_elsewhere_the_pill_says_it(first, pill, monkeypatch):
+    w = first
+    ready(w, monkeypatch)
+    w.engine.tell("Your microphone is muted", "USB headset")
+    w.wait()
+    assert w.find("Your microphone is muted") and pill() is None
+    w.hub.tries.page = ""  # another window came to the front
+    w.wait()
+    assert not w.find("Your microphone is muted") and pill() is not None
+
+
+def test_another_microphone_is_chosen_on_the_page(first, monkeypatch):
+    w = first
+    ready(w, monkeypatch)
+    w.engine.offer("I can't hear you. Is the microphone on?", "Choose a microphone", w.engine.chooseMicrophone.emit, "Listening to USB headset")
+    w.wait()
+    w.find("Choose a microphone").click()
+    w.wait()
+    assert next(c for c in w.items() if c.property("label") == "Microphone").property("down")
 
 
 # --- the tries -----------------------------------------------------------------------------------------------
@@ -230,26 +271,30 @@ def test_without_clean_up_nobody_is_promised_any(first, monkeypatch):
     assert "no wait" in box.property("placeholderText")
 
 
-def test_nothing_was_heard(first, monkeypatch):
+def test_nothing_was_understood(first, monkeypatch):
+    from sotto.client import ServerError
     w = first
     ready(w, monkeypatch, heard="", text="")
     w.first("hold")
     hold(w)
-    assert w.wait(lambda: says(w, "No words were heard. Try it once more"), 5) and next(c for c in w.items() if c.property("label") == "Microphone")
-    assert w.hub.tries.words == 0 and w.find("Next").property("enabled"), "nobody has to get it right"
-
-
-def test_what_isnt_the_microphones_fault(first, monkeypatch):
-    from sotto.client import ServerError
-    w = first
-    ready(w, monkeypatch)
+    assert w.wait(lambda: w.engine.notice and w.find(w.engine.notice), 5) and w.hub.tries.words == 0 and w.find("Next").property("enabled"), "nobody has to get it right"
 
     def away(*a, **k):
         raise ServerError("Can't reach the speech server")
     monkeypatch.setattr(w.client, "transcribe", away)
-    w.first("hold")
     hold(w)
-    assert w.wait(lambda: w.find("Can't reach the speech server."), 8) and not any(c.property("label") == "Microphone" for c in w.items())
+    assert w.wait(lambda: w.find("Can't reach the speech server") and w.find("Try again"), 8) and w.complaints == []
+
+
+def test_a_single_tap_is_explained(first, monkeypatch):
+    w = first
+    ready(w, monkeypatch)
+    w.faults = faults.Faults(w.engine, w.hub)
+    w.faults._soon.setInterval(20)
+    w.first("hold")
+    w.engine._on_key("down", 100.0)
+    w.engine._on_key("up", 100.1)
+    assert w.wait(lambda: says(w, "for as long as you talk") and w.find("Or press it twice, and you can let go of it."), 3)
 
 
 def note(w, raw, seconds, **more):
@@ -272,14 +317,14 @@ def test_a_computer_that_is_too_slow_to_tidy_up(first, monkeypatch):
 
 def test_the_number_is_only_there_if_it_means_something(first):
     t = first.hub.tries
-    t.on = True
+    t.page = "try"
     assert not note(first, "one two three four five six", 2.0) and t.speed == 0, "six words are chance"
     note(first, "one two three four five six", 2.0)
     assert (t.words, t.seconds, t.speed) == (12, 4, 180)
     note(first, "今日は天気がいいですね。散歩に行きましょう。", 5.0)
     assert t.words == 12, "without spaces, nobody can count the words"
     note(first, "make it shorter", 5.0, editing=True)
-    t.on = False  # another window is in front
+    t.page = ""  # another window is in front
     note(first, "and something else entirely", 5.0)
     assert (t.words, t.seconds) == (12, 4) and t.last["raw"].startswith("今日")
     t.begin()

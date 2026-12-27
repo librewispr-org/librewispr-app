@@ -195,6 +195,22 @@ def test_a_driver_that_always_crashes_is_tried_three_times(engine, monkeypatch):
     assert engine.starts() == ["chip", "processor"] * 3
 
 
+def test_a_model_that_doesnt_start_at_all_says_so(engine, monkeypatch):
+    s, begins = engine(), locallm.children.start
+    monkeypatch.setattr(locallm.LocalServer, "_try_again", lambda self: None)
+    monkeypatch.setattr(locallm.children, "start", lambda cmd, **how: begins([sys.executable, "-c", "raise SystemExit(1)"], **how))
+    assert not s.ensure("cohere-2b") and s.stuck == "broken"
+
+    def refused(*_, **__):
+        e = OSError(22, "An Application Control policy has blocked this file")
+        e.winerror = 4551
+        raise e
+    monkeypatch.setattr(locallm.children, "start", refused)
+    assert not s.ensure("cohere-2b") and s.stuck == "blocked"
+    monkeypatch.setattr(locallm.children, "start", begins)
+    assert s.ensure("cohere-2b") and not s.stuck
+
+
 def test_a_slow_load_is_no_failure(engine, monkeypatch):
     slow = 3 if sys.platform == "darwin" else 1  # GitHub's Macs take a while to start anything
     monkeypatch.setattr(locallm, "SILENT_S", 0.6 * slow)

@@ -176,9 +176,10 @@ Window {
     PillCard {
         id: card
         x: win.beside(width); y: win.under ? shown.lift : win.height - shown.lift - height
-        readonly property bool deaf: win.mode === "recording" && engine.quiet
+        readonly property bool there: hub.tries.telling  // the window says it, right where somebody is trying it out
+        readonly property bool deaf: win.mode === "recording" && engine.quiet && !there
         readonly property bool ending: win.mode === "recording" && engine.aside !== ""
-        on: (win.mode === "notice" || deaf || ending) && !menu.on
+        on: (win.mode === "notice" && !there || deaf || ending) && !menu.on
         text: deaf ? engine.trouble[0] : ending ? engine.aside : engine.notice
         detail: deaf ? engine.trouble[1] : ending ? "" : engine.detail
         action: deaf ? engine.trouble[2] : ending ? "" : engine.action
@@ -201,7 +202,7 @@ Window {
         Connections {
             target: engine
             function onPressed(what) { if (what !== "click" || !menu.hovered && !menu.pointed) menu.close() }
-            function onChooseMicrophone() { menu.open("mics") }
+            function onChooseMicrophone() { if (!hub.tries.telling) menu.open("mics") }
         }
     }
 }

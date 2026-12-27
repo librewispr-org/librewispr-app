@@ -34,22 +34,34 @@ def places(programs: list[dict]) -> list[dict]:
 
 class Tries(QObject):
     changed = Signal()
+    tried = Signal()  # there's another `last`
 
     def __init__(self, engine, parent=None):
         super().__init__(parent)
-        self.engine, self._on, self._free = engine, False, False
+        self.engine, self._page, self._free = engine, "", False
+        self._message: dict = {}
         self._last: dict = {}
         self._words, self._seconds, self._places = 0, 0.0, []
         self._before = engine.lesson
         engine.lesson = self._take
         engine.changed.connect(self._follow)
 
-    def _set_on(self, on: bool) -> None:
-        self._on = on
+    def _set_page(self, page: str) -> None:
+        if page != self._page:
+            told, self._page = self.telling, page
+            self.engine.rehearsing = page == "check"
+            if told and not page:
+                self.engine.linger(False)  # the pill says it for a moment, then it goes
+            self._follow()
+            self.changed.emit()
 
-    on = Property(bool, lambda s: s._on, _set_on, notify=changed)
-    last = Property(dict, lambda s: s._last, notify=changed)       # {"raw", "text", "seconds" from letting go until it was there, "free": without holding the key, "trouble", "deaf": which may be the microphone's fault,
-    # "rough": the model that tidies up wasn't done in time, as on a slow computer that has just loaded it}
+    page = Property(str, lambda s: s._page, _set_page, notify=changed)  # what is in front of somebody: "check" for the key and the microphone, "try" for one of the tries, or "" for neither
+    on = property(lambda s: s._page == "try")
+    # What the pill has to say stands on these pages, with the same button, and not at the pill as well: they are looking here. It stays until the next dictation.
+    telling = Property(bool, lambda s: bool(s._page), notify=changed)
+    message = Property(dict, lambda s: s._message, notify=changed)  # {"said", "detail", "button"}
+    last = Property(dict, lambda s: s._last, notify=changed)
+    # {"raw", "text", "seconds" from letting go until it was there, "free": without holding the key, "rough": the model that tidies up wasn't done in time, as on a slow computer that has just loaded it}
     words = Property(int, lambda s: s._words, notify=changed)
     seconds = Property(int, lambda s: round(s._seconds), notify=changed)
     speed = Property(int, lambda s: round(s._words / s._seconds * 60) if s._words >= ENOUGH and s._seconds >= LONG_S else 0, notify=changed)  # words a minute, in all of them together
@@ -65,24 +77,32 @@ class Tries(QObject):
         """Another one. The words of the last one still count."""
         self._last = {}
         self.changed.emit()
+        self.tried.emit()
 
     def _follow(self) -> None:
-        if self.engine.session:
-            self._free = self.engine.free
+        e = self.engine
+        if e.session:
+            self._free = e.free
+        said = () if not self._page else e.trouble if e.quiet else (e.notice, e.detail, e.action) if e.state == "notice" else ()
+        if said and e.state == "notice":
+            QTimer.singleShot(0, lambda: self._page and e.linger(True))
+        if (message := dict(zip(("said", "detail", "button"), said))) != self._message:
+            self._message = message
+            self.changed.emit()
 
     def _take(self, session, result: dict) -> bool:
         """Every dictation comes by here before it's typed. True if it's for the step with their own words, and not for typing."""
         if self._before and self._before(session, result):
             return True
-        if self._on and not session.editing:
-            raw, out = result.get("raw", "").strip(), result.get("text", "").strip()
-            self._last = {"raw": raw, "text": out, "seconds": time.monotonic() - session.released, "free": self._free, "trouble": result.get("error", "") or ("" if out else "No words were heard"),
-                          "deaf": not out and ("error" not in result or bool(result.get("mic"))),
-                          "rough": bool(out) and not result.get("polished", True) and bool(self.engine.client.polisher) and needs_sense(raw)}
-            if out and not _DENSE_ONE.search(raw):  # without spaces between the words, nobody can count them
+        if self.on and not session.editing and (out := result.get("text", "").strip()):
+            raw = result["raw"].strip()
+            self._last = {"raw": raw, "text": out, "seconds": time.monotonic() - session.released, "free": self._free,
+                          "rough": not result.get("polished", True) and bool(self.engine.client.polisher) and needs_sense(raw)}
+            if not _DENSE_ONE.search(raw):  # without spaces between the words, nobody can count them
                 self._words += len(raw.split())
                 self._seconds += session.seconds
             self.changed.emit()
+            self.tried.emit()
         return False
 
     # --- and then out into real use ---------------------------------------------------------------------------

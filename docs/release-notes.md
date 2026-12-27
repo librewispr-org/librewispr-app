@@ -21,6 +21,7 @@ This version was tested by programs that dictate at random, with slow disks, bus
 - **Notes of a call end with the call,** also in a browser. Until now they went on until the window was closed, with whatever was opened next. They pause first, and one click goes on. What you dictate during a call is no longer in its notes. After the first call, LibreWispr asks once whether to offer notes for every call.
 - **A cancelled dictation can come back.** The keys for pasting the last one again bring it back until you dictate something else, also when the message with **Undo** is gone. It is only kept in memory.
 - **The search on Home also looks in recordings,** and opens them at the place where the words were said.
+- **A lecture that goes on past midnight** is found as a whole when you ask about that day, also if you imported it late in the evening. Until now, the rest of it counted as the next day.
 - **Undo after deleting** a dictation, a word or a snippet. The dictionary has a search field, and entries can be changed.
 
 ## The text is there sooner
@@ -31,6 +32,8 @@ This version was tested by programs that dictate at random, with slow disks, bus
 - **A fan or a noisy room no longer holds you up.** LibreWispr couldn't tell the end of a sentence from the hum of a computer, so it listened to nearly every dictation twice. Now it goes by the range in which voices are, and by how much the room itself goes up and down.
 - **Several dictations in a row come out evenly.** Each is typed as soon as the key is up, in the order in which they were said. Until now, the first of several quick ones could wait for ten seconds, and a short one could overtake a long one.
 - **A busy computer holds you up less.** LibreWispr knows how quick the large speech model is at the moment. If it wouldn't be done in time, the small one hears the end of a dictation. A slow disk, a clean-up server that sleeps and a large project no longer hold anything up.
+- **Letting go of the key no longer starts the listening anew.** If you had paused for a moment after more than six seconds, what LibreWispr was just recognizing was thrown away, and it heard all of it once more. A large speech model that has already begun to write is no longer given up either.
+- **A moment without sound does no harm.** Some microphones send nothing for a moment while they wake up, and a busy computer can lose a little sound. After that, LibreWispr no longer noticed your pauses, so it only began to listen when you had finished.
 - **Your own words cost no time.** The clean-up model reads what comes before the words, such as your dictionary, while you are still talking, and goes on from there. Until now, it read all of it again whenever one of your words had been said, and that took about half a second.
 - **The first dictations after a start are as quick as the others.** The clean-up model practises for a quarter of a minute when it's loaded, as long as nobody is talking. If the graphics chip failed once, it's tried again later.
 
@@ -57,7 +60,10 @@ This version was tested by programs that dictate at random, with slow disks, bus
 - **Damaged files no longer stop LibreWispr.** Settings come from their second copy, and of a damaged history everything that can still be read is kept. If LibreWispr can't start, it says why.
 - **Deleting for good needs a clear yes.** A shorter time to keep things first says what would go. What is deleted is also gone from the database's files.
 - **Space and the letters never stop working.** On GNU/Linux with X11 they could, if the dictation key was let go of a moment before the key pressed with it.
-- **Microphones.** If macOS keeps the microphone from LibreWispr, it says so and opens the page of the settings where that is changed. One that is connected later is found without a restart. If a microphone is silent, wakes up late or stops in the middle, LibreWispr says so and names it. A capture goes on when the sound system hiccups.
+- **It says what is in the way.** Most of what goes wrong on the first day is a permission, the microphone or another program. LibreWispr now names it above the pill, once, and with a button that solves it: a microphone that is muted, not allowed, under a closed lid, taken by another program or not there at all; a dictation key
+  that macOS or another program holds back; a clean-up that isn't running; a language that isn't the one you speak; and on a Mac, a copy that was never moved to Applications. If you record a lecture and the microphone gives nothing, you know after ten seconds and not after an hour. [What to do when something doesn't work](https://github.com/librewispr-org/librewispr-app/blob/main/docs/install.md#something-doesnt-work)
+- **Taking LibreWispr's permission away on a Mac no longer gets in the way of the keyboard.** If that happened while it ran, every key and click of the computer could wait for an answer from LibreWispr that macOS no longer took. Now it lets go of the keyboard, and goes on by itself when you allow it again.
+- **Microphones.** One that is connected later is found without a restart. If a microphone is silent, wakes up late or stops in the middle, LibreWispr says so and names it. A capture goes on when the sound system hiccups.
 
 ## Sync is safer
 

@@ -614,6 +614,14 @@ class Memory:
                                 (json.dumps(sorted(kinds)), now)).fetchone() if last else None
         return (when.Span(found["a"], found["b"] + 1, last, True), words.replace(f" {plain(last)} ", " ", 1)) if found else (None, words)
 
+    @staticmethod
+    def _within(span: when.Span) -> tuple[str, tuple]:
+        """What was said in that time, as a condition. A recording that goes on past midnight belongs to both days as a whole: a lecture that is imported at ten to twelve ends tomorrow, as far as its times go."""
+        then, times = "ts>=? AND ts<?", (span.start, span.end)
+        if span.end - span.start < 80_000:  # less than a day, such as that of the last lecture
+            return then, times
+        return f"({then} OR source<>'history' AND ref IN (SELECT ref FROM moments WHERE source<>'history' AND {then}))", times * 2
+
     def _search(self, q: Query, limit: int, now: float) -> list[Moment]:
         total = self.db.execute(f"SELECT COUNT(*) FROM moments WHERE 1 {self._not}").fetchone()[0]
         scores: dict[int, float] = {}
@@ -651,7 +659,11 @@ class Memory:
                 return []  # "who is going to the opera?" Nothing about an opera, and "going" alone is no reason
             if q.span or q.kinds or q.place:
                 scores.clear()  # "what was yesterday's lecture about?" has nothing to look for but a time and a kind
-        rows = self._rows(q, scores, now, champions, fits)
+        then = set()
+        if q.span:
+            that, time_ = self._within(q.span)
+            then = {i for (i,) in self.db.execute(f"SELECT id FROM moments WHERE {that} {self._not}", time_)}
+        rows = self._rows(q, scores, now, champions, fits, then)
         out = []
         # "What does Hetzner cost?" isn't about what else costs something. A passage without the name has to share something rarer: "Lena is getting married", "the wedding is in Porto".
         # Only for names that are said seldom: what everything is about, people leave out.
@@ -663,7 +675,7 @@ class Memory:
             if named and r["id"] not in named and all(q.worth.get(i, 0.0) < rare for i in fits.get(r["id"], ())):
                 continue
             s = scores.get(r["id"], 0.1) * (0.35 + 0.65 * min(1.0, strong.get(r["id"], 0.0) / weights) if weights else 1)
-            if q.span and q.span.start <= r["ts"] < q.span.end:
+            if r["id"] in then:
                 s *= 3 if q.span.sure else 1.5
             if q.place and r["place"] == q.place:
                 s *= 2.5 if q.there else 1.5
@@ -673,26 +685,25 @@ class Memory:
             out.append((s, r))
         out.sort(key=lambda x: -x[0])
         if q.span and q.span.sure:  # "what did we say last week" isn't answered by what was said in May, unless there's nothing else
-            inside = [x for x in out if q.span.start <= x[1]["ts"] < q.span.end]
+            inside = [x for x in out if x[1]["id"] in then]
             out = inside if inside and (q.span.near or inside[0][0] > 0.3 * out[0][0]) else out
         return self._pick(out, limit, champions, by_time=not scores)
 
-    def _rows(self, q: Query, scores: dict[int, float], now: float, champions: list[int], fits: dict[int, set[int]]) -> list[sqlite3.Row]:
+    def _rows(self, q: Query, scores: dict[int, float], now: float, champions: list[int], fits: dict[int, set[int]], then: set[int]) -> list[sqlite3.Row]:
         # Asked about an earlier time, as the tests do, nothing later may turn up. Asked now, it may: a file counts as said from when it was imported, and most of it comes after that.
         until = now if abs(time.time() - now) > 60 else math.inf
         if scores:
             best = nlargest(300, scores, key=scores.__getitem__) + champions
             if q.span:  # those of that time must not be lost among the many
-                then = {i for (i,) in self.db.execute(f"SELECT id FROM moments WHERE ts>=? AND ts<? {self._not}", (q.span.start, q.span.end))}
                 best += nlargest(100, then & scores.keys(), key=scores.__getitem__)
                 if q.span.near and not then & fits.keys():  # what was said on a certain day may be meant even if none of the words fit
                     best += sorted(then - scores.keys())[-200:]
             return self.db.execute("SELECT * FROM moments WHERE ts<=? AND id IN (SELECT value FROM json_each(?))", (until, json.dumps(best))).fetchall()
         if not (q.span or q.kinds or q.place):
             return []
-        a, b = (q.span.start, q.span.end) if q.span else (0, until)
-        return self.db.execute(f"SELECT * FROM moments WHERE ts>=? AND ts<? AND ts<=? AND (?='' OR place=?) AND (?='[]' OR kind IN (SELECT value FROM json_each(?))) {self._not} ORDER BY source<>'notes', ts DESC LIMIT 400",
-                               (a, b, until, q.place, q.place, k := json.dumps(sorted(q.kinds)), k)).fetchall()
+        that, time_ = self._within(q.span) if q.span else ("1", ())
+        return self.db.execute(f"SELECT * FROM moments WHERE {that} AND ts<=? AND (?='' OR place=?) AND (?='[]' OR kind IN (SELECT value FROM json_each(?))) {self._not} ORDER BY source<>'notes', ts DESC LIMIT 400",
+                               (*time_, until, q.place, q.place, k := json.dumps(sorted(q.kinds)), k)).fetchall()
 
     def _pick(self, ranked: list[tuple[float, sqlite3.Row]], limit: int, champions: list[int], by_time: bool) -> list[Moment]:
         """The best ones, with room for the latest among the good ones and for the best on each word of the question, and not all from one recording."""

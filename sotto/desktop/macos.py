@@ -19,6 +19,7 @@ import objc
 import Quartz as Q
 
 from .. import __version__, project
+from ..debug import log
 from ..system import folder
 from . import ASK_S, stroke
 
@@ -121,13 +122,14 @@ def version() -> tuple[int, ...]:
 
 _ALLOWED = folder("DATA") / "allowed"  # the version of LibreWispr that had the permission last
 _before = (folder("DATA") / "sotto.db").exists()  # somebody has used LibreWispr here before today
-_state = {"works": False, "since the start": None}  # has the key watcher been given a key, and has LibreWispr been in the list all the time?
+_state = {"works": False, "since the start": None, "taken": False}  # has the key watcher been given a key, has LibreWispr been in the list all the time, and has macOS taken the keys away since?
+_LOOK_S, _BRIEFLY_S, _MOST = 2.0, 20, 3  # how often the watcher looks whether it's still given keys, and how often in so many seconds macOS may switch it off before it begins anew
 
 
 def permission() -> str:
     """What the user still has to allow, in the words that this macOS uses. An update can take the permission away: to macOS it's another program, because
     there is no paid certificate that says it's the same one. The entry in the list stays, looks as if it were on, and only taking it out helps."""
-    now, listed = version(), bool(AX.AXIsProcessTrusted())
+    now, listed = version(), bool(AX.AXIsProcessTrusted()) and not _state["taken"]
     strict = now >= (27, 3)  # from there on, being in the list isn't enough: somebody can allow it for some apps only, and then no key arrives
     _state["since the start"] = listed and _state["since the start"] is not False
     if listed and (not strict or _state["works"] or Q.CGPreflightPostEventAccess()):
@@ -162,9 +164,29 @@ def _remember() -> None:
             _ALLOWED.write_text(__version__)
 
 
+def _trusted() -> bool:
+    """Is LibreWispr still allowed to watch the keys? AXIsProcessTrusted alone can go on saying yes for a while after somebody has taken it out of the list. So a question that is only
+    answered to those who are in it is asked, too."""
+    if not AX.AXIsProcessTrusted():
+        return False
+    everything = AX.AXUIElementCreateSystemWide()
+    AX.AXUIElementSetMessagingTimeout(everything, 0.15)
+    return AX.AXUIElementCopyAttributeValue(everything, "AXFocusedApplication", None)[0] != -25211  # kAXErrorAPIDisabled
+
+
 def ask_permission() -> None:
     AX.AXIsProcessTrustedWithOptions({AX.kAXTrustedCheckOptionPrompt: True})
     subprocess.Popen(["open", "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"])
+
+
+def secure() -> bool:
+    """Does a program keep the keyboard to itself, as password fields do, and Terminal with "Secure Keyboard Entry"? Then no other one gets letters and F-keys. Ctrl, Option and their kind still come through."""
+    try:
+        ask = ctypes.CDLL("/System/Library/Frameworks/Carbon.framework/Carbon").IsSecureEventInputEnabled
+        ask.restype = ctypes.c_ubyte
+        return bool(ask())
+    except (OSError, AttributeError):
+        return False
 
 
 class _Address(ctypes.Structure):  # AudioObjectPropertyAddress
@@ -185,37 +207,88 @@ def microphones() -> list[bytes]:
     return out
 
 
-def microphone_allowed() -> bool:
-    """False once somebody has said no. As long as nobody was asked, macOS asks by itself with the first sound."""
-    try:
-        objc.loadBundle("AVFoundation", {}, "/System/Library/Frameworks/AVFoundation.framework")
-        return objc.lookUpClass("AVCaptureDevice").authorizationStatusForMediaType_("soun") not in (1, 2)  # restricted, denied
-    except Exception:  # in doubt it isn't that
-        return True
+def _ask(device: int, what: bytes, answer, scope: bytes = b"glob", element: int = 0) -> bool:
+    """One thing that macOS knows about a sound device. False if it doesn't."""
+    sound = ctypes.CDLL("/System/Library/Frameworks/CoreAudio.framework/CoreAudio")
+    where, size = _Address(int.from_bytes(what, "big"), int.from_bytes(scope, "big"), element), ctypes.c_uint32(ctypes.sizeof(answer))
+    return not sound.AudioObjectGetPropertyData(ctypes.c_uint32(device), ctypes.byref(where), 0, None, ctypes.byref(size), ctypes.byref(answer))
+
+
+def _microphone(name: str) -> int:
+    """The number of the microphone with this name, or of the default one. 0 if it isn't there."""
+    for data in reversed(microphones()):  # the default one comes last, and is alone
+        for device in (int.from_bytes(data[i:i + 4], sys.byteorder) for i in range(0, len(data), 4)):
+            called = ctypes.c_void_p()
+            if not name or _ask(device, b"lnam", called) and called.value and str(objc.objc_object(c_void_p=called.value)) == name:
+                return device
+        if not name:
+            break
+    return 0
 
 
 def microphone_goes_by(name: str) -> str:
     """How a microphone is connected, in the four letters that macOS has for it: "bltn" is in the computer, "usb " and "blue" speak for themselves. Without a name, the default one."""
-    import objc
-    sound = ctypes.CDLL("/System/Library/Frameworks/CoreAudio.framework/CoreAudio")
+    by = ctypes.c_uint32()
+    return by.value.to_bytes(4, "big").decode("latin-1") if (device := _microphone(name)) and _ask(device, b"tran", by) else ""
 
-    def ask(device: int, what: bytes, answer):
-        where, size = _Address(int.from_bytes(what, "big"), int.from_bytes(b"glob", "big"), 0), ctypes.c_uint32(ctypes.sizeof(answer))
-        return not sound.AudioObjectGetPropertyData(ctypes.c_uint32(device), ctypes.byref(where), 0, None, ctypes.byref(size), ctypes.byref(answer))
-    for data in reversed(microphones()):  # the default one comes last, and is alone
-        for device in (int.from_bytes(data[i:i + 4], sys.byteorder) for i in range(0, len(data), 4)):
-            called, by = ctypes.c_void_p(), ctypes.c_uint32()
-            if name and not (ask(device, b"lnam", called) and called.value and str(objc.objc_object(c_void_p=called.value)) == name):
-                continue
-            return by.value.to_bytes(4, "big").decode("latin-1") if ask(device, b"tran", by) else ""
-        if not name:
-            break
-    return ""
+
+def built_in(name: str) -> bool:
+    """Is it the Mac's own microphone? A headset with a plug goes by the same, but comes from outside."""
+    source = ctypes.c_uint32()
+    return microphone_goes_by(name) == "bltn" and not (_ask(_microphone(name), b"ssrc", source, b"inpt") and source.value == int.from_bytes(b"emic", "big"))
+
+
+def microphone_access() -> str:
+    """What was answered when macOS asked whether LibreWispr may use the microphone: "yes", "no", or "" while nobody has answered yet."""
+    try:
+        objc.loadBundle("AVFoundation", {}, "/System/Library/Frameworks/AVFoundation.framework", scan_classes=False)
+        said = objc.lookUpClass("AVCaptureDevice").authorizationStatusForMediaType_("soun")
+    except Exception:  # then what comes out of the microphone has to tell
+        return "yes"
+    return {0: "", 1: "no", 2: "no"}.get(said, "yes")  # 1: whoever looks after this Mac doesn't allow it
+
+
+def ask_for_microphone_page() -> None:
+    subprocess.Popen(["open", "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"])
+
+
+def _levels(device: int) -> dict[int, float]:
+    """How far up a microphone is turned, 0 to 1, for the whole of it (0) or each of its channels."""
+    level = ctypes.c_float()
+    return {n: level.value for n in (0, 1, 2) if _ask(device, b"volm", level, b"inpt", n)}
+
+
+def microphone_off(name: str) -> bool:
+    """Is it muted, or turned down to nothing, which is what the programs with a key for it do?"""
+    device, muted = _microphone(name), ctypes.c_uint32()
+    levels = _levels(device) if device else {}
+    return bool(device and _ask(device, b"mute", muted, b"inpt") and muted.value or levels and not any(levels.values()))
+
+
+def microphone_on(name: str) -> None:
+    sound, device = ctypes.CDLL("/System/Library/Frameworks/CoreAudio.framework/CoreAudio"), _microphone(name)
+    levels = _levels(device)
+    for what, element, value in ((b"mute", 0, ctypes.c_uint32(0)), *((b"volm", n, ctypes.c_float(0.75)) for n in levels if not any(levels.values()))):
+        where = _Address(int.from_bytes(what, "big"), int.from_bytes(b"inpt", "big"), element)
+        sound.AudioObjectSetPropertyData(ctypes.c_uint32(device), ctypes.byref(where), 0, None, ctypes.c_uint32(4), ctypes.byref(value))
+
+
+def lid_closed() -> bool:
+    """macOS switches the microphone in a MacBook off then, and goes on listing it."""
+    try:
+        said = subprocess.run(["/usr/sbin/ioreg", "-r", "-k", "AppleClamshellState", "-d", "1"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return '"AppleClamshellState" = Yes' in said
+
+
+def misplaced() -> bool:
+    """Was it opened from the disk image, or from the hidden folder where macOS runs what was never moved to Applications? There, macOS forgets what somebody allows."""
+    return getattr(sys, "frozen", False) and (sys.executable.startswith("/Volumes/") or "/AppTranslocation/" in sys.executable)
 
 
 def _speakers() -> tuple[ctypes.CDLL, dict[str, int], int]:
     """All sound devices by the name that macOS always knows them by, and the number of the speakers in use."""
-    import objc
     sound = ctypes.CDLL("/System/Library/Frameworks/CoreAudio.framework/CoreAudio")
     there, number, size = {}, ctypes.c_uint32(), ctypes.c_uint32(4)
     where = _Address(int.from_bytes(b"dOut", "big"), int.from_bytes(b"glob", "big"), 0)  # kAudioHardwarePropertyDefaultOutputDevice
@@ -257,7 +330,8 @@ class KeyWatcher(threading.Thread):
         self._escape = self._down = self._reply = self._last = False
         self._swallowed: set[int] = set()
         self._running = True
-        self._loop = self._tap = None
+        self._loop = self._tap = self._source = None
+        self._off: list[float] = []  # when macOS has switched the tap off lately
         self._ask: int | None = None
         self._sign, self._does = "", {}  # what set_ask() and set_letters() were told
         self._since = math.inf  # when the dictation key went down, if no other key was pressed after it
@@ -358,7 +432,7 @@ class KeyWatcher(threading.Thread):
     def _handle(self, kind: int, event) -> bool:
         """True to swallow the event."""
         if kind in (Q.kCGEventTapDisabledByTimeout, Q.kCGEventTapDisabledByUserInput):
-            Q.CGEventTapEnable(self._tap, True)
+            self._switched_off()
             return False
         if Q.CGEventGetIntegerValueField(event, Q.kCGEventSourceUserData) == _OURS:
             return False
@@ -418,6 +492,34 @@ class KeyWatcher(threading.Thread):
             self.on_edit(self._stroke(code, event))
         return False
 
+    def _switched_off(self) -> None:
+        """macOS has switched the tap off, because an answer took too long or because LibreWispr was taken out of the list. In that second case every key of the whole computer waits for an
+        answer that macOS no longer takes. Switched on again and again, that would look as if the Mac had crashed. So it's asked first, and never done more than a few times in a row."""
+        now = time.monotonic()
+        self._off = [t for t in self._off if now - t < _BRIEFLY_S] + [now]
+        if len(self._off) <= _MOST and _trusted():
+            return Q.CGEventTapEnable(self._tap, True)
+        self._let_go()
+
+    def _let_go(self) -> None:
+        """Give the keyboard back, all of it. run() begins anew as soon as it may."""
+        tap, source, self._tap, self._source = self._tap, self._source, None, None
+        if tap is None:
+            return
+        log("keys: macOS has taken them away")
+        _state["taken"], _state["works"] = True, False
+        Q.CGEventTapEnable(tap, False)
+        Q.CFRunLoopRemoveSource(self._loop, source, Q.kCFRunLoopCommonModes)
+        Q.CFMachPortInvalidate(tap)  # as long as it's there, macOS waits for it
+        if self._down:  # nobody will say when it's let go
+            self._down = self._button = False
+            self.on_key("up", time.monotonic())
+        self._swallowed.clear()
+
+    def deaf(self) -> str:
+        """Why the dictation key can't be heard: "taken" by macOS, "secure" while another program keeps the keyboard to itself, or ""."""
+        return "taken" if _state["taken"] else "secure" if self.name not in _BITS and secure() else ""
+
     def run(self) -> None:
         def callback(_proxy, kind, event, _ref):
             return None if self._handle(kind, event) else event
@@ -426,16 +528,20 @@ class KeyWatcher(threading.Thread):
             mask |= Q.CGEventMaskBit(kind)
         while self._running:
             with objc.autorelease_pool():
-                self._tap = Q.CGEventTapCreate(Q.kCGSessionEventTap, Q.kCGHeadInsertEventTap, Q.kCGEventTapOptionDefault, mask, callback, None)
-                if self._tap is None:  # not allowed yet: keep trying, so granting access works without a restart
+                self._tap = None if _state["taken"] and not _trusted() else Q.CGEventTapCreate(Q.kCGSessionEventTap, Q.kCGHeadInsertEventTap, Q.kCGEventTapOptionDefault, mask, callback, None)
+                if self._tap is None:  # not allowed yet, or not any more: keep trying, so granting access works without a restart
                     time.sleep(1.5)
                     continue
-                source = Q.CFMachPortCreateRunLoopSource(None, self._tap, 0)
-                self._loop = Q.CFRunLoopGetCurrent()
-                Q.CFRunLoopAddSource(self._loop, source, Q.kCFRunLoopCommonModes)
+                self._source = Q.CFMachPortCreateRunLoopSource(None, self._tap, 0)
+                self._loop, _state["taken"], self._off = Q.CFRunLoopGetCurrent(), False, []
+                Q.CFRunLoopAddSource(self._loop, self._source, Q.kCFRunLoopCommonModes)
                 Q.CGEventTapEnable(self._tap, True)
-                Q.CFRunLoopRun()
-                return
+                while self._running and self._tap is not None:
+                    Q.CFRunLoopRunInMode(Q.kCFRunLoopDefaultMode, _LOOK_S, False)
+                    if self._running and self._tap is not None and not Q.CGEventTapIsEnabled(self._tap):  # it was switched off, and nobody said so
+                        self._switched_off()
+            if self._running:
+                time.sleep(1.5)  # if macOS takes the next one away as well, the keys go to the others at least in between
 
 
 TRANSIENT = "org.nspasteboard.TransientType"  # nspasteboard.org: it's only there for a moment. Maccy, Alfred, Raycast and others don't keep what is marked like this
@@ -627,6 +733,11 @@ class Desktop:
 
     def paste(self, target: dict) -> None:
         self._press(key_for("v"))
+
+    @staticmethod
+    def refuses(target: dict) -> str:
+        """Why nothing can be pasted there, "" if nothing speaks against it."""
+        return "" if AX.AXIsProcessTrusted() or Q.CGPreflightPostEventAccess() else "macOS doesn't let LibreWispr type into your other apps yet"
 
     @staticmethod
     def in_front(target: dict) -> list[dict[int, str]]:

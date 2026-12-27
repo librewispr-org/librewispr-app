@@ -28,6 +28,7 @@ uv run sotto             # SOTTO_DEBUG=1 prints state changes and timings, never
 | `sotto/sealed.py`, `items.py`, `kept.py`, `sync.py`, `devices.py` | Sync: the cryptography, what syncs and how changes merge, where it's kept, the network, and the Devices section. See [the protocol](docs/sync-protocol.md) |
 | `sotto/updates.py` | Asking GitHub for a newer version, once a day and only after a yes, and the card with the button |
 | `sotto/release.py`, `replace.py` | Whether a file is from the project, and putting it in the place of the running version, for each way of having installed it |
+| `sotto/faults.py` | What keeps somebody from dictating although nothing is broken, such as a muted microphone or a permission, and the message with the way out |
 | `sotto/report.py`, `debug.py` | What somebody can send us when something doesn't work, and the last states and timings for it |
 | `sotto/app.py`, `sotto/ui/` | Windows, tray and QML |
 | `sotto/connect/` | `librewispr connect`: one small file for each coding agent, see [docs/connect.md](docs/connect.md) |
