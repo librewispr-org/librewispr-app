@@ -42,3 +42,23 @@ func TestALinkOnTheWay(t *testing.T) {
 		}
 	}
 }
+
+func TestTwoOfTheseProgramsAtTheSameMoment(t *testing.T) {
+	s, done := &Settings{data: t.TempDir()}, make(chan error)
+	for range 8 {
+		go func() {
+			for range 300 {
+				if err := s.settle(); err != nil {
+					done <- err
+					return
+				}
+			}
+			done <- nil
+		}()
+	}
+	for range 8 {
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}
+}

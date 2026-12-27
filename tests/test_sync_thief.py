@@ -42,7 +42,7 @@ class Thief:
     """What somebody can do who has the keys, a program of their own, and time."""
 
     def __init__(self, d: Device, rng):
-        self.d, self.rng, self.sent, self.aimed = d, rng, 0, set()  # aimed: the ids of what it has put something else in the place of, as far as it knows
+        self.d, self.rng, self.sent, self.ever, self.aimed = d, rng, 0, set(), set()  # aimed: the ids of what it has put something else in the place of, as far as it knows
 
     def there(self) -> list[tuple[bytes, int, Item | None]]:
         out, more = [], True
@@ -92,6 +92,7 @@ class Thief:
                 e = self.seal(id_, self.text(whole))
             rows.append((id_, n, e))
         self.aimed = {r[0] for r in rows}
+        self.ever |= self.aimed
         self.put(rows)
 
     @staticmethod
@@ -352,7 +353,8 @@ def test_whatever_a_member_sends_the_others_go_on(tmp_path, monkeypatch):
                 for d in (laptop, tablet):
                     assert {f"Laptop says {count}", f"Tablet says {count}"} <= {h["text"] for h in d.store.history(limit=10**6)} and {f"Laptop {count}", f"Tablet {count}"} <= d.snippets().keys(), "what is new goes from one to the other"
         assert {*failed} <= {"offline"}, failed
-        before = {d: ({*d.said()}, d.snippets()) for d in (laptop, tablet)}
+        before = {r["text"]: sealed.outside(laptop.sync.key, r["id"]) for r in laptop.sync.items.db.execute("SELECT s.id, text FROM sync_items s JOIN history h ON h.id=s.local WHERE s.kind='history'")}
+        thief.ever.clear()
         laptop.start_over()
         laptop.round()
         t.join(30)
@@ -362,7 +364,8 @@ def test_whatever_a_member_sends_the_others_go_on(tmp_path, monkeypatch):
         t.join(30)
     let_in(laptop, tablet)
     settle(tablet, laptop)
-    assert before[laptop][0] <= {*laptop.said()} | {r["text"] for (rows,) in laptop.sync.items.db.execute("SELECT rows FROM aside WHERE kind='history'") for r in json.loads(rows)["history"]}, "what it had deleted at the last moment is aside"
+    still = {*laptop.said()} | {r["text"] for (rows,) in laptop.sync.items.db.execute("SELECT rows FROM aside WHERE kind='history'") for r in json.loads(rows)["history"]}
+    assert len(before) > 5 and {i for text, i in before.items() if text not in still} <= thief.ever, "only what it has put something else in the place of at the last moment. What it had deleted is aside"
     assert laptop.stands() == tablet.stands() and {*laptop.said()} == {*tablet.said()}
     laptop.store.add_snippet("pin", "after")
     settle(laptop, tablet)

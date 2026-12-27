@@ -61,7 +61,10 @@ func (s *Settings) settle() error {
 	if err := os.WriteFile(try, nil, 0o600); err != nil {
 		return fmt.Errorf("can't write to %s. It has to belong to the user that runs this, or to nobody but root", s.data)
 	}
-	return os.Remove(try)
+	if err := os.Remove(try); err != nil && !errors.Is(err, fs.ErrNotExist) { // another one of these programs may have been quicker
+		return err
+	}
+	return nil
 }
 
 // lower gives up the administrator's rights.

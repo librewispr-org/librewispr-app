@@ -237,7 +237,7 @@ assert "old account is gone" in said(cli("joined")) and not s.state["before"]
 
 # something differed when this one joined, and another one has deleted a lot
 s._told.disconnect(s._tell)
-s._state = {**s._state, "lot": True, "aside": [{"day": "Today", "what": "215 dictations and 25 recordings", "first": 1, "last": 2}, {"day": "Yesterday", "what": "3 dictations", "first": 0, "last": 0}], "differ": [{"n": 1, "mine": "Snippet “iban”: DE00 1234 5678 of the laptop", "theirs": "Snippet “iban”: DE00 1234 5678 of the tablet", "private": False},
+s._state = {**s._state, "lot": True, "deleted": "218 dictations and 25 recordings", "aside": [{"day": "Today", "what": "215 dictations and 25 recordings", "first": 1, "last": 2}, {"day": "Yesterday", "what": "3 dictations", "first": 0, "last": 0}], "differ": [{"n": 1, "mine": "Snippet “iban”: DE00 1234 5678 of the laptop", "theirs": "Snippet “iban”: DE00 1234 5678 of the tablet", "private": False},
                                                {"n": 2, "mine": "Dictation: " + "And then we went to the station, because the train was late. " * 3, "theirs": "Dictation: And then we went home", "private": False}, {"n": 3, "mine": "Style for email: formal, No emoji", "theirs": "Deleted", "private": False}]}
 s.changed.emit()
 shot("differs")
