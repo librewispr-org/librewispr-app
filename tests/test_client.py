@@ -207,7 +207,7 @@ def test_a_proxy_gets_nothing_that_stays_on_this_computer(proxy, client, monkeyp
     r = localstt.Recognizer()
     r._server = lambda name: SimpleNamespace(url=f"http://127.0.0.1:{port}/v1", key="k", stop=lambda: None)
     assert r._listen("cohere-2b", PCM, "").split() == "send it by friday no wait thursday".split()
-    assert sync.Server(f"http://localhost:{port}").call("GET", "/health")["data"]
+    assert sync.Server(f"http://localhost:{port}").call("GET", "/health").startswith(b"{")
     assert proxy == []
     c.data["stt_url"] = "http://192.0.2.7/v1"
     with pytest.raises(ServerError):

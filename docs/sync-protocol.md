@@ -17,7 +17,7 @@ For people who want to check it, or write another app that speaks it. If you onl
 | **A device in the account**, also a stolen one that is unlocked. **Whoever has the 12 words** | Everything: read, change, delete, fill the account, let others in, replace the 12 words, use the names of your other devices, delete the account on the server | Stop you from starting over. Read what is written after that, or put anything in |
 | **Somebody on the network** | See that you sync, and how much | Anything else |
 
-**What can't be noticed:** that the server hides one device's news from another. To your phone, that laptop looks like one that is switched off. "Last synced" is a hint, and a member can make it up.
+**What can't be noticed:** that the server hides one device's news from another. To your phone, that laptop looks like one that is switched off. "Last synced" is a hint, and a member can make it up. Whoever comes back with only the 12 words can't tell whether the server shows everything.
 
 **What a member did before you start over comes along.** If a thief changed a snippet, the new account has it as the thief left it. And until a device has joined again, a server that helps the thief can go on showing it what the thief makes. That device brings it along: what is new is added, and what differs is asked.
 

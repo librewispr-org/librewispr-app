@@ -307,7 +307,7 @@ def test_neither_a_passage_nor_an_answer_can_load_a_picture(life):
     say(w.store, f"Ask about the zebra {img} again", "2026-09-03 09:00", f"App {img}")
     w.store.add("zebra", "Yes, that zebra", "", 1, 1, True, True, "/code/zoo", about=f"Which zebra {img}?")
     with w.store.db:
-        w.store.db.execute("INSERT INTO devices VALUES('d', ?)", (f"Laptop {img}",))
+        w.store.db.execute("INSERT INTO devices(id, name) VALUES('d', ?)", (f"Laptop {img}",))
         w.store.db.execute("UPDATE notes SET device='d'")
     qml, window, complaints = card(w)
     w.client.ask = Model(*[citing(f"The zebra {img} costs ninety dollars", "costs ninety dollars"), "NOT FOUND", "NOT FOUND"] * 2)

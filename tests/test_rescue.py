@@ -21,7 +21,8 @@ def full_of(path, n=400):
     s.add("x", "Hello there.", "", 3, 500, True, True)
     s.add_word("Halloran", "hallow ran")
     s.add_snippet("my address", "12 Elm Street")
-    s.db.executescript(items.SCHEMA)
+    for q in items.SCHEMA:
+        s.db.execute(q)
     index = memory.Memory(path)
     index.refresh()
     index.close()

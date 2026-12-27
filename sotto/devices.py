@@ -39,7 +39,7 @@ HOME = {  # what somebody has to know who doesn't look into the settings, see Ho
 def when(at: float) -> str:
     if not at:
         return ""
-    if time.time() - at < 90:
+    if abs(time.time() - at) < 90:  # a clock that is far ahead shows as what it is
         return "just now"
     d = datetime.fromtimestamp(at)
     return f"{day_name(d.date(), date.today())}, " + d.strftime("%I:%M %p").lstrip("0")
