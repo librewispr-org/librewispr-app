@@ -102,6 +102,7 @@ After the update, open **Settings > Devices**. If there is something that you do
 - **Coding agents** show long dictations in more terminals, also on Windows and macOS. Cards always say who asks and for what. A silent program can no longer hold up the dictation key.
 - **Windows:** the dictation key works again after the computer was asleep, and keys such as Menu and F13 no longer do anything in the program in front. Commands and agents get every letter right.
 - **macOS:** dictated text no longer fills the history of clipboard programs, the keys for asking and notes follow the keyboard layout, and the explanation of the permission fits macOS 27. `librewispr serve` no longer takes up to half a minute to start.
+- **Characters that are typed with Right Option on a Mac arrive,** such as the Polish ń, or [ and @ on many keyboards. Until now, ń began to take notes, and a space after a quick [ began a long recording. The letters that do something together with the dictation key now count once you've held it for a quarter of a second. [More about it](https://github.com/librewispr-org/librewispr-app/blob/main/docs/install.md#the-dictation-key)
 - **Opening LibreWispr shows its window,** also if it's running already. On a Mac nothing happened, and on Windows the window could stay behind the others. A click on its icon in a Mac's menu bar now only opens the menu.
 - **Models never outlive LibreWispr.** If the program is ended by force, its models are removed from memory too.
 

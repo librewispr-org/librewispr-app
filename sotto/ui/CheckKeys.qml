@@ -70,8 +70,9 @@ Rectangle {
             id: key
             readonly property bool ours: hub.hotkeys.some(k => k.label === engine.hotkeyLabel)  // on some desktops, their own settings say which key it is
             good: root.arrived; label: "The key"; wrong: root.another
-            detail: root.arrived ? "It works." : root.another ? "That was another key, not " + engine.hotkeyLabel + ". You can also choose another one here."
-                : ours ? "It turns gold. No such key on your keyboard? Choose another." : "It turns gold when you press it."
+            readonly property string option: engine.optionSigns ? " If you type characters such as " + engine.optionSigns + " with it, choose Right Command or Fn." : ""
+            detail: root.arrived ? "It works." + option : root.another ? "That was another key, not " + engine.hotkeyLabel + ". You can also choose another one here."
+                : ours ? "It turns gold." + (option || " No such key on your keyboard? Choose another.") : "It turns gold when you press it."
             Dropdown { visible: key.ours; implicitWidth: inside.width > 560 ? 180 : 150; label: "Dictation key"; model: hub.hotkeys; value: hub.settings.hotkey; onPicked: v => { hub.set("hotkey", v); root.arrived = root.another = false; root.forceActiveFocus() } }
         }
         Point {

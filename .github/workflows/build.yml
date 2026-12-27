@@ -97,6 +97,9 @@ jobs:
           if [ "$RUNNER_OS" = macOS ]; then b=("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"); else b=("C:/Program Files/Google/Chrome/Application/chrome.exe" "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"); fi
           uv run python -u tests/tools/formatted.py "${b[@]}"
         env: { SOTTO_SHOTS: shots }
+      - name: Characters that need the dictation key, on the keyboards of several countries (macOS)
+        if: runner.os == 'macOS' && !cancelled()
+        run: uv run python -u tests/tools/option.py
       - name: The words fit into a text that is there already
         if: runner.os != 'Linux' && !cancelled()
         run: uv run python -u tests/tools/around.py
