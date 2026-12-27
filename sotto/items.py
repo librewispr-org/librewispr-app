@@ -27,10 +27,11 @@ MANY = 20                       # when more than this vanishes at once, it may b
 SCHEMA = (
     # One row for each thing. state: here (row `local` stands for it), gone (deleted), hidden (put away on this device only).
     # What is here. seen: how many changes of each device are in it. now: what it looked like with these. used: the highest number of this device so far. dirty: it may have changed since.
+    # mine: a person has changed it on this device, and nothing newer has come since. So nobody can say whether another account has heard of that.
     # What the server has. there: its number for that, 0 if it has nothing, below zero while everything is looked at again. bseen, base: seen, and what it looked like, {} if that can't be used.
     # So whatever has seen<>bseen has to be sent. held: `seen` of a deletion from elsewhere that hasn't been carried out.
     """CREATE TABLE IF NOT EXISTS sync_items(id BLOB PRIMARY KEY, kind TEXT NOT NULL, local TEXT, state TEXT NOT NULL DEFAULT 'here', seen TEXT NOT NULL DEFAULT '{}', now TEXT NOT NULL DEFAULT '{}',
-      used INTEGER NOT NULL DEFAULT 0, dirty INTEGER NOT NULL DEFAULT 1, there INTEGER NOT NULL DEFAULT 0, bseen TEXT NOT NULL DEFAULT '{}', base TEXT NOT NULL DEFAULT '{}', held TEXT)""",
+      used INTEGER NOT NULL DEFAULT 0, dirty INTEGER NOT NULL DEFAULT 1, mine INTEGER NOT NULL DEFAULT 0, there INTEGER NOT NULL DEFAULT 0, bseen TEXT NOT NULL DEFAULT '{}', base TEXT NOT NULL DEFAULT '{}', held TEXT)""",
     "CREATE UNIQUE INDEX IF NOT EXISTS sync_items_local ON sync_items(kind, local) WHERE local IS NOT NULL",
     "CREATE INDEX IF NOT EXISTS sync_items_out ON sync_items(id) WHERE dirty OR seen<>bseen",
     "CREATE INDEX IF NOT EXISTS sync_items_held ON sync_items(kind) WHERE held IS NOT NULL",
@@ -166,7 +167,8 @@ class Items:
                 self._clear()
             for s in SCHEMA:
                 self.db.execute(s)
-            self.db.executemany("INSERT INTO sync_items(id, kind, local, state, base, seen) VALUES(?,?,?,?,?,?)", before or [])
+            me = was[-1][:8] if was else ""
+            self.db.executemany("INSERT INTO sync_items(id, kind, local, state, base, mine) VALUES(?,?,?,?,?,?)", [(*r[:5], me in (seen := json.loads(r["seen"])) and sum(seen.values()) > 1) for r in before or []])
             if self.get("account") != account:
                 self._enter(was)
                 self.set("account", account)
@@ -186,9 +188,7 @@ class Items:
         self.db.execute("DELETE FROM devices WHERE name<>'' AND id NOT IN (SELECT device FROM history UNION SELECT device FROM notes UNION SELECT device FROM speakers)")
         self._own(was)
         self.db.execute("DELETE FROM sync_items WHERE kind='device'")
-        for r in self.db.execute("SELECT id, seen FROM sync_items WHERE kind NOT IN ('word', 'heard') AND state='here' AND instr(seen, ?)", (was[-1][:8] if was else "-",)).fetchall():
-            if sum(json.loads(r["seen"]).values()) > 1:  # this device has changed it, and nobody can say whether the others have heard of that. So it's asked if they say something else
-                self._put(r["id"], base={})
+        self.db.execute("UPDATE sync_items SET base='{}' WHERE mine AND kind NOT IN ('word', 'heard')")
         self.db.execute("UPDATE sync_items SET seen='{}', now='{}', used=0, there=0, bseen='{}', held=NULL, dirty=state<>'hidden'")
         self.db.execute("DELETE FROM sync_meta")
         self.set("joining", 1)
@@ -348,7 +348,7 @@ class Items:
         elif changed(known["base"], merged):  # there is more in it than what came in, so it's a change of this device. See `_count`
             self._put(id_, **known, state="here", local=local, seen=both, now=known["base"], held=None, dirty=1)
         else:  # as it reads back here. Otherwise two apps that write numbers differently would correct each other for ever
-            self._put(id_, **known, state="here", local=local, seen=c.seen, now=agreed(self.kept.read(c.kind, local) or c.data), held=None, dirty=0)
+            self._put(id_, **known, state="here", local=local, seen=c.seen, now=agreed(self.kept.read(c.kind, local) or c.data), held=None, dirty=0, mine=0)
         if spare and c.kind == "snippet":  # both devices rewrote the same text. Mine becomes one of its own
             self.kept.write(c.kind, None, {**spare, "trigger": self.kept.free_name(spare["trigger"])})
             self.clashes.append(f"The snippet \"{spare['trigger']}\" was changed on two devices. Both are kept")
@@ -466,7 +466,8 @@ class Items:
         if news:
             n = max(seen.get(self.me, 0), r["used"]) + 1
             seen = {**seen, self.me: n}
-            self._put(r["id"], seen=seen, now=agreed(data or {}), used=n, held=held, dirty=0)
+            mine = r["mine"] or data is not None and (r["now"], r["base"]) != ("{}", "{}") and self._touched(r, data)
+            self._put(r["id"], seen=seen, now=agreed(data or {}), used=n, held=held, dirty=0, mine=mine)
         else:
             self._put(r["id"], dirty=0)
         return Item(r["kind"], data, seen) if seen != bseen and (data or r["state"] == "gone") else None
