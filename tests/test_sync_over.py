@@ -662,6 +662,31 @@ def test_a_thief_who_deletes_everything_that_was_said(three, how, used_to):
     assert has(laptop) == has(tablet) == before
 
 
+def test_starting_over_deletes_nothing(three):
+    """A few are deleted without a question. But whoever starts over may do that because of the one who deletes."""
+    laptop, tablet, stolen = three
+    laptop.store.add_snippet("mine", "deleted on the tablet")
+    settle(laptop, tablet, stolen)
+    before = has(laptop)
+    stolen.store.delete_history()
+    for s in stolen.store.snippets():
+        if s["trigger"] != "mine":
+            stolen.store.delete_snippet(s["id"])
+    for n in stolen.store.notes():
+        stolen.store.delete_note(n["id"])
+    stolen.store.delete_word(stolen.store.words()[0]["id"])
+    stolen.config.update({"style_notes": {}})
+    stolen.round()
+    tablet.store.delete_snippet(next(s["id"] for s in tablet.store.snippets() if s["trigger"] == "mine"))
+    laptop.start_over()
+    laptop.round()
+    assert has(laptop) == before and not laptop.sync.items.held()
+    let_in(laptop, tablet)
+    settle(tablet, laptop)
+    del before["snippets"]["mine"]
+    assert has(laptop) == has(tablet) == before, "what the user has deleted is deleted all the same"
+
+
 def test_what_is_kept_is_not_deleted_again_by_age(three, monkeypatch):
     laptop, tablet, stolen = three
     talked(laptop, 10)

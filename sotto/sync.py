@@ -276,11 +276,12 @@ class Sync:
     @_sensible
     def begin(self, name: str = "", address: str = "", invitation: str = "") -> str:
         """Makes a new account from what is on this device. It may be its first one, or the one that it leaves another one behind for. Returns the 12 words, which aren't kept anywhere.
-        Nothing here depends on what the old account holds: if it can't be read, or the server doesn't know it, this goes on."""
+        Nothing here depends on what the old account holds: if it can't be read, or the server doesn't know it, this goes on. And nothing is deleted here because of it: somebody else may have done that. If it was one of
+        the user's own devices, the deletion comes along when that one joins."""
         server, before = Server(check_address(address) if address else self.data["server"]), None
         if self.on:
             try:
-                self._in(lambda: self._pull(60))
+                self._in(lambda: self._pull(60, delete=False))
             except Exception as e:  # whatever it is
                 if getattr(e, "why", "") != "ended":  # then all was fetched that there is
                     self.notice("The newest changes of your other devices couldn't be fetched before starting over. If something is missing here, they bring it along when they join again")
@@ -403,7 +404,7 @@ class Sync:
         self._in(lambda: (self._pull(), self._push()))
         self._look_at_words()
 
-    def _pull(self, seconds: float = PULL_S) -> None:
+    def _pull(self, seconds: float = PULL_S, delete: bool = True) -> None:
         i, end, joining = self.items, time.monotonic() + seconds, self.items.get("joining")
         more, said = True, []
         while more:
@@ -426,7 +427,7 @@ class Sync:
                 said += [i.take(*x) for x in styles]
                 with i:
                     i.set("cursor", rows[at:at + 100][-1][1])
-        older, damaged = said.count("older") + i.seen_all(), said.count("damaged")
+        older, damaged = said.count("older") + i.seen_all(delete), said.count("damaged")
         if older and not joining:
             self.notice(f"The server went back to an older state, as it does when a backup is restored. This device is putting back {older} thing{'s' * (older != 1)}. If you didn't restore a backup, find out why")
         if damaged:

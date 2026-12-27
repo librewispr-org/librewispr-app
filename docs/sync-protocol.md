@@ -113,7 +113,7 @@ What somebody keeps after such a question belongs to that device from then on, o
 
 The device in your hands
 
-1. fetches what is new in the old account, if that works,
+1. fetches what is new in the old account, if that works. Only deletions aren't carried out any more, however few, because a thief may have made them,
 2. makes a new account number, content key, device pair and 12 words, and registers them. If it can log in to the old account, it needs no invitation. The server then marks the old account as ended: it takes no items any more, and is deleted after 30 days, or when the user says that all devices have joined,
 3. sends everything that is on it. Ids stay. What was deleted comes along, as an id without content. `seen` begins again.
 

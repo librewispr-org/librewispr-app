@@ -357,8 +357,8 @@ class Items:
             self.kept.write(c.kind, None, {**spare, "ts": spare["ts"] + 0.001})
             self.clashes.append("A dictation was corrected differently on two devices. Both are kept")
 
-    def seen_all(self) -> int:
-        """That was everything that the server has. Returns how much of ours it has lost."""
+    def seen_all(self, delete: bool = True) -> int:
+        """That was everything that the server has. Returns how much of ours it has lost. delete: what others have deleted goes here too, unless it's a lot."""
         lost = 0
         if self.get("looking"):
             with self:
@@ -366,7 +366,7 @@ class Items:
                 self.db.execute("UPDATE sync_items SET there=0, bseen='{}', base='{}' WHERE there<0")
                 self.db.execute("DELETE FROM sync_meta WHERE key IN ('joining', 'looking')")
         rows = self.db.execute("SELECT id, kind, local FROM sync_items WHERE held IS NOT NULL AND state='here'").fetchall()
-        if rows and not any(self._too_many(kind, {r["local"] for r in rows if r["kind"] == kind}) for kind in {r["kind"] for r in rows} - BY_ITSELF):
+        if delete and rows and not any(self._too_many(kind, {r["local"] for r in rows if r["kind"] == kind}) for kind in {r["kind"] for r in rows} - BY_ITSELF):
             self.delete_held()
         self.kept.look_at_clearing()
         return lost
