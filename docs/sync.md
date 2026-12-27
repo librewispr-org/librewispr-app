@@ -45,9 +45,9 @@ What was already on the new device stays, and is added to the rest. If something
 
 Do this on any other device of yours, as soon as you can:
 
-1. Open **Settings > Devices** and choose **Remove a device or start over**, then **Start over now**. This device begins a new account with new keys, and everything that is on it goes there. **From that moment, the stolen device gets nothing new and can change nothing,** whatever it or the server does.
+1. Open **Settings > Devices** and choose **Remove a device or start over**, then **Start over now**. This device begins a new account with new keys, and everything that is on it goes there. **From that moment, the stolen device gets nothing new from this one and can change nothing on it,** whatever it or the server does.
 2. Write down the 12 new words. The old ones only open the old account.
-3. Your other devices say that their account has ended. Choose **Connect another device** on the first one and **Join again** on each of them. It takes half a minute each, and nothing on them is lost.
+3. Your other devices say that their account has ended. Choose **Connect another device** on the first one and **Join again** on each of them. It takes half a minute each, and nothing on them is lost. Do it soon: until a device has joined again, it still uses the old keys. If whoever has the stolen device also controls the server, they could go on reading what you dictate there.
 4. When all have joined, choose **All have joined**. That deletes the old account on the server. Otherwise the server does it after 30 days.
 
 What was already on the stolen device is still on it. LibreWispr can't delete that from a distance. A screen lock and disk encryption are what protect it.

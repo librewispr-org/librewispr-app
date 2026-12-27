@@ -19,7 +19,7 @@ For people who want to check it, or write another app that speaks it. If you onl
 
 **What can't be noticed:** that the server hides one device's news from another. To your phone, that laptop looks like one that is switched off. "Last synced" is a hint, and a member can make it up. Whoever comes back with only the 12 words can't tell whether the server shows everything.
 
-**What a member did before you start over comes along.** If a thief changed a snippet, the new account has it as the thief left it. And until a device has joined again, a server that helps the thief can go on showing it what the thief makes. That device brings it along: what is new is added, and what differs is asked.
+**What a member did before you start over comes along.** If a thief changed a snippet, the new account has it as the thief left it. And until a device has joined again, a server that helps the thief can keep the old account going for the two of them: the thief reads what is written on that device, and it gets what the thief makes. That device brings it along: what is new is added, and what differs is asked.
 
 ## Keys
 
