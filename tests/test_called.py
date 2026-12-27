@@ -3,7 +3,7 @@ import gc
 from types import SimpleNamespace as Some
 
 import pytest
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QCoreApplication, QTimer
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 
 import fakemac
@@ -11,10 +11,24 @@ import fakewindows
 from sotto import app
 
 
+class Part:
+    """The icon, its menu or a line of it. Qt only makes real ones for a whole application, and another test may have begun a smaller one."""
+    ActivationReason = QSystemTrayIcon.ActivationReason
+
+    def __init__(self, *_):
+        self.does = []
+        self.activated = self.triggered = Some(connect=self.does.append, emit=lambda *a: [do(*a) for do in self.does])
+
+    def __getattr__(self, _name):
+        return lambda *a: None
+
+
 @pytest.fixture
 def tray(monkeypatch):
     """The icon in the menu bar or the taskbar, and how often the window was opened."""
-    qt, shown = QApplication.instance() or QApplication([]), []
+    qt, shown = QCoreApplication.instance() or QApplication([]), []
+    for name in ("QSystemTrayIcon", "QMenu", "QAction", "QIcon", "draw_icon"):
+        monkeypatch.setattr(app, name, Part)
 
     def make(mac, desktop):
         monkeypatch.setattr(app, "MAC", mac)
@@ -32,7 +46,7 @@ def turn():
     done = []
     QTimer.singleShot(0, lambda: done.append(True))
     while not done:
-        QApplication.processEvents()
+        QCoreApplication.processEvents()
 
 
 def test_on_a_mac_opening_it_again_shows_the_window(tray, monkeypatch, tmp_path):
