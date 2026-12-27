@@ -135,7 +135,7 @@ Window {
                         Text { text: status.starting ? "Setting up" : status.fault || "Ready"; font.family: Theme.sans; font.pixelSize: 14; font.weight: Font.DemiBold; color: Theme.ink }
                     }
                     Text {
-                        width: parent.width; wrapMode: Text.Wrap; maximumLineCount: win.height < 640 ? 3 : 6; elide: Text.ElideRight  // a click leads to where all of it stands
+                        visible: win.height >= 540; width: parent.width; wrapMode: Text.Wrap; maximumLineCount: win.height < 640 ? 3 : 6; elide: Text.ElideRight  // a click leads to where all of it stands
                         textFormat: Text.PlainText; font.family: Theme.sans; font.pixelSize: 13; lineHeight: 1.3; color: Theme.soft
                         text: status.starting ? status.fault || hub.setup.waits || (hub.setup.busy ? "Downloading, " + Math.floor(hub.setup.share * 100) + "%" : "Press Download to start")
                             : !hub.server.ok ? hub.server.message

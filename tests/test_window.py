@@ -617,7 +617,7 @@ def test_nothing_long_pushes_a_page_out_of_the_window(window):
             assert not c.property("text") or (c.property("contentWidth") or 0) <= c.width() + 1, f"{what}: {c.property('text')!r}"
         side = w.find("Ready") or w.find("Not ready")
         box = side.parentItem().parentItem().parentItem()
-        assert box.mapToScene(QPointF(0, box.height())).y() <= 560, f"{what}: {box.height()}"
+        assert box.mapToScene(QPointF(0, box.height())).y() <= w.win.height(), f"{what}: {box.height()}"
     w.store.add("x", "The plywood is here.", "", 3, 500, True, True, "/home/sam/code/importer")
     n = w.store.new_note("meeting")
     for at, who in enumerate(("call", "you")):
@@ -644,6 +644,9 @@ def test_nothing_long_pushes_a_page_out_of_the_window(window):
     for place in ("models", "settings/devices"):
         w.page(place)
         fits(place)
+    w.win.setMinimumHeight(400)
+    w.win.setHeight(472)  # what is left on 1366 x 768 at 150 %
+    fits("a low screen")
     assert w.complaints == []
 
 
