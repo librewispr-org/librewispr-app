@@ -297,7 +297,7 @@ def test_which_windows_need_the_keyboard(window):
         w.qml.load(QUrl.fromLocalFile(str(app.UI / f)))
     pill, card, answer, bar, fix, capture = w.qml.rootObjects()[-6:]
     a = app.App.__new__(app.App)
-    a.qt = w.qt
+    a.qt = SimpleNamespace(activeModalWidget=lambda: None, topLevelWindows=w.qt.topLevelWindows, allWindows=w.qt.allWindows)  # the tests' own one may know nothing of widgets
     w.win.close()
     for one in (pill, bar):
         one.show()
