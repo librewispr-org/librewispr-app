@@ -2,14 +2,14 @@
 import os
 import sys
 import time
-from collections import deque
 from types import SimpleNamespace
 
 import pytest
-from PySide6.QtCore import QMimeData, QUrl
+from PySide6.QtCore import QCoreApplication, QMimeData, QUrl
+from PySide6.QtWidgets import QApplication
 
 import fakemac
-from sotto import app, debug, engine, start
+from sotto import app, engine, start
 
 
 @pytest.fixture
@@ -173,37 +173,51 @@ def test_a_card_in_the_place_of_another_one_knows_who_had_the_keyboard_before_bo
 
 
 class Stage:
-    """A Mac with TextEdit in front, on which something makes LibreWispr the active program."""
+    """A Mac with TextEdit in front, on which something makes LibreWispr the active program. Everything it needs is in here, also the log, so it doesn't matter what ran before it."""
 
     def __init__(self, m, monkeypatch):
-        self.active, self.menu, self.modal, self.needed, self.stubborn, self.given, self.told = False, False, None, False, False, [], []
-        monkeypatch.setattr(m, "LOOKS_MS", 15)
-        monkeypatch.setattr(m, "HELPED_MS", 30)
-        monkeypatch.setattr(debug, "_lines", deque())
-        monkeypatch.setenv("SOTTO_DEBUG", "1")
-        kit, icon = m.AppKit, SimpleNamespace(level=lambda: 25, isVisible=lambda: True, isKeyWindow=lambda: False, canBecomeKeyWindow=lambda: False, frame=lambda: "up there")
-        editor = SimpleNamespace(processIdentifier=lambda: 52, bundleIdentifier=lambda: "com.apple.TextEdit", activateWithOptions_=lambda _: self.give())
+        self.active, self.menu, self.modal, self.needed, self.given, self.told, self.log = False, False, None, False, [], [], []
+        self.refuses, self.unheard = 0, False  # so often macOS doesn't do it. unheard: macOS has us in front, and AppKit knows nothing of it
+        self.qt = QCoreApplication.instance() or QApplication([])
+        for name, value in (("LOOKS_MS", 15), ("HELPED_MS", 30), ("log", lambda *what, keep=True: self.log.append((" ".join(map(str, what)), keep)))):
+            monkeypatch.setattr(m, name, value)
+        kit, ax, icon = m.AppKit, m.AX, SimpleNamespace(level=lambda: 25, isVisible=lambda: True, isKeyWindow=lambda: False, canBecomeKeyWindow=lambda: False, frame=lambda: "up there")
         event = SimpleNamespace(type=lambda: 13, subtype=lambda: 1, timestamp=lambda: 99.5)
-        kit.NSNormalWindowLevel, kit.NSEventTrackingRunLoopMode, kit.NSApplicationDidBecomeActiveNotification = 0, "tracking", "became active"
-        kit.NSApp = SimpleNamespace(isActive=lambda: self.active, modalWindow=lambda: self.modal, keyWindow=lambda: None, windows=lambda: [icon], currentEvent=lambda: event)
+        self.us = SimpleNamespace(processIdentifier=os.getpid)
+        self.apps = {pid: self.app(pid, name, policy) for pid, name, policy in ((52, "com.apple.TextEdit", 0), (31, "org.example.mail", 0), (77, "com.apple.UserNotificationCenter", 1))}
+        self.front = self.apps[52]
+        kit.NSNormalWindowLevel, kit.NSEventTrackingRunLoopMode, kit.NSApplicationDidBecomeActiveNotification, kit.NSApplicationActivationPolicyRegular = 0, "tracking", "became active", 0
+        kit.NSApp = SimpleNamespace(isActive=lambda: self.active, modalWindow=lambda: self.modal, keyWindow=lambda: None, windows=lambda: [icon], currentEvent=lambda: event, yieldActivationToApplication_=lambda app: None)
         kit.NSRunLoop = SimpleNamespace(currentRunLoop=lambda: SimpleNamespace(currentMode=lambda: "tracking" if self.menu else "usual"))
         kit.NSNotificationCenter = SimpleNamespace(defaultCenter=lambda: SimpleNamespace(addObserver_selector_name_object_=lambda who, what, name, _: self.told.append((who, what.replace(":", "_"), name))))
-        kit.NSRunningApplication = SimpleNamespace(runningApplicationWithProcessIdentifier_=lambda pid: editor)
-        us, self.unheard = SimpleNamespace(processIdentifier=os.getpid), False  # unheard: macOS has us in front, and AppKit knows nothing of it
+        kit.NSRunningApplication = SimpleNamespace(runningApplicationWithProcessIdentifier_=self.apps.get)
         kit.NSWorkspaceDidActivateApplicationNotification, kit.NSWorkspaceApplicationKey = "came to the front", "who"
-        kit.NSWorkspace = SimpleNamespace(sharedWorkspace=lambda: SimpleNamespace(menuBarOwningApplication=lambda: editor, frontmostApplication=lambda: us if self.active or self.unheard else editor,
+        kit.NSWorkspace = SimpleNamespace(sharedWorkspace=lambda: SimpleNamespace(menuBarOwningApplication=lambda: self.apps[52], frontmostApplication=lambda: self.us if self.active or self.unheard else self.front,
                                                                                   notificationCenter=kit.NSNotificationCenter.defaultCenter))
-        self.us, self.editor = us, editor
         kit.NSEvent = SimpleNamespace(mouseLocation=lambda: "there", pressedMouseButtons=lambda: 0)
         kit.NSPointInRect = lambda point, frame: frame == "up there"
         kit.NSProcessInfo = SimpleNamespace(processInfo=lambda: SimpleNamespace(systemUptime=lambda: 100.0))
+        ax.AXUIElementCreateApplication, ax.AXUIElementSetAttributeValue = lambda pid: pid, lambda pid, what, on: self.told_directly.append((pid, what, on))
+        self.told_directly = []
         self.desktop = m.Desktop()
-        monkeypatch.setattr(self.desktop, "programs", lambda: [{"id": 52, "app": "TextEdit"}])
+        monkeypatch.setattr(self.desktop, "programs", lambda: [{"id": 31, "app": "Mail"}, {"id": 52, "app": "TextEdit"}])  # Mail's window lies on top
         self.desktop.stay_behind(lambda: self.needed)
 
-    def give(self):
-        self.given.append(time.monotonic())
-        self.active, self.unheard = self.stubborn, False
+    def app(self, pid, name, policy):
+        return SimpleNamespace(processIdentifier=lambda: pid, bundleIdentifier=lambda: name, activationPolicy=lambda: policy, isTerminated=lambda: False, activateWithOptions_=lambda _: self.give(pid))
+
+    def give(self, pid):
+        """macOS is asked to bring this one to the front."""
+        self.given.append(pid)
+        if self.refuses:
+            self.refuses -= 1
+        else:
+            self.use(pid)
+
+    def use(self, pid):
+        """This program is in front from now on, whoever wanted it."""
+        self.front, self.active, self.unheard = self.apps[pid], False, False
+        self.tell("came to the front", self.front)
 
     def push(self):
         self.active = True
@@ -211,76 +225,143 @@ class Stage:
         self.tell("came to the front", self.us)
 
     def tell(self, news, about):
-        for who, what, name in self.told:
+        for who, what, name in list(self.told):
             if name == news:
                 getattr(who, what)(SimpleNamespace(userInfo=lambda: {"who": about}))
 
+    def wait(self, until=lambda: False, seconds=0.15):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end and not until():
+            self.qt.processEvents()
+            time.sleep(0.002)
+        return bool(until())
+
+    @property
     def lines(self):
-        return [line.split(None, 1)[1] for line in debug.lately()]
+        """What a report would say."""
+        return [line for line, keep in self.log if keep]
+
+    @property
+    def quiet(self):
+        return not self.desktop._look.isActive()
 
 
 @pytest.fixture
-def stage(mac, monkeypatch, window):
+def stage(mac, monkeypatch):
     s = Stage(mac.start(), monkeypatch)
-    s.wait = window().wait
-    return s
+    yield s
+    s.desktop._look.stop()
 
 
-def test_made_active_without_a_window_the_keyboard_goes_back_at_once(stage, capfd):
+def test_made_active_without_a_window_the_keyboard_goes_back_at_once(stage):
     """On some starts macOS brought LibreWispr to the front seconds later, with nothing but its pill. It stayed there, and no dictation arrived anywhere."""
-    assert not stage.desktop._look.isActive(), "there is nothing to do until then"
+    assert stage.quiet, "there is nothing to do until then"
     stage.push()
-    assert stage.wait(lambda: stage.given, 1) and not stage.active
-    stage.wait(seconds=0.1)
-    assert len(stage.given) == 1 and not stage.desktop._look.isActive()
-    line, = stage.lines()
-    assert line.startswith("in front without a window, so the keyboard goes back. event 13/1, 0.5 s old; no apple event; before it another program; mouse buttons 0; windows SimpleNamespace 25 mouse")
-    assert "TextEdit" not in line and "the menu bar was com.apple.TextEdit's, in front is LibreWispr" in capfd.readouterr().err, "a report names no programs"
+    assert stage.wait(lambda: stage.given, 2) and not stage.active
+    stage.wait()
+    assert stage.given == [52] and stage.quiet and not stage.told_directly
+    assert stage.lines == ["in front without a window, so the keyboard goes back. event 13/1, 0.5 s old; no apple event; before it another program; mouse buttons 0; windows SimpleNamespace 25 mouse"], "a report names no programs"
+    assert [line.strip() for line, keep in stage.log if not keep] == ["the menu bar was com.apple.TextEdit's, before it com.apple.TextEdit, in front is LibreWispr, active: True, asked by nobody"]
+
+
+def test_it_goes_back_to_the_program_that_had_it(stage):
+    """Not to the one whose window happens to lie on top, and not to one that has only asked something."""
+    stage.use(31)
+    stage.use(52)
+    stage.use(77)
+    stage.push()
+    assert stage.wait(lambda: not stage.active, 2) and stage.given == [52]
+    del stage.apps[52]  # it has ended meanwhile
+    stage.push()
+    assert stage.wait(lambda: not stage.active, 2) and stage.given == [52, 31]
+
+
+@pytest.mark.parametrize("times", [1, 3])
+def test_macos_may_refuse_at_first(stage, times):
+    stage.refuses = times
+    stage.push()
+    assert stage.wait(lambda: not stage.active, 3) and stage.given == [52] * (times + 1)
+    stage.wait()
+    assert stage.quiet and stage.told_directly == [(52, "AXFrontmost", True)] * (times - 1) and stage.lines[1:] == [f"in front without a window: that helped, after {times + 1} times"]
+    stage.push()
+    assert stage.wait(lambda: not stage.active, 2), "that was one time, and not several"
+
+
+def test_and_if_it_always_refuses_that_ends(stage):
+    stage.refuses = 99
+    stage.push()
+    assert stage.wait(lambda: len(stage.lines) == 2, 3) and stage.lines[1] == "in front without a window: that didn't help, after 5 times" and len(stage.given) == 5 and stage.quiet
 
 
 def test_also_when_appkit_hasnt_heard_of_it(stage):
-    stage.tell("came to the front", stage.editor)
-    assert not stage.desktop._look.isActive(), "other programs may, all day"
+    stage.use(31)
+    stage.use(52)
+    assert stage.quiet, "other programs may, all day"
     stage.unheard = True
     stage.tell("came to the front", stage.us)
-    assert stage.wait(lambda: stage.given, 1) and not stage.unheard
-    stage.wait(seconds=0.1)
-    assert len(stage.given) == 1
+    assert stage.wait(lambda: stage.given, 2) and not stage.unheard
+    stage.wait()
+    assert stage.given == [52]
 
 
 def test_with_a_window_that_needs_the_keyboard_it_stays(stage):
-    for what in ("needed", "modal"):
-        setattr(stage, what, True)
-        stage.push()
-        stage.wait(seconds=0.1)
-        assert stage.active and not stage.given and not stage.lines() and not stage.desktop._look.isActive()
-        setattr(stage, what, False)
+    stage.needed = True
     stage.push()
-    stage.active = False  # somebody was quicker
-    stage.wait(seconds=0.1)
-    assert not stage.given and not stage.lines()
+    assert stage.quiet, "one that was opened just now, as nearly always. That's no reason to look at anything"
+    stage.needed = False
+    stage.push()  # opened from Finder: the window comes a moment later
+    stage.needed = True
+    stage.wait()
+    assert stage.active and stage.quiet and not stage.given and not stage.log
+    stage.needed, stage.modal = False, "a message"
+    stage.push()
+    stage.wait()
+    assert stage.active and stage.quiet and not stage.given and not stage.log
+    stage.modal = None
+    stage.push()
+    stage.use(31)  # somebody was quicker
+    stage.wait()
+    assert stage.quiet and not stage.given and not stage.log
+
+
+def test_cards_that_come_and_go_quickly_dont_count(stage):
+    """Two of them within a minute, each closed within a tenth of a second, and LibreWispr took it for a fight: the third time it really was in front without a window, and stayed there."""
+    for _ in range(3):
+        stage.needed = True
+        stage.push()
+        stage.needed = False
+        stage.use(52)  # as engine.give_back() does
+    stage.push()
+    assert stage.wait(lambda: stage.given == [52], 2) and not stage.active
 
 
 def test_as_long_as_the_menu_is_open_nobody_takes_it_away(stage):
     stage.menu = True
     stage.push()
-    stage.wait(seconds=0.15)
+    stage.wait()
     assert stage.active and not stage.given
     stage.menu = False
-    assert stage.wait(lambda: stage.given, 1)
+    assert stage.wait(lambda: stage.given, 2)
 
 
-def test_it_doesnt_fight_with_a_program_that_insists(stage, monkeypatch):
+def test_it_doesnt_fight_with_a_program_that_insists(stage):
     for n in (1, 2):
         stage.push()
-        assert stage.wait(lambda n=n: len(stage.given) == n, 1)
+        assert stage.wait(lambda: not stage.active, 2) and len(stage.given) == n
     stage.push()
-    stage.wait(seconds=0.15)
-    assert stage.active and len(stage.given) == 2 and stage.lines()[-1] == "in front without a window again, and it stays there" and not stage.desktop._look.isActive()
+    stage.wait()
+    assert stage.active and stage.quiet and len(stage.given) == 2 and stage.lines[-1] == "in front without a window again, and it stays there"
     stage.desktop._gave = [t - 60 for t in stage.desktop._gave]  # a minute later
-    stage.stubborn = True  # and now macOS doesn't do what it's asked for
     stage.push()
-    assert stage.wait(lambda: len(stage.lines()) == 6, 1) and len(stage.given) == 4 and not stage.desktop._look.isActive()
+    assert stage.wait(lambda: not stage.active, 2) and len(stage.given) == 3
+
+
+def test_without_another_program_it_stays(stage):
+    stage.apps.clear()
+    stage.desktop.programs = list
+    stage.push()
+    stage.wait()
+    assert stage.quiet and stage.lines == ["in front without a window, and there's no other program"]
 
 
 def test_what_macos_cant_say_changes_nothing(stage):
@@ -288,7 +369,7 @@ def test_what_macos_cant_say_changes_nothing(stage):
     kit.NSEvent = kit.NSAppleEventManager = SimpleNamespace()
     kit.NSApp.currentEvent = lambda: 1 / 0
     stage.push()
-    assert stage.wait(lambda: stage.given, 1) and "no event" in stage.lines()[0]
+    assert stage.wait(lambda: stage.given, 2) and "no event" in stage.lines[0]
 
 
 def test_which_windows_need_the_keyboard(window):
@@ -297,8 +378,10 @@ def test_which_windows_need_the_keyboard(window):
         w.qml.load(QUrl.fromLocalFile(str(app.UI / f)))
     pill, card, answer, bar, fix, capture = w.qml.rootObjects()[-6:]
     a = app.App.__new__(app.App)
-    a.qt = SimpleNamespace(activeModalWidget=lambda: None, topLevelWindows=w.qt.topLevelWindows, allWindows=w.qt.allWindows)  # the tests' own one may know nothing of widgets
     w.win.close()
+    w.wait()
+    others = [o for o in w.qt.topLevelWindows() if o.isVisible()]  # should another test have left one open
+    a.qt = SimpleNamespace(activeModalWidget=lambda: None, topLevelWindows=lambda: [o for o in w.qt.topLevelWindows() if o not in others])
     for one in (pill, bar):
         one.show()
     w.wait()

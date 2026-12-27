@@ -408,12 +408,13 @@ back("when somebody chooses TextEdit at the end of the first run")
 push = """import sys, AppKit, ApplicationServices as AX
 AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(int(sys.argv[1])).activateWithOptions_(2)
 AX.AXUIElementSetAttributeValue(AX.AXUIElementCreateApplication(int(sys.argv[1])), "AXFrontmost", True)"""
-gave = lambda: [line for line in debug.lately() if "so the keyboard goes back" in line]  # noqa: E731
+gave = lambda: [line for line in debug.lately() if "in front without a window" in line]  # noqa: E731
 who, before = [("TextEdit", time.monotonic())], len(gave())
 subprocess.Popen([sys.executable, "-c", push, str(os.getpid())])
 pump(6, lambda: front() != who[-1][0] and who.append((front(), time.monotonic())) or len(who) > 2)
-expect([name for name, _ in who] == ["TextEdit", "LibreWispr", "TextEdit"] and who[2][1] - who[1][1] < 0.5 and len(gave()) == before + 1,
-       f"made active without a window, LibreWispr gives the keyboard back within half a second: {[(name, round(at - who[0][1], 2)) for name, at in who]}, {gave()}")
+expect([name for name, _ in who] == ["TextEdit", "LibreWispr", "TextEdit"] and who[2][1] - who[1][1] < 0.5 and len(gave()) == before + 1 and "so the keyboard goes back" in gave()[-1],
+       f"made active without a window, LibreWispr gives the keyboard back within half a second: {[(name, round(at - who[0][1], 2)) for name, at in who]}")
+print("     what it said until then, and about this:", *gave()[:before], "---", *gave()[before:], sep="\n       ", flush=True)
 back("after that")
 
 # as after an update: another copy starts in the background, while somebody writes

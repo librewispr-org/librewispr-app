@@ -684,8 +684,8 @@ class _Active(AppKit.NSObject):
     def cameToFront_(self, notification):
         """Any program did. macOS and AppKit need not agree on that: should the one have us in front without telling the other, this is the only word of it."""
         try:
-            if notification.userInfo()[AppKit.NSWorkspaceApplicationKey].processIdentifier() == os.getpid():
-                self.do()
+            app = notification.userInfo()[AppKit.NSWorkspaceApplicationKey]
+            self.do() if app.processIdentifier() == os.getpid() else self.other(app)
         except Exception as e:
             error(e, "came to the front")
 
@@ -699,7 +699,8 @@ class _Opened(AppKit.NSObject):
 
 
 LOOKS_MS, HELPED_MS = 150, 300  # after LibreWispr was made active: when to look whether it has a window for that, and when to look whether giving the keyboard back has helped
-TRIES, FORGETS_S = 2, 60  # so often in this time it's given back. A program that insists has its way
+PUSHES = 5  # so often it's tried, because macOS can refuse
+FIGHTS, FORGETS_S = 2, 60  # so often in this time it's given back. A program that insists has its way then
 # Parts of macOS that may be named in a report. What else somebody uses is their business.
 _PARTS = {f"com.apple.{n}": n for n in ("finder", "dock", "Spotlight", "loginwindow", "systemuiserver", "controlcenter", "notificationcenterui", "UserNotificationCenter", "coreservices.uiagent", "systempreferences")}
 
@@ -707,6 +708,7 @@ _PARTS = {f"com.apple.{n}": n for n in ("finder", "dock", "Spotlight", "loginwin
 class Desktop:
     sees_windows = True  # can other windows be looked at here?
     _read: tuple[int, list] = (0, [])  # what is on the clipboard, and its number then
+    _before = 0  # the program that was in front last, before LibreWispr
     _sent = -9.0  # when go_to() brought another program to the front. That takes a moment
 
     def __init__(self):
@@ -727,18 +729,28 @@ class Desktop:
         """LibreWispr is only in front with a window that somebody types into, or that asks something: `needed` says whether there is one. Now and then macOS makes it the active program without any, for
         example a few seconds after a start in the background, and nobody has found out why. Then the words of the next dictation would go nowhere, so the keyboard goes to the program behind."""
         from PySide6.QtCore import QTimer
-        self._needed, self._gave, self._how = needed, [], ("", "")
+        self._needed, self._gave, self._pushes, self._how = needed, [], 0, ("", "")
         self._look = QTimer(singleShot=True)
         self._look.timeout.connect(self._look_behind)
         try:
             self._active = _Active.alloc().init()
-            self._active.do = self._made_active
+            self._active.do, self._active.other = self._made_active, self._other_in_front
             AppKit.NSNotificationCenter.defaultCenter().addObserver_selector_name_object_(self._active, "becameActive:", AppKit.NSApplicationDidBecomeActiveNotification, None)
-            AppKit.NSWorkspace.sharedWorkspace().notificationCenter().addObserver_selector_name_object_(self._active, "cameToFront:", AppKit.NSWorkspaceDidActivateApplicationNotification, None)
+            spaces = AppKit.NSWorkspace.sharedWorkspace()
+            spaces.notificationCenter().addObserver_selector_name_object_(self._active, "cameToFront:", AppKit.NSWorkspaceDidActivateApplicationNotification, None)
+            if (now := spaces.frontmostApplication()) and now.processIdentifier() != os.getpid():
+                self._other_in_front(now)
         except Exception as e:
             _odd(e, "being made active")
 
+    def _other_in_front(self, app) -> None:
+        if app.activationPolicy() == AppKit.NSApplicationActivationPolicyRegular:  # not one that only asks something and has no window afterwards
+            self._before = int(app.processIdentifier())
+        self._settled()
+
     def _made_active(self) -> None:
+        if self._pushes or self._look.isActive() or self._needed():  # it's being seen to, or one of our windows was opened, as nearly always
+            return
         self._look.start(LOOKS_MS)
         self._how = self._circumstances()  # as long as macOS still knows
 
@@ -747,20 +759,42 @@ class Desktop:
         return AppKit.NSApp.isActive() or bool(app := AppKit.NSWorkspace.sharedWorkspace().frontmostApplication()) and app.processIdentifier() == os.getpid()
 
     def _look_behind(self) -> None:
-        if not self._in_front() or AppKit.NSApp.modalWindow() or self._needed():
+        if not self._in_front():
+            return self._settled()
+        if AppKit.NSApp.modalWindow() or self._needed():
+            self._pushes = 0
             return
         if AppKit.NSRunLoop.currentRunLoop().currentMode() == AppKit.NSEventTrackingRunLoopMode:  # a menu is open
             return self._look.start(HELPED_MS)
-        now = time.monotonic()
+        now, to = time.monotonic(), self._behind()
         self._gave = [t for t in self._gave if now - t < FORGETS_S]
-        if len(self._gave) >= TRIES:
+        if not to:
+            return log("in front without a window, and there's no other program")
+        if not self._pushes and len(self._gave) >= FIGHTS:
             return log("in front without a window again, and it stays there")
-        self._gave.append(now)
-        kept, more = self._how  # of the last notification, should there have been several
-        log("in front without a window, so the keyboard goes back.", kept)
-        log("    ", more, keep=False)
-        self._activate(self._behind())
+        if self._pushes >= PUSHES:
+            return self._settled("that didn't help")
+        if not self._pushes:
+            log("in front without a window, so the keyboard goes back.", self._how[0])
+            log("    ", self._how[1], keep=False)
+        self._pushes += 1
+        self._hand_to(to)
+        if not self._pushes:  # it has come already
+            return
+        if self._pushes > 1:  # macOS may refuse that. With the permission that pressing keys needs anyway, it can be told without asking
+            element = AX.AXUIElementCreateApplication(to)
+            AX.AXUIElementSetMessagingTimeout(element, 0.15)
+            AX.AXUIElementSetAttributeValue(element, "AXFrontmost", True)
         self._look.start(HELPED_MS)
+
+    def _settled(self, how: str = "that helped") -> None:
+        """Another program has the keyboard, or it isn't to be had."""
+        if self._pushes:
+            if self._pushes > 1:
+                log(f"in front without a window: {how}, after {self._pushes} times")
+            self._gave.append(time.monotonic())
+            self._pushes = 0
+            self._look.stop()
 
     def _circumstances(self) -> tuple[str, str]:
         """What macOS says about it, for whoever wants to find out why: for a report, so without the names of programs, and what only SOTTO_DEBUG shows."""
@@ -778,13 +812,14 @@ class Desktop:
         event, apple = ask(lambda: AppKit.NSApp.currentEvent(), None), ask(lambda: AppKit.NSAppleEventManager.sharedAppleEventManager().currentAppleEvent(), None)
         by = ask(lambda: AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(apple.attributeDescriptorForKeyword_(0x73706964).int32Value()), None) if apple else None  # "spid", who sent it
         spaces = ask(lambda: AppKit.NSWorkspace.sharedWorkspace(), None)
-        before, front = (ask(lambda q=q: called(getattr(spaces, q)())) for q in ("menuBarOwningApplication", "frontmostApplication"))  # a program without a menu bar leaves it to the one before
+        bar, front = (ask(lambda q=q: called(getattr(spaces, q)())) for q in ("menuBarOwningApplication", "frontmostApplication"))
+        before = ask(lambda: called(AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(self._before)))
         mouse = ask(lambda: AppKit.NSEvent.mouseLocation(), None)
         windows = [(type(w).__name__, w.level(), "key" if w.isKeyWindow() else "", "mouse" if ask(lambda w=w: AppKit.NSPointInRect(mouse, w.frame()), False) else "") for w in ask(lambda: AppKit.NSApp.windows(), []) if w.isVisible()]
         kept = [f"event {event.type()}/{ask(event.subtype) if event.type() in range(13, 17) else '-'}, {ask(lambda: AppKit.NSProcessInfo.processInfo().systemUptime() - event.timestamp(), 0):.1f} s old" if event else "no event",
                 f"apple event {ask(lambda: letters(apple.eventClass()) + '/' + letters(apple.eventID()))}" if apple else "no apple event",
                 f"before it {before if before in ('nobody', 'LibreWispr') else _PARTS.get(before, 'another program')}", f"mouse buttons {ask(lambda: AppKit.NSEvent.pressedMouseButtons())}", "windows " + ", ".join(" ".join(filter(None, map(str, w))) for w in windows)]
-        return "; ".join(kept), f"the menu bar was {before}'s, in front is {front}, active: {ask(lambda: AppKit.NSApp.isActive())}, asked by {called(by) if apple else 'nobody'}"
+        return "; ".join(kept), f"the menu bar was {bar}'s, before it {before}, in front is {front}, active: {ask(lambda: AppKit.NSApp.isActive())}, asked by {called(by) if apple else 'nobody'}"
 
     def focused(self) -> dict | None:
         app = AppKit.NSWorkspace.sharedWorkspace().frontmostApplication()
@@ -844,10 +879,13 @@ class Desktop:
 
     def go_to(self, program: int) -> None:
         """Bring one of those to the front."""
+        self._sent = time.monotonic()
+        self._hand_to(program)
+
+    def _hand_to(self, program: int) -> None:
         app = AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(program)
         if app and hasattr(AppKit.NSApp, "yieldActivationToApplication_"):  # since macOS 14, the one in front has to agree
             AppKit.NSApp.yieldActivationToApplication_(app)
-        self._sent = time.monotonic()
         self._activate(program)
 
     def windows(self) -> list[dict]:
@@ -901,8 +939,9 @@ class Desktop:
         self._activate(pid)
 
     def _behind(self) -> int:
-        """The first program behind LibreWispr that has a window."""
-        return next((p["id"] for p in self.programs() if p["id"] != os.getpid()), 0)
+        """The program that was in front before LibreWispr. Should it have ended, the first one that has a window."""
+        app = AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(self._before) if self._before else None
+        return self._before if app and not app.isTerminated() else next((p["id"] for p in self.programs() if p["id"] != os.getpid()), 0)
 
     @staticmethod
     def _activate(pid: int) -> None:
