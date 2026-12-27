@@ -27,12 +27,20 @@ This downloads the right file, checks it against `SHA256SUMS.txt`, and installs 
 ## The first minutes
 
 1. Choose the language you speak and press **Download**. How much that is depends on your computer. You can start once the first part is here, after 0.5 to 1 GB. If you have a [server](models.md#my-own-server) or an API key, choose **Choose something else** instead.
-2. **The key and the microphone.** While it downloads, hold the dictation key and say something. The window shows whether the key arrives and whether the microphone hears you. If one of them doesn't, it says [why](#something-doesnt-work), if that can be known, and you can choose another one right there. Nothing you say on this page is written down.
-3. **Three short tries:** hold the key and talk, tap it twice for hands-free, and just talk and let LibreWispr tidy up. Say what you like. If the part that tidies up has only just arrived, it needs some seconds to get ready. The page says so, and "Just talk" waits for it, up to 40 seconds.
-4. **Your name and a few words you use often,** typed and said once, so that they come out right from the first day. You can type them while you wait for the download. If the part that tidies up isn't here yet by then, this comes before the tries, because it doesn't need it.
-5. At the end you see how fast you talked, in words a minute. One click brings a program to the front that is open, so that you can go on there.
+2. **What will you use it for?** Dictating is always there. Tick what else you'd like: notes of calls, lectures and videos, coding agents (if there are any on your computer), or rewriting texts. LibreWispr asks about it later, on a page or two for each. You can leave all of it out. The download goes on meanwhile.
+3. **The key and the microphone.** Hold the dictation key and say something. The window shows whether the key arrives and whether the microphone hears you. If one of them doesn't, it says [why](#something-doesnt-work), if that can be known, and you can choose another one right there. Nothing you say on this page is written down.
+4. **Three short tries:** hold the key and talk, tap it twice for hands-free, and just talk and let LibreWispr tidy up. Say what you like. If the part that tidies up has only just arrived, it needs some seconds to get ready. The page says so, and "Just talk" waits for it, up to 40 seconds.
+5. **Your name and a few words you use often,** typed and said once, so that they come out right from the first day. You can type them while you wait for the download. Then you see one sentence **in three styles**, and click the one you like for chats, email and the rest. If the part that tidies up isn't here yet by then, both come before the tries, because they don't need it.
+6. **What you have ticked:**
+   - **Notes:** a model that writes them. What is said is written down without it. LibreWispr recommends one that fits into the memory that is free, and says how large it is. It's downloaded after the ones for dictating, while you go on. The next page asks whether LibreWispr should offer notes when a call starts. On a Mac, that is also where you allow it to hear other apps.
+   - **Coding agents:** those on your computer, and which of their files would change. Nothing is written before you press **Connect**, and **Disconnect** puts everything back. It's the same as [`librewispr connect`](connect.md).
+   - **Rewriting:** the model for it, which is the same as for notes, and how it's done.
+7. **What is kept,** and for how long: the text of your dictations, and the sound of dictations and long recordings. It begins with what holds if you change nothing.
+8. At the end you see how fast you talked, in words a minute. One click brings a program to the front that is open, so that you can go on there.
 
-Apart from the download, this takes a few minutes. **Skip the rest** ends it at any time. **Settings > Practise** has the three tries again.
+The line at the top says how far you are: Start, Check, Try, Yours, More. Every page can be passed by, **Back** goes back, and **Skip the rest** goes to the end. If LibreWispr is closed in the middle, it goes on where you were. Apart from the download, this takes a few minutes.
+
+**Settings > Set up more** opens these pages again at any time. It shows what is set up already, and changes nothing by itself. **Settings > Practise** has the three tries.
 
 The number for typing on the last page, 52 words a minute, is the average of [168,000 people who copied sentences](https://userinterfaces.aalto.fi/136Mkeystrokes/) in a typing test on the internet. They took part by choice, so it may be different for others. A word is counted there as five characters. Your
 own number is all the words that were heard in the tries, divided by how long the microphone listened, with every pause. It isn't kept.

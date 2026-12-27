@@ -8,6 +8,8 @@ librewispr connect
 
 This finds the coding agents on this computer, shows exactly what it would change in which file, asks once, and plugs LibreWispr in. `librewispr disconnect` puts everything back as it was, to the byte.
 
+Without a terminal, **Settings > Set up more > Coding agents** does the same: it lists the agents and the files that would change, and connects those that you tick.
+
 | Agent | From version | The mark |
 | --- | --- | --- |
 | Claude Code | 2.1.157 | In the status line under the prompt, after your own if you have one |

@@ -30,7 +30,7 @@ from Xlib.ext import xtest  # noqa: E402
 life.live(tmp / "sotto/sotto.db")
 (tmp / "now.pcm").write_bytes(b"")
 (tmp / "sotto/config.json").write_text(json.dumps({
-    "setup_done": True, "sound": "off", "cleanup": False, "stt_source": "builtin", "stt_local": "parakeet-small", "name": "Maya", "theme": "light",
+    "setup_done": True, "setup_seen": True, "sound": "off", "cleanup": False, "stt_source": "builtin", "stt_local": "parakeet-small", "name": "Maya", "theme": "light",
     "mic_command": f"{sys.executable} {here / 'fake_mic.py'} {tmp / 'now.pcm'}"}))
 
 from sotto import app, asking  # noqa: E402

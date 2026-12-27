@@ -150,6 +150,36 @@ def test_what_was_stopped_stays_stopped(one):
     assert one.restart() == ["qwen3.5-4b"]
 
 
+def test_the_model_for_notes_waits_for_the_ones_that_dictate(pair):
+    """Or whoever wants notes too would wait longer for tidy texts."""
+    notes = "qwen3.5-4b"
+    pair.setUp()
+    pair._jobs = {"cohere-nano": {"progress": 0.4, "stage": "Downloading", "error": ""}}
+    pair.alsoDownload(notes)
+    pair.alsoDownload(notes)
+    assert pair.asked == ["cohere-nano"] and pair._jobs[notes]["stage"] == app.IN_LINE and pair._jobs[notes]["waits"] and notes in pair.config["coming"]
+    for name in ("cohere-nano", "text-edit-2b", "cohere-2b"):
+        pair.arrives(name)
+    assert pair.asked == ["cohere-nano", "text-edit-2b", "cohere-2b", notes]
+
+
+def test_a_download_in_line_is_taken_out_of_it_at_once(pair):
+    pair._jobs = {"cohere-nano": {"progress": 0.4, "stage": "Downloading", "error": ""}}
+    pair.alsoDownload("qwen3.5-4b")
+    pair.cancelDownload("qwen3.5-4b")
+    assert "qwen3.5-4b" not in pair._jobs and pair._next == [] and pair.config["coming"] == []
+
+
+def test_what_waits_in_line_is_not_forgotten_when_the_one_before_it_fails(pair):
+    pair.setUp()
+    pair._jobs = {"cohere-nano": {"progress": 0.4, "stage": "Downloading", "error": ""}}
+    pair.alsoDownload("qwen3.5-4b")
+    pair._set_finished("cohere-nano", "The disk is full")
+    assert "qwen3.5-4b" not in pair._jobs, "nothing says that it comes, because for now nothing does"
+    pair.setUp()  # "Try again"
+    assert pair.asked[-2:] == ["cohere-nano", "qwen3.5-4b"]
+
+
 def test_a_click_on_stop_shows_at_once(one):
     one._jobs = {"cohere-nano": {"progress": 0.4, "stage": "Downloading", "error": ""}}
     one.cancelDownload("cohere-nano")
@@ -204,6 +234,9 @@ def test_the_first_run_says_what_to_do_next(window, monkeypatch, tmp_path):
 
     speech, cleaner = localstt.MODELS["ribbon"]["mb"], locallm.MODELS[locallm.recommended()]["mb"]
     w.hub._set_progress("ribbon", 0.5, "Downloading")
+    w.wait()
+    assert w.find("What will you use it for?") and not w.find("Let LibreWispr type into your other apps.")
+    w.find("Next").click()
     w.wait()
     assert w.find(f"Downloading, {int(speech * 50 / (speech + cleaner))}%") and w.find("Let LibreWispr type into your other apps.") and w.find("The key") and w.find("The microphone")
     assert not w.find("Download") and not w.find("Next").property("enabled") and w.find("Downloading. You can start soon")

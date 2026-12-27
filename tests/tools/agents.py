@@ -19,7 +19,7 @@ env = {**os.environ, **{f"XDG_{v}_HOME": str(tmp) for v in ("CONFIG", "DATA", "C
 (tmp / "speech.pcm").write_bytes((here.parent / "data/code.wav").read_bytes()[44:])
 seconds = (tmp / "speech.pcm").stat().st_size / 32000
 (tmp / "sotto").mkdir()
-(tmp / "sotto/config.json").write_text(json.dumps({"setup_done": True, "sound": "off", "cleanup": False, "stt_source": "builtin", "stt_local": "parakeet-small",
+(tmp / "sotto/config.json").write_text(json.dumps({"setup_done": True, "setup_seen": True, "sound": "off", "cleanup": False, "stt_source": "builtin", "stt_local": "parakeet-small",
                                                    "mic_command": f"{sys.executable} {here / 'fake_mic.py'} {tmp / 'speech.pcm'}"}))
 repo = tmp / "repo"
 repo.mkdir()

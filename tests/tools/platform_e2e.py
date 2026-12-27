@@ -31,7 +31,7 @@ mic = f"{sys.executable} {here / 'fake_mic.py'} {pcm}"
 (tmp / "sotto").mkdir()
 (tmp / "sotto/config.json").write_text(json.dumps({
     **({"hotkey": KEY} if KEY else {}),
-    "setup_done": True, "sound": "off", "mic_command": mic, "stt_source": "builtin" if len(sys.argv) > 1 else "server", "stt_local": os.environ.get("SOTTO_TEST_MODEL", "parakeet-small"),
+    "setup_done": True, "setup_seen": True, "sound": "off", "mic_command": mic, "stt_source": "builtin" if len(sys.argv) > 1 else "server", "stt_local": os.environ.get("SOTTO_TEST_MODEL", "parakeet-small"),
     "keep_said": 1, "capture_known": ["lecture", "meeting"], "capture_folder": str(tmp / "notes"), "stt_url": url, "stt_model": "x", "llm_source": "server", "llm_url": url, "llm_model": "x"}))
 
 from PySide6.QtGui import QGuiApplication, QTextCursor  # noqa: E402
@@ -1193,7 +1193,9 @@ a.config.data.update(setup_done=False, cleanup=True)
 a.hub.configChanged.emit()
 a.window.setProperty("page", 0)
 front = to_us()
-expect(front and pump(20, lambda: shown("The key and the microphone") and shown("Next").property("enabled")), "the first run begins with the key and the microphone")
+expect(front and pump(20, lambda: shown("What will you use it for?") and shown("Next").property("enabled")), "the first run begins with what it's wanted for")
+shown("Next").click()
+expect(pump(20, lambda: shown("The key and the microphone") and shown("Next").property("enabled")), "then the key and the microphone")
 key("hot", True)
 pump(3)
 a.window.grabWindow().save(str(shots / f"{sys.platform}-first-check.png"))

@@ -14,7 +14,7 @@ for v in ("CONFIG", "DATA", "CACHE"):
 (tmp / "speech.pcm").write_bytes((here.parent / "data/speech.wav").read_bytes()[44:])
 (tmp / "slow.py").write_text(f"import time, runpy, sys\ntime.sleep(0.5)\nsys.argv = ['fake_mic.py', {str(tmp / 'speech.pcm')!r}]\nrunpy.run_path({str(here / 'fake_mic.py')!r})\n")
 (tmp / "sotto").mkdir()
-(tmp / "sotto/config.json").write_text(json.dumps({"setup_done": True, "sound": "off", "cleanup": False, "stt_source": "server", "mic_command": f"{sys.executable} {tmp / 'slow.py'}"}))
+(tmp / "sotto/config.json").write_text(json.dumps({"setup_done": True, "setup_seen": True, "sound": "off", "cleanup": False, "stt_source": "server", "mic_command": f"{sys.executable} {tmp / 'slow.py'}"}))
 
 from PySide6.QtCore import QEventLoop, QObject, Qt  # noqa: E402
 from PySide6.QtWidgets import QPushButton  # noqa: E402

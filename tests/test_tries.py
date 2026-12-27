@@ -29,7 +29,7 @@ def first(window, monkeypatch, tmp_path):
     w.voice = lambda file=HERE / "data/speech.wav", loud=1.0: _voice(w, tmp_path, file, loud)
     w.voice()
     w.hub._set_status(dict(NOTHING))
-    w.wait()
+    w.first("check")  # test_welcome.py has what comes before it and after the words
     return w
 
 
@@ -251,10 +251,10 @@ def test_three_tries_and_how_fast_that_was(first, monkeypatch):
     assert w.wait(lambda: w.hub.tries.last, 5)
     seconds = w.store.db.execute("SELECT SUM(speech_s) FROM history").fetchone()[0]
     assert len(w.store.history()) == 4 and w.hub.tries.words == 20 and w.hub.tries.speed == round(20 / seconds * 60)
-    w.find("Next").click()
-    w.wait()
-    w.find("Next").click()  # without words of their own
-    w.wait()
+    for title in ("Your own words", "How your words are written", "What is kept", "That's all there is to it"):  # without words of their own
+        w.find("Next").click()
+        w.wait()
+        assert w.find(title)
     assert w.find(str(w.hub.tries.speed)) and w.find("words a minute, just now") and w.find("words a minute, typing") and w.find(f"20 words in {round(seconds)} seconds")
     assert w.complaints == []
 
@@ -322,6 +322,9 @@ def test_their_own_words_first_while_the_rest_is_coming(first, monkeypatch):
     assert w.find("Your own words"), "also after a look at another page"
     w.find("Next").click()
     w.wait()
+    assert w.find("How your words are written") and w.find("The part that tidies up is still on its way. Until it's here, all three come out the same.")
+    w.find("Next").click()
+    w.wait()
     assert w.find("Hold the key and talk") and w.find("The part that tidies up is still coming. For now, only the ums go.") and "no wait" not in w.win.activeFocusItem().property("placeholderText")
     w.first("talk")
     assert says(w, "What you take back goes too, once the part that tidies up is here.")
@@ -334,7 +337,7 @@ def test_their_own_words_first_while_the_rest_is_coming(first, monkeypatch):
     w.first("talk")
     w.find("Next").click()
     w.wait()
-    assert w.find("That's all there is to it") and w.complaints == []
+    assert w.find("What is kept") and w.complaints == [], "the words and the style were asked before"
 
 
 def test_whoever_is_elsewhere_hears_of_it_once_all_is_ready(first, monkeypatch):
@@ -680,7 +683,11 @@ def test_the_way_on_is_always_in_view(first, monkeypatch, width, height):
     w.win.setWidth(width)
     w.win.setHeight(height)
     w.wait()
-    for step in ("check", "hold", "free", "talk", "words", "end"):
+    titles = {"uses": "What will you use it for?", "check": "The key and the microphone", "hold": "Hold the key and talk", "free": "Two taps for hands-free", "talk": "Just talk", "words": "Your own words",
+              "style": "How your words are written", "FirstNotes": "Written notes", "FirstCalls": "When a call begins", "FirstRewrites": "Rewriting a text", "kept": "What is kept", "end": "That's all there is to it"}
+    for what in ("notes", "rewrites"):
+        welcome(w).tick(what, True)
+    for step in titles:
         page = w.first(step)
         if step in ("hold", "free", "talk"):
             note(w, "um " + "and so on and so on " * 30, 20.0)
@@ -688,7 +695,7 @@ def test_the_way_on_is_always_in_view(first, monkeypatch, width, height):
         on = w.find("Start using LibreWispr" if step == "end" else "Next")
         at = on.mapToScene(QPointF(on.width(), on.height()))
         assert at.x() < width and at.y() < height and page.width() > 0
-        title = w.find({"check": "The key and the microphone", "hold": "Hold the key and talk", "free": "Two taps for hands-free", "talk": "Just talk", "words": "Your own words", "end": "That's all there is to it"}[step])
+        title = w.find(titles[step])
         assert title.property("contentWidth") <= title.width(), step
     asks = w.find("Once a day, LibreWispr asks GitHub which version is the newest. Nothing but that question is sent.")
     assert w.find("words a minute, just now") and asks.mapToScene(QPointF(0, asks.height())).y() < on.mapToScene(QPointF(0, 0)).y(), "nobody leaves without having seen what is on"

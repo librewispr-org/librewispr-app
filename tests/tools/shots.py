@@ -85,7 +85,7 @@ s.set_note(m, seconds=212)
 s.db.execute("UPDATE notes SET started=started-90000 WHERE id=?", (n,))
 s.db.commit()
 a.hub.poll.stop()
-a.config.data.update(name="Sam", setup_done=True, stt_source="builtin", llm_url="", llm_model="", updates="no")
+a.config.data.update(name="Sam", setup_done=True, setup_seen=True, stt_source="builtin", llm_url="", llm_model="", updates="no")
 a.hub.configChanged.emit()
 a.hub.dataChanged.emit()
 
@@ -99,13 +99,24 @@ def items(at=None):
 
 
 def first(step):
-    """The first run with the models there, at one of its steps."""
+    """The first run with the models there and everything ticked, at one of its steps."""
     def go():
         a.hub._server = {"ok": True, "llm": True, "message": "", "clean": ""}
         a.hub.statusChanged.emit()
         root = next(c for c in items() if c.property("steps") is not None)
-        root.turn(["check", "hold", "free", "talk", "words", "end"].index(step))
+        for what in ("notes", "agents", "rewrites"):
+            if what not in root.property("uses").toVariant():
+                root.tick(what, True)
+        root.turn(root.property("steps").toVariant().index(step))
     return go
+
+
+def agents_found():
+    """Two that could be connected and one that is, whatever this computer has."""
+    a.hub._set_plugs({"busy": "", "said": {}, "agents": [
+        {"id": "claude", "name": "Claude Code", "connected": True, "changes": [], "trouble": ""},
+        {"id": "codex", "name": "OpenAI Codex", "connected": False, "trouble": "", "changes": ["Changes ~/.codex/config.toml: its tools, the mark", "New file ~/.codex/hooks.json: tells LibreWispr which project a session is in, and when it needs you", "New file ~/.codex/skills/sotto-recap/SKILL.md: $sotto-recap"]},
+        {"id": "gemini", "name": "Gemini CLI", "connected": False, "trouble": "It's too old: LibreWispr needs 0.26 or later.", "changes": []}]})
 
 
 def ticked():
@@ -179,7 +190,8 @@ for theme in ("light", "dark"):
         steps += [lambda: a.window.setProperty("counting", True), lambda: None, lambda: None, lambda: None, lambda n=f"{theme}-numbers" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png")),
                   lambda: a.window.setProperty("counting", False)]
         steps += [welcome(True), lambda: None, lambda n=f"{theme}-welcome" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png"))]
-        for step, name, does in (("check", "first-check", ticked), ("hold", "first-try", tried), ("free", "first-hands-free", None), ("words", "own-words", own_words_said), ("end", "first-end", ended)):
+        for step, name, does in (("uses", "first-uses", None), ("check", "first-check", ticked), ("hold", "first-try", tried), ("free", "first-hands-free", None), ("words", "own-words", own_words_said), ("style", "first-style", None),
+                                 ("FirstNotes", "first-notes", None), ("FirstCalls", "first-calls", None), ("FirstAgents", "first-agents", agents_found), ("FirstRewrites", "first-rewrites", None), ("kept", "first-kept", None), ("end", "first-end", ended)):
             steps += [first(step), lambda: None, does or (lambda: None), *[lambda: None] * 5, lambda n=f"{theme}-{name}" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png"))]
         steps += [welcome(False)]
         steps += [news(True), lambda: None, lambda n=f"{theme}-new-version" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png")), news(False)]

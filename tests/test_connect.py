@@ -183,6 +183,27 @@ def test_claude_before_mods_gets_the_mark_through_its_setting(home):
     assert look(home) == before
 
 
+@pytest.mark.parametrize("key", KEYS)
+def test_the_same_from_the_window(home, key):
+    """It names every file before anything is written, connects only what was ticked, and puts everything back."""
+    fill(home, key)
+    before = look(home)
+    offer = next(o for o in connect.offers() if o["id"] == key)
+    assert look(home) == before and not offer["connected"] and offer["changes"] and SECRET not in str(offer)
+    said = connect.plug([key])[key]
+    there = look(home)
+    changed = [name for name in there if there[name] is not None and there[name] != before.get(name)]
+    assert changed and all(any(Path(name).as_posix() in line for line in offer["changes"]) for name in changed), "nothing that it didn't say"
+    assert SECRET not in said["text"] and set(connect.Record().agents) == {key} and next(o for o in connect.offers() if o["id"] == key)["connected"]
+    assert connect.unplug(key)[key]["ok"] and look(home) == before and not connect.Record().agents
+
+
+def test_the_window_shows_only_the_agents_that_are_there(home, monkeypatch):
+    monkeypatch.setattr(connect, "which", lambda program: program if program in ("pi", "gemini") else None)
+    monkeypatch.setattr(connect, "version_of", lambda program: {"pi": (1, 11), "gemini": (0, 2)}[program])
+    assert [(o["id"], bool(o["changes"]), o["trouble"][:14]) for o in connect.offers()] == [("pi", True, ""), ("gemini", False, "It's too old: ")]
+
+
 def test_status_repairs_what_an_update_broke(home, capsys):
     connect.connect(["pi", "copilot", "--yes"])
     good = look(home)

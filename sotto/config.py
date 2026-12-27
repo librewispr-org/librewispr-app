@@ -98,6 +98,8 @@ DEFAULTS: dict = {
     "name": "",
     "typing_speed": 0,     # in words a minute, to compare with talking on the page behind the number on Home; 0 = not known, so that of the average
     "setup_done": False,
+    "setup_at": {},        # how far somebody has come in the first run, until they are through: the page, and what they want to use LibreWispr for
+    "setup_seen": False,   # whoever had LibreWispr before it could be set up page by page has been told that it can
     "updates": "",         # look for a new version once a day: yes | no, or empty while nobody has been asked
     "updates_seen": {},    # when GitHub was last asked, what it said, and which version was put away
     "tidied": {},          # when it was last looked for what is older than keep_days, and from when on that may delete something

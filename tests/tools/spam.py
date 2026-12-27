@@ -82,7 +82,7 @@ from Xlib.ext import xtest  # noqa: E402
 from sotto import app, config  # noqa: E402
 
 config.CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-(config.CONFIG_DIR / "config.json").write_text(json.dumps({"setup_done": True, "sound": "felt", "cleanup": False, "stt_source": "server", "stt_url": f"http://127.0.0.1:{server.server_port}/v1", "hotkey": "Control_R",
+(config.CONFIG_DIR / "config.json").write_text(json.dumps({"setup_done": True, "setup_seen": True, "sound": "felt", "cleanup": False, "stt_source": "server", "stt_url": f"http://127.0.0.1:{server.server_port}/v1", "hotkey": "Control_R",
                                                           "mic_command": f"{sys.executable} {tmp / 'mic.py'}"}))
 a, d, dice = app.App(sys.argv[:1], hidden=True), display.Display(), random.Random(3)
 a.hub.poll.stop()

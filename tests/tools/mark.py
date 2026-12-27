@@ -23,7 +23,7 @@ for f in ("api", ".claude", "sotto", "librewispr"):
 speech = here.parent / "data/speech.wav"
 (tmp / "speech.pcm").write_bytes(speech.read_bytes()[44:])
 seconds = speech.stat().st_size / 32000
-config = json.dumps({"setup_done": True, "sound": "off", "sounds": False, "cleanup": False, "stt_source": "builtin", "stt_local": "parakeet-small", "hotkey": "Control_R", "idle_pill": False,
+config = json.dumps({"setup_done": True, "setup_seen": True, "sound": "off", "sounds": False, "cleanup": False, "stt_source": "builtin", "stt_local": "parakeet-small", "hotkey": "Control_R", "idle_pill": False,
                      "mic_command": f"{sys.executable} {here / 'fake_mic.py'} {tmp / 'speech.pcm'}"})
 for f in ("sotto", "librewispr"):
     (tmp / f / "config.json").write_text(config)

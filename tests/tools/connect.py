@@ -26,7 +26,7 @@ env = {**os.environ, "HOME": str(home), **{f"XDG_{v}_HOME": str(home / v.lower()
 (home / "config/sotto").mkdir(parents=True)
 (tmp / "speech.pcm").write_bytes((here.parent / "data/code.wav").read_bytes()[44:])
 seconds = (tmp / "speech.pcm").stat().st_size / 32000
-(home / "config/sotto/config.json").write_text(json.dumps({"setup_done": True, "sound": "off", "cleanup": False, "stt_source": "builtin", "stt_local": "parakeet-small",
+(home / "config/sotto/config.json").write_text(json.dumps({"setup_done": True, "setup_seen": True, "sound": "off", "cleanup": False, "stt_source": "builtin", "stt_local": "parakeet-small",
                                                            "mic_command": f"{sys.executable} {here / 'fake_mic.py'} {tmp / 'speech.pcm'}"}))
 repo.mkdir()
 (repo / "engine.py").write_text("def read_selection():\n    pass\n")

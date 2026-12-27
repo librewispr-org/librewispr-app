@@ -4,15 +4,39 @@ import QtQuick.Layouts
 import QtQuick.Window
 import Sotto
 
-// The first run, in place of Home. While the models are downloaded: the key and the microphone. Then three short tries, the user's own words, and out into other programs.
-// Opened again from the settings, it's only the tries. The buttons stay at the bottom of the window, however long a page is.
+// The first run, in place of Home. While the models are downloaded: what else LibreWispr is wanted for, the key and the microphone. Then three short tries, the user's own words and
+// their style, a page or two for each thing they have ticked, what is kept, and out into other programs. Each page asks one thing and can be passed by.
+// Opened again from the settings, it's only the tries, or all but the tries. The buttons stay at the bottom of the window, however long a page is.
 Item {
     id: root
     property bool again: false
+    property bool whole: true  // and not only the tries
     property int at: 0
+    property bool open: false
+    property bool moved: false  // they have gone to a page, or were taken back to it
+    property bool skipped: false
+    // What there is besides dictating. A line here is all that something new needs: what to tick, whether it's set up already, and the files with its pages, one question in each.
+    readonly property var extras: [
+        { id: "notes", title: "Notes of calls, lectures and videos", detail: "LibreWispr writes down what is said in a window, and can write notes from it.", there: () => notes.canWrite, pages: ["FirstNotes", "FirstCalls"] },
+        ...(hub.knowsAgents ? [{ id: "agents", title: "Coding agents", detail: "Talk to those on this computer, and answer their questions from any window.", there: () => hub.agentsConnected, pages: ["FirstAgents"] }] : []),
+        { id: "rewrites", title: "Rewriting texts", detail: "Mark a text in any program, and have it made shorter, friendlier or tidier.", there: () => rewrites.model.there, pages: ["FirstRewrites"] }
+        // Several computers: here, with SyncSection.qml in a page of its own, once it's settled that they come with this version.
+    ]
+    property var uses: []  // what they have ticked of it
+    readonly property var chosen: extras.filter(e => uses.includes(e.id)).flatMap(e => e.pages)
     property bool wordsFirst: false  // the part that tidies up is still on its way. Their own words don't need it, and the tries do
-    readonly property var steps: again ? ["hold", "free", "talk", "end"] : wordsFirst ? ["check", "words", "hold", "free", "talk", "end"] : ["check", "hold", "free", "talk", "words", "end"]
-    readonly property string step: steps[at]
+    readonly property var steps: {
+        const tries = ["hold", "free", "talk"], own = again ? ["style"] : ["words", "style"]
+        return !whole ? [...tries, "end"] : ["uses", "check", ...(again ? own : wordsFirst ? [...own, ...tries] : [...tries, ...own]), ...chosen, "kept", "end"]
+    }
+    readonly property string step: steps[Math.min(at, steps.length - 1)]
+    // The parts of it, for the line at the top.
+    function part(step) { return ({ uses: "Start", check: "Check", hold: "Try", free: "Try", talk: "Try", words: "Yours", style: "Yours" })[step] ?? "More" }
+    readonly property var parts: steps.map(part).filter((p, i, all) => p !== all[i - 1])
+    readonly property string where: {
+        const here = part(step), pages = steps.filter(s => part(s) === here)
+        return "Step " + (parts.indexOf(here) + 1) + " of " + parts.length + ", " + here + (pages.length > 1 ? ", page " + (pages.indexOf(step) + 1) + " of " + pages.length : "")
+    }
     readonly property bool trying: ["hold", "free", "talk"].includes(step)
     readonly property bool ready: hub.server.ok
     readonly property string unsaved: !again && (lesson.item ? lesson.item.unsaved : early.typed && !asked) ? "your words" : ""  // see Page.qml
@@ -28,8 +52,10 @@ Item {
     property bool impatient: false
     Timer { interval: 40000; running: root.ready && root.settling; onTriggered: root.impatient = true }
     property bool pressed: false
-    readonly property bool begun: ready || busy || pressed  // before that, there's one thing to do: Download
-    onBusyChanged: { since = busy ? Date.now() : 0; before = download.share }  // share may still be the old one
+    readonly property bool begun: ready || busy || pressed || again  // before that, there's one thing to do: Download
+    readonly property bool hello: !begun && ["uses", "check"].includes(step)
+    onBusyChanged: { since = busy ? Date.now() : 0; before = download.share; goOn() }  // share may still be the old one
+    onReadyChanged: goOn()
 
     readonly property real share: download.share
     property real since: 0        // when the download began, and how far along it was then
@@ -42,44 +68,60 @@ Item {
     }
 
     function turn(n) {
-        page.follow = impatient = false; at = Math.max(0, Math.min(steps.length - 1, n)); page.contentY = 0
-        if (!again) Window.window.reached = at
-        if (step === "end") { hub.tries.look(); next.forceActiveFocus() } else if (step === "check") check.forceActiveFocus(); else if (step === "words") asked = true
-        root.Accessible.announce(page.title + ". " + page.subtitle)
+        page.follow = impatient = false; moved = true; at = Math.max(0, Math.min(steps.length - 1, n)); page.contentY = 0
+        if (!again) hub.cameTo(step, uses, wordsFirst)
+        if (step === "end") hub.tries.look(); else if (step === "words") asked = true
+        if (step === "check") check.forceActiveFocus(); else if (!trying && step !== "words") next.forceActiveFocus()
+        root.Accessible.announce((whole ? where + ". " : "") + page.title + ". " + page.subtitle)
+    }
+    function tick(id, on) { uses = on ? [...uses, id] : uses.filter(u => u !== id); if (!again) hub.cameTo(step, uses, wordsFirst) }
+    function goOn() {  // to where they were before they looked at another page, or before LibreWispr was closed
+        const was = hub.settings.setup_at
+        if (!open || moved || again || !was.step || !(ready || busy)) return
+        uses = Array.from(was.uses); wordsFirst = was.words_first
+        if (ready) hub.prepare()
+        if (steps.includes(was.step)) turn(steps.indexOf(was.step))
     }
     onFrontChanged: if (front && step === "end") hub.tries.look()  // something may have been opened meanwhile
-    function back() { if (at > 0) { turn(at - 1); return true } if (again) { Window.window.practising = false; return true } return false }
+    function leave() { Window.window.practising = Window.window.settingUp = false }
+    function back() { if (keeping.item && keeping.item.back()) return true; if (at > 0) { turn(at - 1); return true } if (again) { leave(); return true } return false }
     function find() { return false }
     function finish() {
-        if (again) { Window.window.practising = false; return }
+        if (again) return leave()
         if (early.typed && !asked) { hub.teach.prepare(early.name, early.others); hub.teach.save() }  // typed while they waited, and then they skipped the step
         hub.set("updates", news.on ? "yes" : "no")
         hub.finishSetUp(autostart.on)
     }
     Component.onCompleted: {
-        again = hub.settings.setup_done; hub.findMicrophones()
-        if (!again && ready && Window.window.reached > 0) { wordsFirst = Window.window.wordsFirst; return turn(Window.window.reached) }
+        again = hub.settings.setup_done; whole = !again || Window.window.settingUp; hub.findMicrophones()
+        open = true; goOn()
+        if (moved) return
         if (ready) hub.prepare()
-        hub.tries.begin(); if (!again) check.forceActiveFocus()
+        hub.tries.begin(); if (whole && begun) next.forceActiveFocus()
     }
     Component.onDestruction: hub.tries.page = ""
-    // On the first page the key only tries itself and the microphone, also if the model came meanwhile.
-    Binding { target: hub.tries; property: "page"; value: !root.front || !root.visible ? "" : root.step === "check" ? "check" : root.trying ? "try" : ""; restoreMode: Binding.RestoreNone }
+    // At first the key only tries itself and the microphone, also if the model came meanwhile.
+    Binding { target: hub.tries; property: "page"; value: !root.front || !root.visible ? "" : ["uses", "check"].includes(root.step) ? "check" : root.trying ? "try" : ""; restoreMode: Binding.RestoreNone }
     Timer { running: root.visible && !root.again; interval: 3000; repeat: true; triggeredOnStart: true; onTriggered: hub.lookForRival() }
     Timer { running: root.visible && hub.permission !== ""; interval: 1500; repeat: true; onTriggered: hub.lookAtPermission() }
 
     Page {
         id: page
         anchors { left: parent.left; right: parent.right; top: parent.top; bottom: foot.top }
-        title: ({ check: root.begun ? "The key and the microphone" : "Welcome to LibreWispr", hold: "Hold the key and talk", free: "Two taps for hands-free", talk: "Just talk",
-                  words: "Your own words", end: "That's all there is to it" })[root.step]
-        subtitle: ({ check: root.begun ? "Both can be tried in one go." + (root.ready ? "" : " The download goes on meanwhile.") : "Hold a key, talk, and let go. Your words land where your cursor is.",
+        title: root.hello ? "Welcome to LibreWispr" : extra.item ? extra.item.title : ({ uses: "What will you use it for?", check: "The key and the microphone", hold: "Hold the key and talk", free: "Two taps for hands-free", talk: "Just talk",
+                  words: "Your own words", style: "How your words are written", kept: "What is kept", end: "That's all there is to it" })[root.step] ?? ""
+        subtitle: root.hello ? "Hold a key, talk, and let go. Your words land where your cursor is." : extra.item ? extra.item.subtitle : ({
+                     uses: root.again ? "Tick what you'd like to set up or change. What is set up stays as it is until you change it."
+                         : "Dictating is always there. If you tick something, LibreWispr asks about it after the first tries. You can leave all of it out, and set it up later." + (root.ready ? "" : " The download goes on meanwhile."),
+                     check: "Both can be tried in one go." + (root.ready ? "" : " The download goes on meanwhile."),
                      hold: "Let go, and the words are typed where the cursor is. It works like this in every program.",
                      free: "For longer texts. Tap the key twice, take your hand away and talk. One more tap ends it.",
                      talk: root.untidy || hub.tidiesSoon ? "Say it as it comes. For now, only the ums go. What you take back goes too, once the part that tidies up is " + (root.untidy ? "here." : "ready.")
                          : "Say it as it comes, and change your mind on the way. LibreWispr leaves out the ums and what you take back.",
                      words: "Names are easily misheard. Type yours and a few words you use often, then say them once. LibreWispr compares what it heard with what you typed, and puts it right from then on.",
-                     end: "Click where you want to write, hold " + engine.hotkeyLabel + " and talk. Or tap it twice." })[root.step]
+                     style: "This is how one sentence comes out in each of three styles. Click the one you like, for each kind of program.",
+                     kept: "LibreWispr stores this on your computer. You can change it in Settings at any time.",
+                     end: "Click where you want to write, hold " + engine.hotkeyLabel + " and talk. Or tap it twice." + (root.skipped && !root.again ? " What you've skipped is in Settings, under Set up more." : "") })[root.step] ?? ""
         // What was heard makes the page longer: bring it into view.
         property bool follow: false
         property real reach: 0
@@ -88,7 +130,7 @@ Item {
         component Strong: Text { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.Wrap; font.family: Theme.sans; font.pixelSize: 15; font.weight: Font.DemiBold; color: Theme.ink }
 
         Rectangle {
-            visible: hub.permission !== "" && root.begun && root.step !== "end"; Layout.fillWidth: true; Layout.bottomMargin: 14; implicitHeight: ask.implicitHeight + 32; radius: 16; color: Theme.accent
+            visible: hub.permission !== "" && root.begun && !["uses", "end"].includes(root.step); Layout.fillWidth: true; Layout.bottomMargin: 14; implicitHeight: ask.implicitHeight + 32; radius: 16; color: Theme.accent
             RowLayout {
                 id: ask
                 anchors { left: parent.left; right: parent.right; margins: 20; verticalCenter: parent.verticalCenter } spacing: 16
@@ -106,7 +148,7 @@ Item {
         }
 
         Card {
-            visible: !root.busy && (root.step === "check" && !root.ready || root.more && (root.step === "check" || root.trying)); Layout.bottomMargin: 14
+            visible: !root.busy && !root.again && (["uses", "check"].includes(root.step) && !root.ready || root.more && (["uses", "check", "style"].includes(root.step) || root.trying)); Layout.bottomMargin: 14
             RowLayout {
                 spacing: 14
                 ColumnLayout {
@@ -117,7 +159,7 @@ Item {
                         text: root.download.trouble || (root.more ? "It takes out the ums and applies your corrections, on this computer." : (root.download.first ? "You can start after the first " + root.download.first.toFixed(1) + " GB. " : "") + "It runs on this computer, so nothing you say leaves it.")
                     }
                 }
-                Btn { primary: true; text: root.download.trouble ? "Try again" : "Download"; onClicked: { root.pressed = true; hub.setUp(); if (root.step === "check") check.forceActiveFocus() } }
+                Btn { primary: true; text: root.download.trouble ? "Try again" : "Download"; onClicked: { root.pressed = true; hub.setUp(); if (["uses", "check"].includes(root.step)) root.turn(root.at) } }
             }
             RowLayout {
                 visible: !root.ready; spacing: 12
@@ -128,6 +170,13 @@ Item {
             LinkText { visible: !root.ready; text: "Have a server or an API key? <a href='models'>Choose something else</a>"; label: "Use a server or an API key"; onFollowed: hub.openPage("models") }
         }
 
+        ColumnLayout {
+            visible: root.step === "uses" && root.begun; Layout.fillWidth: true; Layout.bottomMargin: 14; spacing: 10
+            Repeater {
+                model: root.extras.length
+                Tick { required property int index; readonly property var it: root.extras[index]; text: it.title; detail: it.detail; standing: it.there() ? "Set up" : ""; checked: root.uses.includes(it.id); onClicked: root.tick(it.id, checked) }
+            }
+        }
         CheckKeys { id: check; visible: root.step === "check" && root.begun; Layout.bottomMargin: 14 }
         Card {
             property bool offered: false  // and then it stays, whatever comes meanwhile
@@ -144,6 +193,9 @@ Item {
 
         Loader { id: attempt; active: root.trying; visible: active; Layout.fillWidth: true; Layout.bottomMargin: 14; sourceComponent: Try { how: root.trying ? root.step : "talk"; untidy: root.untidy; onAnswered: { page.reach = attempt.y + below; page.follow = true } } }
         Loader { id: lesson; active: root.step === "words"; visible: active; Layout.fillWidth: true; Layout.bottomMargin: 14; sourceComponent: SayWords { before: early; onAnswered: { page.reach = lesson.y + below; page.follow = true } } }
+        Loader { active: root.step === "style"; visible: active; Layout.fillWidth: true; Layout.bottomMargin: 14; sourceComponent: StyleChoice { spoken: true; later: root.untidy ? "The part that tidies up is still on its way. Until it's here, all three come out the same." : "" } }
+        Loader { id: extra; active: root.chosen.includes(root.step); visible: active; Layout.fillWidth: true; Layout.bottomMargin: 14; source: active ? root.step + ".qml" : "" }
+        Loader { id: keeping; active: root.step === "kept"; visible: active; Layout.fillWidth: true; Layout.bottomMargin: 14; sourceComponent: Keeping { last: true } }
 
         ColumnLayout {
             visible: root.step === "end"; Layout.fillWidth: true; Layout.bottomMargin: 18; spacing: page.height < 460 ? 14 : 22
@@ -184,6 +236,10 @@ Item {
             }
             Choice { id: autostart; visible: !root.again; label: "Start LibreWispr when I log in"; detail: "So that the key still works after a restart" }
             Choice { id: news; visible: !root.again; label: "Tell me about new versions"; detail: "Once a day, LibreWispr asks GitHub which version is the newest. Nothing but that question is sent." }
+            Detail {
+                readonly property var it: hub.notesModels.find(m => hub.jobs[m.id] && !hub.jobs[m.id].error) ?? null
+                visible: it !== null; font.pixelSize: 13; text: it ? "The model for notes is still on its way, " + Math.floor((hub.jobs[it.id] ?? { progress: 0 }).progress * 100) + "%. It goes on when this window is closed." : ""
+            }
             ColumnLayout {
                 visible: hub.tries.places.length > 0; spacing: 10
                 Strong { text: "Try it now in a program that is open" }
@@ -191,6 +247,30 @@ Item {
                     Layout.fillWidth: true; spacing: 10
                     Repeater { model: hub.tries.places; Btn { required property var modelData; text: modelData.label; onClicked: { const w = root.Window.window; hub.tries.go(modelData.id); root.finish(); w.close() } } }
                 }
+            }
+        }
+    }
+
+    // How far they are, by name. It stands in the strip with the window's buttons, so that it takes no room from the page.
+    Row {
+        id: line
+        readonly property int now: root.parts.indexOf(root.part(root.step))
+        visible: root.whole && root.begun; x: (parent.width - Math.min(parent.width - 80, 780)) / 2; y: -34; spacing: 20
+        Accessible.role: Accessible.StaticText; Accessible.name: root.where
+        Repeater {
+            model: root.parts
+            Item {
+                id: one
+                required property string modelData
+                required property int index
+                implicitWidth: said.width; implicitHeight: 24
+                Row {
+                    id: said
+                    spacing: 5
+                    Icon { visible: one.index < line.now; anchors.verticalCenter: parent.verticalCenter; name: "check"; size: 12; stroke: 2.6; color: Theme.soft }
+                    Text { text: one.modelData; Accessible.ignored: true; font.family: Theme.sans; font.pixelSize: 13; font.weight: one.index === line.now ? Font.Bold : Font.Medium; color: one.index === line.now ? Theme.ink : one.index < line.now ? Theme.soft : Theme.faint }
+                }
+                Rectangle { visible: one.index === line.now; y: 20; width: parent.width; height: 2; radius: 1; color: Theme.ink }
             }
         }
     }
@@ -214,23 +294,23 @@ Item {
             }
             Btn { visible: root.busy && !root.ready; text: "Stop"; onClicked: { root.pressed = false; hub.stopSetUp() } }
             Item { visible: !root.busy && !root.settling; Layout.fillWidth: true; implicitHeight: 1 }
-            Row {  // how far they are
-                visible: !root.busy && !root.settling; spacing: 6; Layout.rightMargin: 8
+            Row {  // how far they are, where there's no line at the top
+                visible: !root.whole && !root.busy && !root.settling; spacing: 6; Layout.rightMargin: 8
                 Accessible.role: Accessible.StaticText; Accessible.name: "Step " + (root.at + 1) + " of " + root.steps.length
                 Repeater { model: root.steps.length; Rectangle { required property int index; width: 6; height: 6; radius: 3; color: index === root.at ? Theme.ink : Theme.line } }
             }
-            Btn { visible: root.ready && root.step !== "end"; text: "Skip the rest"; onClicked: root.turn(root.steps.length - 1) }
+            Btn { visible: (root.ready || root.again) && root.step !== "end"; text: "Skip the rest"; onClicked: { root.skipped = true; root.turn(root.steps.length - 1) } }
             Btn {
                 id: next
                 readonly property var own: root.step === "words" ? lesson.item : null
                 readonly property bool waits: root.trying && ["recording", "processing"].includes(engine.state)  // or the words would land on the next page
-                enabled: root.ready && !waits && !root.settling
-                primary: root.step === "end" || (own ? own.said : root.step === "check" ? check.done : attempt.item !== null && attempt.item.done)
+                enabled: (root.ready || root.again || root.step === "uses" && root.begun) && !waits && !root.settling && !(keeping.item && keeping.item.asks)  // that question is for a yes or a no
+                primary: own ? own.said : extra.item ? extra.item.settled : root.step === "check" ? check.done : root.trying ? attempt.item !== null && attempt.item.done : true
                 text: root.step === "end" ? (root.again ? "Done" : "Start using LibreWispr") : own && !own.said && own.typed ? "Add them without saying them" : "Next"
                 onClicked: {
                     if (root.step === "end") return root.finish()
                     if (own && own.typed && !own.said) hub.teach.save()
-                    if (root.at === 0) root.wordsFirst = Window.window.wordsFirst = root.untidy
+                    if (root.step === "check") root.wordsFirst = root.untidy
                     root.turn(root.at + 1)
                 }
             }

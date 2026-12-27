@@ -437,6 +437,54 @@ def status(agents: list[Agent]) -> int:
     return int(bad)
 
 
+# --- the same from the window -----------------------------------------------------------------------------------
+
+def here() -> list[Agent]:
+    """Those that are installed on this computer."""
+    return [a for a in ALL if which(a.program)]
+
+
+def offers() -> list[dict]:
+    """Which agents there are, and what connecting each of them would change, by the names of the files. Nothing is written."""
+    record, out = Record(), []
+    for a in here():
+        version, connected = version_of(a.program), a.key in record.agents
+        old = bool(version) and version < a.oldest
+        p = plan(a, record, version=version) if not old and not connected else None
+        out.append({"id": a.key, "name": a.name, "connected": connected,
+                    "changes": [f"{'New file' if s.old is None else 'Changes'} {_short(s.change.path)}: {s.change.says}" for s in p.needed] if p else [],
+                    "trouble": f"It's too old: LibreWispr needs {'.'.join(map(str, a.oldest))} or later." if old else " ".join(p.trouble) if p else ""})
+    return out
+
+
+def plug(keys: list[str]) -> dict[str, dict]:
+    """Connect these. For each whether it worked, and what is left to do or what went wrong."""
+    record, said = Record(), {}
+    _write_scripts()
+    if wrong := works():
+        return {k: {"ok": False, "text": "LibreWispr can't be started for agents, so nothing was changed: " + "; ".join(wrong) + "."} for k in keys}
+    for a in (a for a in here() if a.key in keys):
+        try:
+            p = plan(a, record)
+            carry_out(p, record)
+        except (OSError, Unreadable) as e:
+            said[a.key] = {"ok": False, "text": f"{e}. What was already written goes away again with: librewispr disconnect {a.key}"}
+            continue
+        seen = _proof(a)
+        said[a.key] = {"ok": seen is not False and not p.trouble,
+                       "text": " ".join(filter(None, [*p.trouble, "It doesn't list LibreWispr, though. Try: librewispr connect --status" if seen is False else "", a.after, a.hint(p.home)]))}
+    return said
+
+
+def unplug(key: str) -> dict[str, dict]:
+    """Put everything back as it was."""
+    record = Record()
+    known, a = record.agents.get(key, {}), next(a for a in ALL if a.key == key)
+    p = plan(a, record, off=True, version=tuple(int(n) for n in known.get("version", "").split(".") if n))
+    carry_out(p, record, off=True)
+    return {key: {"ok": not p.trouble, "text": " ".join(p.trouble) or "Everything is back as it was."}}
+
+
 def refresh() -> None:
     """Called when the app starts: a new version of LibreWispr brings its own files up to date. It never touches the user's settings by itself, and only puts back
     those that nobody but LibreWispr had made: an update to 0.9.3 deleted them. It forgot them as well, and that tells them from one that the user has deleted."""

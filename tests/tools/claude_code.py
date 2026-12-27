@@ -70,7 +70,7 @@ threading.Thread(target=server.serve_forever, daemon=True).start()
 subprocess.run(["git", "init", "-q", str(tmp / "api")], check=True)
 (tmp / "speech.pcm").write_bytes((here.parent / "data/code.wav").read_bytes()[44:])
 seconds = (tmp / "speech.pcm").stat().st_size / 32000
-(tmp / "sotto/config.json").write_text(json.dumps({"setup_done": True, "sound": "off", "cleanup": False, "stt_source": "builtin", "stt_local": "parakeet-small",
+(tmp / "sotto/config.json").write_text(json.dumps({"setup_done": True, "setup_seen": True, "sound": "off", "cleanup": False, "stt_source": "builtin", "stt_local": "parakeet-small",
                                                    "mic_command": f"{sys.executable} {here / 'fake_mic.py'} {tmp / 'speech.pcm'}"}))
 hook = {"type": "command", "command": str(sotto), "args": ["hook", "claude-code"]}  # as in docs/agents.md
 (tmp / ".claude/settings.json").write_text(json.dumps({"permissions": {"defaultMode": "default"}, "hooks": {

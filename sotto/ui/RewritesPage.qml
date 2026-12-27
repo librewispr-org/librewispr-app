@@ -9,8 +9,7 @@ Page {
     property var was: ({ name: "", order: "" })
     unsaved: changing !== "" && (name.text.trim() !== was.name.trim() || order.text.trim() !== was.order.trim()) ? "your rewrite" : ""
     property bool ready: false       // it came with LibreWispr, so it can be put back
-    readonly property bool byKey: engine.lastLabel !== "" && hub.settings.rewrite_key !== "" && !engine.typedInstead[hub.settings.rewrite_key]
-    readonly property var model: rewrites.model
+    readonly property bool byKey: needs.byKey
     function change(entry) {
         changing = entry ? entry.id : "new"; ready = !!entry && entry.changed
         name.text = entry ? entry.name : ""; order.text = entry ? entry.order : ""
@@ -19,31 +18,10 @@ Page {
     }
     function back() { if (changing === "") return false; changing = ""; more.forceActiveFocus(); return true }
     title: "Rewrites"
-    subtitle: (byKey ? "Mark some text in any app, hold " + engine.hotkeyLabel + " and press " + hub.settings.rewrite_key.toUpperCase() + ". When you let go, the first of these is done. Keep the key down to choose another one."
-        : engine.lastLabel !== "" ? "Mark some text in any app, right-click the pill and choose what to do with it."
-        : "Mark some text in any app, right-click the pill and choose what to do with it. Or put librewispr rewrite on a key in your desktop's settings.")
+    subtitle: needs.how
 
     component Body: Text { Layout.fillWidth: true; wrapMode: Text.Wrap; lineHeight: 1.35; textFormat: Text.PlainText; font.family: Theme.sans; font.pixelSize: 14; color: Theme.soft }
-    Card {
-        visible: !page.model.there; Layout.bottomMargin: 18
-        RowLayout {
-            spacing: 14
-            ColumnLayout {
-                spacing: 5
-                Text { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "This needs a model of its own"; font.family: Theme.sans; font.pixelSize: 15; font.weight: Font.DemiBold; color: Theme.ink }
-                Body {
-                    text: page.model.possible ? "The one for clean-up can only tidy up dictation. " + page.model.name + " follows instructions, runs on this computer, and your text stays here." : "Set up a server or an API key on the Models page."
-                }
-            }
-            Btn {
-                primary: !page.model.busy; enabled: !page.model.busy
-                text: page.model.busy ? Math.floor(page.model.share * 100) + "%" : page.model.possible ? "Download, " + page.model.size : "Open Models"
-                onClicked: page.model.possible ? rewrites.fetch() : hub.openPage("models")
-            }
-        }
-        Progress { visible: page.model.busy; value: page.model.share; Layout.fillWidth: true; Layout.topMargin: 6 }
-        Body { visible: text !== ""; color: page.model.trouble ? Theme.bad : Theme.soft; text: page.model.trouble || page.model.waits }
-    }
+    RewriteModel { id: needs; Layout.bottomMargin: 18 }
     Card {
         visible: page.changing !== ""; Layout.bottomMargin: 18
         Field { id: name; Layout.fillWidth: true; placeholderText: "Name, for example \"In Spanish\""; maximumLength: 40 }
@@ -115,7 +93,7 @@ Page {
         detail: "The new text takes the place of the old one, and a small card at the pill shows what changed and takes it back. The undo of the app does the same. If something in the new text can't be right, such as a link that is gone, yours stays as it was."
     }
     ScrollView {
-        visible: page.model.there; Layout.fillWidth: true; Layout.preferredHeight: 104; Layout.topMargin: 8
+        visible: needs.model.there; Layout.fillWidth: true; Layout.preferredHeight: 104; Layout.topMargin: 8
         TextArea {
             id: trial
             Accessible.name: "A text to try it with"; wrapMode: TextEdit.Wrap; padding: 13; textFormat: TextEdit.PlainText; font.family: Theme.sans; font.pixelSize: 14; color: Theme.ink
@@ -125,5 +103,5 @@ Page {
             background: Rectangle { radius: 11; color: Theme.well; border.color: trial.activeFocus ? Theme.ink : Theme.line }
         }
     }
-    Body { visible: page.model.there; Layout.topMargin: 8; font.pixelSize: 13; text: "To try it, mark this text" + (page.byKey ? " and press the keys." : " and right-click the pill.") }
+    Body { visible: needs.model.there; Layout.topMargin: 8; font.pixelSize: 13; text: "To try it, mark this text" + (page.byKey ? " and press the keys." : " and right-click the pill.") }
 }

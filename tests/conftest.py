@@ -107,7 +107,7 @@ class Window:
         monkeypatch.setattr(app, "prefers_still", lambda: self.still)
         self.still = False
         self.config = app.Config(tmp_path / "config.json")
-        self.config.data.update({"setup_done": True, "sound": "off", "name": "Sam", "stt_source": "server", "cleanup": False, **settings})
+        self.config.data.update({"setup_done": True, "setup_seen": True, "sound": "off", "name": "Sam", "stt_source": "server", "cleanup": False, **settings})
         self.store, self.client = app.Store(tmp_path / "sotto.db"), app.Client(self.config)
         self.client.check = lambda warm=False, about=None: dict(self.hub._server)
         self.client.get_ready = self.client.wake = lambda: None  # there are no models here
@@ -155,7 +155,7 @@ class Window:
         return self
 
     def first(self, step: str):
-        """The first run, at one of its steps: check, hold, free, talk, words or end."""
+        """The first run, at one of its steps: uses, check, hold, free, talk, words, style, a page of what was ticked, kept or end."""
         root = next(c for c in self.items() if c.property("steps") is not None)
         steps = root.property("steps")
         root.turn((steps.toVariant() if hasattr(steps, "toVariant") else steps).index(step))

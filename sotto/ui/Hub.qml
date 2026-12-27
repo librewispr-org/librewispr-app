@@ -21,8 +21,8 @@ Window {
     function report() { leave(); reporting = true }
     property bool practising: false  // the first tries once more
     function practise() { turn(0); practising = true }
-    property bool wordsFirst: false
-    property int reached: 0  // how far somebody came in the first run, for when they look at another page meanwhile
+    property bool settingUp: false  // or all the other pages of the first run
+    function setUp() { turn(0); settingUp = practising = true }
     property bool counting: false  // and the one behind the number on Home
     onCountingChanged: stack.currentItemFade()
     function number(name) { return pages.findIndex(p => p[1].toLowerCase() === name) }
@@ -68,7 +68,7 @@ Window {
     // A field saves what was typed when it's left. A page that is replaced and a window that is closed don't count as leaving, so do that first.
     function leave() { sheet.forceActiveFocus() }
     function turn(n) { leave(); at(n) }
-    function at(n) { reporting = practising = counting = false; page = n }  // whoever has left already goes here, or the cursor would be taken away again from a box that has just opened
+    function at(n) { reporting = practising = settingUp = counting = false; page = n }  // whoever has left already goes here, or the cursor would be taken away again from a box that has just opened
     onClosing: leave()
     Repeater { model: win.pageCount; Item { required property int index; Shortcut { sequence: "Ctrl+" + (index + 1); onActivated: win.turn(index) } } }
 

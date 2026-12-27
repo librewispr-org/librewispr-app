@@ -45,7 +45,7 @@ server = ThreadingHTTPServer(("127.0.0.1", 0), Server)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 (tmp / "speech.pcm").write_bytes((here.parent / "data/speech.wav").read_bytes()[44:])
 (tmp / "sotto").mkdir()
-(tmp / "sotto/config.json").write_text(json.dumps({"setup_done": True, "sound": "off", "cleanup": False, "stt_source": "server", "stt_url": f"http://127.0.0.1:{server.server_port}/v1", "stt_model": "x",
+(tmp / "sotto/config.json").write_text(json.dumps({"setup_done": True, "setup_seen": True, "sound": "off", "cleanup": False, "stt_source": "server", "stt_url": f"http://127.0.0.1:{server.server_port}/v1", "stt_model": "x",
                                                    "hotkey": KEY, "mic_command": f"{sys.executable} {here / 'fake_mic.py'} {tmp / 'speech.pcm'}"}))
 from PySide6.QtWidgets import QPlainTextEdit  # noqa: E402
 from Xlib import XK, X, display  # noqa: E402

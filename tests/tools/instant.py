@@ -40,7 +40,7 @@ while True:
     time.sleep(max(0, t + i * 0.02 - time.time()))
 ''')
 config.CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-(config.CONFIG_DIR / "config.json").write_text(json.dumps({**server, "setup_done": True, "sound": "off", "cleanup": how != "off", "stt_source": "builtin", "stt_local": model, "language": "en", "project_names": False,
+(config.CONFIG_DIR / "config.json").write_text(json.dumps({**server, "setup_done": True, "setup_seen": True, "sound": "off", "cleanup": how != "off", "stt_source": "builtin", "stt_local": model, "language": "en", "project_names": False,
                                                           "styles": {"chat": "casual", "work": "casual", "email": "formal", "prompts": "casual", "other": "casual"}, "mic_command": f"{sys.executable} {tmp / 'mic.py'}"}))
 steps: list[tuple[str, float, float]] = []
 

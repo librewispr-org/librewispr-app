@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 tmp = Path(tempfile.mkdtemp(prefix="sotto-first-"))
 os.environ.update({f"XDG_{v}_HOME": str(tmp) for v in ("CONFIG", "DATA", "CACHE")})
 (tmp / "sotto").mkdir()
-(tmp / "sotto/config.json").write_text(json.dumps({"setup_done": True, "sound": "off", "cleanup": False, "stt_source": "server", "history": False}))
+(tmp / "sotto/config.json").write_text(json.dumps({"setup_done": True, "setup_seen": True, "sound": "off", "cleanup": False, "stt_source": "server", "history": False}))
 from sotto import app, audio  # noqa: E402
 
 RATE, LOW, RISE, LONG = 16000, 300, 100, 40  # Hz a second

@@ -84,6 +84,19 @@ Page {
             Btn { text: "No"; onClicked: { hub.set("updates", "no"); hub.toast("You can turn this on in Settings") } }
         }
     }
+    Card {  // for whoever had LibreWispr before it could be set up page by page
+        visible: !hub.settings.setup_seen && hub.server.ok && hub.permission === "" && !hub.updates.question && !update.visible; Layout.bottomMargin: 24
+        ColumnLayout {
+            spacing: 5
+            Strong { text: "There is more to set up, if you like" }
+            Detail { text: "Notes of calls, coding agents, rewriting, your writing style and what is kept: LibreWispr can now go through them with you, one question at a time. What you've set stays as it is." }
+        }
+        RowLayout {
+            Layout.topMargin: 4; spacing: 10
+            Btn { text: "Have a look"; onClicked: { hub.set("setup_seen", true); page.Window.window.setUp() } }
+            Btn { text: "No"; onClicked: { hub.set("setup_seen", true); hub.toast("You can do that later, in Settings") } }
+        }
+    }
     Card {
         id: warning
         visible: devices.state.warnings.length > 0; Layout.bottomMargin: 24

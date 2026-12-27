@@ -36,7 +36,7 @@ If you drag the pill to another place, the settings also keep where that is on e
 
 If you've used it when it was still called Sotto, these folders are called `sotto` or `Sotto`. Sound that is kept and the models are in the folder of the database. They stay when you [remove LibreWispr](install.md#removing-librewispr), unless you delete them too.
 
-**Coding agents.** If you add LibreWispr to an agent, that agent can read your dictations and recordings and passes what it reads to its own model. Nothing is shared until you add one. An agent connected with `librewispr connect`
+**Coding agents.** The first run and **Settings > Set up more** look at which of the agents that LibreWispr knows are installed, and once you've ticked coding agents there, at their versions and their settings files, to say what would change. Nothing is written before you press **Connect**. If you add LibreWispr to an agent, that agent can read your dictations and recordings and passes what it reads to its own model. Nothing is shared until you add one. An agent connected with `librewispr connect`
 also tells LibreWispr which folder it works in, so that names from the project are spelled right. That stays in memory. Its questions come to LibreWispr on your computer, and only your answer goes back. LibreWispr never reads an agent's
 screen. To see when you've answered in the terminal, it looks for the result in the session's log. What LibreWispr is doing (ready, listening or tidying up), and nothing about what you say, is in one small file in its cache folder,
 for the mark in your terminal. See [terminals and agents](agents.md).

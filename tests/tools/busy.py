@@ -21,7 +21,7 @@ from PySide6.QtCore import QTimer  # noqa: E402
 from sotto import app, config  # noqa: E402
 
 config.CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-(config.CONFIG_DIR / "config.json").write_text(json.dumps({"setup_done": True, "sound": "off", "cleanup": False, "stt_source": "server"}))
+(config.CONFIG_DIR / "config.json").write_text(json.dumps({"setup_done": True, "setup_seen": True, "sound": "off", "cleanup": False, "stt_source": "server"}))
 a = app.App(sys.argv[:1], hidden=True)
 a.hub.poll.stop()
 e, box = a.engine, tmp / "box"
