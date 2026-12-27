@@ -953,6 +953,11 @@ if KEY in ("F13", "F5", "Menu", "Insert"):
         key("hot", True)
         key("hot", False)
         expect(pump(1, lambda: own in reached) and a.engine.recorder is None, "and it's the app's again")
+        repeats = lambda: bool(_d.get_keyboard_control().auto_repeats[code // 8] >> code % 8 & 1)  # noqa: E731
+        other = subprocess.Popen([sys.executable, "-c", f"import time; from sotto.desktop.x11 import KeyWatcher; KeyWatcher({KEY!r}, print).start(); time.sleep(60)"])
+        still = pump(20, lambda: not repeats())
+        other.kill()
+        expect(still and pump(3, repeats), "a LibreWispr that is killed leaves it as it was")
         a.hub.set("hotkey", KEY)
         pump(0.5)
 if KEY in ("Caps_Lock", "Control_Super"):
