@@ -32,7 +32,18 @@ def test_what_only_looks_like_a_sign_stays_letter_by_letter(words):
 def test_letters_and_html(words, letters, page):
     assert rich.shaped(words)
     plain, html, _ = rich.dressed(words, [words])
-    assert plain == letters and html == rich.UTF8 + page
+    assert plain == letters and html == rich.page(page)
+
+
+def test_browsers_on_windows_take_it():
+    """Qt puts a header in front of it there. This is how Chromium reads that: clipboard_util::CFHtmlExtractMetadata and ClipboardWin::ReadHTML. Without <html> it took nothing, and the mail got the bare words."""
+    _, html, _ = rich.dressed("Best, **Zoë**", ["Best, **Zoë**"])
+    header, data = b"Version:1.0\r\nStartHTML:0000000107\r\nEndHTML:0000000000\r\nStartFragment:0000000000\r\nEndFragment:0000000000\r\n\r\n", html.encode()
+    cf = header + (b"" if b"<!--StartFragment-->" in data else b"<!--StartFragment-->") + data
+    begins, tag = cf.lower().find(b"<html"), cf.find(b"<!--StartFragment", cf.lower().find(b"<html"))
+    assert begins > 0 and tag > begins, "nothing is taken otherwise"
+    start, end = cf.index(b">", tag) + 1, cf.rindex(b"<!--EndFragment")
+    assert cf[start:end].decode() == "Best, <b>Zoë</b>" and rich.page(rich.html("a")).count("<html") == 1
 
 
 def test_only_the_snippet_is_formatted_and_not_what_was_said_around_it():
@@ -47,7 +58,7 @@ def test_only_the_snippet_is_formatted_and_not_what_was_said_around_it():
 def test_a_list_gets_lines_of_its_own_and_a_changed_first_letter_does_no_harm():
     plain, html, _ = rich.dressed(f"This is {PACKING}. See you!".replace(". See", " See"), [PACKING])
     assert plain == "This is\n- Passport\n- Charger\n- Keys\nSee you!"
-    assert html.endswith("<li>Passport</li><li><b>Charger</b></li><li>Keys</li></ul><div>See you!</div>")
+    assert "<li>Passport</li><li><b>Charger</b></li><li>Keys</li></ul><div>See you!</div><!--EndFragment-->" in html
     assert rich.dressed(f"This is {PACKING}.", [PACKING])[0] == "This is\n- Passport\n- Charger\n- Keys", "and no line with only a full stop"
     assert rich.dressed("so call **me** now", ["Call **me** now."])[0] == "so call me now", "in the middle of a sentence it loses its capital and its full stop"
 
@@ -72,7 +83,7 @@ def paste(desk, words, snippet, **front):  # noqa: F811
 @pytest.mark.parametrize("front", [{"class": "thunderbird"}, {"class": "firefox", "title": "Compose: Lunch - Gmail"}, {"class": "Slack"}, {"class": "libreoffice-writer"}, {"class": ""}])
 def test_mail_and_documents_get_both(desk, front):  # noqa: F811
     words, page = paste(desk, "mine", SIGNATURE, **front)
-    assert words == rich.bare(SIGNATURE) and "<b>Zoë Müller</b>" in page and page.startswith("<meta charset")
+    assert words == rich.bare(SIGNATURE) and "<b>Zoë Müller</b>" in page and 'charset="utf-8"' in page
 
 
 @pytest.mark.parametrize("front", [{"class": "ghostty", "terminal": True}, {"class": "code"}, {"class": "firefox", "title": "New issue · GitHub"}, {"class": "discord"}, {"class": "chromium", "title": "r/python - Reddit"}, {"class": "librewispr"}])

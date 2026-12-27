@@ -433,7 +433,7 @@ class Session(threading.Thread):
 
         def look(out: str) -> str:
             """For a mail or a document. Word and Writer would give it a font of their own."""
-            return rich.UTF8 + rich.styled(out, rich.font(self.html) if re.search(r"word|office|writer|pages", self.target.get("class", ""), re.I) else "") if styled else ""
+            return rich.page(rich.styled(out, rich.font(self.html) if re.search(r"word|office|writer|pages", self.target.get("class", ""), re.I) else "")) if styled else ""
         self.order = saved = self.called(instruction) or self.order  # also for the next try, should this one fail
         if not saved:
             try:

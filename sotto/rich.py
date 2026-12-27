@@ -32,11 +32,16 @@ def _inline(text: str) -> str:
 # Whoever types or pastes a snippet may never have heard of Markdown, and had snippets before it meant anything here. So only what can't be anything else counts: *.py, 2 * 3 and a lonely "- Sam" stay what they are.
 _SHAPE = re.compile(r"""(?P<code>^[ \t]*```.*?^[ \t]*```[ \t]*$|`[^`\n]+`)|(?<!!)\[(?P<link>[^\]\n]{1,500})\]\((?P<to>(?:https?://|mailto:)[^\s)"]+)\)
     |(?<![\w*])(?P<stars>\*\*\*|\*\*|\*(?![.,/;:)\]}|&=<>-]))(?=[^\s*])(?P<words>[^\n]{1,1000}?)(?<=\S)(?P=stars)(?!\*)(?:(?![\w/])|(?<=\w\*\*))""", re.M | re.S | re.X)
-UTF8 = '<meta charset="utf-8">'  # without it, macOS makes Ã© of é
 _LISTED = re.compile(r"^[ \t]*(?:[-*+]|\d{1,3}[.)])[ \t]+\S.*\n(?:[ \t]*\n|[ \t]+\S.*\n)*[ \t]*(?:[-*+]|\d{1,3}[.)])[ \t]+\S", re.M)
 _STARTS_LIST = re.compile(r"[ \t]*(?:[-*+]|\d{1,3}[.)])[ \t]+\S")
 _AS_IS = {ord(c): 0xF0000 + ord(c) for c in "*`[]#-+.)|>!"}  # signs that mean nothing here, on their way through html()
 _AS_THEY_WERE = {to: escape(chr(of)) for of, to in _AS_IS.items()} | {0xF0009: '<span style="white-space:pre;mso-tab-count:1">\t</span>', 0xF00A0: "&nbsp;", 0xF0101: "<i>", 0xF0201: "</i>", 0xF0102: "<b>", 0xF0202: "</b>", 0xF0103: "<b><i>", 0xF0203: "</i></b>"}
+
+
+def page(html: str) -> str:
+    """A piece of HTML as it goes on the clipboard. Without the charset, macOS makes Ã© of é. On Windows, Chrome and everything built like it take no HTML at all that has no <html> in it, and
+    go by the two marks, which is how Microsoft describes it (ui/base/clipboard/clipboard_win.cc in Chromium, "HTML Clipboard Format" at Microsoft)."""
+    return f'<html><head><meta charset="utf-8"></head><body><!--StartFragment-->{html}<!--EndFragment--></body></html>'
 
 
 def shapes(text: str):
@@ -103,9 +108,9 @@ def dressed(words: str, snippets: list[str]) -> tuple[str, str, str] | None:
             pieces[i - 1] = pieces[i - 1].rstrip(" ") + "\n"
         if _STARTS_LIST.match(pieces[i].rpartition("\n")[2]) and (after := pieces[i + 1]) and after[0] != "\n":
             pieces[i + 1] = "\n" + after.lstrip(" ") if re.search(r"\w", after) else ""
-    page = "".join(_certain(x) if i % 2 else x.translate(_AS_IS) for i, x in enumerate(pieces))
+    signs = "".join(_certain(x) if i % 2 else x.translate(_AS_IS) for i, x in enumerate(pieces))
     plain, seen = ("".join(bare(x, addresses) if i % 2 else x for i, x in enumerate(pieces)) for addresses in (True, False))
-    return plain, UTF8 + letter(_spaced(page, any(map(_has_list, pieces[1::2])))), seen
+    return plain, page(letter(_spaced(signs, any(map(_has_list, pieces[1::2]))))), seen
 
 
 def glimpse(text: str) -> str:
