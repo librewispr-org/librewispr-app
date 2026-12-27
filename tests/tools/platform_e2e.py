@@ -590,7 +590,7 @@ def tell(when):
         under = f", under the pointer {name.value!r}"
     f = a.engine.desktop.focused() or {}
     print(f"     {when}: in front {f.get('class')!r} {f.get('title')!r}, the box has the keyboard: {box.isActiveWindow()}{under}, clipboard {QGuiApplication.clipboard().text()!r}, "
-          f"box {box.toPlainText()!r}, other {other.toPlainText()!r}, state {a.engine.state} {a.engine.notice!r}", flush=True)
+          f"box {box.toPlainText()!r}, other {other.toPlainText()!r}, pill at {a.pill.geometry().getRect()}, state {a.engine.state} {a.engine.notice!r}", flush=True)
 
 
 to_front()
@@ -706,12 +706,14 @@ to_front()
 box.viewport().installEventFilter(clicked)
 glide(px + 60, py + 60, False)
 pump(0.3)
+tell("next to the pill")
 left(True)
 left(False)
 expect(pump(1, lambda: clicked.presses > 0) and a.engine.recorder is None, f"a click next to the pill still reaches the app below: {clicked.presses}")
 box.viewport().removeEventFilter(clicked)
 glide(px, py, False)
 pump(0.6)
+tell("on the pill")  # another window that is always on top, and was clicked, would cover it
 left(True)
 pump(0.05)
 left(False)

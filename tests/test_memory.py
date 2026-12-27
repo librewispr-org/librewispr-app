@@ -98,15 +98,33 @@ def test_deleted_words_are_gone_from_the_files(tmp_path):
     assert not there(b"zeppelin")
 
 
+@pytest.mark.parametrize("imported, asked", [("2026-12-08 12:00", "2026-12-08 12:05"), ("2026-12-08 23:59", "2026-12-08 23:59:30"), ("2026-12-08 23:50", "2026-12-09 00:05"), ("2026-12-09 00:05", "2026-12-09 00:06")])
 @pytest.mark.parametrize("question", ["What did they say about the comet?", "What was today's lecture about?", "What was said about the comet today?", "the last lecture"])
-def test_a_long_file_that_was_just_imported(kept, question):
-    """Its first minute counts as said when it was imported, so most of it seems to be still to come."""
+def test_a_long_file_that_was_just_imported(kept, monkeypatch, question, imported, asked):
+    """Its first minute counts as said when it was imported, so most of it seems to be still to come, and shortly before midnight even tomorrow."""
     s, m = kept
+    clock = [datetime.fromisoformat(imported).timestamp()]
+    monkeypatch.setattr(time, "time", lambda: clock[0])
     n = s.new_note("lecture")
     s.add_part(n, 0, 0, "x", "Welcome to the observatory")
     s.add_part(n, 1000, 100, "x", "The comet comes back in seventy-six years")
+    s.add_part(n, 2000, 4000, "x", "Questions about the telescope")
     s.set_note(n, title="Astronomy", seconds=5400, written="### The comet (1:40)\n\nBack in 76 years")
+    clock[0] = datetime.fromisoformat(asked).timestamp()
     assert {x.start for x in m.find(question).moments} >= {100}
+
+
+def test_a_lecture_that_goes_on_past_midnight_belongs_to_both_days(kept):
+    s, m = kept
+    record(s, "Comets", "lecture", "2026-12-07 23:30", (0, "Welcome to the observatory"), (3000, "The comet comes back in seventy-six years"))
+    record(s, "Tides", "lecture", "2026-12-08 15:00", (0, "Neap tides are weak"))
+    noon = datetime(2026, 12, 8, 16).timestamp()
+
+    def about(question):
+        return {(x.title, x.start) for x in m.find(question, now=noon).moments}
+    assert about("What was yesterday's lecture about?") == {("Comets", 0), ("Comets", 3000)}
+    assert about("What was today's lecture about?") == {("Comets", 0), ("Comets", 3000), ("Tides", 0)}
+    assert about("What was the last lecture about?") == {("Tides", 0)}, "that is one, and not a day"
 
 
 @pytest.mark.parametrize("question", ["What was the last lecture about?", "Worum ging es in der letzten Vorlesung?", "¿De qué fue la última clase?", "上次讲座讲了什么？", "What did she say about reefs in the last lecture?"])
