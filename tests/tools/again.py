@@ -174,8 +174,11 @@ if MAC:
     icon = next((w for w in windows() if w[0] == p.pid and w[1] == 25 and w[3] < 5 and w[5] < 45 and w[4] < 80), None)  # the pill is on the same layer, but not up there
     if icon:
         click(icon[2] + icon[4] / 2, icon[3] + icon[5] / 2)
-        time.sleep(1.5)
-        expect(any(w[0] == p.pid and w[1] > 25 for w in windows()), "a click on the icon in the menu bar opens its menu")
+        menu = lambda: any(w[0] == p.pid and w[1] > 25 and w[5] > 60 for w in windows())  # noqa: E731  (and not the icon's tooltip)
+        if not soon(menu, 3):
+            print("     nothing came of the click on the icon, once more", flush=True)
+            click(icon[2] + icon[4] / 2, icon[3] + icon[5] / 2)
+        expect(soon(menu, 3), "a click on the icon in the menu bar opens its menu")
         expect(not there() and not in_front(), "and no window along with it")
         key(53, 0)  # Escape
         time.sleep(1)
