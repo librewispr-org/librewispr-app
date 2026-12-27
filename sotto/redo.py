@@ -85,7 +85,10 @@ def signed(out: str, name: str) -> str:
 def tidied(out: str, words: str) -> str:
     """Without what models like to put around their answer. Spaces and line breaks at both ends stay as they were in the text."""
     t = _TAGS.sub("", out).strip()
-    for theirs, ours in (("\u2019", "'"), ("\u2018", "'"), ("\u201c", '"'), ("\u201d", '"'), ("\u202f", " "), ("\u2011", "-")):  # signs that nobody has on their keyboard, unless the text has them too
+    if "\u00ab" not in words:
+        t = re.sub(r"\u00ab\s?|\s?\u00bb", '"', t)
+    marks = "\u201e\u201c\u201d"  # German closes with what opens in English, so they come and go together
+    for theirs, ours in (("\u2019", "'"), ("\u2018", "'"), ("\u201a", "'"), *((m, '"') for m in marks if not any(x in words for x in marks)), ("\u202f", " "), ("\u2011", "-")):  # signs that nobody has on their keyboard, unless the text has them too
         t = t if theirs in words else t.replace(theirs, ours)
     if not _INTRO.match(words.lstrip() + "\n"):
         t = _INTRO.sub("", t, count=1)
@@ -112,6 +115,9 @@ _MARKER = re.compile(r"^[ \t>]*(?:[-*+•]|\d+[.)])[ \t]+", re.M)
 _LOOSE = re.compile(r"[a-z]+/[a-z]+")
 _GAP = r"your|my|insert|enter|fill in|recipient|sender|name|date|time|day|place|location|company|title|position|phone|e-?mail|address|topic|subject|link|number|amount|ihr\w*|dein\w*|datum|ort|firma|votre|nom|tu|su|nombre|fecha"
 _BLANK = re.compile(rf"(?<![\w\])])\[(?:{_GAP})\b[^\]\n]{{0,40}}\](?!\()|<(?:your|insert) [^>\n]{{2,30}}>|\b(?-i:X{{3,}})\b", re.I)  # [Your name], <your address>. Not row[date], and no tag
+
+
+_BLANKS = re.compile(r"\b(?:templates?|placeholders?|fill (?:it |them )?in|blanks?|form letter|boilerplate|vorlagen?|platzhalter|serienbrief|muster\w*|modèles?|gabarit|plantillas?|modell[oi]|modelos?|sjabloon|szablon\w*|шаблон\w*)\b", re.I)  # whoever says this wants the gaps
 
 
 def exact(words: str) -> list[str]:
@@ -151,13 +157,17 @@ def language(words: str) -> str:
     return best if most >= 3 and most >= second * 1.4 else ""
 
 
+_SHORT_FORMS = set("""lmk tmrw tmr tmrrw sry omw imho imo afaik btw fyi idk pls plz thx ty tyvm np nvm brb ttyl tbh ngl rn hbu wyd ily gm gn hru jk irl eod eow eta asap rsvp bc bcuz cuz coz w wo ppl msg mtg appt prob probs prolly def defo perf obv obvs approx abt
+                       smth sth thru tho altho gonna gotta wanna lemme gimme dunno kinda sorta outta yep yup nah nope yeah haha hahaha lol omg wtf ok okay kk u ur bday congrats grats cya hmu iirc icymi tldr ymmv mfg lg vg hdl kk stp svp slt bjr mdr rdv bcp xq tqm pq qdo vc""".split())
+
+
 def names(words: str) -> list[str]:
     """People and things in an English text: words with a capital that aren't everyday ones. In German every noun has one, so there this says nothing."""
     if not english(words):
         return []
     rest = _EXACT.sub(" ", _FENCE.sub("\n", words))
     found = re.findall(r"\b[A-Z][\w'’-]*[a-z][\w'’-]*", rest)
-    return list(dict.fromkeys(w for w in (re.sub(r"['’]s$", "", f) for f in found) if w.lower() not in common()))
+    return list(dict.fromkeys(w for w in (re.sub(r"['’]s$", "", f) for f in found) if w.lower() not in common() and w.lower() not in _SHORT_FORMS))
 
 
 _CODE_LINE = re.compile(r"""[;{}]\s*$|^\s*(?:def|fn|func|function)\s+\w+\s*[(<]|^\s*(?:class|struct|interface|enum)\s+\w+[^.!?]*[:{(]\s*$|^\s*(?:from\s+[\w.]+\s+)?import\s+[\w.{*'"]|^\s*\#(?:include|define|!)
@@ -178,6 +188,7 @@ _REPLIES = re.compile(r"^\W*(?:sure|of course|certainly|absolutely|no problem|ha
 _HEY = re.compile(r"^\W*(?:hey|hi|hello|hallo|hola|salut|ciao)(?: there| all| everyone| zusammen)?[,.!:]", re.I)  # one friendly word more. "Dear Sir or Madam" says something about who it's for
 _THANKS = re.compile(r"\b(?:thx|thanks?|thank you|ty|cheers|danke|gracias|merci|grazie|obrigad[oa])\b", re.I)
 _HELLO = re.compile(r"^\W*(?:dear|hello|hi|hey|good (?:morning|afternoon|evening)|to whom|greetings|sehr geehrte\w*|liebe\w*|hallo|guten (?:tag|morgen|abend)|estimad[oa]s?|hola|querid[oa]s?|bonjour|chère?s?|madame|monsieur|gentile|egregi[oa]|ciao|buongiorno)\b", re.I)
+_HELLO_TOO = re.compile(r"^\W*(?:morning|evening|afternoon|yo|hiya|heya|howdy|moin(?: ?moin)?|servus|grüß|grüezi|gruezi|tach|na|coucou|re|buenas|buenos|salve|buon\w*|olá|oi|opa|bom dia|boa (?:tarde|noite)|hoi|goedemorgen|goeie\w*|cześć|hej|hejka|siema|dzień dobry|привет|здравствуй\w*|добр\w+)\b", re.I)
 _BYE = re.compile(r"\n\s*(?:(?:best|kind|warm|many)?\s*(?:regards|wishes)|sincerely|yours \w+|cheers|thanks|thank you|best|mit freundlichen grüßen|(?:viele|liebe|beste) grüße|atentamente|(?:un )?(?:cordial )?saludos?(?: cordial(?:es)?)?|cordialement|cordiali saluti|distinti saluti)\W*(?:\n.*)?\s*$", re.I)
 _LENGTHS = {"tidy": (0.45, 1.35, 6), "shorter": (0.12, 1.0, 0), "friendlier": (0.5, 1.9, 14), "formal": (0.5, 1.9, 14), "prompt": (0.3, 1.8, 24)}  # at least and at most so many times as many words, and so many more
 
@@ -194,19 +205,29 @@ def gone(before: str, after: str) -> list[str]:
     return lost + [f"the link to {u}" for u in _LINK.findall(before) if f"]({u})" not in there and u not in lost]
 
 
+# How one says what is to be done with a text. What comes after that may be the text itself: "Add at the end: Please bring your laptops."
+_RULES = re.compile(r"\W*(?:please |bitte )?(?:keep|leave|use|don['’]?t|do not|never|behalte?|lass|lasse|verwende|benutze|kein\w*|garde\w*|n['’]|ne |mantén|deja|usa|no |non |tieni|lascia)\b", re.I)
+
+
+def _told(order: str) -> list[str]:
+    """The parts of an instruction that can't be meant as part of the text."""
+    parts = [x for x in re.split(r"(?<=[.!?:])\s+", order.strip()) if x]
+    return [x for i, x in enumerate(parts) if len(x) > 25 and (not i or _RULES.match(x) and not parts[i - 1].endswith(":"))]
+
+
 def trouble(kind: str, before: str, after: str, order: str = "") -> str:
     """Why this mustn't take the place of the text, as a sentence, or "". kind: a key of READY. For an instruction of somebody's own ("") only what is wrong with any
     of them counts, because "translate it" and "sum it up in five words" change nearly everything. order: what the model was told."""
     new = after.strip()
     if not new:
         return "Nothing came back."
-    if any(x in new and x not in before for x in re.split(r"(?<=[.!?:])\s+", order) if len(x) > 25):
+    if any(x in new and x not in before for x in _told(order)):
         return "It repeated what it had been told to do."
     if _NO.search(new) and not _NO.search(before.strip()):
         return "The model didn't want to."
     if text.stuck(new) is not None and text.stuck(before) is None or _again_and_again(new) and not _again_and_again(before):
         return "It repeated itself."
-    if (blank := [m[0] for m in _BLANK.finditer(_FENCE.sub("", new)) if m[0].lower() not in before.lower()]) and not re.search(r"\btemplate\b|\bvorlage\b", kind, re.I):
+    if (blank := [m[0] for m in _BLANK.finditer(_FENCE.sub("", new)) if m[0].lower() not in before.lower()]) and not _BLANKS.search(f"{kind} {order}"):
         return f"It had {some(blank)} in it, for you to fill in."
     if kind not in READY:
         return ""
@@ -222,6 +243,9 @@ def trouble(kind: str, before: str, after: str, order: str = "") -> str:
     if was and now and was != now:
         return "It came back in another language."
     had, has = _figures(before), _figures(new)
+    if text._CLOCK.search(before) or text._CLOCK.search(new):  # 14:00 is 2 PM, and 1730 is 5:30
+        same = {(a, b) for a in had - has for b in has - had if len(a) < 5 and len(b) < 5 and abs(int(a) - int(b)) == (12 if max(len(a), len(b)) < 3 else 1200)}
+        had, has = had - {a for a, _ in same}, has - {b for _, b in same}
     if more := sorted(n for n in has - had - _spoken(before) if (len(n) > 1 or n not in "".join(had)) and not _written(n, before)):
         return f"It had the number {more[0]} in it, which isn't in your text."
     old_n, new_n = text.length(before), text.length(new)
@@ -236,7 +260,7 @@ def trouble(kind: str, before: str, after: str, order: str = "") -> str:
         return "It didn't get shorter."
     if new_n > old_n * most + extra:
         return "It had become much longer."
-    if kind != "prompt" and (_HELLO.search(new) and not _HELLO.search(before) and not (kind == "friendlier" and _HEY.search(new)) or _BYE.search(new) and not (_BYE.search(before) or _THANKS.search(before) and _THANKS.search(new[-60:]))):
+    if kind != "prompt" and (_HELLO.search(new) and not (_HELLO.search(before) or _HELLO_TOO.search(before)) and not (kind == "friendlier" and _HEY.search(new)) or _BYE.search(new) and not (_BYE.search(before) or _THANKS.search(before) and _THANKS.search(new[-60:]))):
         return "It had a greeting in it that you hadn't written."
     if kind == "tidy" and _unlike(before, new):
         return "It had become another text."
@@ -254,7 +278,7 @@ _FRIEND = {"de": r"(?i)\b(?:du|dich|dir|dein\w*)\b", "fr": r"(?i)\b(?:tu|toi|ton
 _MINE = {"en": r"my|our", "de": r"mein(?:e[mnrs]?)?|unser(?:e[mnrs]?)?", "fr": r"mon|ma|mes|notre|nos", "es": r"mis?|nuestr[oa]s?", "it": r"mio|mia|miei|mie|nostr[oaie]", "pt": r"meus?|minhas?|nossos?|nossas?", "nl": r"mijn|onze|ons"}
 _YOURS = {"en": r"your", "de": r"dein(?:e[mnrs]?)?|ihr(?:e[mnrs]?)?|euer|eure[mnrs]?", "fr": r"ton|ta|tes|votre|vos", "es": r"tus?|sus?|vuestr[oa]s?", "it": r"tuo|tua|tuoi|tue|suo|sua|suoi|sue|vostr[oaie]", "pt": r"teus?|tuas?|seus?|suas?", "nl": r"jouw|je|uw"}
 # Asking for something, or for an answer.
-_WANTS = re.compile(r"\?|\b(?:whether|if you|wonder\w*|let me know|(?:can|could|would|will) (?:you|u)|please|pls|kindly|appreciate|grateful|(?:want|like|need) to know|tell me|ob|bitte|bitten|können sie|kannst du|gern wissen"
+_WANTS = re.compile(r"\?|\b(?:whether|if you|wonder\w*|let me know|(?:can|could|would|will) (?:you|u)|please|pls|kindly|appreciate|grateful|suggest\w*|propose|vorschlag\w*|vorschlagen|sugiero|sugerir|propongo|suggère|(?:want|like|need) to know|tell me|ob|bitte|bitten|können sie|kannst du|gern wissen"
                     r"|savoir|pourriez|pouvez|pourrais|peux-tu|merci de|s['’]il (?:vous|te)|por favor|puedes?|podr[íi]as?|saber si|d[íi]me|d[íi]game|avisa\w*|av[íi]s\w+|per favore|potresti|potrebbe|puoi|sapere|poderia|pode)\b", re.I)
 _QUESTION = re.compile(r"\?|\b(?:(?:know|ask|check|see|wondering|tell me) (?:whether|if)|fragen,? ob|wissen,? ob|(?:savoir|demander) (?:si|s['’])|(?:saber|preguntar) si|(?:sapere|chiedere) se)\b", re.I)
 _BID = r"(?:please|pls|do not|don['’]?t|(?:can|could|would|will) (?:you|u))(?: please| also| just| not| kindly)* (?P<do>[a-z]{3,})"
