@@ -112,7 +112,7 @@ def _status(s: dict) -> None:
         print(f"{LOST[s['lost']]}. What's on this computer stays")
         return
     if not s["on"]:
-        print("Sync is off on this device. `librewispr sync help` shows how to start")
+        print(s["error"] or "Sync is off on this device. `librewispr sync help` shows how to start")
         return
     print(f"Syncing with {s['server']}" + (f", last time {s['last']}" if s["last"] else ""))
     print(f"History: {'on' if s['history'] else 'off'}. Recordings: {'on' if s['recordings'] else 'off'}. Words, snippets and styles always sync\n")

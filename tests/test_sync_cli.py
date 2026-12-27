@@ -308,13 +308,24 @@ def test_an_agent_hears_nothing_of_a_private_recording(app, monkeypatch):
     assert "SECRET" not in got and "Salaries" not in got and "Snippet “a”: b" in got and "SECRET" in str(w.state())
 
 
-@pytest.mark.parametrize("what, says", [("{", "keys for sync are damaged"), ('{"v": 3}', "keys for sync are damaged"), ('{"v": 9}', "newer LibreWispr"), ("a locked database", "couldn't start (OperationalError)")])
-def test_a_start_that_fails_says_why(tmp_path, monkeypatch, window, what, says):
-    """Whoever is told to throw their keys away has to join again. So it's only said when that is what helps."""
+@pytest.mark.parametrize("what, says", [("{", "keys for sync are damaged"), ('{"v": 3}', "keys for sync are damaged"), ('{"v": 9}', "newer LibreWispr"), ("a locked database", "Its disk may be full, or another program")])
+def test_a_start_that_fails_says_why(tmp_path, monkeypatch, window, capsys, what, says):
+    """Whoever is told to throw their keys away has to join again. So it's only said when that is what helps. And no button waits for ever."""
     monkeypatch.setattr(devices, "DATA_DIR", tmp_path)
     (tmp_path / "sync.json").write_text(what if what[0] == "{" else "{}")
+    begin = sync.Sync.__init__
     if what[0] != "{":
         monkeypatch.setattr(sync.Sync, "__init__", lambda *a: (_ for _ in ()).throw(sqlite3.OperationalError("database is locked")))
     w = window()
     assert w.wait(lambda: says in w.devices.state["error"], 5), w.devices.state["error"]
     assert (tmp_path / "sync.json").exists()
+    for ask in (lambda: w.devices.join("localhost:9", "K7QM2XPD", ""), lambda: w.devices.setUp("localhost:9", "A" * 20, "")):
+        ask()
+        assert w.devices.state["busy"] and not w.devices.state["error"]
+        assert w.wait(lambda: not w.devices.state["busy"], 5) and says in w.devices.state["error"]
+    say(monkeypatch, w.devices.state)
+    assert sync_cli.command([]) == 0 and says in capsys.readouterr().out
+    (tmp_path / "sync.json").unlink()
+    monkeypatch.setattr(sync.Sync, "__init__", begin)
+    w.devices.join("localhost:9", "K7QM2XPD", "")
+    assert w.wait(lambda: not w.devices.state["busy"], 10) and "Can't reach the server" in w.devices.state["error"], "now it does what was asked for"

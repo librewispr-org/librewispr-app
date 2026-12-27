@@ -324,13 +324,17 @@ class Devices(QObject):
         self._notices: list[str] = []
         self._last = self._looked = self._wait = self._keen = 0.0  # when it last worked, when it was last tried, how much longer to wait after trouble, until when to look more often
         self._invite = False
-        try:
-            self.sync = Sync(DATA_DIR, Styles(self.config, self._config_from_here), self._notice)
-        except Exception as e:  # everything else in LibreWispr still works
-            damaged = isinstance(e, (Broken, KeyError, TypeError, json.JSONDecodeError, UnicodeDecodeError))
-            self._told.emit({"done": 1 << 30, "error": str(e) if isinstance(e, Trouble) else f"The keys for sync are damaged. Remove {DATA_DIR / 'sync.json'}, and join your other devices again. Nothing else is lost" if damaged else
-                             f"Sync couldn't start ({type(e).__name__}). It tries again the next time that LibreWispr is opened"})
-            return
+        job = None
+        while why := self._start():  # everything else in LibreWispr still works
+            self._done = self._asked  # it can't be done, and nobody should wait for it. The next wish tries again, and so does a minute
+            self._told.emit({"done": self._done, "error": why})
+            try:
+                if (job := self._jobs.get(timeout=EVERY_S)) is None:
+                    return
+            except queue.Empty:
+                job = None
+        if job:
+            self._jobs.put(job)
         self.sync.items.kept.busy = self.notes.unfinished
         while True:
             with suppress(sqlite3.Error):  # somebody else holds on to the database. The next one will do
@@ -355,10 +359,21 @@ class Devices(QObject):
                 if job == self._look_there:
                     self._meeting = None
 
+    def _start(self) -> str:
+        """Returns why it doesn't work."""
+        try:
+            self.sync = Sync(DATA_DIR, Styles(self.config, self._config_from_here), self._notice)
+        except Exception as e:
+            damaged = isinstance(e, (Broken, KeyError, TypeError, json.JSONDecodeError, UnicodeDecodeError))
+            return f"The keys for sync are damaged. Remove {DATA_DIR / 'sync.json'}, and join your other devices again. Nothing else is lost" if damaged else f"Sync couldn't start. {self._says(e)}"
+        return ""
+
     @staticmethod
     def _says(e: Exception) -> str:
         if isinstance(e, Trouble) and e.why in ("slow down", "busy"):  # a round is tried again by itself, but not what somebody has asked for
             return "The server is busy. Try again in a minute"
+        if isinstance(e, (OSError, sqlite3.OperationalError)):
+            return "Nothing can be saved on this computer at the moment. Its disk may be full, or another program has LibreWispr's database open"
         return str(e) if isinstance(e, Trouble) else f"Something went wrong: {type(e).__name__}"
 
     def _go_on(self) -> None:
