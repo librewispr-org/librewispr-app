@@ -201,9 +201,9 @@ for theme in ("light", "dark"):
             steps += [lambda p=place: a.hub.openPage.emit(p), lambda: None, lambda: None]  # a moment to appear, also on a busy computer
             steps.append(lambda n=f"{theme}-{place.replace('/', '-')}" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png")))
         steps += [rewriting(True), lambda: a.window.setProperty("page", 4), lambda: None, lambda: None, lambda n=f"{theme}-rewrites-ready" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png")), rewriting(False)]
-        steps += [lambda: a.window.setProperty("reporting", True), lambda: None, lambda: None, lambda: None, lambda n=f"{theme}-report" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png")),
+        steps += [lambda: a.window.setProperty("page", 7), lambda: a.window.setProperty("reporting", True), lambda: None, lambda: None, lambda: None, lambda n=f"{theme}-report" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png")),
                   lambda: a.window.setProperty("reporting", False)]
-        steps += [lambda: a.window.setProperty("counting", True), lambda: None, lambda: None, lambda: None, lambda n=f"{theme}-numbers" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png")),
+        steps += [lambda: a.window.setProperty("page", 0), lambda: a.window.setProperty("counting", True), lambda: None, lambda: None, lambda: None, lambda n=f"{theme}-numbers" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png")),
                   lambda: a.window.setProperty("counting", False)]
         steps += [welcome(True), lambda: None, lambda n=f"{theme}-welcome" + f"-{width}" * (len(widths) > 1): a.window.grabWindow().save(str(out / f"{n}.png"))]
         for step, name, does in (("uses", "first-uses", None), ("check", "first-check", ticked), ("hold", "first-try", tried), ("free", "first-hands-free", None), ("words", "own-words", own_words_said), ("style", "first-style", None),
