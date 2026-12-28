@@ -202,6 +202,13 @@ def test_the_results_are_at_the_top_and_no_field_is_cut_in_half(step):
             assert abs(box.mapToItem(page, 0, 0).y() - 10) < 2 and all(f.mapToItem(page, 0, f.height()).y() <= 0 for f in fields(w)), height
         else:
             assert page.property("contentY") == 0 and all(f.mapToItem(page, 0, 0).y() > 0 for f in fields(w)), "all of it is in view, so nothing moves"
+    w.win.setHeight(560)
+    w.wait()
+    page.setProperty("follow", False)
+    page.setProperty("contentY", 0)
+    next(c for c in w.items() if c.property("withName") is not None and c.property("said")).answered.emit()
+    w.wait()
+    assert abs(box.mapToItem(page, 0, 0).y() - 10) < 2, "also if the page has grown before it is told that there's something to read. On Windows it does, and then nothing moved"
     w.find("Next").click()
     w.wait()
     assert page.property("contentY") == 0 and page.property("contentHeight") < 1100 and w.complaints == [], "and the next page has no empty end"

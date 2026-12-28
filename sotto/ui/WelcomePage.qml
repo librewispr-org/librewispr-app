@@ -128,9 +128,10 @@ Item {
                      end: "Click where you want to write, hold " + engine.hotkeyLabel + " and talk. Or tap it twice." + (root.skipped && !root.again ? " What you've skipped is in Settings, under Set up more." : "") })[root.step] ?? ""
         // What was heard makes the page longer: bring it into view.
         property bool follow: false
-        property real reach: 0
         onContentHeightChanged: if (follow) settle()
+        function bring() { follow = true; settle() }  // at once as well: the page may have grown before it is told that there's something to read
         function settle() {  // what came of it at the top, and no field above it cut in half. If all of it is in view anyway, nothing moves
+            const at = lesson.active ? lesson : attempt, reach = at.item ? at.y + at.item.below : 0
             const own = contentHeight - tail.tall, over = own > height
             tail.tall = over ? Math.max(0, reach + 18 + height - own) : 0
             contentY = over ? reach + 18 : 0  // 10 below the edge, which is less than there is between the box and the field above it
@@ -200,8 +201,8 @@ Item {
             WordFields { id: early; Layout.topMargin: 2 }
         }
 
-        Loader { id: attempt; active: root.trying; visible: active; Layout.fillWidth: true; Layout.bottomMargin: 14; sourceComponent: Try { how: root.trying ? root.step : "talk"; untidy: root.untidy; onAnswered: { page.reach = attempt.y + below; page.follow = true } } }
-        Loader { id: lesson; active: root.step === "words"; visible: active; Layout.fillWidth: true; Layout.bottomMargin: 14; sourceComponent: SayWords { before: early; onAnswered: { page.reach = lesson.y + below; page.follow = true } } }
+        Loader { id: attempt; active: root.trying; visible: active; Layout.fillWidth: true; Layout.bottomMargin: 14; sourceComponent: Try { how: root.trying ? root.step : "talk"; untidy: root.untidy; onAnswered: page.bring() } }
+        Loader { id: lesson; active: root.step === "words"; visible: active; Layout.fillWidth: true; Layout.bottomMargin: 14; sourceComponent: SayWords { before: early; onAnswered: page.bring() } }
         Loader { active: root.step === "style"; visible: active; Layout.fillWidth: true; Layout.bottomMargin: 14; sourceComponent: StyleChoice { spoken: true; later: root.untidy ? "The part that tidies up is still on its way. Until it's here, all three come out the same." : "" } }
         Loader { id: extra; active: root.chosen.includes(root.step); visible: active; Layout.fillWidth: true; Layout.bottomMargin: 14; source: active ? root.step + ".qml" : "" }
         Loader { id: keeping; active: root.step === "kept"; visible: active; Layout.fillWidth: true; Layout.bottomMargin: 14; sourceComponent: Keeping { last: true } }
