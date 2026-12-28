@@ -1,0 +1,1332 @@
+[
+ {
+  "id": "p0",
+  "kind": "email",
+  "where": "email",
+  "said": "Okay so I just wanted to let everyone know um that the office will be closed next Monday, May twelfth, for maintenance. Please plan accordingly and uh make sure you finish any urgent tasks by Friday end of day.",
+  "good": [
+   "I just wanted to let everyone know that the office will be closed next Monday, May 12th, for maintenance. Please plan accordingly and make sure you finish any urgent tasks by Friday end of day."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p1",
+  "kind": "email",
+  "where": "email",
+  "said": "So hi Fatima, I checked the log files from last night's deployment and there are, uh, like forty seven error codes in the auth service alone. The timestamps cluster around two fifteen am to three thirty am. I think it's a token expiration issue but I'm not totally sure yet.",
+  "good": [
+   "Hi Fatima, I checked the log files from last night's deployment and there are 47 error codes in the auth service alone. The timestamps cluster around 2:15 AM to 3:30 AM. I think it's a token expiration issue but I'm not totally sure yet."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p2",
+  "kind": "email",
+  "where": "email",
+  "said": "Dear Mr Novak, unfortunately our boiler has broken again and we won't have hot water until at least Thursday. The plumber says the pump needs replacing and it's on back order. We're arranging temporary heating units for the affected floors. I sincerely apologise for the disruption.",
+  "good": [
+   "Dear Mr Novak, unfortunately our boiler has broken again and we won't have hot water until at least Thursday. The plumber says the pump needs replacing and it's on back order. We're arranging temporary heating units for the affected floors. I sincerely apologise for the disruption."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p3",
+  "kind": "email",
+  "where": "email",
+  "said": "Um so, okay, I mean the quarterly numbers are, they're not great but they're also not terrible you know? Revenue is up like eight percent but margins are down three points so overall we're basically flat compared to Q three. I'll send the full deck before Thursday's meeting.",
+  "good": [
+   "The quarterly numbers are not great but they're also not terrible. Revenue is up 8% but margins are down 3 points, so overall we're basically flat compared to Q3. I'll send the full deck before Thursday's meeting."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p4",
+  "kind": "email",
+  "where": "email",
+  "said": "Hey Ravi, can you pick up some almond flour for the bake sale next week? Oh wait, no, someone said there's a nut allergy in our class so scratch that, let's just do everything nut free. I'll make the vegan brownies instead.",
+  "good": [
+   "Hey Ravi, can you pick up some almond flour for the bake sale next week? Wait, no, someone said there's a nut allergy in our class so scratch that, let's just do everything nut free. I'll make the vegan brownies instead."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p5",
+  "kind": "email",
+  "where": "email",
+  "said": "Hi team, just a reminder that starting this week all night shift staff need to clock in through the new app at dot com slash timesheet rather than the old kiosk system. If you haven't downloaded it yet please do so before your next shift. Thanks.",
+  "good": [
+   "Hi team, just a reminder that starting this week all night shift staff need to clock in through the new app at example.com/timesheet rather than the old kiosk system. If you haven't downloaded it yet please do so before your next shift. Thanks."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p6",
+  "kind": "email",
+  "where": "email",
+  "said": "Dear Dr Henley, I'm writing to report that my daughter has developed a severe allergic reaction to the penicillin-based antibiotic she was prescribed on Tuesday. She broke out in hives within about twenty minutes of the first dose. We've switched her to amoxicillin instead and she's doing fine now.",
+  "good": [
+   "Dear Dr Henley, I'm writing to report that my daughter has developed a severe allergic reaction to the penicillin-based antibiotic she was prescribed on Tuesday. She broke out in hives within about 20 minutes of the first dose. We've switched her to amoxicillin instead and she's doing fine now."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p7",
+  "kind": "email",
+  "where": "email",
+  "said": "Subject line should be, okay so, updated project timeline. Then body: Hi all, please find attached the file named dash v two dash final dot pdf with the revised milestones. Key change is the delivery date has moved from June third to June seventeenth due to supply chain delays. Let me know if you have questions.",
+  "good": [
+   "Subject: Updated project timeline. Hi all, please find attached the file named draft-v2-final.pdf with the revised milestones. Key change is the delivery date has moved from June 3rd to June 17th due to supply chain delays. Let me know if you have questions."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p8",
+  "kind": "email",
+  "where": "email",
+  "said": "Hi Priya, just wanted to let you know I'll be late to the standup tomorrow. My train is delayed about twenty minutes so I'll join around nine thirty instead of nine.",
+  "good": [
+   "Hi Priya, just wanted to let you know I'll be late to the standup tomorrow. My train is delayed about 20 minutes so I'll join around 9:30 instead of 9."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p9",
+  "kind": "email",
+  "where": "email",
+  "said": "Dear parents and students, our spring bake sale will be held on Friday May sixteenth in the school gym from eleven am to two pm. All proceeds go to the new library fund. Homemade goods only please and don't forget a cash box for change.",
+  "good": [
+   "Dear parents and students,\n\nOur spring bake sale will be held on Friday, May 16th in the school gym from 11 AM to 2 PM. All proceeds go to the new library fund. Homemade goods only, please, and don't forget a cash box for change."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p10",
+  "kind": "email",
+  "where": "email",
+  "said": "So I'm thinking we camp at the north lake site again this year but uh maybe Thursday through Sunday instead of Friday to Monday? Oh wait no actually let's just stick with Friday to Monday because my kid has school on Tuesday.",
+  "good": [
+   "I'm thinking we camp at the North Lake site again this year, Friday through Monday. Let's just stick with that since my kid has school on Tuesday."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p11",
+  "kind": "email",
+  "where": "email",
+  "said": "Hi Mr Okafor, thank you for the referral to Dr Lindqvist at the physio clinic. I'd like to book an initial assessment. I'm available after three pm on weekdays and all day Saturday. My number is five five five dash zero one four two seven.",
+  "good": [
+   "Hi Mr. Okafor,\n\nThank you for the referral to Dr. Lindqvist at the physio clinic. I'd like to book an initial assessment. I'm available after 3 PM on weekdays and all day Saturday. My number is 555-01427."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p12",
+  "kind": "email",
+  "where": "email",
+  "said": "Hey Fatima, so the invoice for the March printing job — um it's number two zero four one — is still outstanding at three months now which is like twelve hundred dollars so could you follow up with accounts? I mean just a gentle nudge you know nothing aggressive.",
+  "good": [
+   "Hey Fatima,\n\nThe invoice for the March printing job (number 2041) is still outstanding at three months, which is $1,200. Could you follow up with accounts? Just a gentle nudge, nothing aggressive."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p13",
+  "kind": "email",
+  "where": "email",
+  "said": "Subject line: chess club tournament results. Hi everyone so congratulations to Rajan who took first place uh with five wins and one draw and second place goes to Maria with four wins two losses. Next meeting is Tuesday at seven pm in the community center.",
+  "good": [
+   "Subject: Chess Club Tournament Results\n\nHi everyone,\n\nCongratulations to Rajan, who took first place with five wins and one draw, and second place goes to Maria with four wins and two losses. Next meeting is Tuesday at 7 PM in the Community Center."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p14",
+  "kind": "email",
+  "where": "email",
+  "said": "Hi Mrs Okafor, just confirming that Amara will be at her piano lesson on Thursday at four fifteen pm as usual. She'll need her music book from the recital.",
+  "good": [
+   "Hi Mrs. Okafor, just confirming that Amara will be at her piano lesson on Thursday at 4:15 PM as usual. She'll need her music book from the recital."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p15",
+  "kind": "email",
+  "where": "email",
+  "said": "Okay so I ran the unit tests again and um, they all passed, like every single one. So I'm going to push the branch now unless anyone has objections.",
+  "good": [
+   "I ran the unit tests again and they all passed, every single one. I'm going to push the branch now unless anyone has objections."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p16",
+  "kind": "email",
+  "where": "email",
+  "said": "Dear parent volunteers, we need uh, no wait, we're looking for five more helpers for the school play on March eighth. If you can commit please email Raj at r dot mehta at example dot org by Friday.",
+  "good": [
+   "Dear parent volunteers, we're looking for five more helpers for the school play on March 8th. If you can commit please email Raj at r.mehta@example.org by Friday."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p17",
+  "kind": "email",
+  "where": "email",
+  "said": "Hey Tom, so I took the bike to that shop on Elm Street and they said it'll be about eighty dollars to fix the rear derailleur and true the back wheel. Think that's okay?",
+  "good": [
+   "Hey Tom, I took the bike to that shop on Elm Street and they said it'll be about $80 to fix the rear derailleur and true the back wheel. Think that's okay?"
+  ],
+  "keep": []
+ },
+ {
+  "id": "p18",
+  "kind": "email",
+  "where": "email",
+  "said": "Ms Huang, thank you so much for fitting me in today. The exercises you gave me are working really well, my shoulder feels a lot better already. I'll keep doing them twice a day like you said.",
+  "good": [
+   "Ms. Huang, thank you so much for fitting me in today. The exercises you gave me are working really well, my shoulder feels a lot better already. I'll keep doing them twice a day like you said."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p19",
+  "kind": "email",
+  "where": "email",
+  "said": "Um, hi, I'm writing to follow up on the job interview I had last week for the data analyst position. I just wanted to express that I remain very interested and I'm happy to provide any additional references if needed.",
+  "good": [
+   "Hi, I'm writing to follow up on the job interview I had last week for the data analyst position. I just wanted to express that I remain very interested and I'm happy to provide any additional references if needed."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p20",
+  "kind": "email",
+  "where": "email",
+  "said": "So Fatima, okay so the deadline is Monday the twelfth, no wait, the twenty-second. Can you send me the updated budget spreadsheet before then? I need it for the board meeting.",
+  "good": [
+   "Fatima, the deadline is the 22nd. Can you send me the updated budget spreadsheet before then? I need it for the board meeting."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p21",
+  "kind": "email",
+  "where": "email",
+  "said": "Hey everyone, just a heads up that the office will be closed next Friday September fifth for the annual maintenance. Please make sure your fridge is empty by Thursday evening.",
+  "good": [
+   "Hey everyone, just a heads up that the office will be closed next Friday, September 5th, for the annual maintenance. Please make sure your fridge is empty by Thursday evening."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p22",
+  "kind": "personal_messaging",
+  "where": "chat",
+  "said": "So um I sent you the invoice right like for the kitchen remodel and uh could you check if I put the right amount because I think I might have typed twelve thousand instead of twenty two thousand",
+  "good": [
+   "I sent you the invoice for the kitchen remodel. Can you check if I put the right amount? I think I might have typed 12,000 instead of 22,000."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p23",
+  "kind": "personal_messaging",
+  "where": "chat",
+  "said": "Hey so the piano lesson is moved to Thursday no wait Friday at three thirty pm, sorry I mixed up my days",
+  "good": [
+   "The piano lesson is moved to Friday at 3:30pm. Sorry, I mixed up my days."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p24",
+  "kind": "personal_messaging",
+  "where": "chat",
+  "said": "Okay so for the bake sale we need like forty eight cupcakes and uh maybe sixty cookies or something can you bring the big tray",
+  "good": [
+   "For the bake sale we need 48 cupcakes and maybe 60 cookies. Can you bring the big tray?"
+  ],
+  "keep": []
+ },
+ {
+  "id": "p25",
+  "kind": "personal_messaging",
+  "where": "chat",
+  "said": "I got accepted for the exchange year! No wait that's not right, I haven't gotten the confirmation email yet but it should come today or tomorrow",
+  "good": [
+   "I haven't gotten the confirmation email for the exchange year yet but it should come today or tomorrow."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p26",
+  "kind": "personal_messaging",
+  "where": "chat",
+  "said": "Um so the API limits changed like we can only do five hundred requests per minute now instead of a thousand so we need to update the config file",
+  "good": [
+   "The API limits changed, we can only do 500 requests per minute now instead of 1,000 so we need to update the config file."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p27",
+  "kind": "personal_messaging",
+  "where": "chat",
+  "said": "Can you pick up mom from the airport Saturday at about six pm her flight lands at five forty five",
+  "good": [
+   "Can you pick up Mom from the airport Saturday? Her flight lands at 5:45, be there by about 6pm."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p28",
+  "kind": "personal_messaging",
+  "where": "chat",
+  "said": "Oh so I filled out the tax return but uh I think I used last year's income number for the second job oh wait no that was the first job section anyway can you look at it before I file",
+  "good": [
+   "I filled out the tax return but I think I used last year's income number for the first job section. Can you look at it before I file?"
+  ],
+  "keep": []
+ },
+ {
+  "id": "p29",
+  "kind": "personal_messaging",
+  "where": "chat",
+  "said": "Send me the file dash underscore draft dash v three dot pdf and also forward that email to priya dot nair at example dot com thanks",
+  "good": [
+   "Send me the file-draft-v3.pdf and also forward that email to priya.nair@example.com. Thanks."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p30",
+  "kind": "personal_messaging",
+  "where": "chat",
+  "said": "Hey so my quarterly numbers are done, revenue was forty seven point three k which is like twelve percent up from last quarter and churn dropped to two point one percent so I mean I'm actually pretty happy with that",
+  "good": [
+   "Hey so my quarterly numbers are done, revenue was 47.3k which is like 12% up from last quarter and churn dropped to 2.1% so I mean I'm actually pretty happy with that"
+  ],
+  "keep": []
+ },
+ {
+  "id": "p31",
+  "kind": "personal_messaging",
+  "where": "chat",
+  "said": "Right okay so the camping thing, so we need to book a site for August, no wait not August, July, July the fourteenth weekend, and um you know if you could check what sites are still available that'd be amazing because I don't fancy driving three hours just to find nowhere to pitch",
+  "good": [
+   "Right okay so the camping thing, we need to book a site for July, July 14th weekend, and if you could check what sites are still available that'd be amazing because I don't fancy driving 3 hours just to find nowhere to pitch"
+  ],
+  "keep": []
+ },
+ {
+  "id": "p32",
+  "kind": "personal_messaging",
+  "where": "chat",
+  "said": "Just got back from the interview, so they want me to do a second round on Tuesday at ten am, which is like, really short notice but also I mean it's probably just a culture fit thing nothing to worry about fingers crossed",
+  "good": [
+   "Just got back from the interview, they want me to do a second round on Tuesday at 10am, which is really short notice but also it's probably just a culture fit thing nothing to worry about fingers crossed"
+  ],
+  "keep": []
+ },
+ {
+  "id": "p33",
+  "kind": "personal_messaging",
+  "where": "chat",
+  "said": "The exchange year paperwork arrived today so I need to scan my passport and fill out the housing form, oh and um you said something about a medical certificate do you know if that needs to be translated or like is English okay",
+  "good": [
+   "The exchange year paperwork arrived today so I need to scan my passport and fill out the housing form, oh and you said something about a medical certificate do you know if that needs to be translated or like is English okay"
+  ],
+  "keep": []
+ },
+ {
+  "id": "p34",
+  "kind": "personal_messaging",
+  "where": "chat",
+  "said": "Hi mum just letting you know I land at nine forty pm so could you pick me up from arrivals because my taxi voucher only covers up to the ring road, no wait that's fine scratch that I'll get the bus it's not that late",
+  "good": [
+   "Hi mum just letting you know I land at 9:40pm so could you pick me up from arrivals because my taxi voucher only covers up to the ring road. No wait that's fine scratch that I'll get the bus it's not that late"
+  ],
+  "keep": []
+ },
+ {
+  "id": "p35",
+  "kind": "personal_messaging",
+  "where": "chat",
+  "said": "So um hey I think the boiler is finally fixed like the guy said it might take until Thursday but he's gonna call you before he comes right yeah so just be home Thursday",
+  "good": [
+   "Hey I think the boiler is finally fixed. The guy said it might take until Thursday but he's gonna call you before he comes. Yeah so just be home Thursday."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p36",
+  "kind": "personal_messaging",
+  "where": "chat",
+  "said": "Meet me at the bike shop on fourteenth street uh no wait Fifteenth actually fifteenth yeah around two thirty",
+  "good": [
+   "Meet me at the bike shop on 15th Street around 2:30."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p37",
+  "kind": "personal_messaging",
+  "where": "chat",
+  "said": "Okay so I submitted the thesis like I mean the final version to the portal at eleven forty seven pm which is ridiculous but it's done so yeah",
+  "good": [
+   "I submitted the thesis, the final version, to the portal at 11:47pm. Which is ridiculous but it's done."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p38",
+  "kind": "personal_messaging",
+  "where": "chat",
+  "said": "Uh so work tonight is insane we got like three callers no wait four callers and um Priya is already gone home she's sick so I'm basically doing everything alone again",
+  "good": [
+   "Work tonight is insane. We got 4 callers and Priya is already gone home, she's sick. So I'm basically doing everything alone again."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p39",
+  "kind": "personal_messaging",
+  "where": "chat",
+  "said": "The chess club is moved to the community center on Maple Avenue seven pm not six like the flyer says so tell Amara",
+  "good": [
+   "The chess club is moved to the community center on Maple Avenue at 7pm, not 6 like the flyer says. So tell Amara."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p40",
+  "kind": "personal_messaging",
+  "where": "chat",
+  "said": "So I found this um apartment like it's on Birch Street number forty two uh third floor and it's twelve hundred a month which is actually really good for the area so I mean want me to send you the listing",
+  "good": [
+   "I found an apartment, it's on Birch Street, #42, 3rd floor. It's $1200/mo which is actually really good for the area. Want me to send you the listing?"
+  ],
+  "keep": []
+ },
+ {
+  "id": "p41",
+  "kind": "personal_messaging",
+  "where": "chat",
+  "said": "Download the file it's called budget underscore final dot x l s x and email it to daria at example dot com",
+  "good": [
+   "Download the file, it's called budget_final.xlsx and email it to daria@example.com."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p42",
+  "kind": "personal_messaging",
+  "where": "chat",
+  "said": "Okay so I fixed the bike like the chain was just off and um you know it wasn't even that bad so yeah bring your helmet tomorrow we're doing the trail thing at nine",
+  "good": [
+   "I fixed the bike, the chain was just off. It wasn't even that bad. Bring your helmet tomorrow, we're doing the trail thing at 9."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p43",
+  "kind": "work_chat",
+  "where": "work",
+  "said": "Hey okay so I just finished the quarterly report and it's saved in the shared drive under reports folder, dot x l s x, so please take a look before Friday",
+  "good": [
+   "Hey, so I just finished the quarterly report. It's saved in the shared drive under Reports folder, .xlsx, so please take a look before Friday."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p44",
+  "kind": "work_chat",
+  "where": "work",
+  "said": "Quick update the API rate limit got raised to five thousand requests per minute so we can remove the throttle from staging but keep it in prod for now",
+  "good": [
+   "Quick update: the API rate limit got raised to 5,000 requests per minute, so we can remove the throttle from staging but keep it in prod for now."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p45",
+  "kind": "work_chat",
+  "where": "work",
+  "said": "The physio slots for next week are all booked except Thursday at two thirty pm, if anyone needs to reschedule grab that one",
+  "good": [
+   "The physio slots for next week are all booked except Thursday at 2:30 PM. If anyone needs to reschedule, grab that one."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p46",
+  "kind": "work_chat",
+  "where": "work",
+  "said": "Hi team just a reminder the deploy window is tonight between eleven pm and one am UTC so make sure your PRs are merged by ten thirty or they'll slip to next sprint",
+  "good": [
+   "Hi team, just a reminder: the deploy window is tonight between 11 PM and 1 AM UTC. Make sure your PRs are merged by 10:30 or they'll slip to next sprint."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p47",
+  "kind": "work_chat",
+  "where": "work",
+  "said": "so um hi everyone just a heads up the invoice for March, no wait February, was rejected by accounting because the PO number is missing so can someone resend it with the correct reference before Friday please",
+  "good": [
+   "Hi everyone, heads up: the invoice for February was rejected by accounting because the PO number is missing. Can someone resend it with the correct reference before Friday please?"
+  ],
+  "keep": []
+ },
+ {
+  "id": "p48",
+  "kind": "work_chat",
+  "where": "work",
+  "said": "Mitsuki here, quick note — the database migration script has been pushed to staging. Please run npm run migrate underscore test before end of day.",
+  "good": [
+   "Mitsuki here, quick note, the database migration script has been pushed to staging. Please run `npm run migrate-test` before end of day."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p49",
+  "kind": "work_chat",
+  "where": "work",
+  "said": "reminder that the bake sale is next Thursday March fourteenth, we still need volunteers for the morning shift, sign up on the spreadsheet linked in the email",
+  "good": [
+   "Reminder: the bake sale is next Thursday, March 14th. We still need volunteers for the morning shift, sign up on the spreadsheet linked in the email."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p50",
+  "kind": "work_chat",
+  "where": "work",
+  "said": "chess club meets at three thirty pm this Friday in the break room, bring your own board if you have one",
+  "good": [
+   "Chess club meets at 3:30 PM this Friday in the break room. Bring your own board if you have one."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p51",
+  "kind": "work_chat",
+  "where": "work",
+  "said": "uh so I just pushed a fix to dot py for the auth module, can someone pull latest and rerun the test suite, I mean the integration tests specifically",
+  "good": [
+   "I just pushed a fix to auth.py, can someone pull latest and rerun the integration tests?"
+  ],
+  "keep": []
+ },
+ {
+  "id": "p52",
+  "kind": "work_chat",
+  "where": "work",
+  "said": "okay so um hi team Fatima from finance here, so the Q one expenses report has a discrepancy of about two thousand three hundred dollars in the travel line item and I need clarification from whoever submitted the Dubai trip costs by Wednesday COB, please email me at f dot osman at example dot com",
+  "good": [
+   "Hi team, Fatima from finance here. The Q1 expenses report has a discrepancy of about $2,300 in the travel line item. I need clarification from whoever submitted the Dubai trip costs by Wednesday COB. Please email me at f.osman@example.com."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p53",
+  "kind": "work_chat",
+  "where": "work",
+  "said": "Hey team, just a heads up, the camping trip is still on for next Saturday. Um, meet at the trailhead off route nine by eight am. Bring bug spray if you haven't already.",
+  "good": [
+   "Hey team, just a heads up, the camping trip is still on for next Saturday. Meet at the trailhead off Route 9 by 8 AM. Bring bug spray if you haven't already."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p54",
+  "kind": "work_chat",
+  "where": "work",
+  "said": "So good news about the job interview, they want me to come in for a second round on Thursday at ten thirty AM. I mean ten fifteen actually, no wait, let me check, ten thirty is right.",
+  "good": [
+   "Good news about the job interview, they want me to come in for a second round on Thursday at 10:30 AM."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p55",
+  "kind": "work_chat",
+  "where": "work",
+  "said": "Hi everyone, just wanted to let you know I'll be on night shift Friday through Sunday. My contact's the same, text me if anything comes up urgent.",
+  "good": [
+   "Hi everyone, just wanted to let you know I'll be on night shift Friday through Sunday. My contact's the same, text me if anything comes up urgent."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p56",
+  "kind": "work_chat",
+  "where": "work",
+  "said": "So like, I went ahead and planted the tomatoes along the south fence because, well, they need more sun right? So that section is roped off until next week. Please don't mow there.",
+  "good": [
+   "I went ahead and planted the tomatoes along the south fence, they need more sun. That section is roped off until next week. Please don't mow there."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p57",
+  "kind": "work_chat",
+  "where": "work",
+  "said": "Rafa, can you send me the invoice for project Kowalski? I think it's at r dot nowak at example dot com, but if not just forward it to me here.",
+  "good": [
+   "Rafa, can you send me the invoice for Project Kowalski? I think it's at r.nowak@example.com, but if not just forward it to me here."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p58",
+  "kind": "work_chat",
+  "where": "work",
+  "said": "Oh, so we're switching the deploy script. Instead of run-dot-sh we need to use npm run deploy-staging now. Um, and make sure you're on node version eighteen or higher first.",
+  "good": [
+   "We're switching the deploy script. Instead of run.sh we need to use `npm run deploy-staging` now. Make sure you're on Node version 18 or higher first."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p59",
+  "kind": "ai_prompt",
+  "where": "prompts",
+  "said": "okay so I need to text mom and tell her the cat is at the vet she's fine just needs stitches from a fight like four stitches okay never mind six stitches. Tell her to pick up after five thirty.",
+  "good": [
+   "Text Mom: The cat is at the vet. She's fine, just needs stitches from a fight, six stitches. Tell her to pick up after 5:30."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p60",
+  "kind": "ai_prompt",
+  "where": "prompts",
+  "said": "um draft an email to our landlord about mold in the bathroom ceiling. I'm allergic so it's urgent you know I mean my kid is also allergic actually both of us are. We've been dealing with this for like three months now.",
+  "good": [
+   "Draft an email to our landlord about mold in the bathroom ceiling. Both my kid and I are allergic, so it's urgent. We've been dealing with this for three months now."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p61",
+  "kind": "ai_prompt",
+  "where": "prompts",
+  "said": "so my docker build keeps failing on the final stage and I think it's the COPY command but uh I'm not sure could you write a Dockerfile for a Node dot JS app that uses multi stage builds copies from a builder stage with Node seventeen slash nineteen as base. Oh wait no, twenty-slash-nineteen.",
+  "good": [
+   "My docker build keeps failing on the final stage and I think it's the COPY command but I'm not sure. Could you write a Dockerfile for a Node.js app that uses multi-stage builds, copies from a builder stage with node:20-slim as base?"
+  ],
+  "keep": []
+ },
+ {
+  "id": "p62",
+  "kind": "ai_prompt",
+  "where": "prompts",
+  "said": "well okay so I need a regex to parse log files. Like Apache access logs specifically. I want to extract the IP address timestamp and HTTP status code only for requests that returned a four oh three or five hundred error. No wait, just five hundred errors.",
+  "good": [
+   "I need a regex to parse log files, Apache access logs specifically. Extract the IP address, timestamp, and HTTP status code only for requests that returned a 500 error."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p63",
+  "kind": "ai_prompt",
+  "where": "prompts",
+  "said": "hi I'm going on exchange year to Japan next fall so write me a short self introduction in Japanese I can use at my housing orientation. My name is Clara Mendes I'm from Lisbon Portugal I'm studying urban planning and I love cooking and hiking.",
+  "good": [
+   "I'm going on exchange year to Japan next fall. Write me a short self-introduction in Japanese I can use at my housing orientation. My name is Clara Mendes, I'm from Lisbon, Portugal. I'm studying urban planning and I love cooking and hiking."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p64",
+  "kind": "ai_prompt",
+  "where": "prompts",
+  "said": "okay so scratch the meeting with Dave let's set up a reminder instead — every Monday at nine am review open pull requests on GitHub repo called api-gateway under org name fintech-labs. And add a note to ping Priya if anything's been sitting for more than three days.",
+  "good": [
+   "Scratch the meeting with Dave. Set up a reminder instead: every Monday at 9 AM, review open pull requests on GitHub repo called api-gateway under org name fintech-labs. Add a note to ping Priya if anything's been sitting for more than 3 days."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p65",
+  "kind": "ai_prompt",
+  "where": "prompts",
+  "said": "Okay so draft a thank you email to Mr Okafor after my job interview tomorrow, um, keep it short, like under a hundred words, and mention that I really enjoyed meeting the team",
+  "good": [
+   "Draft a thank-you email to Mr. Okafor after my job interview tomorrow. Keep it short, under 100 words, and mention that I really enjoyed meeting the team."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p66",
+  "kind": "ai_prompt",
+  "where": "prompts",
+  "said": "Write a note for our choir group chat saying rehearsal is moved to Tuesday, no wait, Wednesday at seven pm in the hall behind the library",
+  "good": [
+   "Write a note for our choir group chat saying rehearsal is moved to Wednesday at 7 PM in the hall behind the library."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p67",
+  "kind": "ai_prompt",
+  "where": "prompts",
+  "said": "Um so I'm opening a food truck, like a Mexican food truck, and I need a short description for Instagram, something fun but not too many emojis, maybe two or three",
+  "good": [
+   "I'm opening a food truck, a Mexican food truck, and I need a short description for Instagram. Something fun but not too many emojis, maybe two or three."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p68",
+  "kind": "ai_prompt",
+  "where": "prompts",
+  "said": "Okay so uh, list the documents I need to file a self-assessment tax return in the UK as a sole trader",
+  "good": [
+   "List the documents I need to file a self-assessment tax return in the UK as a sole trader."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p69",
+  "kind": "ai_prompt",
+  "where": "prompts",
+  "said": "Write an allergy warning for our school bake sale, um, make it clear that the table has nuts, I mean peanuts specifically, and that cross-contamination is possible",
+  "good": [
+   "Write an allergy warning for our school bake sale. Make it clear that the table has peanuts and that cross-contamination is possible."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p70",
+  "kind": "ai_prompt",
+  "where": "prompts",
+  "said": "Draft a reply to my landlord saying I can't pay rent until the fifteenth because my paycheck, uh, got delayed by like a week",
+  "good": [
+   "Draft a reply to my landlord saying I can't pay rent until the 15th because my paycheck got delayed by a week."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p71",
+  "kind": "ai_prompt",
+  "where": "prompts",
+  "said": "Write a short product description for our handmade candles, each one is eight dollars, they burn for about forty hours, scents are lavender and vanilla",
+  "good": [
+   "Write a short product description for our handmade candles. Each one is $8, they burn for about 40 hours. Scents are lavender and vanilla."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p72",
+  "kind": "ai_prompt",
+  "where": "prompts",
+  "said": "So um I need to email everyone on the project team, oh and my manager too, uh, telling them the deadline moved from April third to April tenth, scratch that, no, April seventeenth",
+  "good": [
+   "I need to email everyone on the project team and my manager telling them the deadline moved from April 3rd to April 17th."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p73",
+  "kind": "ai_prompt",
+  "where": "prompts",
+  "said": "Okay so I need to write a short email to my landlord about the heating not working again, like it's the third time this month, um just keep it polite but firm you know?",
+  "good": [
+   "Write a short email to my landlord about the heating not working again. It's the third time this month. Keep it polite but firm."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p74",
+  "kind": "ai_prompt",
+  "where": "prompts",
+  "said": "Translate good morning into Japanese please",
+  "good": [
+   "Translate \"good morning\" into Japanese, please."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p75",
+  "kind": "ai_prompt",
+  "where": "prompts",
+  "said": "So I'm opening a food truck, like a Korean taco thing, and I need um ideas for names, maybe ten of them? Oh wait no, five is better, just five good ones.",
+  "good": [
+   "I'm opening a food truck, a Korean taco thing. I need ideas for names, five good ones."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p76",
+  "kind": "ai_prompt",
+  "where": "prompts",
+  "said": "Draft a thank you note to my exchange program coordinator in Seoul, her name is Park Ji-eun, and mention that I got the host family assignment and I'm really excited to start the semester",
+  "good": [
+   "Draft a thank-you note to my exchange program coordinator in Seoul. Her name is Park Ji-eun. Mention that I got the host family assignment and I'm really excited to start the semester."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p77",
+  "kind": "ai_prompt",
+  "where": "prompts",
+  "said": "Write unit tests for um a function called validate email, it should check for at symbol, no spaces, and a dot before the domain",
+  "good": [
+   "Write unit tests for a function called validate_email. It should check for @, no spaces, and a dot before the domain."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p78",
+  "kind": "ai_prompt",
+  "where": "prompts",
+  "said": "Okay so my accountant said I need to set aside like twenty percent of every invoice for taxes this quarter, can you write me a checklist of what to keep track of?",
+  "good": [
+   "My accountant said I need to set aside 20% of every invoice for taxes this quarter. Can you write me a checklist of what to keep track of?"
+  ],
+  "keep": []
+ },
+ {
+  "id": "p79",
+  "kind": "ai_prompt",
+  "where": "prompts",
+  "said": "I mean so we're doing the database migration on Sunday night, like eleven pm, and I need a rollback plan written up in case the schema change fails, just bullet points",
+  "good": [
+   "We're doing the database migration on Sunday night at 11 PM, and I need a rollback plan written up in case the schema change fails. Just bullet points."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p80",
+  "kind": "ai_prompt",
+  "where": "prompts",
+  "said": "Write an allergy warning card for my son's nursery school teacher, he's allergic to peanuts and tree nuts, like severe anaphylaxis, and mention that his EpiPen is in his red backpack",
+  "good": [
+   "Write an allergy warning card for my son's nursery school teacher. He's allergic to peanuts and tree nuts, severe anaphylaxis. Mention that his EpiPen is in his red backpack."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p81",
+  "kind": "code",
+  "where": "prompts",
+  "said": "Okay so um create a Python script called scraper dot py that hits the weather API at open dash weather dash map dot org, reads the API key from a file called dot env, and saves the JSON response to today's date as the filename. Like just the current temp for London, that's it.",
+  "good": [
+   "Create a Python script called scraper.py that hits the weather API at openweathermap.org, reads the API key from a file called .env, and saves the JSON response to today's date as the filename. Just the current temp for London, that's it."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p82",
+  "kind": "code",
+  "where": "prompts",
+  "said": "So I need um a CSS media query that hides the sidebar below seven sixty eight pixels but also no wait, seven sixty four. And add a hamburger menu icon instead. Oh and use flexbox, not grid.",
+  "good": [
+   "I need a CSS media query that hides the sidebar below 764 pixels and adds a hamburger menu icon instead. Use flexbox, not grid."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p83",
+  "kind": "code",
+  "where": "prompts",
+  "said": "Um okay so rename the folder from old dash assets to legacy dash assets across the whole project, update every import path in the TypeScript files, and make sure the Jest tests still pass. Oh, and uh don't touch the node modules folder obviously.",
+  "good": [
+   "Rename the folder from old-assets to legacy-assets across the whole project, update every import path in the TypeScript files, and make sure the Jest tests still pass. Don't touch the node_modules folder obviously."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p84",
+  "kind": "code",
+  "where": "prompts",
+  "said": "So okay so I want a GitHub Actions workflow file dot yml that runs on push to main, uses Node twenty two, installs dependencies with npm ci, then runs ESLint and then the test suite. If lint fails don't bother running tests.",
+  "good": [
+   "I want a GitHub Actions workflow file .yml that runs on push to main, uses Node 22, installs dependencies with npm ci, then runs ESLint and then the test suite. If lint fails don't bother running tests."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p85",
+  "kind": "code",
+  "where": "prompts",
+  "said": "Create a Dockerfile for our Flask app. Base image is Python three twelve slim, copy requirements dot txt first, install deps, then copy the rest. Expose port five thousand. Entrypoint should be gunicorn with four workers.",
+  "good": [
+   "Create a Dockerfile for our Flask app. Base image is python:3.12-slim, copy requirements.txt first, install deps, then copy the rest. Expose port 5000. Entrypoint should be gunicorn with 4 workers."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p86",
+  "kind": "code",
+  "where": "prompts",
+  "said": "So I need a Python script that reads the CSV file called guest list dot csv and sorts people by table number, then writes the result to seating chart dot csv.",
+  "good": [
+   "I need a Python script that reads the CSV file called guest_list.csv and sorts people by table number, then writes the result to seating_chart.csv."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p87",
+  "kind": "code",
+  "where": "prompts",
+  "said": "Um so like in my PostgreSQL database I want to run ALTER TABLE orders ADD COLUMN gift wrap boolean default false. No wait, actually make it nullable, don't set a default. Just add the column.",
+  "good": [
+   "In my PostgreSQL database I want to run ALTER TABLE orders ADD COLUMN gift_wrap boolean DEFAULT false. Actually make it nullable, don't set a default. Just add the column."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p88",
+  "kind": "code",
+  "where": "prompts",
+  "said": "Okay so write me a function in TypeScript that takes an array of choir members and filters out anyone whose status is inactive, then returns just their names as a string array.",
+  "good": [
+   "Write me a function in TypeScript that takes an array of choir members and filters out anyone whose status is 'inactive', then returns just their names as a string array."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p89",
+  "kind": "code",
+  "where": "prompts",
+  "said": "So I mean, can you add a CSS media query for screens under seven sixty eight pixels that makes the sidebar collapse into a hamburger menu. Yeah.",
+  "good": [
+   "Can you add a CSS media query for screens under 768px that makes the sidebar collapse into a hamburger menu."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p90",
+  "kind": "code",
+  "where": "prompts",
+  "said": "Right so in my bash script, uh, after the line where it calls curl to hit the health endpoint at port eight zero eighty, I want it to sleep for thirty seconds and then retry up to five times before exiting with code one.",
+  "good": [
+   "In my bash script, after the line where it calls curl to hit the health endpoint at port 8080, I want it to sleep for 30 seconds and then retry up to 5 times before exiting with code 1."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p91",
+  "kind": "code",
+  "where": "prompts",
+  "said": "Okay so I need to write a function that takes a list of numbers and returns only the even ones, call it filter_evens, and put it in utils dot py",
+  "good": [
+   "Write a function called filter_evens that takes a list of numbers and returns only the even ones. Put it in utils.py."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p92",
+  "kind": "code",
+  "where": "prompts",
+  "said": "Write me a bash script called deploy dot sh that SSHs into staging at one zero slash forty five dot two three slash eighteen, pulls the latest from main branch, then runs npm run build and restarts the PM2 process",
+  "good": [
+   "Write a bash script called deploy.sh that SSHs into staging at 10.45.23.18, pulls the latest from main branch, then runs npm run build and restarts the PM2 process."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p93",
+  "kind": "code",
+  "where": "prompts",
+  "said": "So I need unit tests for the login endpoint, like, test that it returns two hundred on valid credentials, four oh one on wrong password, and forty two nine, no wait, four twenty nine when rate limited. Use pytest with requests dot mock or something",
+  "good": [
+   "Write unit tests for the login endpoint: test that it returns 200 on valid credentials, 401 on wrong password, and 429 when rate limited. Use pytest with requests-mock."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p94",
+  "kind": "code",
+  "where": "prompts",
+  "said": "Create a new React component called VolunteerRoster dot jsx that renders a table from the volunteers array prop, columns are name, shift, and contact email",
+  "good": [
+   "Create a new React component called VolunteerRoster.jsx that renders a table from the volunteers array prop. Columns are name, shift, and contact email."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p95",
+  "kind": "code",
+  "where": "prompts",
+  "said": "Uh okay so can you set up a GitHub Actions workflow dot yml in the dot github slash workflows folder that triggers on push to main, installs Python three eleven, runs pip install dash r from requirements dot txt, then executes pytest with coverage",
+  "good": [
+   "Set up a GitHub Actions workflow .yml in the .github/workflows folder that triggers on push to main, installs Python 3.11, runs pip install -r from requirements.txt, then executes pytest with coverage."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p96",
+  "kind": "code",
+  "where": "prompts",
+  "said": "I mean I need a quick script, let me think, oh okay so a Node dot js script called scrape dot js that hits the API endpoint at api dot bakesale dot example dot com slash events, fetches all upcoming events, and writes them to events dot json",
+  "good": [
+   "Write a Node.js script called scrape.js that hits the API endpoint at api.bakesale.example.com/events, fetches all upcoming events, and writes them to events.json."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p97",
+  "kind": "code",
+  "where": "prompts",
+  "said": "Okay so um I need to add a GitHub Actions workflow that runs pytest on push to main, use Python three eleven, and cache pip dependencies.",
+  "good": [
+   "I need to add a GitHub Actions workflow that runs pytest on push to main, use Python 3.11, and cache pip dependencies."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p98",
+  "kind": "code",
+  "where": "prompts",
+  "said": "Write me a function in Go that reads a CSV file from S3, parses it into structs, I mean uh the bucket is called analytics-raw-events, parse should handle quoted fields with commas.",
+  "good": [
+   "Write me a function in Go that reads a CSV file from S3, parses it into structs, the bucket is called analytics-raw-events, parse should handle quoted fields with commas."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p99",
+  "kind": "code",
+  "where": "prompts",
+  "said": "Um so I have this Next dot js app deployed on Vercel and the API routes under slash api slash users are returning five hundred errors intermittently, like maybe three percent of requests, can you add error logging to middleware dot ts?",
+  "good": [
+   "I have this Next.js app deployed on Vercel and the API routes under /api/users are returning 500 errors intermittently, like maybe 3% of requests, can you add error logging to middleware.ts?"
+  ],
+  "keep": []
+ },
+ {
+  "id": "p100",
+  "kind": "code",
+  "where": "prompts",
+  "said": "Create a React component called SongLibrary that fetches from slash api slash songs, displays them in a grid with album art thumbnails and titles, sort by release date descending.",
+  "good": [
+   "Create a React component called SongLibrary that fetches from /api/songs, displays them in a grid with album art thumbnails and titles, sort by release date descending."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p101",
+  "kind": "code",
+  "where": "prompts",
+  "said": "So I need to write a migration, uh, in Django, no wait actually it's SQLAlchemy, to add a column called verified underscore at to the users table, datetime type, nullable, and backfill existing rows with created at timestamp.",
+  "good": [
+   "I need to write a migration in SQLAlchemy to add a column called verified_at to the users table, datetime type, nullable, and backfill existing rows with created_at timestamp."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p102",
+  "kind": "code",
+  "where": "prompts",
+  "said": "Write a Terraform module that provisions an RDS Postgres instance, db dot t three dot micro, single AZ, storage encrypted, and outputs the endpoint as a sensitive value.",
+  "good": [
+   "Write a Terraform module that provisions an RDS Postgres instance, db.t3.micro, single AZ, storage encrypted, and outputs the endpoint as a sensitive value."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p103",
+  "kind": "code",
+  "where": "prompts",
+  "said": "Um, okay, so add a Makefile target called deploy that builds the Docker image tagged with the current git short hash, pushes to our ECR registry in eu-west-one, then updates the ECS service. Oh and make sure it fails fast if docker build errors out.",
+  "good": [
+   "Add a Makefile target called deploy that builds the Docker image tagged with the current git short hash, pushes to our ECR registry in eu-west-one, then updates the ECS service. And make sure it fails fast if docker build errors out."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p104",
+  "kind": "code",
+  "where": "prompts",
+  "said": "I need a Python script that scrapes choir rehearsal schedules from example dot org slash events, extracts dates and times, outputs as JSON to rehearsals dot json, handle rate limiting gracefully with exponential backoff.",
+  "good": [
+   "I need a Python script that scrapes choir rehearsal schedules from example.org/events, extracts dates and times, outputs as JSON to rehearsals.json, handle rate limiting gracefully with exponential backoff."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p105",
+  "kind": "docs_notes",
+  "where": "other",
+  "said": "Okay so remember to call back the vet about Miso's pickup time, um, I think it's three thirty but double check when you get a sec",
+  "good": [
+   "Remember to call back the vet about Miso's pickup time. I think it's 3:30 but double-check when you get a sec."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p106",
+  "kind": "docs_notes",
+  "where": "other",
+  "said": "Right, so the database migration script needs to run after hours, like after eight pm at the earliest, and oh also make sure we back up the staging environment first otherwise we're basically screwed",
+  "good": [
+   "The database migration script needs to run after hours, 8pm at the earliest. Also make sure we back up the staging environment first or we're basically screwed."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p107",
+  "kind": "docs_notes",
+  "where": "other",
+  "said": "Um so for the school play I need to, no wait, I need to email Mrs Kowalski about the costume budget before Friday",
+  "good": [
+   "For the school play I need to email Mrs. Kowalski about the costume budget before Friday."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p108",
+  "kind": "docs_notes",
+  "where": "other",
+  "said": "Note to self: the wifi password for the food truck changed, it's now grill dash cheese dash two zero two four",
+  "good": [
+   "Note to self: the WiFi password for the food truck changed. It's now Grill-Cheese-2024."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p109",
+  "kind": "docs_notes",
+  "where": "other",
+  "said": "Okay so moving house checklist, um, I need to, uh, forward the post to forty seven Birchwood Lane, and also cancel the newspaper subscription, and oh right, book the van for Saturday morning",
+  "good": [
+   "Moving house checklist:\n- Forward the post to 47 Birchwood Lane\n- Cancel the newspaper subscription\n- Book the van for Saturday morning"
+  ],
+  "keep": []
+ },
+ {
+  "id": "p110",
+  "kind": "docs_notes",
+  "where": "other",
+  "said": "Ask physio whether I can resume swimming or if it's still six weeks, she said something about, um, tendonitis but I mean I thought mine was muscular so just double check that",
+  "good": [
+   "Ask physio whether I can resume swimming or if it's still 6 weeks. She said something about tendonitis, but I thought mine was muscular, so just double-check that."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p111",
+  "kind": "docs_notes",
+  "where": "other",
+  "said": "Remind me to send the revised floor plan to Tomasz at tomasz dot w at example dot com before the Thursday meeting",
+  "good": [
+   "Remind me to send the revised floor plan to Tomasz at tomasz.w@example.com before the Thursday meeting."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p112",
+  "kind": "docs_notes",
+  "where": "other",
+  "said": "Okay so remember to call the landlord about the heating, like he said it would be fixed by Tuesday but no wait, he said Friday, Friday. And ask if he's still charging that thirty-five euro maintenance fee or not.",
+  "good": [
+   "Remember to call the landlord about the heating. He said it would be fixed by Friday. And ask if he's still charging that €35 maintenance fee or not."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p113",
+  "kind": "docs_notes",
+  "where": "other",
+  "said": "Quarterly numbers: revenue is up, um, I think it was twelve point four percent but check against last quarter's deck, and expenses are flat which is good, actually no, they went up slightly, like zero point three percent. Flag that for the meeting.",
+  "good": [
+   "Quarterly numbers: Revenue is up 12.4% (check against last quarter's deck). Expenses are flat, actually, up 0.3%. Flag that for the meeting."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p114",
+  "kind": "docs_notes",
+  "where": "other",
+  "said": "So the thing with the food truck is we need to decide on a name by Friday or Priya says she can't hold the spot at the Saturday market. Something French? No wait, something with my grandmother's name in it.",
+  "good": [
+   "The thing with the food truck: we need to decide on a name by Friday or Priya says she can't hold the spot at the Saturday market. Something with my grandmother's name in it."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p115",
+  "kind": "docs_notes",
+  "where": "other",
+  "said": "Dear committee, I am writing to formally request that the spring choir recital be moved to the main hall rather than the chapel, as the ensemble has grown to accommodate forty-two voices and the chapel seating is insufficient. Thank you for your consideration.",
+  "good": [
+   "Dear committee, I am writing to formally request that the spring choir recital be moved to the main hall rather than the chapel, as the ensemble has grown to accommodate 42 voices and the chapel seating is insufficient. Thank you for your consideration."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p116",
+  "kind": "docs_notes",
+  "where": "other",
+  "said": "Um okay so night shift notes: toilet on two is still leaking, I mean it's not leaking anymore actually but the handle is loose. And the break room microwave smells like burnt fish again so someone needs to clean it out.",
+  "good": [
+   "Night shift notes: Toilet on 2, handle is loose. Break room microwave smells like burnt fish; someone needs to clean it out."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p117",
+  "kind": "docs_notes",
+  "where": "other",
+  "said": "Okay so for the volunteer rota, I need Priya on the Saturday morning shift and then um move Marcus to Sunday because he said he can't do Saturday anymore. And oh wait, also keep Diego on Thursdays, he likes that one.",
+  "good": [
+   "For the volunteer rota, I need Priya on the Saturday morning shift and then move Marcus to Sunday because he said he can't do Saturday anymore. Also keep Diego on Thursdays, he likes that one."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p118",
+  "kind": "docs_notes",
+  "where": "other",
+  "said": "Remember to ask Fatima if she wants the piano lesson at three thirty or four pm. Actually no, just book her for four because three thirty is when the tuner comes.",
+  "good": [
+   "Remember to ask Fatima if she wants the piano lesson at 3:30 or 4 pm. Actually no, just book her for four because 3:30 is when the tuner comes."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p119",
+  "kind": "docs_notes",
+  "where": "other",
+  "said": "So I think we should name the truck after my grandmother's recipe, like the Saffron and Cardamom thing, but um shorten it maybe? Call it something people can actually say.",
+  "good": [
+   "I think we should name the truck after my grandmother's recipe, the saffron and cardamom thing, but shorten it. Call it something people can actually say."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p120",
+  "kind": "docs_notes",
+  "where": "other",
+  "said": "Okay exchange year stuff: I need to book the placement interview by Friday, then submit the housing form which is like page two of that packet, and uh email Professor Lindqvist about the seminar schedule.",
+  "good": [
+   "Exchange year: book the placement interview by Friday, submit the housing form (page two of that packet), and email Professor Lindqvist about the seminar schedule."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p121",
+  "kind": "docs_notes",
+  "where": "other",
+  "said": "Right so the home network password needs to be changed because um my neighbor knows it and that's weird right? So I'll go into the router settings at like one ninety two dot one sixty eight dot zero dot one, no wait, one dot one six eight. You know what just write one nine two dot one sixty eight dot oh dot oh one.",
+  "good": [
+   "The home network password needs to be changed because my neighbor knows it and that's weird. I'll go into the router settings at 192.168.0.01, no wait, 192.168.0.1."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p122",
+  "kind": "docs_notes",
+  "where": "other",
+  "said": "Chess club notes: bring the spare boards, uh there are three of them in the closet by the back door, and um ask Tomás if he can organize the blitz tournament bracket because I'm terrible at that stuff.",
+  "good": [
+   "Chess club notes: bring the spare boards (there are three in the closet by the back door) and ask Tomás if he can organize the blitz tournament bracket because I'm terrible at that stuff."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p123",
+  "kind": "docs_notes",
+  "where": "other",
+  "said": "So okay so reminder to self, the invoice for the food truck permits is like eight hundred and forty seven dollars and it's due on the fifteenth, no wait the twenty third, Kwame said the twenty third.",
+  "good": [
+   "Reminder: the invoice for the food truck permits is $847 and it's due on the 23rd. Kwame said the 23rd."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p124",
+  "kind": "long_form",
+  "where": "other",
+  "said": "So I spent most of Tuesday morning trying to migrate the customer database from Postgres 13 to 15 and honestly it's been a nightmare. The main issue is that the pg_dump kept timing out because we have about 40 million rows in the orders table, no wait, 42 million actually. So I switched to using logical replication instead which seemed to work fine for most tables but then the sequences got out of sync on three tables, uh, payments and refunds and also subscriptions I think. Anyway I've fixed the sequences manually and ran a checksum comparison between old and new and everything matches now so we should be good to go by end of week.",
+  "good": [
+   "I spent most of Tuesday morning trying to migrate the customer database from Postgres 13 to 15 and honestly it's been a nightmare. The main issue is that the pg_dump kept timing out because we have about 42 million rows in the orders table. So I switched to using logical replication instead which seemed to work fine for most tables but then the sequences got out of sync on three tables: payments, refunds, and subscriptions. Anyway I've fixed the sequences manually and ran a checksum comparison between old and new and everything matches now so we should be good to go by end of week."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p125",
+  "kind": "long_form",
+  "where": "other",
+  "said": "Okay so regarding the volunteer rota for March, I noticed that Priya is still marked as available on the 14th but she texted me last week saying she's away visiting her sister in Toronto until the 20th. Also Fatima has three shifts booked in the first week which is way too many when we only have six volunteers total. So what I'm proposing is that we move Fatima's Wednesday shift to next Thursday and ask Dmitri to cover the Saturday morning slot since he said he's free most weekends. Oh, and we need to confirm whether the community centre is still available on the 28th because I got a voicemail saying there might be a scheduling conflict.",
+  "good": [
+   "Regarding the volunteer rota for March: I noticed that Priya is still marked as available on the 14th but she texted me last week saying she's away visiting her sister in Toronto until the 20th. Also Fatima has three shifts booked in the first week which is way too many when we only have six volunteers total. So what I'm proposing is that we move Fatima's Wednesday shift to next Thursday and ask Dmitri to cover the Saturday morning slot since he said he's free most weekends. Oh, and we need to confirm whether the community centre is still available on the 28th because I got a voicemail saying there might be a scheduling conflict."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p126",
+  "kind": "long_form",
+  "where": "other",
+  "said": "Right so journal entry, um, it's Sunday evening and I've been thinking all day about what Kwame said in the meeting today. He basically told me that my thesis chapter on methodology needs a complete rewrite because I'm not addressing the counterarguments properly. And you know what hurt? The part where he said it reads like I'm confirming what I already believe instead of actually testing it. I mean I knew it was weak but hearing him say it out loud made me want to throw my laptop out the window. So tonight I'm going to start by pulling apart section 3.2 and rebuilding it around the null hypothesis framework he suggested in his email from last Thursday. Deadline is still April 15th which gives me about three weeks, tight but doable.",
+  "good": [
+   "Journal entry: It's Sunday evening and I've been thinking all day about what Kwame said in the meeting today. He basically told me that my thesis chapter on methodology needs a complete rewrite because I'm not addressing the counterarguments properly. And you know what hurt? The part where he said it reads like I'm confirming what I already believe instead of actually testing it. I mean I knew it was weak but hearing him say it out loud made me want to throw my laptop out the window. So tonight I'm going to start by pulling apart section 3.2 and rebuilding it around the null hypothesis framework he suggested in his email from last Thursday. Deadline is still April 15th which gives me about three weeks, tight but doable."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p127",
+  "kind": "long_form",
+  "where": "other",
+  "said": "So quick update on the CSS bug that Yuki flagged yesterday. The issue is that the navigation bar overlaps the hero image on screens between 768 and 920 pixels wide. It's caused by a fixed position combined with a z-index of zero instead of one, no wait, it was already one, the real problem is that the parent container has overflow hidden which clips the stacking context. So the fix is to remove overflow hidden from the wrapper div and instead apply it only to the inner content area. I've pushed a branch called fix nav overlap dash responsive and Yuki can review before we merge to staging.",
+  "good": [
+   "Quick update on the CSS bug that Yuki flagged yesterday. The issue is that the navigation bar overlaps the hero image on screens between 768px and 920px wide. It's caused by a fixed position combined with a z-index of zero instead of one, no wait, it was already one, the real problem is that the parent container has overflow hidden which clips the stacking context. So the fix is to remove overflow hidden from the wrapper div and instead apply it only to the inner content area. I've pushed a branch called fix-nav-overlap-responsive and Yuki can review before we merge to staging."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p128",
+  "kind": "long_form",
+  "where": "other",
+  "said": "Meeting notes, okay so this was the sprint planning for team Kestrel on Monday at ten am. Attendees were Rajesh, Callum, Mei Ling, Sofia, and Tomoko. Main decisions: we're cutting the notifications feature from sprint 14 scope because the API rate limits on the third party provider are too restrictive, like only a hundred requests per minute which isn't enough for our user base. Instead we'll push that to sprint 15 and Rajesh will investigate whether we can negotiate higher limits or switch providers. Mei Ling is going to write unit tests for the payment module by Friday, she estimated about twelve hours of work. Callum raised a concern about the staging environment being down intermittently but Sofia said infra team has a ticket open and expects resolution by Wednesday.",
+  "good": [
+   "Meeting notes: Sprint planning for team Kestrel, Monday at 10 AM.\n\nAttendees: Rajesh, Callum, Mei Ling, Sofia, and Tomoko.\n\nMain decisions:\n- We're cutting the notifications feature from sprint 14 scope because the API rate limits on the third-party provider are too restrictive, only 100 requests per minute which isn't enough for our user base. Instead we'll push that to sprint 15 and Rajesh will investigate whether we can negotiate higher limits or switch providers.\n- Mei Ling is going to write unit tests for the payment module by Friday; she estimated about 12 hours of work.\n- Callum raised a concern about the staging environment being down intermittently, but Sofia said infra team has a ticket open and expects resolution by Wednesday."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p129",
+  "kind": "long_form",
+  "where": "other",
+  "said": "Right so physio notes, session four with Marco. He says the knee is, um, improving — range of motion is better, like I can probably get to about ninety degrees now without that sharp pain. He did this really intense massage on the quad and I mean it hurt but in a good way you know? Anyway he's given me three exercises to do daily: leg raises, ten reps, then a balance thing standing on the left leg for thirty seconds, and some stretching. Next session is Thursday at two fifteen pm instead of three because he has a conference. He also said if there's any swelling by Thursday I should ice it twice before then.",
+  "good": [
+   "Physio notes, session 4 with Marco. He says the knee is improving; range of motion is better, I can probably get to about 90 degrees now without that sharp pain. He did this really intense massage on the quad and it hurt but in a good way. Anyway he's given me three exercises to do daily: leg raises (10 reps), then a balance thing standing on the left leg for 30 seconds, and some stretching. Next session is Thursday at 2:15 pm instead of 3:00 because he has a conference. He also said if there's any swelling by Thursday I should ice it twice before then."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p130",
+  "kind": "long_form",
+  "where": "other",
+  "said": "Right so quarterly numbers for Q3. Revenue came in at two point three million euros, which is up eleven percent from last quarter but slightly below forecast — we were expecting two point five. The APAC region did really well, thirty one percent growth, mostly driven by the new distribution deal in Japan. EMEA was flat, which I suppose isn't a surprise given the situation in Germany with their supply chain stuff. North America grew six percent. Costs are down four percent across the board which is good but only because we froze hiring in March and haven't unfrozen it yet. Churn rate is two point one percent, lowest it's been since twenty twenty two. Oh, and gross margin improved to sixty eight percent from sixty four.",
+  "good": [
+   "Quarterly numbers for Q3. Revenue came in at €2.3M, which is up 11% from last quarter but slightly below forecast, we were expecting €2.5M. The APAC region did really well, 31% growth, mostly driven by the new distribution deal in Japan. EMEA was flat, which I suppose isn't a surprise given the situation in Germany with their supply chain stuff. North America grew 6%. Costs are down 4% across the board which is good but only because we froze hiring in March and haven't unfrozen it yet. Churn rate is 2.1%, lowest it's been since 2022. Gross margin improved to 68% from 64%."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p131",
+  "kind": "long_form",
+  "where": "other",
+  "said": "Journal entry, um, Saturday morning. The boiler's completely dead since Tuesday — no wait, Monday evening actually when I went to run the dishwasher hot water tap and got ice cold. Called that plumber Raj from the number on the old invoice, he said he'd come Thursday but then didn't show and didn't call back. I'm going to have to use the complaint procedure through the building management company. Their email is management at greenfield underscore properties dot co dot uk. In the meantime it's fifteen degrees in the flat so I've been wearing my hiking jacket indoors which, you know, is a choice. Ordered an electric radiator from online, should arrive Wednesday. Also planted broad beans and kale in the raised beds today, seeds are in.",
+  "good": [
+   "Saturday morning. The boiler's completely dead since Monday evening when I went to run the dishwasher and got ice cold water at the hot tap. Called that plumber Raj from the number on the old invoice, he said he'd come Thursday but then didn't show and didn't call back. I'm going to have to use the complaint procedure through the building management company. Their email is management@greenfieldproperties.co.uk. In the meantime it's 15 degrees in the flat so I've been wearing my hiking jacket indoors which is a choice. Ordered an electric radiator from online, should arrive Wednesday. Also planted broad beans and kale in the raised beds today, seeds are in."
+  ],
+  "keep": []
+ },
+ {
+  "id": "p132",
+  "kind": "long_form",
+  "where": "other",
+  "said": "So meeting notes from the quarterly review, October fifteenth — no wait, November fifteenth, sorry — with finance and product leads. Okay so first item, Q3 revenue came in at four point two million which is three percent above target but um below last year's Q3 by about eight percent. Fatima pointed out that the enterprise segment is carrying most of the growth while SMB churned at eleven percent, up from nine last quarter. Recommendation was to shift marketing budget toward mid-market acquisition starting January. Second item — and this one got heated — roadmap priorities for Q1. David wants to push the analytics dashboard to February because his team is short two engineers. Mei disagrees, says it's been delayed twice already and she needs it for the investor update in March. They agreed to reconvene next Wednesday at ten thirty AM to make a final call. Action items: Fatima sends revised budget allocation by Friday, David writes up resource gap analysis, Mei drafts comms timeline.",
+  "good": [
+   "Meeting notes from the quarterly review, November 15th, with finance and product leads.\n\nFirst item: Q3 revenue came in at $4.2M which is 3% above target but below last year's Q3 by about 8%. Fatima pointed out that the enterprise segment is carrying most of the growth while SMB churned at 11%, up from 9% last quarter. Recommendation was to shift marketing budget toward mid-market acquisition starting January.\n\nSecond item, this one got heated, roadmap priorities for Q1. David wants to push the analytics dashboard to February because his team is short two engineers. Mei disagrees, says it's been delayed twice already and she needs it for the investor update in March. They agreed to reconvene next Wednesday at 10:30 AM to make a final call.\n\nAction items: Fatima sends revised budget allocation by Friday, David writes up resource gap analysis, Mei drafts comms timeline."
+  ],
+  "keep": []
+ }
+]

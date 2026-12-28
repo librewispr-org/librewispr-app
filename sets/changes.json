@@ -1,0 +1,1234 @@
+[
+ {
+  "id": "c0-0",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Let's order pizza. You know what? Let's order tacos.",
+  "good": [
+   "Let's order tacos."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-1",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Let's order pizza. You know what, let's order tacos.",
+  "good": [
+   "Let's order tacos."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-2",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Let's order pizza. Actually, let's order tacos.",
+  "good": [
+   "Let's order tacos."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-3",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Let's order pizza. Actually, you know what? Let's get tacos.",
+  "good": [
+   "Let's get tacos."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-4",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Let's order pizza. No, let's order tacos.",
+  "good": [
+   "Let's order tacos."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-5",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Let's order pizza. Hmm, no, tacos.",
+  "good": [
+   "Let's order tacos."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-6",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Let's order pizza. On second thought, let's order tacos.",
+  "good": [
+   "Let's order tacos."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-7",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Let's order pizza. Wait, no, let's do tacos instead.",
+  "good": [
+   "Let's do tacos.",
+   "Let's do tacos instead.",
+   "Let's order tacos instead.",
+   "Let's order tacos."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-8",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Let's order pizza. Never mind, let's order tacos.",
+  "good": [
+   "Let's order tacos."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-9",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Let's order pizza. Forget that, let's order tacos.",
+  "good": [
+   "Let's order tacos."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-10",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Let's order pizza. Nah, let's order tacos.",
+  "good": [
+   "Let's order tacos."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-11",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Let's order pizza. I changed my mind, let's order tacos.",
+  "good": [
+   "Let's order tacos."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-12",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Let's order pizza. Or you know what? Tacos.",
+  "good": [
+   "Let's order tacos."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-13",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Let's order pizza, or actually, let's order tacos.",
+  "good": [
+   "Let's order tacos."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-14",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Hey, are you free tonight? Let's order pizza. You know what? Let's order tacos. And bring something to drink.",
+  "good": [
+   "Hey, are you free tonight? Let's order tacos. And bring something to drink."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-15",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Can we meet on Monday at nine? You know what? Can we meet on Tuesday at nine?",
+  "good": [
+   "Can we meet on Tuesday at 9?",
+   "Can we meet on Tuesday at nine?"
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-16",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Can we meet on Monday? Actually, can we do Tuesday?",
+  "good": [
+   "Can we do Tuesday?",
+   "Can we meet on Tuesday?"
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-17",
+  "kind": "taken back",
+  "where": "other",
+  "said": "I'll take the train. You know what? I'll take the car.",
+  "good": [
+   "I'll take the car."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-18",
+  "kind": "taken back",
+  "where": "other",
+  "said": "I'll take the train. On second thought, I'll drive.",
+  "good": [
+   "I'll drive."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-19",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Send the report to Anna. You know what? Send it to Peter.",
+  "good": [
+   "Send it to Peter.",
+   "Send the report to Peter."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-20",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Send the report to Anna. No wait, send it to Peter.",
+  "good": [
+   "Send it to Peter.",
+   "Send the report to Peter."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-21",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Send the report to Anna. Actually, make that Peter.",
+  "good": [
+   "Send the report to Peter."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-22",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Make the button blue. You know what? Make it green.",
+  "good": [
+   "Make it green.",
+   "Make the button green."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-23",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Make the button blue. Actually, make it green.",
+  "good": [
+   "Make it green.",
+   "Make the button green."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-24",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Make the button blue. Hmm, actually green.",
+  "good": [
+   "Make the button green."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-25",
+  "kind": "taken back",
+  "where": "other",
+  "said": "The meeting is at three. Sorry, the meeting is at four.",
+  "good": [
+   "The meeting is at four.",
+   "The meeting is at 4."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-26",
+  "kind": "taken back",
+  "where": "other",
+  "said": "We need five chairs. Actually, we need eight chairs.",
+  "good": [
+   "We need eight chairs.",
+   "We need 8 chairs."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-27",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Let's do it on Monday. Actually Tuesday. No, wait, Wednesday.",
+  "good": [
+   "Let's do it on Wednesday."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-28",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Let's paint the wall yellow. You know what? Let's paint it white. It makes the room look bigger.",
+  "good": [
+   "Let's paint it white. It makes the room look bigger.",
+   "Let's paint the wall white. It makes the room look bigger."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-29",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Use a list for the results. You know what? Use a table for the results.",
+  "good": [
+   "Use a table for the results."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-30",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Add a dark mode to the settings page. On second thought, add it to the menu.",
+  "good": [
+   "Add a dark mode to the menu.",
+   "Add it to the menu."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-31",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Write the tests first. Scratch that. Fix the bug first.",
+  "good": [
+   "Fix the bug first."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-32",
+  "kind": "taken back",
+  "where": "other",
+  "said": "I think we should fly to Rome. Actually, no, I think we should fly to Lisbon.",
+  "good": [
+   "I think we should fly to Lisbon."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-33",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Tell Mark I'll be there at six. Actually, tell him I'll be there at seven.",
+  "good": [
+   "Tell him I'll be there at seven.",
+   "Tell Mark I'll be there at seven.",
+   "Tell him I'll be there at 7.",
+   "Tell Mark I'll be there at 7."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-34",
+  "kind": "taken back",
+  "where": "other",
+  "said": "I want the salad, I mean, the soup.",
+  "good": [
+   "I want the soup."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-35",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Remind me to call the dentist tomorrow. You know what? Remind me to call the dentist on Friday.",
+  "good": [
+   "Remind me to call the dentist on Friday."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-36",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Put it in the kitchen. Or better, put it in the hallway.",
+  "good": [
+   "Put it in the hallway."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-37",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Put it in the kitchen. Or rather, in the hallway.",
+  "good": [
+   "Put it in the hallway."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-38",
+  "kind": "taken back",
+  "where": "other",
+  "said": "let's watch a movie you know what let's play a game",
+  "good": [
+   "Let's play a game.",
+   "Let's play a game"
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-39",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Let's go with the red one. Let me change that. Let's go with the black one.",
+  "good": [
+   "Let's go with the black one."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-40",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "You know what? That's a great idea.",
+  "good": [
+   "You know what? That's a great idea."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-41",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "You know what? Let's order tacos.",
+  "good": [
+   "You know what? Let's order tacos."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-42",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "I looked at the report again. You know what? It's really good.",
+  "good": [
+   "I looked at the report again. You know what? It's really good."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-43",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "We had pizza yesterday. You know what? Let's order tacos today.",
+  "good": [
+   "We had pizza yesterday. You know what? Let's order tacos today."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-44",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "Let's order pizza. You know what? Let's also order tacos.",
+  "good": [
+   "Let's order pizza. You know what? Let's also order tacos."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-45",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "Let's order pizza. You know what? Let's invite Anna as well.",
+  "good": [
+   "Let's order pizza. You know what? Let's invite Anna as well."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-46",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "Let's order pizza. You know what? I'm really hungry.",
+  "good": [
+   "Let's order pizza. You know what? I'm really hungry."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-47",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "I love pizza. You know what? I love tacos too.",
+  "good": [
+   "I love pizza. You know what? I love tacos too."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-48",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "Let's order pizza. Actually, the one on Main Street is really good.",
+  "good": [
+   "Let's order pizza. Actually, the one on Main Street is really good."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-49",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "Let's order pizza and let's order tacos.",
+  "good": [
+   "Let's order pizza and let's order tacos."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-50",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "Let's order pizza. Let's order tacos.",
+  "good": [
+   "Let's order pizza. Let's order tacos."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-51",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Let's order pizza. No, seriously, let's order pizza right now.",
+  "good": [
+   "Let's order pizza right now.",
+   "Let's order pizza. No, seriously, let's order pizza right now."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-52",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "He said he would come. Actually, he never showed up.",
+  "good": [
+   "He said he would come. Actually, he never showed up."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-53",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "Open the settings page. Actually, can you check the logs too?",
+  "good": [
+   "Open the settings page. Actually, can you check the logs too?"
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-54",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "I'll take the train. You know what? I haven't done that in years.",
+  "good": [
+   "I'll take the train. You know what? I haven't done that in years."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-55",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "Do you know what time it is? I have to leave soon.",
+  "good": [
+   "Do you know what time it is? I have to leave soon."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-56",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "Is it Monday? No, it's Tuesday.",
+  "good": [
+   "Is it Monday? No, it's Tuesday."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-57",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "I don't like the blue one. I like the green one.",
+  "good": [
+   "I don't like the blue one. I like the green one."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-58",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "Did you call Anna? You know what she said to me?",
+  "good": [
+   "Did you call Anna? You know what she said to me?"
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-59",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "You know what I mean. It's hard to explain.",
+  "good": [
+   "You know what I mean. It's hard to explain."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-60",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "I'm sorry, the meeting is at four.",
+  "good": [
+   "I'm sorry, the meeting is at four."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-61",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "Wait for me at the station. I'll be there at six.",
+  "good": [
+   "Wait for me at the station. I'll be there at six."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-62",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "Add a button for the export. You know what? The import needs one, too.",
+  "good": [
+   "Add a button for the export. You know what? The import needs one, too."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-63",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "The first test passed. The second test failed.",
+  "good": [
+   "The first test passed. The second test failed."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-64",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "I'll be there at six. I'll bring the cake.",
+  "good": [
+   "I'll be there at six. I'll bring the cake."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-65",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "You know what they say. Better late than never.",
+  "good": [
+   "You know what they say. Better late than never."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-66",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "The old one was too slow. On second thought, it was never fast.",
+  "good": [
+   "The old one was too slow. On second thought, it was never fast."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-67",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "Never mind the noise. It's only the neighbors.",
+  "good": [
+   "Never mind the noise. It's only the neighbors."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-68",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "I was going to write you yesterday. You know what happened? The power went out.",
+  "good": [
+   "I was going to write you yesterday. You know what happened? The power went out."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-69",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "Fix the login page. You know what else? Fix the footer.",
+  "good": [
+   "Fix the login page. You know what else? Fix the footer."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-70",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "I changed my mind about the blue paint because it looked too dark.",
+  "good": [
+   "I changed my mind about the blue paint because it looked too dark."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-71",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "I can't come on Monday. I can come on Tuesday.",
+  "good": [
+   "I can't come on Monday. I can come on Tuesday."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-72",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "I've changed my mind. I'm coming with you.",
+  "good": [
+   "I've changed my mind. I'm coming with you."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-73",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "Forget that meeting. It's cancelled.",
+  "good": [
+   "Forget that meeting. It's cancelled."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-74",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "Let's not order pizza again. Let's order tacos.",
+  "good": [
+   "Let's not order pizza again. Let's order tacos."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c0-75",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "Send the report to Anna. Send the invoice to Peter.",
+  "good": [
+   "Send the report to Anna. Send the invoice to Peter."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-76",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Book a table for four. You know what? Book a table for six.",
+  "good": [
+   "Book a table for six.",
+   "Book a table for 6."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-77",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Let's start with the kitchen. You know what? Let's start with the bathroom.",
+  "good": [
+   "Let's start with the bathroom."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-78",
+  "kind": "taken back",
+  "where": "other",
+  "said": "I'm going to wear the black shoes. On second thought, I'm going to wear the brown shoes.",
+  "good": [
+   "I'm going to wear the brown shoes."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-79",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Let's call the project Falcon. Actually, let's call it Sparrow.",
+  "good": [
+   "Let's call it Sparrow.",
+   "Let's call the project Sparrow."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-80",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Could you bring some bread? You know what, could you bring some rice?",
+  "good": [
+   "Could you bring some rice?"
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-81",
+  "kind": "taken back",
+  "where": "other",
+  "said": "We should paint the door red. Hmm, you know what? We should paint it green.",
+  "good": [
+   "We should paint it green.",
+   "We should paint the door green."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-82",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Move the logo to the left. Nah, move it to the right.",
+  "good": [
+   "Move it to the right.",
+   "Move the logo to the right."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-83",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Let's meet at the library. Never mind, let's meet at my place.",
+  "good": [
+   "Let's meet at my place."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-84",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Order two bags of coffee. No, order three bags of coffee.",
+  "good": [
+   "Order three bags of coffee.",
+   "Order 3 bags of coffee."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-85",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Good morning, Tom. I'll send you the slides today. Actually, I'll send you the slides tomorrow. Have a good trip.",
+  "good": [
+   "Good morning, Tom. I'll send you the slides tomorrow. Have a good trip."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-86",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Let's play chess. Or you know what? Let's play cards.",
+  "good": [
+   "Let's play cards."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-87",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Set the font size to twelve. Actually, set it to fourteen.",
+  "good": [
+   "Set it to 14.",
+   "Set the font size to 14.",
+   "Set it to fourteen.",
+   "Set the font size to fourteen."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-88",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Let's get Thai food. I changed my mind. Let's get Indian food.",
+  "good": [
+   "Let's get Indian food."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-89",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Tell Lisa we're leaving at noon. Wait, tell her we're leaving at one.",
+  "good": [
+   "Tell her we're leaving at one.",
+   "Tell Lisa we're leaving at one.",
+   "Tell her we're leaving at 1.",
+   "Tell Lisa we're leaving at 1."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-90",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Save it as a PDF. You know what? Save it as a Word file.",
+  "good": [
+   "Save it as a Word file."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-91",
+  "kind": "taken back",
+  "where": "other",
+  "said": "I'd like the window seat. Actually, I'd like the aisle seat.",
+  "good": [
+   "I'd like the aisle seat."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-92",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Turn left at the church. Sorry, turn right at the church.",
+  "good": [
+   "Turn right at the church."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-93",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Let's hire a band. Forget that. Let's hire a DJ.",
+  "good": [
+   "Let's hire a DJ."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-94",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Rename the file to notes. Or actually, rename it to journal.",
+  "good": [
+   "Rename it to journal.",
+   "Rename the file to journal."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-95",
+  "kind": "taken back",
+  "where": "other",
+  "said": "You can park in front of the house. No wait, you can park behind the house.",
+  "good": [
+   "You can park behind the house."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-96",
+  "kind": "taken back",
+  "where": "other",
+  "said": "let's take the bus actually you know what let's walk",
+  "good": [
+   "Let's walk.",
+   "Let's walk"
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-97",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Let's invite Maria. You know what? Let's invite Julia. She has more time.",
+  "good": [
+   "Let's invite Julia. She has more time."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-98",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "Let's start with the kitchen. You know what? Let's do the bathroom as well.",
+  "good": [
+   "Let's start with the kitchen. You know what? Let's do the bathroom as well."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-99",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "You know what? I think we should start over with the design.",
+  "good": [
+   "You know what? I think we should start over with the design."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-100",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "I finished the book. You know what? I liked the ending.",
+  "good": [
+   "I finished the book. You know what? I liked the ending."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-101",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "Could you bring some bread? You know what kind I like.",
+  "good": [
+   "Could you bring some bread? You know what kind I like."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-102",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "I called the bank. Actually, they were very helpful.",
+  "good": [
+   "I called the bank. Actually, they were very helpful."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-103",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "Let's invite Maria. You know what? She'd love that.",
+  "good": [
+   "Let's invite Maria. You know what? She'd love that."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-104",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "The door is red. The window is green.",
+  "good": [
+   "The door is red. The window is green."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-105",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "Do you want coffee? No, thanks, I just had one.",
+  "good": [
+   "Do you want coffee? No, thanks, I just had one."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-106",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "We can go by bus. We can also go by train.",
+  "good": [
+   "We can go by bus. We can also go by train."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-107",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "I sold my car. You know what? I don't miss it at all.",
+  "good": [
+   "I sold my car. You know what? I don't miss it at all."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-108",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "I was wrong. On second thought, everybody was wrong.",
+  "good": [
+   "I was wrong. On second thought, everybody was wrong."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-109",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "Actually, let's order tacos.",
+  "good": [
+   "Actually, let's order tacos."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-110",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "Call Tom. Call Lisa. Then call the office.",
+  "good": [
+   "Call Tom. Call Lisa. Then call the office."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-111",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "You know what would be nice? A longer break.",
+  "good": [
+   "You know what would be nice? A longer break."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-112",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "She lives in Berlin. Her brother lives in Paris.",
+  "good": [
+   "She lives in Berlin. Her brother lives in Paris."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-113",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "Never mind, I found it.",
+  "good": [
+   "Never mind, I found it."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-114",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "I told him no. He asked again. I told him no again.",
+  "good": [
+   "I told him no. He asked again. I told him no again."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-115",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "Are you coming? Nah, I'm too tired.",
+  "good": [
+   "Are you coming? Nah, I'm too tired."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-116",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "Turn left at the church. Turn right at the bank.",
+  "good": [
+   "Turn left at the church. Turn right at the bank."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-117",
+  "kind": "taken back",
+  "where": "other",
+  "said": "Let's play chess. You know what? Let's play chess every week.",
+  "good": [
+   "Let's play chess every week.",
+   "Let's play chess. You know what? Let's play chess every week."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-118",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "I bought two bags of coffee. Actually, I also bought some tea.",
+  "good": [
+   "I bought two bags of coffee. Actually, I also bought some tea."
+  ],
+  "keep": []
+ },
+ {
+  "id": "c1-119",
+  "kind": "nobody took back",
+  "where": "other",
+  "said": "You know what, let's talk about it tomorrow.",
+  "good": [
+   "You know what, let's talk about it tomorrow."
+  ],
+  "keep": []
+ }
+]
