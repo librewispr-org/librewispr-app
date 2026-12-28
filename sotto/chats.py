@@ -236,7 +236,7 @@ class Chats(Memory):
         return "", False
 
     def take_apart(self, question, personal, now, more=()):
-        question = jargon.fix(self._names()[1].fix(question))  # "index dot ts", "cube control"
+        question = jargon.fix(self._names()[1].fix(_LETTERS.sub(lambda m: m[0].replace(" ", ""), question)))  # "index dot ts", "steam c m d", "cube control"
         q = super().take_apart(question, personal, now, more)
         q.kinds = set()  # "the notes from the meeting" are something that was pasted here
         q.ideas = [[(p, LITTLE if idea[0][0] in _THINGS else 1.0 if p in memory._KINDS and w == LITTLE else w) for p, w in idea] for idea in q.ideas]
@@ -257,7 +257,7 @@ class Chats(Memory):
                 some = words[k:k + n]
                 if len("".join(some)) < 4 or all(w in memory.COMMON["en"] or w in memory.FAINT for w in some):
                     continue
-                near = [x for x in mine.sounding("".join(some), SOUNDS if n == 1 else SOUNDS + 0.02) if plain(x) != " ".join(some) and plain(x) not in some][:3]
+                near = [x for x in mine.sounding("".join(some), SOUNDS - 0.05 * (len("".join(some)) > 8)) if plain(x) != " ".join(some) and plain(x) not in some][:3]
                 if not near:
                     continue
                 said, there = " ".join(some), self._matches(memory.quoted(" ".join(some)))
@@ -355,7 +355,8 @@ class Chats(Memory):
         return pieces(text)[0] if about is None else max(pieces(text), key=lambda p: float(meaning.of(p) @ about))
 
 
-SOUNDS = 0.8  # how alike a word has to sound to be another way to read the question
+SOUNDS = 0.8  # how alike a word has to sound to be another way to read the question. A long one a little less
+_LETTERS = re.compile(r"(?<![\w'’])(?!(?:[IiAa] )+[IiAa]?(?![\w'’]))(?:[A-Za-z] ){1,5}[A-Za-z](?![\w'’])")  # spelled one by one: "s m s". Not "did I a"
 NEAR = 60     # that are looked at more closely
 OTHERS = 0.85  # what counts the piece of the one who isn't said to have said it
 WHOLE = 0.25   # how much a question and its answer as a whole count beside the piece that fits best

@@ -81,9 +81,9 @@ SPOKEN = [("s1", "user", "we call it Oventide from now on, not Crumbline"), ("s2
           ("s5", "user", "the kubectl command from yesterday doesn't work any more"), ("s6", "assistant", "The cluster has a new address.")]
 
 
-@pytest.mark.parametrize("question, row", [("when did I say it's called oven tied", "s1"), ("where was that about oh tilly", "s3"), ("What did I say about Coffee?", "s3"), ("when did you talk about engine x", "s2"), ("when did s m s dot pie go", "s2"), ("the cube control command", "s5")])
+@pytest.mark.parametrize("question, row", [("when did I say it's called oven tied", "s1"), ("where was that about oh tilly", "s3"), ("What did I say about Coffee?", "s3"), ("when did you talk about engine x", "s2"), ("when did s m s dot pie go", "s2"), ("the cube control command", "s5"), ("what was it with steam c m d", "u1"), ("what does traffic dot g d do", "u2"), ("the warning about the legion Ella", "u3")])
 def test_a_name_as_speech_recognition_hears_it(there, question, row):
-    there.take(given(SPOKEN))
+    there.take(given([*SPOKEN, ("u1", "user", "how do I upload it with steamcmd"), ("u2", "user", "look into traffic.gd please"), ("u3", "user", "is there a danger of Legionellen in the pipes")]))
     there.chat, turn = 1, lambda row: there.db.execute("SELECT turn FROM messages WHERE row=?", (row,)).fetchone()[0]
     _, ranked = there._rank(question, None, time.time())
     assert turn(ranked[0].row) == turn(row), [(p.row, p.score) for p in ranked]
