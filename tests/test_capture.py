@@ -333,6 +333,29 @@ def test_every_capture_gets_a_file_of_its_own(made):
     assert (tmp / "week 3.md").exists()
 
 
+def test_the_outline_makes_room_for_the_card_and_the_pill(made, monkeypatch):
+    """On X11 it lies on top of them, and went through the words on the card."""
+    from PySide6.QtCore import QRect
+    monkeypatch.setattr(capture, "LINUX", True)
+    c, engine, notes, config, tmp = made
+
+    def covered(place):
+        return [w for w in c.outline.windows if w.isVisible() and (w.mask().isEmpty() or not w.mask().intersected(place.translated(-w.x(), -w.y())).isEmpty()) and w.geometry().intersects(place)]
+    c.toggle()
+    left = c.outline._sides[2].geometry()
+    card = QRect(left.x() - 40, left.y() + 30, 200, 40)
+    assert covered(card) == [c.outline._sides[2]], "it runs across that place"
+    c.ours = lambda: [card] if c.isOpen else []
+    c.change()
+    assert covered(card) == [] and c.outline.visible and not c.outline._sides[2].mask().isEmpty(), "at once, and above and below the line is still there"
+    c.close()
+    assert covered(card) == [c.outline._sides[2]], "and back again"
+    c.ours = lambda: [left.adjusted(-5, -5, 5, 5)]
+    c._follow()
+    assert covered(left) == [], "also if none of it is left"
+    notes.stop()
+
+
 def test_the_outline_is_there_exactly_while_a_window_is_looked_at(made):
     c, engine, notes, config, tmp = made
     c.toggle()

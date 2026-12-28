@@ -20,7 +20,7 @@ from .calls import OFFER_S, SHORT_S, CallBegins, CallWatch, Others
 from .notes import FULL, NO_MB, Notes
 from .outline import Outline, real
 from .pick import Picker, under
-from .system import ours, screen_reader
+from .system import LINUX, ours, screen_reader
 
 UNDO_S = 5   # Escape throws it all away for this long
 ASK_LATER_S = 6  # what is said as the notes end has to be read first
@@ -507,6 +507,8 @@ class Capture(QObject):
             self._ask_again.start()
         self.changed.emit()
         self.opened.emit()
+        if self.note:  # the outline makes room for the card
+            self._follow()
 
     @Slot()
     def change(self) -> None:
@@ -521,6 +523,8 @@ class Capture(QObject):
         self._ask_again.stop()
         self.changed.emit()
         self.closed.emit()
+        if self.note:
+            self._follow()
         if was:
             self._give_back()
 
@@ -705,6 +709,8 @@ class Capture(QObject):
             all_ = p and not p.alone and self.note and self.notes.seconds > 8  # by then it's known whether the app can be heard by itself
             doing = "Paused" if paused else "LibreWispr only takes in the sound" if away else "LibreWispr is taking notes"
             self.outline.show(place["rect"], f"{doing}  {self.notes.elapsed}{'  all sound' if all_ else ''}", paused or away, away and not paused)
+            if LINUX:
+                self.outline.leave_out(self.ours())
             if not self._moves:  # look often while it is being moved, and rarely when it isn't
                 self._still = 0 if before != self.outline.frame else self._still + 1
                 pace = 16 if self._still < 40 else self.desktop.glance
