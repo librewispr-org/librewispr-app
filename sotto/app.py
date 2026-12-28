@@ -929,6 +929,19 @@ class Hub(QObject):
     plugs = Property(dict, lambda s: s._plugs, notify=agentsChanged)
     _plugs = {"agents": [], "busy": "looking", "said": {}}  # what could be connected, what is going on, and what came of it for each: {"ok", "text"}
 
+    _lack = ""
+
+    def _look_what_lacks(self) -> str:
+        self._lack = connect.lacks()
+        return self._lack
+    chatsLack = Property(str, _look_what_lacks, notify=agentsChanged)  # what is missing before chats with Claude Code can be followed
+
+    @Slot()
+    def lookAtChats(self) -> None:
+        """Somebody may be connecting it in a terminal, or installing it, while the page is open."""
+        if connect.lacks() != self._lack:
+            self.agentsChanged.emit()
+
     def _set_plugs(self, now: dict) -> None:
         if trouble := now.pop("trouble", ""):
             self.toast.emit(trouble)
@@ -1629,6 +1642,7 @@ class App:
         self.memory = memory.Memory(DATA_DIR / "sotto.db", lambda: recall.kinds(self.config))
         self.asking = Asking(self.engine, recall.Recall(self.client, self.memory))
         self.asking.mind(self.notes)
+        self.asking.connects.connect(lambda: (self.hub.openPage.emit("settings/memory"), self.show()))
         self.asking.opened.connect(lambda *where: (self.hub.showMoment(*where), self.show()))
         self.hub.configChanged.connect(self.asking.apply_config)
         self.hub.corrected.connect(self.asking.corrected)

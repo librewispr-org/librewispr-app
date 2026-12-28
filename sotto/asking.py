@@ -7,14 +7,14 @@ import sqlite3
 import threading
 import time
 from collections.abc import Callable
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from functools import partial
 
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 from PySide6.QtGui import QGuiApplication
 
-from . import aloud, chats, jump, presence, recall
+from . import aloud, chats, connect, jump, presence, recall, route
 from .chats import Chats, Place
 from .recall import Answer, Recall
 
@@ -26,7 +26,7 @@ class Spot:
     """Where something was said in the chat in front."""
     chat: dict
     places: list[Place]
-    state: str = ""  # none | which (the user has to say) | going | there, type, old, stayed: jump.py
+    state: str = ""  # none | which (the user has to say) | going | there, type, old, stayed: jump.py | apart, behind, new: it can't be looked into
     at: int = -1     # which of them that is about
     turn: int = -1   # and the one that the user took last
     weak: bool = False  # none of them fits well
@@ -41,17 +41,22 @@ class Asked:
     again: bool = False  # asked once more by itself, because something in it was corrected
     front: threading.Thread | None = None  # finds out which chat is in front
     chat: dict | None = None
+    where: tuple[list[str], list[int]] | None = None  # the pane or the process that it is in
+    claude: bool = False  # Claude Code is in front, and LibreWispr doesn't know the chat
     ticket: jump.Ticket | None = None
     spot: Spot | None = None
 
 
 NOWHERE = "Not found, neither in this chat nor in anything else you've said."
 _SPOT = {"": "", "going": "Found in this chat.", "none": "Not found in this chat.", jump.THERE: "Found in this chat. Your terminal has gone there.", jump.TYPE: "Found in this chat. Type /there in Claude Code to go to it.",
-         jump.OLD: "Found in this chat. It was said before the chat was shortened, so it's no longer on the screen.", jump.STAYED: "Found in this chat. It's no longer in the terminal."}
+         jump.OLD: "Found in this chat. It was said before the chat was shortened, so it's no longer on the screen.", jump.STAYED: "Found in this chat. It's no longer in the terminal.",
+         "apart": "LibreWispr can't look into this chat, because Claude Code isn't connected.", "behind": "LibreWispr can't look into this chat, because its plugin in Claude Code is too old.",
+         "new": "LibreWispr doesn't know this chat yet. If it was open before you connected Claude Code, type /reload-plugins there."}
 
 
 class Asking(QObject):
     changed = Signal()
+    connects = Signal()  # they want to connect Claude Code
     opened = Signal(str, int, int)  # where a source is: its kind of entry, which one, and which part of it
     _first = Signal(object, object)
     _done = Signal(object, object)
@@ -139,7 +144,9 @@ class Asking(QObject):
         """Is a chat in front that LibreWispr follows? If not, everything goes on as it does without that, and the model can load while they talk."""
         try:
             panes, pids = jump.in_front(self.engine.desktop, target)
-            asked.chat = there.found_at(*panes, pids=pids) if len(panes) + len(pids) == 1 else None
+            asked.where = (panes, pids) if len(panes) + len(pids) == 1 else None
+            asked.chat = there.found_at(*panes, pids=pids) if asked.where else None
+            asked.claude = bool(asked.where and not asked.chat) and route.shown(route.tabs_in_front(self.engine.desktop, target), target.get("title", ""))[0] == "claude"
         except Exception:  # it's only a bonus
             pass
         if not asked.chat:
@@ -149,6 +156,11 @@ class Asking(QObject):
         """Look in the chat first. True if that is all that was asked for."""
         asked.front.join(3)
         there, chat = self._chats, asked.chat
+        if there and not chat and asked.where:
+            with suppress(Exception):
+                chat = asked.chat = there.found_at(*asked.where[0], pids=asked.where[1])  # one that has just begun came in while they talked
+                if not chat and asked.claude:
+                    self._spotted.emit(asked, Spot({}, []), -1, {"": "new", "old": "behind"}.get(connect.lacks(), "apart"))
         if not there or not chat:
             return False
         try:
@@ -189,6 +201,12 @@ class Asking(QObject):
         """Is there a list of places that the user can take one from?"""
         spot = self._card.spot if self._card else None
         return bool(spot and spot.places and (len(spot.places) > 1 or spot.at < 0))
+
+    @Slot()
+    def showConnect(self) -> None:
+        """Where Claude Code can be connected, and what that would change."""
+        self.close()
+        self.connects.emit()
 
     @Slot()
     def everywhere(self) -> None:
@@ -280,7 +298,7 @@ class Asking(QObject):
     # --- what the card and Home show -----------------------------------------------------------------------------
     def _view(self, asked: Asked | None) -> dict:
         """stage ("" for nothing), question, text (the answer), note (instead of one, or above the passages), sources [{label, words}], by, more (the passages are the answer, because there's no model to write one)"""
-        view = {"stage": "", "question": "", "text": "", "note": "", "sources": [], "by": "", "more": False, "spot": "", "at": -1, "spotNote": "", "places": []}
+        view = {"stage": "", "question": "", "text": "", "note": "", "sources": [], "by": "", "more": False, "spot": "", "at": -1, "spotNote": "", "places": [], "apart": False}
         if not asked:
             return view
         a = asked.answer
@@ -288,7 +306,7 @@ class Asking(QObject):
         if s := asked.spot:
             many = len(s.places) > 1
             note = _SPOT.get(s.state) or ("Nothing fits well. " + ("These come closest." if many else "This comes closest.") if s.weak else "It could be one of these." if many else "It could be this one.")
-            view |= {"spot": s.state, "at": s.at, "spotNote": note, "places": [{"label": chats.stamp(p, s.chat), "words": p.short or chats.excerpt(p)} for p in s.places]}
+            view |= {"spot": s.state, "apart": s.state in ("apart", "behind"), "at": s.at, "spotNote": note, "places": [{"label": chats.stamp(p, s.chat), "words": p.short or chats.excerpt(p)} for p in s.places]}
         if not a:
             return view
         by, away = recall.who_reads(self.recall.client)

@@ -346,6 +346,36 @@ def test_what_is_nowhere_is_said_once(life):
     assert card["spotNote"] == "Not found, neither in this chat nor in anything else you've said." and card["note"] == card["text"] == "" and not card["places"] and not card["sources"]
 
 
+@pytest.mark.parametrize("lacks,words", [("apart", "isn't connected"), ("gone", "isn't connected"), ("old", "too old"), ("", "/reload-plugins")])
+def test_a_chat_that_cannot_be_looked_into(life, monkeypatch, lacks, words):
+    """The plugin isn't there, or not in this session yet. The card says so, above what memory has."""
+    from tests.test_memory import say
+    w, wanted = life, []
+    say(w.store, "The train to Lyon leaves at nine", "2026-07-23 08:40")
+    monkeypatch.setattr(asking.connect, "lacks", lambda: lacks)
+    w.engine.desktop.in_front = lambda target: [{4712: "claude"}]
+    card = spoken(w, "What did I say about Lyon?")
+    assert words in card["spotNote"] and card["apart"] is bool(lacks) and "Lyon" in card["sources"][0]["words"] and not card["places"] and w.herdr.pressed == []
+    w.asking.connects.connect(lambda: wanted.append(1))
+    w.asking.showConnect()
+    assert wanted and w.asking.card["stage"] == ""
+    w.engine.desktop.in_front = lambda target: [{4712: "codex"}]
+    assert spoken(w, "What did I say about Lyon?")["spotNote"] == "", "other agents can't do that at all"
+    w.engine.desktop.in_front = lambda target: [{4712: "claude"}, {4713: "claude"}]
+    assert spoken(w, "What did I say about Lyon?")["spotNote"] == "", "and with two of them, nobody knows which one was meant"
+
+
+def test_a_chat_that_has_just_begun_is_there_by_the_end_of_the_question(life):
+    w = life
+    w.engine.desktop.in_front = lambda target: [{4712: "claude"}]
+    heard = w.asking.listen()
+    w.asking._card.front.join(5)
+    assert w.asking._card.chat is None
+    w.asking._chats.take({**given([("n1", "user", "Ottilie wants the poster in green")], session="new"), "pid": 4712, "pane": ""})
+    heard({"text": "What did I say about Ottilie?"})
+    assert w.wait(lambda: w.asking.card["stage"] == "done", 8) and "green" in w.asking.card["places"][0]["words"]
+
+
 def test_when_nothing_fits_well_the_card_says_so(life, monkeypatch):
     w = life
     p = lambda i, s: chats.Place(i, f"r{i}", True, time.time(), True, f"text {i}", False, s)
@@ -465,6 +495,7 @@ def test_the_switch_and_what_it_leaves_behind(window, monkeypatch, tmp_path):
     monkeypatch.setattr(chats.Chats.__init__, "__defaults__", (tmp_path / "chats.db",))
     from sotto import app
     monkeypatch.setattr(app.connect, "Record", lambda: SimpleNamespace(agents={"claude": {}}))
+    monkeypatch.setattr(app.connect, "lacks", lambda: "")
     w = window()
     w.hub.configChanged.connect(w.asking.follow)
     w.page("settings/memory")

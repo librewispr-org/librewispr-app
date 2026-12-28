@@ -187,6 +187,13 @@ def pane_in_front(program: str, client: int) -> str:
         return ""
 
 
+def tabs_in_front(desktop, target: dict) -> list[dict[int, str]]:
+    """What runs in the window in front, for each tab that could be the one that shows."""
+    look = getattr(desktop, "in_front", None)
+    tabs = look(target) if look else []
+    return project.in_front(target["pid"]) if not tabs and LINUX and target.get("pid") else tabs  # an editor with a terminal in it
+
+
 def shown(tabs: list[dict[int, str]], title: str) -> tuple[str, str]:
     """Which agent is in front in a terminal's window, and its folder, if something like tmux shows it: `tabs` has what runs in each one that could be. Nothing with a shell
     beside it, because then nobody can be sure."""
@@ -204,10 +211,7 @@ def takes_files(desktop, target: dict) -> str | None:
     nobody can be sure. It may take a moment, so not for the main thread."""
     if _EDITORS.search(target.get("class", "")):
         return ""
-    look = getattr(desktop, "in_front", None)
-    tabs = look(target) if look else []
-    if not tabs and LINUX and target.get("pid"):  # an editor with a terminal in it
-        tabs = project.in_front(target["pid"])
+    tabs = tabs_in_front(desktop, target)
     kind, folder = shown(tabs, target.get("title", ""))
     if kind not in FILES or folder == "?":
         return None

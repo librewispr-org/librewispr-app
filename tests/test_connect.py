@@ -200,6 +200,106 @@ def test_the_same_from_the_window(home, key):
     assert connect.unplug(key)[key]["ok"] and look(home) == before and not connect.Record().agents
 
 
+def claude():
+    return next(o for o in connect.offers() if o["id"] == "claude")
+
+
+def test_what_is_missing_to_follow_a_chat(home, monkeypatch):
+    mark = home / ".claude/skills/sotto/hooks/mark.js"
+    assert connect.lacks() == "apart" and claude()["changes"] and not claude()["early"]
+    connect.plug(["claude"])
+    good = look(home)
+    assert connect.lacks() == "" and claude()["changes"] == []
+    mark.write_text("// sotto, from before\n")
+    assert connect.lacks() == "old" and claude()["changes"] == ["Changes the folder ~/.claude/skills/sotto"] and claude()["connected"]
+    connect.plug(["claude"])
+    assert connect.lacks() == "" and look(home) == good
+    shutil.rmtree(home / ".claude/skills/sotto")
+    assert connect.lacks() == "apart" and claude()["changes"] == ["Adds the folder ~/.claude/skills/sotto"]
+    connect.plug(["claude"])
+    monkeypatch.setattr(connect, "here", lambda: [])
+    assert connect.lacks() == "" and look(home) == good, "an app that was started from the menu doesn't find every program, but what is connected works"
+    connect.unplug("claude")
+    assert connect.lacks() == "gone"
+
+
+def test_a_claude_code_that_cannot_do_it_yet(home):
+    install(home.parent / "bin", "claude", "2.1.200 (Claude Code)")
+    assert connect.lacks() == "apart" and claude()["early"] == "This needs Claude Code 2.1.287 or later." and next(o for o in connect.offers() if o["id"] == "codex")["early"] == ""
+    connect.plug(["claude"])
+    assert connect.lacks() == "old" and claude()["early"]
+    install(home.parent / "bin", "claude", VERSIONS["claude"])  # it updated itself
+    assert connect.lacks() == "old" and not claude()["early"] and claude()["changes"]
+    assert connect.plug(["claude"])["claude"] and connect.lacks() == ""
+
+
+# --- and in Settings, at the switch for finding things in chats
+
+SWITCH = "Find things in my chats with Claude Code"
+
+
+def titled(w, name):
+    return next((c for c in w.items() if str(c.property("title") or "") == name), None)
+
+
+@pytest.fixture
+def settings(home, window, monkeypatch):
+    monkeypatch.setattr(connect, "here", lambda: [a for a in agents.ALL if a.key in ("claude", "pi")])
+
+    def opened():
+        w = window()
+        w.page("settings/memory")
+        assert w.wait(lambda: not w.hub.plugs["busy"] or w.hub.chatsLack in ("", "gone"), 10) and titled(w, SWITCH)
+        return w
+    return opened
+
+
+def test_the_switch_offers_to_connect_and_says_first_what_that_writes(home, settings):
+    before, w = look(home), settings()
+    row = titled(w, "Claude Code isn't connected yet")
+    assert "Adds the folder ~/.claude/skills/sotto\n" in row.property("detail") and "can also read your dictations" in row.property("detail") and look(home) == before
+    w.find("Connect").click()
+    assert w.wait(lambda: titled(w, "Claude Code is connected"), 20) and "/reload-plugins" in titled(w, "Claude Code is connected").property("detail")
+    assert connect.lacks() == "" and set(connect.Record().agents) == {"claude"} and not w.find("Connect") and w.config["chats"] is False and w.complaints == []
+
+
+def test_with_claude_code_connected_the_switch_is_all_there_is(home, settings):
+    connect.plug(["claude"])
+    w = settings()
+    assert not w.find("Connect") and not any(titled(w, t) for t in ("Claude Code isn't connected yet", "Claude Code is connected")) and w.hub.plugs["agents"] == [], "and nobody was asked for a version"
+    assert w.complaints == []
+
+
+def test_an_old_plugin_can_be_renewed_there(home, settings):
+    connect.plug(["claude"])
+    good = look(home)
+    (home / ".claude/skills/sotto/hooks/mark.js").write_text("// sotto, and mine\n")
+    w = settings()
+    row = titled(w, "LibreWispr's plugin in Claude Code is too old for this")
+    assert "Changes the folder ~/.claude/skills/sotto\nWhat you've changed there yourself is replaced." in row.property("detail") and "mine" in (home / ".claude/skills/sotto/hooks/mark.js").read_text()
+    w.find("Connect").click()
+    assert w.wait(lambda: connect.lacks() == "", 20) and look(home) == good and w.complaints == []
+
+
+def test_connected_in_a_terminal_while_the_page_is_open(home, settings):
+    w = settings()
+    assert w.find("Connect")
+    connect.connect(["claude", "--yes"])
+    assert w.wait(lambda: not w.find("Connect") and not titled(w, "Claude Code isn't connected yet"), 5) and titled(w, SWITCH) and w.complaints == []
+
+
+def test_without_claude_code_the_switch_says_so(home, settings, monkeypatch):
+    monkeypatch.setattr(connect, "here", lambda: [a for a in agents.ALL if a.key == "pi"])
+    w = settings()
+    assert titled(w, "LibreWispr can't find Claude Code on this computer") and not w.find("Connect") and w.complaints == []
+
+
+def test_an_old_claude_code_is_said_to_be_that(home, settings):
+    install(home.parent / "bin", "claude", "2.1.200 (Claude Code)")
+    w = settings()
+    assert titled(w, "Claude Code is too old for this").property("detail") == "This needs Claude Code 2.1.287 or later. Update it first." and not w.find("Connect") and w.complaints == []
+
+
 def test_the_window_shows_only_the_agents_that_are_there(home, monkeypatch):
     monkeypatch.setattr(connect, "which", lambda program: program if program in ("pi", "gemini") else None)
     monkeypatch.setattr(connect, "version_of", lambda program: {"pi": (1, 11), "gemini": (0, 2)}[program])
@@ -284,20 +384,53 @@ def test_unknown_names_and_missing_agents(home, capsys):
     assert connect.disconnect(["pi"]) == 0 and "isn't connected" in capsys.readouterr().out
 
 
+def from_before(key, path, text="// sotto, as an older one wrote it\n"):
+    """This file is from another LibreWispr, and nobody has touched it since."""
+    path.write_bytes(text.encode())
+    record = connect.Record()
+    record.agents[key]["files"][str(path)]["wrote"] = connect._sum(text.encode())
+    record.save()
+
+
 def test_a_new_sotto_refreshes_its_own_files_only(home, monkeypatch):
     fill(home, "gemini")
     connect.connect(["gemini", "pi", "--yes"])
     good = look(home)
-    (home / ".pi/agent/extensions/sotto/index.ts").write_text("// sotto, as an older version wrote it\n")
+    from_before("pi", home / ".pi/agent/extensions/sotto/index.ts")
     (home / ".gemini/settings.json").write_text("{}")
-    connect.refresh()
-    assert "older" in (home / ".pi/agent/extensions/sotto/index.ts").read_text()  # the same version has nothing to do
     monkeypatch.setattr(connect, "__version__", "99.0")
     connect.refresh()
     now = look(home)
     assert now.pop(str(Path(".gemini/settings.json"))) == b"{}"
     good.pop(str(Path(".gemini/settings.json")))
     assert now == good
+
+
+def test_another_build_with_the_same_number_brings_its_own_files_too(home, monkeypatch):
+    connect.connect(["claude", "pi", "--yes"])
+    good, own = look(home), home / ".claude/skills/sotto"
+    record = connect.Record().path.read_bytes()
+    connect.refresh()
+    assert look(home) == good and connect.Record().path.read_bytes() == record, "with the same files there's nothing to do"
+    from_before("claude", own / "hooks/mark.js")
+    from_before("pi", home / ".pi/agent/extensions/sotto/index.ts")
+    connect.refresh()
+    assert look(home) == good and connect.Record().path.read_bytes() == record
+
+
+@pytest.mark.parametrize("version", ["the same", "99.0"])
+def test_a_file_that_the_user_has_changed_or_deleted_stays_that_way(home, monkeypatch, version):
+    connect.connect(["claude", "--yes"])
+    own = home / ".claude/skills/sotto"
+    (own / "hooks/mark.js").write_text("// sotto, and mine\n")
+    (own / "skills/recap/SKILL.md").unlink()
+    from_before("claude", own / "hooks/hooks.json", "{}")
+    if version != "the same":
+        monkeypatch.setattr(connect, "__version__", version)
+    connect.refresh()
+    connect.refresh()
+    assert (own / "hooks/mark.js").read_text() == "// sotto, and mine\n" and not (own / "skills/recap/SKILL.md").exists() and "mark.js" in (own / "hooks/hooks.json").read_text()
+    assert connect.lacks() == "old"
 
 
 @pytest.mark.parametrize("filled", [False, True], ids=["fresh", "with settings"])
@@ -321,7 +454,7 @@ def test_the_app_does_not_know_the_folders_that_a_terminal_does(home, monkeypatc
             shell.setenv(v, str(home / "elsewhere" / v))
         connect.connect(["--yes"])
     good = look(home)
-    (path := home / "elsewhere/CODEX_HOME/skills/sotto-recap/SKILL.md").write_text("from an older sotto")
+    from_before("codex", path := home / "elsewhere/CODEX_HOME/skills/sotto-recap/SKILL.md")
     monkeypatch.setattr(connect, "__version__", "99.0")
     connect.refresh()
     assert look(home) == good and path.exists()

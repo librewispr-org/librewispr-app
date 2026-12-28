@@ -68,6 +68,12 @@ Window {
                 }
             }
             Words { objectName: "spotNote"; visible: text !== ""; width: parent.width; text: root.v.spotNote; font.pixelSize: 15 }
+            Words {
+                objectName: "connects"
+                visible: root.v.apart; text: "Connect it in Settings"; font.pixelSize: 13; font.underline: there.containsMouse; color: "#FFDB80"
+                Accessible.role: Accessible.Button; Accessible.name: text; Accessible.onPressAction: asking.showConnect()
+                MouseArea { id: there; anchors.fill: parent; anchors.margins: -5; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: asking.showConnect() }
+            }
             Column {  // where it was said in the chat in front: one place, or a few to choose from
                 visible: root.v.places.length > 0; width: parent.width + 16; x: -8; spacing: 2
                 Repeater {

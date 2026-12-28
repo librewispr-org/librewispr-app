@@ -55,6 +55,7 @@ class Agent:
     proof: tuple[str, ...] = ()  # a command of the agent's own that lists LibreWispr, on a line that starts with
     listed = "sotto"
     litter: tuple[str, ...] = ()  # empty folders that the agent itself makes for LibreWispr
+    chats: tuple[int, ...] = ()   # the first version whose chats LibreWispr can follow: sotto/chats.py
 
     def home(self) -> Path:
         """Its settings folder."""
@@ -66,6 +67,10 @@ class Agent:
     def hint(self, home: Path) -> str:
         """Something the user should know about their own settings."""
         return ""
+
+    def follows(self, home: Path) -> bool | None:
+        """Can what is there follow a chat? None if nothing of LibreWispr's is there."""
+        return None
 
 
 def which(program: str) -> str | None:

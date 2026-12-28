@@ -458,16 +458,27 @@ def _in_short(steps: list[Step]) -> list[str]:
 
 
 def offers() -> list[dict]:
-    """Which agents there are, and what connecting each of them would change, by the names of the files. Nothing is written."""
+    """Which agents there are, and what connecting each of them would change, by the names of the files. Nothing is written. One that is connected is only in question
+    again if LibreWispr could follow its chats, and what is there can't: lacks()."""
     record, out = Record(), []
     for a in here():
-        version, connected = version_of(a.program), a.key in record.agents
+        version, known = version_of(a.program), record.agents.get(a.key)
         old = bool(version) and version < a.oldest
-        p = plan(a, record, version=version) if not old and not connected else None
-        out.append({"id": a.key, "name": a.name, "connected": connected,
+        p = plan(a, record, version=version, there=True) if not old and (not known or a.chats and not a.follows(Path(known["home"]))) else None
+        out.append({"id": a.key, "name": a.name, "connected": bool(known),
                     "changes": _in_short(p.needed) if p else [],
-                    "trouble": f"It's too old: LibreWispr needs {'.'.join(map(str, a.oldest))} or later." if old else " ".join(p.trouble) if p else ""})
+                    "trouble": f"It's too old: LibreWispr needs {'.'.join(map(str, a.oldest))} or later." if old else " ".join(p.trouble) if p else "",
+                    "early": f"This needs {a.name} {'.'.join(map(str, a.chats))} or later." if version and version < a.chats else ""})
     return out
+
+
+def lacks() -> str:
+    """What LibreWispr is missing to follow chats with Claude Code: nothing, or "apart" (it isn't connected), "old" (the plugin that is there can't do that), "gone" (there's no
+    Claude Code to be found). It only looks at files, so it's quick."""
+    a = next(a for a in ALL if a.chats)
+    known = Record().agents.get(a.key)
+    can = a.follows(Path(known["home"])) if known else None
+    return "" if can else "gone" if a not in here() else "apart" if can is None else "old"
 
 
 def plug(keys: list[str]) -> dict[str, dict]:
@@ -478,7 +489,7 @@ def plug(keys: list[str]) -> dict[str, dict]:
         return {k: {"ok": False, "text": "LibreWispr can't be started for agents, so nothing was changed: " + "; ".join(wrong) + "."} for k in keys}
     for a in (a for a in here() if a.key in keys):
         try:
-            p = plan(a, record)
+            p = plan(a, record, there=True)
             carry_out(p, record)
         except (OSError, Unreadable) as e:
             said[a.key] = {"ok": False, "text": f"{e}. What was already written goes away again with: librewispr disconnect {a.key}"}
@@ -499,16 +510,20 @@ def unplug(key: str) -> dict[str, dict]:
 
 
 def refresh() -> None:
-    """Called when the app starts: a new version of LibreWispr brings its own files up to date. It never touches the user's settings by itself, and only puts back
-    those that nobody but LibreWispr had made: an update to 0.9.3 deleted them. It forgot them as well, and that tells them from one that the user has deleted."""
+    """Called when the app starts: LibreWispr brings its own files up to date, by what is in them, because two builds can have the same version. One that the user has changed or
+    deleted stays that way. It never touches their settings by itself. A new version only puts back those that nobody but LibreWispr had made: an update to 0.9.3 deleted them.
+    It forgot them as well, and that tells them from one that the user has deleted."""
     record = Record()
     if not record.agents:
         return
     _write_scripts()
     for a in ALL:
         known = record.agents.get(a.key)
-        if not known or known.get("sotto") == __version__:
+        if not known:
             continue
+        files, new = known["files"], known.get("sotto") != __version__
         p = plan(a, record, version=tuple(int(n) for n in known.get("version", "").split(".") if n), there=True)
-        p.steps = [s for s in p.steps if (str(s.change.path) in known["files"] if s.change.text is not None else s.old is None and str(s.change.path) not in known["files"])]
-        carry_out(p, record)
+        p.steps = [s for s in p.steps if (s.old is not None and _sum(s.old) == files.get(str(s.change.path), {}).get("wrote") if s.change.text is not None
+                                          else new and s.old is None and str(s.change.path) not in files)]
+        if new or p.needed:
+            carry_out(p, record)

@@ -65,17 +65,22 @@ An agent is called what you named it in Herdr, or its tmux window, or else its p
 
 ## Find something in a long chat
 
-Somewhere in this chat you pasted a log, or chose a colour. Switch on **Settings > Memory > Find things in my chats with Claude Code**. Then, in front of that chat, hold the dictation key, tap **?** and ask: "Where was the log with the timeout?"
+Somewhere in this chat you pasted a log, or chose a colour. LibreWispr finds it again:
+
+1. **Connect Claude Code,** if you haven't yet. Under **Settings > Memory > Find things in my chats with Claude Code**, LibreWispr says whether it's connected. If not, you see what connecting would change, and a button that does it. `librewispr connect claude` in a terminal does [the same](connect.md). In a session that is already open, type `/reload-plugins`.
+2. **Switch it on,** in the same place.
+3. **Ask.** In front of that chat, hold the dictation key, tap **?** and say: "Where was the log with the timeout?"
 
 - **One place stands out:** the terminal goes there.
 - **It could be several:** a card shows up to three, each with who said it, when, and a few words. Hold Alt and the dictation key (on a Mac, Command and the dictation key) and press the number, or click one. The others stay on the card, in case that wasn't it.
+- **LibreWispr can't look into this chat,** because Claude Code isn't connected, or this session doesn't know it yet: the card says so, and what to do.
 - **It isn't in this chat:** the card says so, and looks in everything else you've said, as [Ask what you've said](memory.md) always does.
 - **You want an answer, not a place:** "What did we decide about the price?" gets one from your dictations and recordings as well, as before.
 
 **LibreWispr presses a key for you.** Claude Code only moves its chat when you do something in that window. So LibreWispr presses Ctrl+Shift+F12 there: once after a question that you have spoken, and once for each place that you choose. Nothing else makes it do that, no timer, no agent and no other program. The key goes through [Herdr](https://herdr.dev), and only to the agent whose chat you asked about. A shell never gets it.
 Without Herdr, type `/there` in Claude Code to go to the place on the card. That needs Claude Code's fullscreen mode, which you get with `/tui fullscreen`.
 
-- **Which agents?** Claude Code, connected with `librewispr connect`. It was tried with version 2.1.356, and can't work before 2.1.287. Other agents can't do it yet.
+- **Which agents?** Claude Code. It was tried with version 2.1.356, and can't work before 2.1.287. Other agents can't do it yet.
 - **What is found?** What you wrote and pasted, and what Claude answered. When you switch it on, that includes what has been said in the open chats so far, up to the last 4,096 messages of each. What has just been said is there as well: LibreWispr fetches it while you ask.
 - **In your own words.** A name, a file or an amount finds nearly everything. If you only remember roughly what it was about, that works in about six of ten cases, and best in English for now. In other languages, LibreWispr goes by the words themselves.
 - **After `/compact`** everything can still be reached, until you close the chat. When you resume it, Claude Code no longer has the older messages on the screen, and the card shows you what was said there.

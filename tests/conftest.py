@@ -107,6 +107,8 @@ class Window:
         monkeypatch.setattr(app, "microphones", lambda: [{"value": "", "label": "System default"}])
         if app.route.agents.__module__ == "sotto.route":  # not those that really run on this computer, unless the test has some of its own
             monkeypatch.setattr(app.route, "agents", lambda: [])
+        if app.connect.here.__module__ == "sotto.connect":  # nor are those that are installed here asked for their version
+            monkeypatch.setattr(app.connect, "here", lambda: [])
         monkeypatch.setattr(asking.aloud, "command", lambda: ("true",))
         monkeypatch.setattr(app, "prefers_dark", lambda: False)
         monkeypatch.setattr(app, "prefers_still", lambda: self.still)

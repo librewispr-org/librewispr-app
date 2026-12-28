@@ -105,9 +105,28 @@ Page {
         SettingRow {
             id: chats
             property bool leaves  // it was switched off, and what is there may go too
-            visible: hub.hasAgents(); title: "Find things in my chats with Claude Code"; opacity: page.s.history ? 1 : 0.4
+            readonly property string lack: hub.chatsLack
+            visible: hub.hasAgents() || hub.knowsAgents || page.s.chats; title: "Find things in my chats with Claude Code"; opacity: page.s.history ? 1 : 0.4
             detail: "Ask \"where was the log I pasted?\" in front of a chat, and the terminal goes there. For that, LibreWispr keeps what you write and paste there and what Claude answers, but not what commands print. After " + (page.s.keep_days > 0 && page.s.keep_days < 30 ? page.s.keep_days + (page.s.keep_days === 1 ? " day" : " days") : "30 days") + " it's deleted. Keys and passwords are hidden as far as they can be told." + (page.s.history ? "" : " It needs \"Save what I dictate\", under Privacy.")
-            Toggle { enabled: page.s.history; checked: page.s.chats && page.s.history; onClicked: { hub.set("chats", checked); chats.leaves = !checked && asking.keepsChats() } }
+            Toggle { enabled: page.s.history && (chats.lack !== "gone" || page.s.chats); checked: page.s.chats && page.s.history; onClicked: { hub.set("chats", checked); chats.leaves = !checked && asking.keepsChats() } }
+        }
+        SettingRow {
+            id: claude
+            readonly property var plugs: hub.plugs
+            readonly property var it: plugs.agents.find(a => a.id === "claude") ?? ({ changes: [], trouble: "", early: "" })
+            readonly property var said: pressed ? plugs.said.claude ?? null : null
+            readonly property bool can: !it.early && it.changes.length > 0 && chats.lack !== "" && chats.lack !== "gone"
+            readonly property bool wants: visible && (chats.lack === "apart" || chats.lack === "old")
+            property bool pressed
+            onWantsChanged: if (wants) { pressed = false; hub.lookForPlugs() }  // only now, because each agent is asked for its version
+            visible: chats.visible && (chats.lack !== "" || pressed)
+            title: chats.lack === "" ? "Claude Code is connected" : chats.lack === "gone" ? "LibreWispr can't find Claude Code on this computer" : it.early ? "Claude Code is too old for this" : chats.lack === "old" ? "LibreWispr's plugin in Claude Code is too old for this" : "Claude Code isn't connected yet"
+            detail: said ? said.text : chats.lack === "" ? "" : chats.lack === "gone" ? "This only works with Claude Code so far. If it is installed, type librewispr connect claude in a terminal."
+                    : plugs.busy === "looking" ? "Looking what connecting would change" : it.early ? it.early + " Update it first." : !can ? (it.trouble || "Type librewispr connect claude in a terminal.")
+                    : it.changes.join("\n") + "\n" + (chats.lack === "old" ? "What you've changed there yourself is replaced. Nothing happens before you press Connect."
+                                                : "Nothing is changed before you press Connect, and under General, Set up more, you can disconnect it again. A connected agent can also read your dictations and recordings, and passes what it reads to its own model. Recordings that you hide from agents are left out.")
+            Btn { visible: claude.can; primary: enabled; enabled: claude.plugs.busy === ""; text: claude.plugs.busy === "connecting" ? "Connecting" : "Connect"; onClicked: { claude.pressed = true; hub.connectAgents(["claude"]) } }
+            Timer { running: chats.visible && chats.lack !== ""; interval: 2000; repeat: true; onTriggered: hub.lookAtChats() }
         }
         SettingRow {
             visible: chats.leaves && !page.s.chats; title: "Delete what is kept of them too?"; detail: "Otherwise it goes by itself, day by day. The chats in Claude Code stay as they are."

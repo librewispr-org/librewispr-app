@@ -25,6 +25,7 @@ class Claude(Agent):
     proof = ("plugin", "list")
     listed = "sotto@skills-dir"
     litter = ("plugins/data/sotto-skills-dir",)
+    chats = MODS
 
     def home(self) -> Path:
         return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
@@ -36,6 +37,13 @@ class Claude(Agent):
         except (OSError, ValueError, AttributeError):
             return ""
         return "You added LibreWispr here by hand before, so its tools would show up twice. Take the old one away with: claude mcp remove sotto" if twice else ""
+
+    def follows(self, home: Path) -> bool | None:
+        own = home / "skills/sotto"
+        try:
+            return "startsWith('chats')" in (own / "hooks/mark.js").read_text(encoding="utf-8")  # it reads that line of the state file
+        except (OSError, ValueError):
+            return False if (own / ".claude-plugin/plugin.json").exists() else None
 
     def changes(self, home: Path, me: Me, version: tuple[int, ...]) -> list[Change]:
         own, mods = home / "skills/sotto", version >= MODS

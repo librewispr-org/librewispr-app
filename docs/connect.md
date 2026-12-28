@@ -51,7 +51,7 @@ comments and spaces. The file is backed up first, in `connect/backups` in [Libre
 
 If you change a settings file after connecting, disconnecting takes out LibreWispr's part and keeps your changes. What an agent wrote down itself, such as Codex's note that you approved a hook, stays.
 
-The agents reach LibreWispr through a small script in that data folder. When LibreWispr moves or gets a new version, it corrects the script by itself, and your agents don't notice.
+The agents reach LibreWispr through a small script in that data folder. When LibreWispr moves or gets a new version, it corrects the script by itself, and your agents don't notice. It renews the other files of its own as well. One that you have changed or deleted stays that way, until you run `librewispr connect` or `librewispr connect --status`.
 
 **A status line of your own keeps working.** If it has to run a command of LibreWispr's (Antigravity, Copilot, Grok and old versions of Claude Code), that command runs yours first, with the same input, and puts the mark after it. When
 LibreWispr isn't running, you see your line and nothing else. In Codex, LibreWispr draws the items that you chose; with one that only Codex can draw, such as the pull request, it leaves the footer alone.

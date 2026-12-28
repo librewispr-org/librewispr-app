@@ -11,9 +11,8 @@ import secrets
 import time
 from contextlib import suppress
 
-from . import project, route
+from . import route
 from .config import CACHE_DIR
-from .system import LINUX
 
 TARGET, DONE = CACHE_DIR / "chat-target", CACHE_DIR / "chat-done"
 KEY_S = 5       # for so long the key counts
@@ -35,12 +34,8 @@ class Ticket:
 
 def in_front(desktop, target: dict) -> tuple[list[str], list[int]]:
     """Where an agent runs in the window in front: panes of herdr or tmux, and otherwise processes. More than one of them means that nobody can be sure."""
-    look = getattr(desktop, "in_front", None)
-    tabs = look(target) if look else []
-    if not tabs and LINUX and target.get("pid"):  # an editor with a terminal in it
-        tabs = project.in_front(target["pid"])
     panes, pids = [], []
-    for programs in tabs:
+    for programs in route.tabs_in_front(desktop, target):
         around = next(((n.partition(":")[0], p) for p, n in programs.items() if n in route.AROUND), None)
         if around:
             panes += [p for p in [route.pane_in_front(*around)] if p]
