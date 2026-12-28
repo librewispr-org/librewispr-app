@@ -59,7 +59,28 @@ def small(direction: np.ndarray) -> bytes:
     return np.round(direction / (np.abs(direction).max() or 1) * 127).astype(np.int8).tobytes()
 
 
-def large(kept: list[bytes]) -> np.ndarray:
-    """Many of them back again, one in each row."""
-    m = np.frombuffer(b"".join(kept), np.int8).reshape(-1, SIZE).astype(np.float32)
-    return m / np.maximum(np.linalg.norm(m, axis=1, keepdims=True), 1e-9)
+class Many:
+    """What the pieces of a chat are about, in groups that belong together. They stay as bytes: as larger numbers, 10,000 messages would take four times as much memory."""
+
+    def __init__(self, pieces: np.ndarray, groups: np.ndarray):
+        self._pieces = pieces
+        self._starts = np.flatnonzero(np.diff(groups, prepend=-1))
+        self.groups = groups[self._starts].tolist()
+        self._length, whole = np.zeros(len(self._pieces), np.float32), np.zeros((len(self.groups), SIZE), np.float32)
+        which = np.repeat(np.arange(len(self.groups)), np.diff(self._starts, append=len(groups)))
+        for i, m in self._parts():
+            self._length[i:i + len(m)] = np.maximum(np.linalg.norm(m, axis=1), 1e-9)
+            np.add.at(whole, which[i:i + len(m)], m / self._length[i:i + len(m), None])
+        self._whole = np.round(whole / np.maximum(np.abs(whole).max(1, keepdims=True), 1e-9) * 127).astype(np.int8) if len(whole) else whole
+
+    def _parts(self):
+        for i in range(0, len(self._pieces), 4096):
+            yield i, self._pieces[i:i + 4096].astype(np.float32)
+
+    def fits(self, about: np.ndarray, less: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
+        """For each group how much its best piece, and all of it together, are about the same. `less`: what a piece counts."""
+        if not self.groups:
+            return np.zeros(0), np.zeros(0)
+        one = np.concatenate([m @ about for _, m in self._parts()]) / self._length
+        whole = self._whole.astype(np.float32)
+        return np.maximum.reduceat(one if less is None else one * less, self._starts), whole @ about / np.maximum(np.linalg.norm(whole, axis=1), 1e-9)

@@ -144,7 +144,7 @@ class Chats(Memory):
         self.db.execute("PRAGMA journal_mode=WAL")
         self.chat = 0
         self._listed = None  # which of the index's entries are in temp.hidden
-        self._thoughts = None, np.zeros(0, int), np.zeros(0, bool), np.zeros((0, meaning.SIZE))  # of one chat: the turn that each piece belongs to, whether the user said it, and what it is about
+        self._thoughts: tuple = None, None, None  # what the turns of one chat are about, and which pieces the user said
         self._named: tuple = None, {}  # and the names that come up there, by their sound
         self._heard: set[str] = set()  # of the question: names that are only there in another spelling
 
@@ -251,9 +251,10 @@ class Chats(Memory):
         """What is mostly written with a capital in the middle of a sentence, and its sound."""
         last = self.chat, self.db.execute("SELECT COALESCE(MAX(id), 0) FROM messages WHERE chat=?", (self.chat,)).fetchone()[0]
         if last != self._named[0]:
-            whole = "\n".join(r[0] for r in self.db.execute("SELECT text FROM messages WHERE chat=?", (self.chat,)))
-            large, all_ = Counter(re.findall(r"(?<=[a-z,;:] )[A-Z][a-z]{2,}", whole)), Counter(re.findall(r"\w+", whole.lower()))
-            self._named = last, {plain(w): sound(w) for w, n in large.items() if n >= 0.4 * all_[w.lower()] or w.lower() not in common()}
+            large: Counter = Counter()
+            for (text,) in self.db.execute("SELECT text FROM messages WHERE chat=?", (self.chat,)):
+                large.update(re.findall(r"(?<=[a-z,;:] )[A-Z][a-z]{2,}", text))
+            self._named = last, {plain(w): sound(w) for w, n in large.items() if w.lower() not in common() or n >= 0.4 * self._matches(memory.quoted(plain(w)))}
         return self._named[1]
 
     def look(self, question: str, chat: int, personal=None, now: float | None = None) -> Look:
@@ -288,20 +289,15 @@ class Chats(Memory):
         """How much each turn is about the same as the question, up to 1."""
         last = self.chat, self.db.execute("SELECT COALESCE(MAX(id), 0), COUNT(*) FROM messages WHERE chat=?", (self.chat,)).fetchone()[:]
         if last != self._thoughts[0]:
-            rows = self.db.execute("SELECT turn, mine, v FROM means JOIN messages ON messages.id=message WHERE chat=? ORDER BY messages.id, means.rowid", (self.chat,)).fetchall()
-            self._thoughts = last, np.array([r[0] for r in rows], int), np.array([r[1] for r in rows], bool), meaning.large([r[2] for r in rows])
-        _, turns, by_me, about = self._thoughts
-        if not len(turns):
-            return {}
-        fits = about @ meaning.of(_ASKED.sub("", question))
+            n = self.db.execute("SELECT COUNT(*) FROM means JOIN messages ON messages.id=message WHERE chat=?", (self.chat,)).fetchone()[0]
+            v, turns, mine = np.zeros((n, meaning.SIZE), np.int8), np.zeros(n, np.int64), np.zeros(n, bool)
+            for i, r in enumerate(self.db.execute("SELECT turn, mine, v FROM means JOIN messages ON messages.id=message WHERE chat=? ORDER BY messages.id, means.rowid LIMIT ?", (self.chat, n))):
+                turns[i], mine[i], v[i] = r[0], r[1], np.frombuffer(r[2], np.int8)
+            self._thoughts = last, meaning.Many(v, turns), mine
+        _, about, by_me = self._thoughts
         mine, theirs = bool(_I_SAID.search(question)), bool(_YOU_SAID.search(question))
-        if mine != theirs:
-            fits = fits * np.where(by_me == mine, 1.0, OTHERS)
-        starts = np.flatnonzero(np.diff(turns, prepend=-1))
-        best = np.maximum.reduceat(fits, starts)
-        whole = np.add.reduceat(about, starts)
-        whole = (whole / np.maximum(np.linalg.norm(whole, axis=1, keepdims=True), 1e-9)) @ meaning.of(_ASKED.sub("", question))
-        return dict(zip(turns[starts].tolist(), ((1 - WHOLE) * best + WHOLE * whole).tolist()))
+        best, whole = about.fits(meaning.of(_ASKED.sub("", question)), np.where(by_me == mine, 1.0, OTHERS) if mine != theirs else None)
+        return dict(zip(about.groups, ((1 - WHOLE) * best + WHOLE * whole).tolist()))
 
     def _weigh(self, turn: int, near: list[Moment], question: str, q: memory.Query, like: float | None) -> Place:
         """How well a question and its answer fit, and which of the two is meant. Without `like`, only the words say."""
