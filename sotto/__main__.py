@@ -137,6 +137,9 @@ def main() -> int:
             return hooks.run(args[1:])
         return getattr(agent, cmd)(args[1:])
     if cmd == "chat":
+        import os
+        for name in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):  # or numpy wakes all cores, for ten times the work, and this is started often
+            os.environ.setdefault(name, "1")
         from . import chats
         return chats.run(args[1:])
     if cmd in ("connect", "disconnect"):

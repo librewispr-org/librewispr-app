@@ -28,7 +28,9 @@ async function look($) {
     const { mtimeMs } = await $.fs.stat(FILE)
     if (mtimeMs !== seen) {
       const [first, , third = '', fourth = ''] = (await $.fs.read(FILE)).split('\n')
-      follows = fourth === 'chats'
+      follows = fourth.startsWith('chats')
+      if (fourth !== called) [called, hurry] = [fourth, follows] // somebody is asking about a chat just now
+      if (!follows) forget()
       const said = first.replace(/^\d+ /, '')
       word = ['ready', 'listening', 'tidying up'].includes(said) ? said : ''
       const bars = [...third.trim()].map(c => ' ▁▂▃▄▅▆▇█'.indexOf(c) - 1)
@@ -50,7 +52,7 @@ async function look($) {
     moving = $.clock.every(40, () => move($))
   }
   if (!was !== !word) $.ui.invalidate('ui.render')
-  if (follows && word && Date.now() > again) follow($)
+  if (follows && word && (hurry || Date.now() > again)) follow($)
 }
 
 // One step of everything that moves, with the times of the pill on the screen.
@@ -136,49 +138,76 @@ function letters() {
 // --- the chat, for whoever has switched that on ----------------------------------------------------------------
 
 const PLACE = FILE.replace(/[^/]*$/, 'chat-') // where LibreWispr says which message to go to, and gets to know what came of it
+const EVERY = 300000 // for so long what is new is collected here. Handing it over starts a program, and that costs more than all the rest
 let follows = false
 let session = ''
-let newest = '' // the newest message that LibreWispr has
+let newest = '' // the newest message that was read
 let looked = 0 // when that was looked at
 let again = 0 // and when to look again
 let reading = false
+let rows = [] // what LibreWispr doesn't have yet
+let since = 0 // when the first of them was read
+let handed = 0 // when it last got some
+let called = '' // the number of the last question
+let hurry = false
 let used = '' // a place to go to counts once
 let known = false // the command
+
+function forget() {
+  rows = []
+  newest = ''
+  looked = handed = 0
+}
 
 // What is new: the words of the user and of Claude. What a command printed comes in fields of its own, and nobody looks at those.
 async function follow($) {
   if (reading) return
   reading = true
-  again = Date.now() + 5000
+  const now = Date.now()
+  const quick = hurry
+  hurry = false
+  again = now + 5000
   try {
     if (!known) {
       known = true
       await $.command.register({ name: 'there', description: 'Go to the message that LibreWispr has found' })
     }
     const id = await $.session.id()
-    if (id !== session) [session, newest, looked] = [id, '', 0]
+    if (id !== session) {
+      if (rows.length) await hand($) // of the chat before this one
+      session = id
+      forget()
+    }
     const got = await $.session.messages(newest ? { after: newest } : { last: 4096 })
     if (!Array.isArray(got)) { // it has been shortened since. Next time from the start: what is known already doesn't count twice
       newest = ''
+      again = 0
       return
     }
-    const now = Date.now()
     const at = looked && now - looked < 20000 ? now : 0 // otherwise nobody knows when it was said
-    const rows = got.filter(m => typeof m?.uuid === 'string' && typeof m.text === 'string' && m.text.trim()).map(m => [m.uuid, m.role, m.text, at])
-    for (let i = 0; i < rows.length;) {
-      let n = 0, size = 0
-      while (i + n < rows.length && n < 200 && (!n || size < 500000)) size += rows[i + n++][2].length
-      const { exitCode } = await $.process.run(['@LAUNCHER@', 'chat'], { stdin: JSON.stringify({ session, agent: 'claude', read: now, rows: rows.slice(i, i + n) }), timeoutMs: 120000 })
-      if (exitCode) throw new Error('not taken')
-      i += n
-    }
+    if (!rows.length) since = now
+    rows.push(...got.filter(m => typeof m?.uuid === 'string' && typeof m.text === 'string' && m.text.trim()).map(m => [m.uuid, m.role, m.text, at]))
     newest = got.at(-1)?.uuid ?? newest
     looked = now
+    if (rows.length && (quick || !handed || rows.length > 200 || now - handed > EVERY)) await hand($)
+    else if (!handed) handed = now // a new chat
   } catch {
     again = Date.now() + 60000 // LibreWispr has moved, or this version of Claude Code gives its messages in another way
+    if (rows.length > 5000) forget()
   } finally {
     reading = false
   }
+}
+
+async function hand($) {
+  while (rows.length) {
+    let n = 0, size = 0
+    while (n < rows.length && n < 200 && (!n || size < 500000)) size += rows[n++][2].length
+    const { exitCode } = await $.process.run(['@LAUNCHER@', 'chat'], { stdin: JSON.stringify({ session, agent: 'claude', read: since, rows: rows.slice(0, n) }), timeoutMs: 120000 })
+    if (exitCode) throw new Error('not taken')
+    rows = rows.slice(n)
+  }
+  handed = Date.now()
 }
 
 // Go to the message that the user has just asked LibreWispr about. Only for this chat, only once, and only for a short time. Claude Code allows it in answer to a key or a command.
@@ -196,6 +225,13 @@ async function there($, how) {
 }
 
 export function register(on) {
+  on('session.end', async ($, e, next) => {
+    if (follows) {
+      hurry = true
+      await follow($)
+    }
+    return next(e)
+  })
   on('ui.key', { component: 'Prompt', key: 'f12' }, async ($, e, next) => (follows && e.ctrl && e.shift && (await there($, 'key')) ? {} : next(e)))
   on('command.run', { command: 'there' }, async $ => {
     const got = await there($, 'typed')

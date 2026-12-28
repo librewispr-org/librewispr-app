@@ -5,7 +5,7 @@ A mark in a terminal's status line has to be instant and can't start a program t
 
 The second line is where the app's socket is. Coding agents start programs with another temporary folder, or without DISPLAY, and those can't work it out.
 The third is there while it listens: thirteen bars, as high as those in the pill, about ten times a second.
-The fourth, "chats", is only there if the user wants to ask about their chats with agents: chats.py. Without it, no plugin reads one."""
+The fourth, "chats" and a number, is only there if the user wants to ask about their chats with agents: chats.py. Without it, no plugin reads one."""
 from __future__ import annotations
 
 import os
@@ -20,7 +20,7 @@ MARK = "▂▄▆▃▁"  # the five bars of the icon
 _WORDS = {"recording": "listening", "processing": "tidying up"}
 _BLOCKS = "▁▂▃▄▅▆▇█"
 _said = _door = ""
-_last, _chats = ("ready", ""), False
+_last, _chats = ("ready", ""), 0
 _change, _due, _writer, _busy = threading.Condition(), {}, None, False
 
 
@@ -32,17 +32,17 @@ def bars(bands: list[float]) -> str:
 def tell(state: str, door: str = "", shown: str = "") -> None:
     global _said, _door, _last
     _door, _last = door or _door, (state, shown)
-    line = f"{os.getpid()} {_WORDS.get(state, 'ready')}\n{_door}\n" + (f"{shown}\n" if shown or _chats else "") + ("chats\n" if _chats else "")
+    line = f"{os.getpid()} {_WORDS.get(state, 'ready')}\n{_door}\n" + (f"{shown}\n" if shown or _chats else "") + (f"chats {_chats}\n" if _chats else "")
     if line != _said:
         _said = line
         _soon(line)
 
 
-def chats(on: bool) -> None:
-    """May plugins follow the chat they are in?"""
+def chats(on: bool, asked: bool = False) -> None:
+    """May plugins follow the chat they are in? They collect what is new for some minutes, and hand it over at once when the number changes, because somebody has begun to ask."""
     global _chats
-    if on != _chats:
-        _chats = on
+    if bool(on) != bool(_chats) or on and asked:
+        _chats = _chats + 1 if on else 0
         if _said:
             tell(*_last[:1], shown=_last[1])
 

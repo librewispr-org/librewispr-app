@@ -295,7 +295,7 @@ def life(window, herdr, monkeypatch, tmp_path):
     monkeypatch.setattr(chats.Chats.__init__, "__defaults__", (tmp_path / "chats.db",))
     w = window(chats=True)
     w.told = []
-    monkeypatch.setattr(presence, "chats", w.told.append)
+    monkeypatch.setattr(presence, "chats", lambda on, asked=False: w.told.append("asked" if asked else on))
     w.asking.follow()
     w.asking._chats.take(given())
     w.engine.desktop.focused = lambda: {"window": 1, "pid": 1, "terminal": True, "class": "ghostty"}
@@ -320,7 +320,7 @@ def test_a_spoken_question_moves_the_terminal_and_shows_the_place(life):
     assert card["spot"] == "there" and "gone there" in card["spotNote"] and w.herdr.at == ["a1"] and len(w.herdr.pressed) == 1
     assert len(card["places"]) == 1 and card["places"][0]["label"] == "You, earlier" and "dark blue" in card["places"][0]["words"]
     assert not card["text"] and not card["sources"] and not w.warmed, "for a place, no model is loaded and nothing else is looked up"
-    assert w.told == [True]
+    assert w.told == [True, "asked"], "and the plugins were called when they began to ask"
 
 
 def test_a_question_that_wants_an_answer_gets_one_as_well(life, monkeypatch):
@@ -481,6 +481,48 @@ def test_the_switch_and_what_it_leaves_behind(window, monkeypatch, tmp_path):
     assert w.wait(lambda: not w.asking.keepsChats(), 5) and w.complaints == []
 
 
+def test_four_sessions_at_the_same_moment(tmp_path):
+    """Each of them hands over in a process of its own."""
+    import subprocess
+    code = "import json, sys; from sotto.chats import Chats; c = Chats(sys.argv[1]); s = sys.argv[2]\nfor i in range(5): c.take({'session': s, 'agent': 'claude', 'rows': [[f'{s}-{i}-{k}', 'user' if k % 2 else 'assistant', f'word {i} {k} ' * 20, 0] for k in range(40)]}); c.refresh()"
+    ps = [subprocess.Popen([sys.executable, "-c", code, str(tmp_path / "chats.db"), f"s{n}"], stderr=subprocess.PIPE) for n in range(4)]
+    said = [p.communicate(timeout=60)[1].decode() for p in ps]
+    assert [p.returncode for p in ps] == [0] * 4, said
+    c = Chats(tmp_path / "chats.db")
+    assert [tuple(r) for r in c.db.execute("SELECT session, COUNT(*) FROM messages JOIN chats ON chats.id=chat GROUP BY 1 ORDER BY 1")] == [(f"s{n}", 200) for n in range(4)] and not c.shelf.unread(1)
+    c.close()
+
+
+def test_nothing_of_a_chat_gets_out_of_its_file(life, tmp_path, monkeypatch, capsys):
+    """Not into a problem report, the log, the history, sync, or what an agent's tools return. Here with a word that stands nowhere else."""
+    import itertools
+
+    from sotto import agent, app, debug, report
+    w, word = life, "Zirbelwurz"
+    monkeypatch.setenv("SOTTO_DEBUG", "1")
+    w.asking._chats.take(given([("z1", "user", f"the {word} brochure goes to the printer on Friday, and the {word} poster too"), ("z2", "assistant", f"The {word} files are ready."), ("z3", "user", f"a second time about the brochure, {word} in green")]))
+    for question in ("where was that about the brochure", "What did I decide about the brochure?"):
+        assert word in str(spoken(w, question)["places"])
+    w.asking.choose(1)
+    w.wait(lambda: w.asking.card["spot"] == "there", 3)
+    answers = []
+    me = SimpleNamespace(hub=w.hub, store=w.store, notes=w.notes, engine=w.engine, devices=w.devices, asking=w.asking, client=w.client, memory=w.asking.recall.memory, _askers={}, _asking={}, _serial=itertools.count(1))
+    me._recall, me._session = (lambda q, reply: app.App._recall(me, q, reply)), app.App._session
+    w.hub.answered.connect(lambda key, answer: answers.append(answer))
+    asked = {"ask_memory": {"question": f"What was it with the {word}?"}, "search_dictations": {"query": word}, "recall_session": {"folder": "/work/shop"}, "read_recording": {"id": 1}, "list_recordings": {}, "add_words": {"words": ["Marta"]}}
+    assert set(asked) == {t[0] for t in agent.TOOLS} - {"ask_by_voice"}, "a new tool belongs in here"
+    for do, more in {**asked, "recall": {"question": "What about the brochure?"}, "recap": {"folder": "/work/shop"}, "handoff": {}, "sync": {}}.items():
+        answers.clear()
+        app.App._request(me, SimpleNamespace(disconnected=SimpleNamespace(connect=lambda do: None)), json.dumps({"do": do, **more}))
+        assert w.wait(lambda: answers, 8), do
+        assert not any("brochure goes" in a or f"{word} files" in a or f"{word} in green" in a for a in answers), do
+    assert word not in report.put_together(w.hub, ["1920 x 1080"]) and not any(word in line for line in debug.lately()) and word not in "".join(capsys.readouterr())
+    w.store.db.execute("PRAGMA wal_checkpoint")
+    for f in tmp_path.rglob("*"):  # sync and everything else reads from these
+        if f.is_file() and not f.name.startswith("chats.db"):
+            assert word.encode() not in f.read_bytes() and word.lower().encode() not in f.read_bytes(), f
+
+
 def test_agents_get_nothing_of_it():
     """The tools of agents, sync and the answers from memory don't know the file."""
     from pathlib import Path
@@ -493,9 +535,12 @@ def test_plugins_are_told_only_when_it_is_on(monkeypatch):
     lines = []
     monkeypatch.setattr(presence, "_soon", lambda line=None: lines.append(line))
     monkeypatch.setattr(presence, "_said", "")
-    monkeypatch.setattr(presence, "_chats", False)
+    monkeypatch.setattr(presence, "_chats", 0)
     presence.tell("idle", "/door")
     presence.chats(True)
+    presence.chats(True)
+    presence.chats(True, asked=True)
     presence.tell("recording", "/door", "▁▂")
     presence.chats(False)
-    assert [line.split(" ", 1)[1] for line in lines] == ["ready\n/door\n", "ready\n/door\n\nchats\n", "listening\n/door\n▁▂\nchats\n", "listening\n/door\n▁▂\n"]
+    presence.chats(False, asked=True)
+    assert [line.split(" ", 1)[1] for line in lines] == ["ready\n/door\n", "ready\n/door\n\nchats 1\n", "ready\n/door\n\nchats 2\n", "listening\n/door\n▁▂\nchats 2\n", "listening\n/door\n▁▂\n"]

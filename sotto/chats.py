@@ -171,7 +171,9 @@ class Chats(Memory):
         with self._lock, self.db:
             self.db.execute("BEGIN IMMEDIATE")
             forgot = self.db.execute("SELECT at FROM gone WHERE row=''").fetchone()
-            if forgot and isinstance(q.get("read"), (int, float)) and q["read"] / 1000 <= forgot[0]:  # on its way when everything was forgotten
+            read = q["read"] / 1000 if isinstance(q.get("read"), (int, float)) else now
+            rows = [r for r in rows if not forgot or (r[2] or read) > forgot[0]]  # the others were on their way when everything was forgotten
+            if not rows and forgot and read <= forgot[0]:
                 return 0
             about = str(q.get("agent") or ""), str(q.get("folder") or ""), str(q.get("pane") or ""), int(q.get("pid") or 0), now
             self.db.execute("INSERT INTO chats(session,agent,folder,pane,pid,seen) VALUES(?,?,?,?,?,?) ON CONFLICT(session) DO UPDATE SET agent=excluded.agent, folder=excluded.folder, pane=excluded.pane, pid=excluded.pid, seen=excluded.seen", (session, *about))

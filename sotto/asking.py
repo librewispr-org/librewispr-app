@@ -90,6 +90,7 @@ class Asking(QObject):
         self._leave.stop()
         self._card = asked = Asked("listening", answer=self._card.answer if self._card else None)
         if self._chats:
+            presence.chats(True, asked=True)  # while they talk, what has been said in the last minutes comes in
             asked.ticket, self._by_program = None if self._by_program else jump.Ticket(), False
             asked.front = threading.Thread(target=self._look_in_front, args=(asked, self._chats, self.engine.desktop.focused() or {}), daemon=True)
             asked.front.start()
