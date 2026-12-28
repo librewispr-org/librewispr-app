@@ -52,9 +52,9 @@ _ASSIGNED = re.compile(rf"""(?ix)(?<![A-Za-z0-9])["']?(?:[A-Za-z0-9]+[_.-])*[A-Z
 _DEFINED = re.compile(rf"""(?i)\(\s*["'](?:\w+[_.-])*\w*?{_NAME}\w*["'][ \t]*,[ \t]*(?:"([^"\n]{{3,}})"|'([^'\n]{{3,}})')|ConvertTo-SecureString\s+(?:-String\s+)?(?:"([^"\n]+)"|'([^'\n]+)')""")  # define('DB_PASSWORD', '...')
 _BLOCK = re.compile(rf"(?im)^([ \t]*)[\w.-]*{_NAME}[\w.-]*[ \t]*:[ \t]*[|>][+-]?[ \t]*\n((?:\1[ \t]+\S.*\n?)+)")  # a longer one in YAML
 _XML = re.compile(rf"(?is)<([\w:.-]*{_NAME}[\w:.-]*)(?:\s[^>]*)?>([^<\n]{{3,}})</\1>")
-_HEADER = re.compile(r"(?im)\b(?:proxy-)?authorization[\"']?\s*[:=]\s*[\"']?(?:(?:bearer|basic|token|digest|apikey|negotiate|aws4-hmac-sha256)\s+)?([^\"'\n]+)|\b(?:set-)?cookie[\"']?\s*:\s*[\"']?([^\"'\n]+)|\b(?:x-[\w-]*(?:key|token|secret|auth)[\w-]*)[\"']?\s*[:=]\s*[\"']?([^\s\"']+)")
+_HEADER = re.compile(r"(?im)\b(?:proxy-)?authorization[\"']?\s*[:=](?!\s*[\"']?(?:[\w-]+\s+)?[$<{%])\s*[\"']?(?:(?:bearer|basic|token|digest|apikey|negotiate|aws4-hmac-sha256)\s+)?([^\"'\n]+)|\b(?:set-)?cookie[\"']?\s*:\s*[\"']?([^\"'\n]+)|\b(?:x-[\w-]*(?:key|token|secret|auth)[\w-]*)[\"']?\s*[:=]\s*[\"']?([^\s\"']+)")
 _BEARER = re.compile(r"(?i)\bbearer\s+([\w.~+/=-]{12,})")
-_FLAG = re.compile(rf"(?i)(?<!\S)--?[\w-]*(?:{_NAME})[ =]+(?:\"([^\"\n]+)\"|'([^'\n]+)'|([^\s\"'-]\S{{2,}}))|\b(?:sshpass|mysql|mysqldump|mariadb|docker login|htpasswd)\b[^\n|;]*?\s-p ?(?:\"([^\"\n]+)\"|'([^'\n]+)'|([^\s\"'-]\S{{2,}}))|\bcurl\b(?:[^\n|;]|\\\n)*?\s(?:-u|--user)[ =]?[\"']?[^\s:\"']+:([^\s\"']+)")
+_FLAG = re.compile(rf"(?i)(?<!\S)--?[\w-]*(?:{_NAME})[ =]+(?:\"([^\"\n]+)\"|'([^'\n]+)'|([^\s\"'-]\S{{2,}}))|\b(?:sshpass|mysql|mysqldump|mariadb|docker login|htpasswd)\b[^\n|;]*?\s(?-i:-p) ?(?:\"([^\"\n]+)\"|'([^'\n]+)'|([^\s\"'-]\S{{2,}}))|\bcurl\b(?:[^\n|;]|\\\n)*?\s(?:-u|--user)[ =]?[\"']?[^\s:\"']+:([^\s\"']+)")
 _LOGIN = re.compile(r"(?im)\blogin\s+\S+\s+password\s+(\S+)|^\S+:(?:\d{2,5}|\*):[^\s:]+:[^\s:]+:(\S+)$|\bIDENTIFIED (?:WITH \S+ )?BY\s+'([^'\n]+)'|\b(?:WITH|SET)\s+PASSWORD\s+'([^'\n]+)'")
 # "the wifi password is sunflower7", "das Passwort fürs WLAN lautet ..."
 _SAID = re.compile(r"""(?ix)\b(?:pass(?:word|phrase|code|wort)|pw|kennwort|zugangscode|pin(?:\s?(?:code|number|nummer))?|(?:sign[ -]?in|log[ -]?in|verification|confirmation|bestätigungs|zutritts)[ -]?code|(?:door|gate|alarm|entry|access|security|unlock|tür)[ -]?code|code\s(?:for|to|of|vom|für)\s(?:the\s|our\s|die\s|das\s|den\s)?(?:\w+\s)?(?:alarm|door|gate|lock|safe|garage|shed|key\s?box|tür|tor|tresor|schloss|alarmanlage))\b
@@ -91,7 +91,7 @@ def _wallet_words() -> frozenset[str]:
 def _random(s: str) -> bool:
     """Is this a key rather than a name, a path or a hash? Those are made of words, or of nothing but hexadecimal digits."""
     bare = re.sub(r"[-_=+/~]", "", s)
-    if len(bare) < 22 or s.startswith(("_ZN", "_R", "?")) or re.fullmatch(r"[0-9a-fA-F]+|\d+", bare) or _PICTURE.match(s) or not (re.search(r"\d", bare) and re.search(r"[a-z]", bare) and re.search(r"[A-Z]", bare)):
+    if len(bare) < 22 or s.startswith(("_ZN", "_R", "?")) or re.match(r"(?:cus|pi|ch|in|sub|evt|prod|price|pm|req|txn|acct|seti|si|re)_[A-Za-z0-9]+$", s) or re.fullmatch(r"[0-9a-fA-F]+|\d+", bare) or _PICTURE.match(s) or not (re.search(r"\d", bare) and re.search(r"[a-z]", bare) and re.search(r"[A-Z]", bare)):
         return False
     if sum(len(w) for w in _WORDY.findall(s) if len(w) > 3 and ordinary(w.lower())) > 0.35 * len(bare):
         return False
@@ -106,7 +106,7 @@ def _card(digits: str) -> bool:
 
 # In a sentence about getting in somewhere, what looks like a password or a code most likely is one: "just punch in 4471 and press disarm", "the zip opens with tulip_77_garden".
 _GETTING_IN = re.compile(r"""(?ix)\b(?:pass(?:es|word\w*|phrase|code|wort)?|pw|wi-?fi|wlan|wpa2?|log(?:ged|ging|s)?[ -]?in|log[ -]?on|sign(?:ed|ing|s)?[ -]?in|sudo|unlock\w*|encrypt\w*|decrypt\w*|router|credentials?|kennwort|zugang\w*|anmeld\w*|einloggen|
-    api[ -]?key|key|schlüssel|get(?:ting)?\s(?:in|into|on\sit)|open\sit)\b""")
+    api[ -]?key|key|schlüssel|get(?:ting)?\s(?:in|into|on\sit)|open\sit|opens?\swith|keystore)\b""")
 _DOORS = re.compile(r"""(?ix)\b(?:doors?|gate|alarm|disarm|padlock|lock|safe|vault|locker|key[ ]?box|building|garage|shed|combination|pin|codes?|(?:four|five|six|eight)\s(?:digits?|numbers?)|digits|texted|unlocks?|voicemail|card|personal\sidentification\snumber|
     geheimzahl|haustür|tür|tor|tresor|schloss|alarmanlage|raute|karte|wlan|wi-?fi|schlüssel)\b""")
 _NO_CODE = re.compile(r"(?i)(?:\b(?:error|status|exit|return|http|port|line|row|page|pr|issue|ticket|order|invoice|version|build|commit|step|zip|postal|area|country|year|ending|ends|room|house|id|size|width|height|limit|timeout|call|dial|phone|tel)\W{0,3}(?:in\W{0,2}|code\W{0,3})?|[#$€£.:/])$")
@@ -168,7 +168,8 @@ def hide(text: str) -> str:
         return bare and m.re is _SAID and word.isalpha() and word.islower() and ordinary(word)
     for shape in _SHAPES:
         gone += [m.span(1) for m in shape.finditer(text) if m[1] and m[1].strip() and not re.fullmatch(r"\$\{?\w+(?::?-[^}]*)?\}?|<[^>]*>|\{\{?.*|%\w+%?|\*+|x{3,}", m[1])]
-    for named in (_HEADER, _BEARER, _LOGIN, _PHRASE, _CODES, _TOTP, _BLOCK):
+    take(_BEARER, sure=False)
+    for named in (_HEADER, _LOGIN, _PHRASE, _CODES, _TOTP, _BLOCK):
         take(named)
     for named in (_BARE, _NUMBER, *_TOLD):
         take(named)
