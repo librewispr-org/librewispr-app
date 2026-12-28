@@ -103,8 +103,8 @@ class Herdr:
             for w, later in words:
                 now = self._ask("pane.copy_motion", pane_id=pane, cursor={"row": 0, "col": 0}, motion="first_non_blank", content_revision=None)["content_revision"]
                 got = self._ask("pane.copy_search", pane_id=pane, query=w, direction="backward", cursor={"row": rows - 1, "col": 0}, content_revision=now)
-                if at := sorted(m["start"]["row"] for m in got["matches"]):
-                    row = at[max(0, len(at) - 1 - later)]
+                if len(at := sorted(m["start"]["row"] for m in got["matches"])) > later:  # otherwise what is there was all said later, and the place itself has gone
+                    row = at[len(at) - 1 - later]
                     self._ask("pane.scroll", pane_id=pane, offset_from_bottom=max(0, min(s["max_offset_from_bottom"], rows - row - s["viewport_rows"] + 2)))
                     return True
         except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError):  # another version of herdr, or none, or Windows

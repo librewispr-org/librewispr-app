@@ -103,3 +103,24 @@ def test_an_unclear_name_is_never_a_guess():
     assert route.find("Parses, go on", [one, two, API], API.pane) == ([one, two], "Parses, go on")
     assert route.find("Docs three, go on", [DOCS, DOCS2], DOCS.pane)[0] == [DOCS, DOCS2]
     assert route.find("Docs.", running) == ([DOCS], "Docs.")
+
+
+def test_herdr_shows_the_place_that_is_meant_or_says_that_it_is_gone(monkeypatch):
+    lines = ["yes do that now", "a", "b", "yes do that now", "c", "the harpsichord", "yes do that now"]
+    asked = []
+
+    def ask(method, **q):
+        asked.append((method, q))
+        return {"pane.get": {"pane": {"scroll": {"max_offset_from_bottom": 100, "viewport_rows": 40}}}, "pane.copy_motion": {"content_revision": 7}, "pane.scroll": {},
+                "pane.copy_search": {"matches": [{"start": {"row": i, "col": 0}} for i, line in enumerate(lines) if q.get("query", "-") in line], "current": 0}}[method]
+    h = route.Herdr()
+    monkeypatch.setattr(h, "_ask", ask)
+    def where(*words):
+        asked.clear()
+        return h.scroll_to("herdr:w1:p1", list(words)) and asked[-1][1]["offset_from_bottom"]
+    assert where(("the harpsichord", 0)) == 97 and asked[-1][1]["pane_id"] == "w1:p1"
+    assert where(("yes do that now", 0)) == 96 and where(("yes do that now", 1)) == 99 and where(("yes do that now", 2)) == 100
+    assert where(("yes do that now", 3)) is False and where(("a zebra", 0)) is False, "said more often since then than it stands there"
+    assert where(("a zebra", 0), ("the harpsichord", 0)) == 97
+    monkeypatch.setattr(h, "_ask", lambda *a, **k: {"another": "version"})
+    assert h.scroll_to("herdr:w1:p1", [("a", 0)]) is False
