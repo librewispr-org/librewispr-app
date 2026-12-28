@@ -7,6 +7,8 @@ from __future__ import annotations
 import math
 import re
 from collections import Counter
+from functools import cache
+from pathlib import Path
 
 from .learn import ordinary
 
@@ -32,17 +34,22 @@ _SHAPES = [re.compile(p, re.S) for p in (
     r"\$(?:2[abxy]?|1|5|6|y|7|apr1|argon2\w*|scrypt|pbkdf2[\w-]*)\$([^\s:'\"]{20,})",  # a password as systems store it
     r"[a-z][a-z0-9+.-]*://[^\s/:@'\"<>]*:([^\s/@'\"<>]{2,})@",                       # https://user:password@host
     r"otpauth://\S*?secret=([A-Za-z2-7]+)",
+    r"(?<![\w-])(\d{6}(?:-\d{6}){7})(?![\w-])",                                          # a disk that Windows has encrypted
+    r"(?<![\w-])((?=[A-Z0-9-]*\d)(?=[A-Z0-9-]*[A-Z])[A-Z0-9]{5}(?:-[A-Z0-9]{5}){3,})(?![\w-])",  # a licence
+    r"(?i)https?://[^\s\"'<>]*/(?:login|signin|sign-in|magic|magic-link|reset|password-reset|verify|confirm|invite|invitation|activate|auth|sso|token)/(?:[\w-]{1,20}/)*([\w~.-]{20,})",
+    r"(?m)^334 UGFzc3dvcmQ6\s*\n(\S+)", r"(?i)\bAUTH (?:PLAIN|LOGIN|XOAUTH2) ([A-Za-z0-9+/=]{8,})",  # signing in to a mail server
 )]
 
 # --- by name ------------------------------------------------------------------------------------------------------
 
 _NAME = (r"(?:pass(?:word|wd|phrase|code|wort)?|pwd|pw|kennwort|zugangscode|contrase(?:ñ|n)a|mot de passe|secret|token|api[ _-]?key|apikey|access[ _-]?key|account[ _-]?key|private[ _-]?key|secret[ _-]?key|encryption[ _-]?key|signing[ _-]?key|"
-         r"shared[ _-]?access[ _-]?(?:key|signature)|master[ _-]?key|license[ _-]?key|auth[ _-]?key|session[ _-]?(?:id|key|token)|sessionid|credentials?|connect\.sid|csrf[ _-]?token|psk|jwt|sig|signature|otp|bearer)")
+         r"shared[ _-]?access[ _-]?(?:key|signature)|master[ _-]?key|license[ _-]?key|auth[ _-]?key|session[ _-]?(?:id|key|token)|sessionid|credentials?|connect\.sid|csrf[ _-]?token|psk|jwt|sig|signature|otp|bearer|(?:aes|des|hmac|rsa|cipher|crypto?|enc|nonce|wep|wpa2?)[_-]?key|(?:logged[_-]in|secure[_-]auth|auth|nonce)[_-](?:key|salt)|salt|(?:private|access)[_-]key[_-]id|appid|passcode)")
 # DB_PASSWORD=, "clientSecret": , password: , --password=, access_token=...&
 _ASSIGNED = re.compile(rf"""(?ix)(?<![A-Za-z0-9])["']?(?:[A-Za-z0-9]+[_.-])*[A-Za-z0-9]*?{_NAME}(?:[_-]?(?:base|hash|value|prod|dev|live|test|\d))*["']?(?:\s*\([^)\n]{{0,30}}\))?
     \s*(?:=>|:=|[:=])\s*(?:
         "((?:[^"\\\n]|\\.)+)" | '((?:[^'\\\n]|\\.)+)' | `([^`\n]+)`
       | ([^\s"'`,;&<>()\[\]{{}}|]{{3,}}) )""")
+_DEFINED = re.compile(rf"""(?i)["'](?:\w+[_.-])*\w*?{_NAME}\w*["']\s*,\s*(?:"([^"\n]{{3,}})"|'([^'\n]{{3,}})')""")  # define('DB_PASSWORD', '...')
 _BLOCK = re.compile(rf"(?im)^([ \t]*)[\w.-]*{_NAME}[\w.-]*[ \t]*:[ \t]*[|>][+-]?[ \t]*\n((?:\1[ \t]+\S.*\n?)+)")  # a longer one in YAML
 _XML = re.compile(rf"(?is)<([\w:.-]*{_NAME}[\w:.-]*)(?:\s[^>]*)?>([^<\n]{{3,}})</\1>")
 _HEADER = re.compile(r"(?im)\b(?:proxy-)?authorization[\"']?\s*[:=]\s*[\"']?(?:(?:bearer|basic|token|digest|apikey|negotiate|aws4-hmac-sha256)\s+)?([^\"'\n]+)|\b(?:set-)?cookie[\"']?\s*:\s*[\"']?([^\"'\n]+)|\b(?:x-[\w-]*(?:key|token|secret|auth)[\w-]*)[\"']?\s*[:=]\s*[\"']?([^\s\"']+)")
@@ -50,9 +57,13 @@ _BEARER = re.compile(r"(?i)\bbearer\s+([\w.~+/=-]{12,})")
 _FLAG = re.compile(rf"(?i)(?<!\S)--?[\w-]*(?:{_NAME})[ =]+(?:\"([^\"\n]+)\"|'([^'\n]+)'|([^\s\"'-]\S{{2,}}))|\b(?:sshpass|mysql|mysqldump|mariadb|docker login|htpasswd)\b[^\n|;]*?\s-p ?(?:\"([^\"\n]+)\"|'([^'\n]+)'|([^\s\"'-]\S{{2,}}))|\bcurl\b[^\n|;]*?\s(?:-u|--user)[ =]?[\"']?[^\s:\"']+:([^\s\"']+)")
 _LOGIN = re.compile(r"(?im)\blogin\s+\S+\s+password\s+(\S+)|^\S+:(?:\d{2,5}|\*):[^\s:]+:[^\s:]+:(\S+)$|\bIDENTIFIED (?:WITH \S+ )?BY\s+'([^'\n]+)'|\b(?:WITH|SET)\s+PASSWORD\s+'([^'\n]+)'")
 # "the wifi password is sunflower7", "das Passwort fürs WLAN lautet ..."
-_SAID = re.compile(r"""(?ix)\b(?:pass(?:word|phrase|code|wort)|pw|kennwort|zugangscode|pin(?:\s?(?:code|number|nummer))?|(?:door|gate|alarm|entry|access|security|unlock|tür)[ -]?code)\b
-    (?:\s+(?!is\b|was\b|ist\b|war\b|lautet\b)[^\s.!?:=]+){0,7}?\s*(?:\b(?:is|was|ist|war|lautet|to|auf)\b(?:\s*(?:now|still|jetzt|noch|again|:|=))*|:|=|->|→)\s*
+_SAID = re.compile(r"""(?ix)\b(?:pass(?:word|phrase|code|wort)|pw|kennwort|zugangscode|pin(?:\s?(?:code|number|nummer))?|(?:sign[ -]?in|log[ -]?in|verification|confirmation|bestätigungs|zutritts)[ -]?code|(?:door|gate|alarm|entry|access|security|unlock|tür)[ -]?code|code\s(?:for|to|of|vom|für)\s(?:the\s|our\s|die\s|das\s|den\s)?(?:\w+\s)?(?:alarm|door|gate|lock|safe|garage|shed|key\s?box|tür|tor|tresor|schloss|alarmanlage))\b
+    (?:['’]s\b)?(?:\s+(?!is\b|was\b|ist\b|war\b|lautet\b)[^\s.!?:=]+){0,7}?\s*(?:(?<=['’]s)\s+(?:still|now|always)?|\b(?:is|was|ist|war|lautet|to|auf)\b(?:\s*(?:now|still|jetzt|noch|again|:|=))*|:|=|->|→)\s*
     (?:"([^"\n]+)"|'([^'\n]+)'|“([^”\n]+)”|„([^“\n]+)“|`([^`\n]+)`|([^\s"'`“„,;]{3,}))""")
+# "Kennwort Blaubeere!1971": without a word between, it has to look like one
+_BARE = re.compile(r"(?i)\b(?:pass(?:word|phrase|code|wort)|pw|pwd|kennwort|zugangscode)\s+(?=\S*[^\W\d_])(?=\S*(?:\d|[!$%&#@+*?=~^]\S))([^\s\"'`,;:()<>]{5,})")
+_NUMBER = re.compile(r"(?i)(?<!error )(?<!status )(?<!exit )(?<!return )(?<!zip )(?<!postal )(?<!post )(?<!area )(?<!country )(?<!http )(?<!response )\bcode(?:\s+(?!is\b|ist\b)\w+){0,6}?\s*(?:\b(?:is|ist|lautet)\b|:)\s*(\d{3}[ -]?\d{3}|\d{5,8})(?![\w-])")  # that somebody was sent
+_LINES = re.compile(r"(?m)(?:^[ \t]*(?:[-*•]|\d{1,2}[.):])?[ \t]*[A-Za-z0-9]{4,8}(?:-[A-Za-z0-9]{4,8}){1,3}[ \t]*(?:\n|\Z)){4,}")  # recovery codes, whatever stands above them
 _PHRASE = re.compile(r"(?i)\b(?:seed|recovery|mnemonic|secret|wallet)[ -]?(?:phrase|words|mnemonic)\b[^\n:]{0,60}[:\n]\s*((?:(?:\d+[.)]\s*)?[a-z]{3,8}(?:[ \t,]+|\s*\n\s*(?=\d+[.)]))){11,}(?:\d+[.)]\s*)?[a-z]{3,8})")
 _CODES = re.compile(r"(?im)\b(?:(?:recovery|backup|emergency|scratch|one[- ]time|2fa|mfa|two[- ]factor|wiederherstellungs|ersatz)[ -]?(?:codes?|keys?)|codes? (?:for|to) (?:2fa|two[- ]factor))\b[^\n]{0,120}((?:\n+[ \t]*(?:[-*•]|\d+[.):])?[ \t]*(?:[A-Za-z0-9]{3,12}(?:[- ][A-Za-z0-9]{3,12}){0,7})(?=[ \t]*(?:\n|\Z)))+|(?:[:,]?\s+[A-Za-z0-9]*\d[A-Za-z0-9]*(?:-[A-Za-z0-9]{3,12})+)+)")
 _TOTP = re.compile(r"(?i)\b(?:totp|authenticator|2fa|mfa)\b[^\n]{0,60}?\b((?:[A-Z2-7]{4}[ -]?){4,16})(?![\w])")
@@ -64,9 +75,14 @@ _NONE = re.compile(r"""(?ix)\$[\w{(].*|%\w+%|\{\{?.*|<.*|\[.*|\*+|•+|x{3,}|\.{
 
 # --- by its looks --------------------------------------------------------------------------------------------------
 
-_LONG = re.compile(r"(?<![\w/+=.-])[A-Za-z0-9_+/=~-]{24,}(?![\w/+=-])")
-_PICTURE = re.compile(r"iVBORw0KGgo|/9j/|R0lGOD|UklGR|PHN2Zy|AAABAA|Qk0|d09G|T1RUT|sha(?:1|256|384|512)-|h1:")
+_LONG = re.compile(r"(?i:(?<!sha256:)(?<!public key: )(?<!publickey = )(?<!public_key=))(?<![\w/+=.-])[A-Za-z0-9_+/=~-]{24,}(?![\w/+=-])")
+_PICTURE = re.compile(r"AAAA[BCE][23A-Z]|iVBORw0KGgo|/9j/|R0lGOD|UklGR|PHN2Zy|AAABAA|Qk0|d09G|T1RUT|sha(?:1|256|384|512)-|h1:")
 _WORDY = re.compile(r"[A-Z]?[a-z]{3,}|[A-Z]{3,}")
+
+
+@cache
+def _wallet_words() -> frozenset[str]:
+    return frozenset((Path(__file__).parent / "data/bip39-en.txt").read_text(encoding="utf-8").split())
 
 
 def _random(s: str) -> bool:
@@ -85,6 +101,20 @@ def _card(digits: str) -> bool:
     return d[0] in (3, 4, 5, 6) and len(set(d)) > 3 and sum(x if i % 2 == 0 else x * 2 - 9 * (x > 4) for i, x in enumerate(reversed(d))) % 10 == 0
 
 
+def _wallets(text: str) -> list[tuple[int, int]]:
+    """Twelve words or more in a row from the list that wallets take theirs from. In a sentence there is always one that isn't in it."""
+    out, run = [], []
+    for m in [*re.finditer(r"[A-Za-z]+", text), None]:
+        mine = bool(m) and m[0].lower() in _wallet_words()
+        if mine and (not run or re.fullmatch(r"[\s,.)\d]{1,8}", text[run[-1].end():m.start()])):
+            run.append(m)
+            continue
+        if len(run) >= 12:
+            out.append((run[0].start(), run[-1].end()))
+        run = [m] if mine else []
+    return out
+
+
 def hide(text: str) -> str:
     """The text without the keys and passwords in it, as far as they can be told."""
     gone: list[tuple[int, int]] = []
@@ -98,7 +128,7 @@ def hide(text: str) -> str:
     def _none(m: re.Match, g: int) -> bool:
         word, bare = m[g].strip(), m.re is _SAID and g == m.re.groups or m.re is _ASSIGNED and g == 4
         word = word.rstrip(".,;:!?)") if bare else word
-        if not word or _NONE.fullmatch(word) or bare and text[m.end(g):m.end(g) + 1] == "(" or m.re is _SAID and re.match(r"(?i)pin\b.*\s(?:to|auf)\s", m[0]):
+        if not word or _NONE.fullmatch(word) or bare and text[m.end(g):m.end(g) + 1] in tuple("([") or m.re is _SAID and re.match(r"(?i)pin\b.*\s(?:to|auf)\s", m[0]):
             return True
         # "The password is wrong" says nothing, "the password is sunflower" does. Nobody can tell for all words, so the everyday ones stay.
         return bare and m.re is _SAID and word.isalpha() and word.islower() and ordinary(word)
@@ -106,8 +136,12 @@ def hide(text: str) -> str:
         take(shape)
     for named in (_HEADER, _BEARER, _LOGIN, _PHRASE, _CODES, _TOTP, _BLOCK):
         take(named)
-    for named in (_ASSIGNED, _XML, _FLAG, _SAID):
+    for named in (_BARE, _NUMBER):
+        take(named)
+    for named in (_ASSIGNED, _DEFINED, _XML, _FLAG, _SAID):
         take(named, sure=False)
+    gone += [m.span() for m in _LINES.finditer(text) if len(re.findall(r"(?m)^.*\d.*$", m[0])) >= m[0].strip().count("\n") // 2 + 1]
+    gone += _wallets(text)
     gone += [m.span(1) for m in _CARD.finditer(text) if _card(m[1])]
     gone += [m.span() for m in _LONG.finditer(text) if _random(m[0])]
     out, at = [], 0

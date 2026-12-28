@@ -27,7 +27,11 @@ KEYS = {  # what stands there, and the part that must be gone
     "flag": ("deploy --api-key {} --now", made(18)), "private key": ("-----BEGIN RSA " + "PRIVATE KEY-----\n{}\n-----END RSA " + "PRIVATE KEY-----", made(64) + "\n" + made(64)), "hash of a password": ("anna:$2b$12${}", made(53)),
     "said": ("the wifi password is {} by the way", "sunflower77"), "said for something": ("Password for the staging server: {}", "Tulip-Garden"), "said in German": ("Das Passwort für das WLAN lautet {}.", "Tulpe77"), "PIN": ("the alarm code is {}", "4471"),
     "recovery codes": ("Recovery codes:\n{}\nKeep them safe", "3f9a-22bc-91de\n77aa-01bc-4d2e"), "words of a wallet": ("seed phrase: {}", "apple river stone cloud garden window silver market bridge yellow pocket winter"), "authenticator": ("2FA secret {}", "JBSW Y3DP EHPK 3PXP"),
-    "XML": ("<Password>{}</Password>", "Tulip7"), "card": ("card {} exp 04/29", "4539 1488 0343 6467"), "unknown service": ("here: {}", made(44)), ".netrc": ("machine example.org login anna password {}", "tulip"), "SQL": ("CREATE USER anna IDENTIFIED BY '{}';", "Tulip!7")}
+    "XML": ("<Password>{}</Password>", "Tulip7"), "card": ("card {} exp 04/29", "4539 1488 0343 6467"), "unknown service": ("here: {}", made(44)), ".netrc": ("machine example.org login anna password {}", "tulip"), "PHP": ("define( 'DB_PASSWORD', '{}' );", "tulip^7 gar"), "said with 's": ("the password's still {}, nobody changed it", "tulip77tulip"),
+    "just beside it": ("Benutzer anna, Kennwort {}", "Tulpe!77"), "alarm": ("the code for the alarm at the shop is {} and then the green button", "480117"), "sent by a shop": ("Your sign-in code is {}. It expires soon.", "730 481"),
+    "codes without a name": ("each one works once:\n{}", "sfh6q-7zu9w\nmnz2n-whbiw\n5xne9-msixu\nu7ioj-kbf82"), "wallet without a name": ("write these on paper: {}", "apple river stone cloud garden window silver market bridge yellow velvet winter"),
+    "disk": ("{}", "-".join(made(6, string.digits) for _ in range(8))), "licence": ("Your licence: {}", "-".join(made(5, UP) for _ in range(5))), "link to sign in": ("https://app.example.org/login/magic/{}?next=home", made(40)),
+    "AES": ('aes_key = "{}"', made(32, HEX)), "mail server": ("334 UGFzc3dvcmQ6\n{}\n235 ok", "dHVsaXA3N2dhcmRlbg"), "SQL": ("CREATE USER anna IDENTIFIED BY '{}';", "Tulip!7")}
 
 
 @pytest.mark.parametrize("kind", KEYS)
@@ -43,7 +47,8 @@ def test_a_key_or_password_is_hidden(kind, around):
 ORDINARY = ["fixed in 294bad7e1f0c3a5b6d7e8f901234567890abcdef", "id 9f1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d", "sha256:" + made(64, HEX), "see src/components/InvoiceTableHeaderRowActions.tsx:214", "https://example.org/docs/getting-started/installation?page=2&lang=en#step-3",
             "data:image/png;base64," + "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk", '"integrity": "sha512-' + made(86) + '=="', "the password is wrong", "password: string", "const token = await getToken(user)", "token = request.headers.get('x')", "PASSWORD=$DB_PASS",
             "password: ${{ secrets.DB }}", "API_KEY=<your key here>", "the secret is to start small", "it asks for a password and then stops", "version 2.14.0-beta.3+build.20261104", "call +49 30 901820 on Monday", "order 4711-0815 for 1,250.00 euros", "getUserAccountSettingsFromLocalStorageOrDefault2",
-            "The passcode field is empty", "tokens: 1532", "max_tokens = 4096", "a session is over after 90 minutes", "Donaudampfschifffahrtsgesellschaftskapitän", "2026-11-04T09:12:33.512Z ERROR timeout after 30000ms", "Kennwort vergessen?", "secret santa is on Friday", "key: value", "primary key (id)", "pin the version to 3.2"]
+            "The passcode field is empty", "tokens: 1532", "max_tokens = 4096", "a session is over after 90 minutes", "Donaudampfschifffahrtsgesellschaftskapitän", "2026-11-04T09:12:33.512Z ERROR timeout after 30000ms", "Kennwort vergessen?", "secret santa is on Friday", "key: value", "primary key (id)", "pin the version to 3.2", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5" + "AAAAI" + made(38) + " anna@laptop", "SHA256:" + made(43) + " anna@laptop (ED25519)", "the exit code is 127", "error code: 50012", "password = os.environ['DB']",
+            "it gives you four codes:\nred\ngreen\nblue\nyellow", "please market the garden window and the river bridge in winter"]
 
 
 @pytest.mark.parametrize("text", ORDINARY)
