@@ -1,5 +1,4 @@
 import QtQuick
-import Sotto
 
 // The button for the one large model, and what to say where it's missing. Notes, rewriting and answers all use the same, and nobody should think that each of them needs a download of its own.
 Btn {

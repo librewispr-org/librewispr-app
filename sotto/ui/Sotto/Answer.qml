@@ -43,7 +43,7 @@ Rectangle {
         RowLayout {
             visible: root.v.stage === "done"; spacing: 12
             Words { text: (root.v.by ? root.v.by + ". " : "") + asking.searched; font.pixelSize: 13; color: Theme.faint }
-            Btn { visible: root.v.more; text: "Add a model"; onClicked: hub.openPage("models") }
+            BigModel { visible: root.v.more; Accessible.name: text + ", for written answers, notes and rewriting" }
             Btn { visible: root.v.text !== ""; text: "Copy"; onClicked: { asking.copy(false); hub.toast("Copied") } }
         }
     }

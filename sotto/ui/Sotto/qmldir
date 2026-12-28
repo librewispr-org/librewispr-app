@@ -1,6 +1,7 @@
 module Sotto
 singleton Theme 1.0 Theme.qml
 Icon 1.0 Icon.qml
+BigModel 1.0 BigModel.qml
 Btn 1.0 Btn.qml
 IconBtn 1.0 IconBtn.qml
 SureBtn 1.0 SureBtn.qml
