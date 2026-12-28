@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from sotto import asking, chats, jump, presence, route
+from sotto import asking, chats, jump, meaning, presence, route
 from sotto.chats import Chats
 
 TALK = [("a1", "user", "The invoice header should be dark blue, Marta asked for that."), ("a2", "assistant", "I changed the colour in `invoice.css` and ran the tests. All 42 pass."),
@@ -38,7 +38,44 @@ def places(c, question, chat="one", **more):
 
 @pytest.mark.parametrize("question, row", [("What did I say about Marta?", "a1"), ("where was that log with the timeout", "b1"), ("When did you suggest a second try?", "b2"), ("take me to the newsletter thing", "d1")])
 def test_it_finds_where_something_was_said(there, question, row):
-    assert places(there, question) == (True, [row])
+    assert places(there, question)[1] == [row]
+
+
+@pytest.mark.parametrize("question, clear", [("What did I say about Marta?", True), ("where was that log with the timeout", True), ("take me to the newsletter thing", True), ("where was that thing about the tests or the minutes", False)])
+def test_it_goes_there_only_if_it_stands_out(there, question, clear):
+    assert places(there, question)[0] == clear
+
+
+@pytest.fixture(params=["with the table", "without it", "with a broken one"])
+def table(request, monkeypatch, tmp_path):
+    """What words mean comes from a file. The words themselves have to do if it isn't there."""
+    if request.param != "with the table":
+        (tmp_path / "data").mkdir()
+        if "broken" in request.param:
+            (tmp_path / "data/meanings-en.npz").write_bytes(b"PK\x03\x04 and then nothing")
+        monkeypatch.setattr(meaning, "__file__", str(tmp_path / "meaning.py"))
+    for f in (meaning._table, meaning._bits, meaning.there):
+        f.cache_clear()
+    yield request.param
+    monkeypatch.undo()
+    for f in (meaning._table, meaning._bits, meaning.there):
+        f.cache_clear()
+
+
+def test_with_and_without_the_table(table, tmp_path):
+    c = Chats(tmp_path / "table.db")
+    c.take(given())
+    assert places(c, "What did I say about Marta?") == (True, ["a1"]) and places(c, "What did I say about the zebra?") == (False, [])
+    if meaning.there():
+        c.chat = 1
+        ranked = lambda q: c._rank(q, None, time.time())[1]
+        assert table == "with the table" and ranked("when did you say nobody replied")[0].row == "b2" and ranked("the mailing that people get every week")[0].row == "d1", "said in quite other words"
+    c.close()
+
+
+def test_a_name_that_only_sounds_alike_is_offered_and_not_gone_to(there):
+    clear, rows = places(there, "What did Martha want?")
+    assert not clear and "a1" in rows
 
 
 def test_what_was_never_said_is_not_found(there):

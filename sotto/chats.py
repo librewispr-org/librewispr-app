@@ -11,30 +11,37 @@ import re
 import sqlite3
 import sys
 import time
+from collections import Counter
 from collections.abc import Iterable
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from . import memory
+import numpy as np
+
+from . import meaning, memory
 from .config import DATA_DIR
-from .memory import LITTLE, Memory, Moment, plain
+from .learn import alike, common, ordinary, sound
+from .memory import LITTLE, Memory, Moment, language, plain
 from .veil import hide
 
 FILE = DATA_DIR / "chats.db"
 DAYS = 30
 PIECE = 90  # words. A long message is found by its pieces
+THOUGHT = 25  # and what it means is looked at in smaller ones
 SCHEMA = memory.INDEX + """
 CREATE TABLE IF NOT EXISTS chats(id INTEGER PRIMARY KEY, session TEXT NOT NULL UNIQUE, agent TEXT NOT NULL, folder TEXT NOT NULL, pane TEXT NOT NULL, pid INTEGER NOT NULL, seen REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY, chat INTEGER NOT NULL, row TEXT NOT NULL, mine INTEGER NOT NULL, turn INTEGER NOT NULL, ts REAL NOT NULL, timed INTEGER NOT NULL,
   text TEXT NOT NULL, UNIQUE(chat, row));  -- turn: the message of the user that it belongs to. timed: is it known when it was said?
 CREATE INDEX IF NOT EXISTS messages_turn ON messages(turn);
+CREATE TABLE IF NOT EXISTS means(message INTEGER NOT NULL, v BLOB NOT NULL);  -- what each piece is about: meaning.py
+CREATE INDEX IF NOT EXISTS means_message ON means(message);
 -- The numbers of messages that were deleted, without a word of them. When a chat is resumed, the agent hands all of it over once more, and what was forgotten must not come back.
 CREATE TABLE IF NOT EXISTS gone(row TEXT PRIMARY KEY, at REAL NOT NULL) WITHOUT ROWID;
 CREATE TRIGGER IF NOT EXISTS messages_new AFTER INSERT ON messages BEGIN INSERT INTO unread VALUES('history', new.id, 0); END;
 CREATE TRIGGER IF NOT EXISTS messages_gone AFTER DELETE ON messages BEGIN DELETE FROM moments WHERE source='history' AND ref=old.id; DELETE FROM unread WHERE source='history' AND ref=old.id;
-  INSERT OR REPLACE INTO gone VALUES(old.row, CAST(strftime('%s', 'now') AS REAL)); END;
+  DELETE FROM means WHERE message=old.id; INSERT OR REPLACE INTO gone VALUES(old.row, CAST(strftime('%s', 'now') AS REAL)); END;
 """
 
 
@@ -63,19 +70,24 @@ def words_of(role: str, text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", _ASIDE.sub("", text)).strip()
 
 
-def pieces(text: str) -> list[str]:
-    """A message in pieces of about PIECE words, that end where a line or a sentence does if possible."""
+def pieces(text: str, size: int = PIECE) -> list[str]:
+    """A message in pieces of about `size` words, that end where a line or a sentence does if possible."""
     out, now, n = [], [], 0
     for line in re.split(r"(?<=\n)|(?<=[.!?] )", _PASTED.sub("\n", text)):
         words = line.split()
-        for i in range(0, len(words) or 1, PIECE):
-            part = words[i:i + PIECE]
-            if now and n + len(part) > PIECE:
+        for i in range(0, len(words) or 1, size):
+            part = words[i:i + size]
+            if now and n + len(part) > size:
                 out.append(" ".join(now))
                 now, n = [], 0
             now += [" ".join(part)] if part else []
             n += len(part)
     return [*out, " ".join(now)] if now else out
+
+
+def _means(text: str) -> list[bytes]:
+    """Nothing for other languages than English, which the table doesn't know, or if there is no table."""
+    return [meaning.small(meaning.of(p)) for p in pieces(text, THOUGHT)] if meaning.there() and language(plain(text)) in ("en", "") else []
 
 
 class Shelf(memory.Shelf):
@@ -114,6 +126,7 @@ class Look:
     """What came of looking: one place that is clearly meant, a few to choose from, or none."""
     places: list[Place] = field(default_factory=list)
     clear: bool = False
+    near: list[Place] = field(default_factory=list)  # and what else comes close, for a model to read
     ms: float = 0.0
 
 
@@ -129,6 +142,9 @@ class Chats(Memory):
         self.db.execute("PRAGMA journal_mode=WAL")
         self.chat = 0
         self._listed = None  # which of the index's entries are in temp.hidden
+        self._thoughts = None, np.zeros(0, int), np.zeros(0, bool), np.zeros((0, meaning.SIZE))  # of one chat: the turn that each piece belongs to, whether the user said it, and what it is about
+        self._named: tuple = None, {}  # and the names that come up there, by their sound
+        self._heard: set[str] = set()  # of the question: names that are only there in another spelling
 
     def _shelf(self) -> Shelf:
         return Shelf(self.db)
@@ -149,7 +165,7 @@ class Chats(Memory):
         with self._lock:
             names = json.dumps([r[0] for r in rows])
             have = {r[0] for r in self.db.execute("SELECT row FROM messages JOIN chats ON chats.id=chat WHERE session=? AND row IN (SELECT value FROM json_each(?)) UNION SELECT row FROM gone WHERE row IN (SELECT value FROM json_each(?))", (session, names, names))}
-        rows = [(name, mine, at, hide(words)) for name, mine, at, words in rows if name not in have]  # before anything is written, and while nobody waits for the file
+        rows = [(name, mine, at, text := hide(words), _means(text)) for name, mine, at, words in rows if name not in have]  # before anything is written, and while nobody waits for the file
         with self._lock, self.db:
             self.db.execute("BEGIN IMMEDIATE")
             about = str(q.get("agent") or ""), str(q.get("folder") or ""), str(q.get("pane") or ""), int(q.get("pid") or 0), now
@@ -159,10 +175,11 @@ class Chats(Memory):
                 self.db.execute("UPDATE chats SET pane='' WHERE pane=? AND id<>?", (about[2], chat))
             turn = self.db.execute("SELECT turn FROM messages WHERE chat=? ORDER BY id DESC LIMIT 1", (chat,)).fetchone()
             turn = turn[0] if turn else 0
-            for name, mine, at, words in rows:
+            for name, mine, at, words, means in rows:
                 id_ = self.db.execute("INSERT OR IGNORE INTO messages(chat,row,mine,turn,ts,timed,text) VALUES(?,?,?,?,?,?,?)", (chat, name, mine, turn, at or now, bool(at), words))
                 if id_.rowcount > 0:
                     new += 1
+                    self.db.executemany("INSERT INTO means VALUES(?,?)", ((id_.lastrowid, v) for v in means))
                     if mine or not turn:
                         turn = id_.lastrowid
                         self.db.execute("UPDATE messages SET turn=id WHERE id=?", (turn,))
@@ -218,60 +235,114 @@ class Chats(Memory):
             if len(idea) == 1 and w.isalpha() and len(w) >= 6 and not self._matches(memory.quoted(w)):
                 parts = [(a, w[k:]) for k in range(3, len(w) - 1) if self._matches(memory.quoted(w[k:])) for a in [w[:k], *self._like(w[:k])]]
                 idea += [(f"{a} {b}", 0.9) for a, b in parts if self._matches(memory.quoted(f"{a} {b}"))][:3]
+        self._heard = set()
+        spoken = {plain(w) for w in re.findall(r"\b[A-Z][\w'-]{2,}", re.sub(r"^\W*(?:What|Where|When|Who|Why|How|Which|The|That|You|Did|Show|Take|Is|Was)\b", "", question))}
+        for idea in q.ideas:  # speech recognition writes a name as it sounds: "Coffee lost his phone" for Kofi
+            w = idea[0][0]
+            if w in spoken and (near := [n for n, s in self._names().items() if n != w and alike(s, sound(w)) >= 0.8 and n not in [p for p, _ in idea]]):
+                idea += [(n, 0.8) for n in near[:3]]
+            if len(idea) > 1 and (w in spoken or not ordinary(w)) and not self._matches(memory.quoted(w)):
+                self._heard.add(w)
         return q
 
+    def _names(self) -> dict[str, str]:
+        """What is mostly written with a capital in the middle of a sentence, and its sound."""
+        last = self.chat, self.db.execute("SELECT COALESCE(MAX(id), 0) FROM messages WHERE chat=?", (self.chat,)).fetchone()[0]
+        if last != self._named[0]:
+            whole = "\n".join(r[0] for r in self.db.execute("SELECT text FROM messages WHERE chat=?", (self.chat,)))
+            large, all_ = Counter(re.findall(r"(?<=[a-z,;:] )[A-Z][a-z]{2,}", whole)), Counter(re.findall(r"\w+", whole.lower()))
+            self._named = last, {plain(w): sound(w) for w, n in large.items() if n >= 0.4 * all_[w.lower()] or w.lower() not in common()}
+        return self._named[1]
+
     def look(self, question: str, chat: int, personal=None, now: float | None = None) -> Look:
-        """Where in this chat is that? Without a model."""
+        """Where in this chat is that? By the words and by what is meant, without a model."""
         begun, now = time.perf_counter(), now or time.time()
         with self._lock:
             self.chat = chat
-            found = self.find(question, personal, limit=NEAR, now=now)
-            turns: dict[int, list[tuple[Moment, sqlite3.Row]]] = {}
-            for m in found.moments:
-                r = self.db.execute("SELECT * FROM messages WHERE id=?", (m.ref,)).fetchone()
-                turns.setdefault(r["turn"], []).append((m, r))
-            ranked = sorted((self._weigh(turn, near, question, found.query) for turn, near in turns.items()), key=lambda x: -x[0])
+            q, ranked = self._rank(question, personal, now)
         look = Look(ms=(time.perf_counter() - begun) * 1000)
-        q = found.query
-        if not ranked or not q.worth or {i for i in q.never if i in q.names}:  # a name that never came up
-            return look
-        good = [(s, share, p) for s, share, p in ranked if share >= ENOUGH and s >= ranked[0][0] * CLOSE][:3]
-        look.places = [p for _, _, p in good]
-        look.clear = bool(good) and good[0][1] >= SURE and (len(ranked) < 2 or good[0][0] >= ranked[1][0] * AHEAD)
+        self._decide(look, ranked, q)
         return look
 
-    def _weigh(self, turn: int, near: list[tuple[Moment, sqlite3.Row]], question: str, q: memory.Query) -> tuple[float, float, Place]:
-        """How well a question and its answer fit: the score, how much of the question is in there, and the message that is meant."""
+    def _rank(self, question: str, personal, now: float) -> tuple[memory.Query, list[Place]]:
+        found = self.find(question, personal, limit=NEAR, now=now)
+        q, near = found.query, {}
+        for m in found.moments:
+            near.setdefault(self.db.execute("SELECT turn FROM messages WHERE id=?", (m.ref,)).fetchone()[0], []).append(m)
+        like = self._like_it(question, q.span) if meaning.there() and language(q.words) in ("en", "") else {}
+        for turn in sorted(like, key=lambda t: -like[t])[:NEAR]:
+            near.setdefault(turn, [])
+        return q, sorted((self._weigh(turn, ms, question, q, like.get(turn, 0.0) if like else None) for turn, ms in near.items()), key=lambda p: -p.score)
+
+    def _decide(self, look: Look, ranked: list[Place], q: memory.Query) -> None:
+        """Going to the wrong place is worse than asking, and going somewhere for what was never said is worst. So it has to stand out by far, and a name that only sounds alike isn't sure."""
+        look.near = [p for p in ranked if p.score >= ranked[0].score * CLOSE][:READ]
+        look.places = [p for p in look.near if p.score >= ENOUGH][:3]
+        look.clear = bool(look.places) and ranked[0].score >= SURE and (len(ranked) < 2 or ranked[0].score >= ranked[1].score * AHEAD) and not self._heard
+
+    def _like_it(self, question: str, span) -> dict[int, float]:
+        """How much each turn is about the same as the question, up to 1."""
+        last = self.chat, self.db.execute("SELECT COALESCE(MAX(id), 0), COUNT(*) FROM messages WHERE chat=?", (self.chat,)).fetchone()[:]
+        if last != self._thoughts[0]:
+            rows = self.db.execute("SELECT turn, mine, v FROM means JOIN messages ON messages.id=message WHERE chat=? ORDER BY messages.id, means.rowid", (self.chat,)).fetchall()
+            self._thoughts = last, np.array([r[0] for r in rows], int), np.array([r[1] for r in rows], bool), meaning.large([r[2] for r in rows])
+        _, turns, by_me, about = self._thoughts
+        if not len(turns):
+            return {}
+        fits = about @ meaning.of(_ASKED.sub("", question))
+        mine, theirs = bool(_I_SAID.search(question)), bool(_YOU_SAID.search(question))
+        if mine != theirs:
+            fits = fits * np.where(by_me == mine, 1.0, OTHERS)
+        starts = np.flatnonzero(np.diff(turns, prepend=-1))
+        best = np.maximum.reduceat(fits, starts)
+        whole = np.add.reduceat(about, starts)
+        whole = (whole / np.maximum(np.linalg.norm(whole, axis=1, keepdims=True), 1e-9)) @ meaning.of(_ASKED.sub("", question))
+        return dict(zip(turns[starts].tolist(), ((1 - WHOLE) * best + WHOLE * whole).tolist()))
+
+    def _weigh(self, turn: int, near: list[Moment], question: str, q: memory.Query, like: float | None) -> Place:
+        """How well a question and its answer fit, and which of the two is meant. Without `like`, only the words say."""
         both = self.db.execute("SELECT * FROM messages WHERE turn=? ORDER BY id", (turn,)).fetchall()
-        have = q._in(f" {plain(' '.join(r['text'] for r in both))} ")
-        share = sum(w for i, w in q.worth.items() if i in have) / (sum(q.worth.values()) or 1)
+        rows = {r["id"]: r for r in both}
+        have, worth = q._in(f" {plain(' '.join(r['text'] for r in both))} "), sum(q.worth.values())
+        share = sum(w for i, w in q.worth.items() if i in have) / worth if worth else 0.0
         mine, theirs, pasted = bool(_I_SAID.search(question)), bool(_YOU_SAID.search(question)), bool(_I_PASTED.search(question))
-        best, second, place = 0.0, 0.0, None
-        for m, r in near:
-            s = m.score * (1.3 if mine and r["mine"] or theirs and not r["mine"] else 1) * (1.4 if pasted and "<pasted_content" in r["text"] else 1)
-            if s > best:
-                best, second, place = s, best, (m, r)
-            else:
-                second = max(second, s)
-        m, r = place
+        m = max(near, key=lambda m: m.score * (1.3 if mine and rows[m.ref]["mine"] or theirs and not rows[m.ref]["mine"] else 1), default=None)
+        r = rows[m.ref] if m else next((x for x in both if bool(x["mine"]) != theirs), both[0])
         if mine and not r["mine"] and not theirs:  # what was asked there, not what came back
             r = next((x for x in both if x["mine"]), r)
+        words = 0.5 * share + 0.5 * min(1.0, m.score * len(q.worth) / (4 * worth)) if m and worth else 0.0
+        score = words if like is None else BY_WORDS * words + (1 - BY_WORDS) * max(0.0, like)
+        score *= PASTED if pasted and any("<pasted_content" in x["text"] for x in both) else 1
+        if q.span and q.span.sure and any(x["timed"] for x in both):
+            score *= THEN if any(q.span.start <= x["ts"] < q.span.end for x in both) else 1 / THEN
+        text = m.text if m and m.ref == r["id"] else self._best(r["text"], question)
         other = next((x["text"] for x in both if bool(x["mine"]) != bool(r["mine"])), "")
-        text = m.text if m.ref == r["id"] else pieces(r["text"])[0]
-        return (best + 0.35 * second) * (0.4 + 0.6 * share), share, Place(r["id"], r["row"], bool(r["mine"]), r["ts"], bool(r["timed"]), text, "<pasted_content" in r["text"], best, " ".join(_PASTED.sub(" ", other).split()[:40]))
+        return Place(r["id"], r["row"], bool(r["mine"]), r["ts"], bool(r["timed"]), text, "<pasted_content" in r["text"], score, " ".join(_PASTED.sub(" ", other).split()[:40]))
+
+    @staticmethod
+    def _best(text: str, question: str) -> str:
+        """The piece of a message to show."""
+        about = meaning.of(question) if meaning.there() else None
+        return pieces(text)[0] if about is None else max(pieces(text), key=lambda p: float(meaning.of(p) @ about))
 
 
+NEAR = 60     # that are looked at more closely
+OTHERS = 0.85  # what counts the piece of the one who isn't said to have said it
+WHOLE = 0.25   # how much a question and its answer as a whole count beside the piece that fits best
+PASTED = 1.15  # for what was pasted, if that is what they ask for
+THEN = 1.25    # for the time they name
+BY_WORDS = 0.5  # how much the words themselves count. The rest is what is meant
+ENOUGH = 0.3  # below that it isn't about the question
+SURE = 0.45   # and with this much it can be gone to without asking
+AHEAD = 1.7   # if it's so much better than the next one. With 35 vague questions and their answers taken out of the chat, anything less still went somewhere
+CLOSE = 0.5   # of the best: what else is offered
+READ = 8      # places that a model reads
 # What something that was pasted is called. The word itself is seldom in there.
 _THINGS = frozenset("log logs protokoll email emails mail mails message nachricht list liste table tabelle error fehlermeldung text file datei screenshot trace output ausgabe snippet paste pasted copied config notes notizen thing bit part stuff ding sache one".split())
-NEAR = 60     # pieces that are looked at more closely
-ENOUGH = 0.34  # of the question that has to be in a place, or it isn't one
-SURE = 0.5    # and in one that is gone to without asking
-AHEAD = 1.35  # how much better than the next one that has to be
-CLOSE = 0.55  # of the best: what else is offered
+_ASKED = re.compile(r"^(?:and |so |ok(?:ay)? |hey )*(?:where(?:'s| is| was| did i put| did i paste)?|when did (?:i|you|we)(?: say| tell me| tell you| explain| ask)?|wh?at did (?:i|you|we)(?: say| tell you| tell me)?(?: about)?|what was (?:it|that)(?: with)?|the thing (?:with|where)|show me|take me to|go to|find)\b|\b(?:where (?:is|was) (?:it|that)|where did i put (?:it|that)|where are they|again)\W*$", re.I)
 _I_SAID = re.compile(r"\b(?:i|we)\b(?:\W+\w+){0,2}?\W+(?:say|said|tell|told|ask|asked|want|wanted|mention|mentioned|write|wrote|decide|decided|complain|complained)\b|\b(?:ich|wir)\b.*\b(?:gesagt|gefragt|gewollt|geschrieben|erwähnt|entschieden)\b|\b(?:habe?n?|hatten?) (?:ich|wir)\b", re.I)
-_YOU_SAID = re.compile(r"\b(?:you|claude|it|he|the agent)\b(?:\W+\w+){0,2}?\W+(?:say|said|tell|told|explain|explained|suggest|suggested|answer|answered|recommend|recommended|warn|warned|propose|proposed|find|found|write|wrote)\b|\b(?:your|claude's) (?:answer|explanation|idea|suggestion|list|plan)\b|\b(?:du|claude)\b.*\b(?:gesagt|erklärt|vorgeschlagen|gemeint|empfohlen|geantwortet)\b|\bhast du\b", re.I)
-_I_PASTED = re.compile(r"\b(?:paste|pasted|copied|gave you|give you|sent you|send you|showed you|show you|dropped|put in(?: here)?|log|e-?mail|error message|stack ?trace|screenshot|table|spreadsheet|eingefügt|kopiert|geschickt|gegeben|gezeigt|protokoll|fehlermeldung)\b", re.I)
-
+_YOU_SAID = re.compile(r"\b(?:you|claude|it|he|the agent)\b(?:\W+\w+){0,2}?\W+(?:say|said|tell|told|explain|explained|suggest|suggested|answer|answered|recommend|recommended|warn|warned|propose|proposed|find|found|write|wrote|compare|compared)\b|\b(?:your|claude's) (?:answer|explanation|idea|suggestion|list|plan)\b|\b(?:du|claude)\b.*\b(?:gesagt|erklärt|vorgeschlagen|gemeint|empfohlen|geantwortet)\b|\bhast du\b", re.I)
+_I_PASTED = re.compile(r"\b(?:paste|pasted|copied|gave you|give you|sent you|send you|showed you|show you|dropped|put in(?: here)?|log|e-?mail|mail|error|stack ?trace|screenshot|table|list|notes|spreadsheet|instructions|eingefügt|kopiert|geschickt|gegeben|gezeigt|protokoll|fehlermeldung|liste|tabelle)\b", re.I)
 
 
 # --- saying it ---------------------------------------------------------------------------------------------------
