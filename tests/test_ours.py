@@ -56,6 +56,9 @@ def test_the_words_go_into_the_box_with_the_cursor(w):
 def test_in_every_box(w, page):
     w.store.add("Hello there.", "Hello there.", "Slack", 3, 500, True, True)
     w.hub.looking(True, False)
+    if page == "style":  # the box is only there with a model that does what is written in it
+        w.config.data.update(cleanup=True, llm_source="server", llm_url="http://old:1/v1", llm_model="qwen3.5:4b")
+        w.hub.configChanged.emit()
     w.page(page)
     found = boxes(w)
     assert found
