@@ -29,11 +29,14 @@ d = display.Display()
 failures = []
 
 
+def ready(p):
+    return any(f.read_text(encoding="utf-8").startswith(f"{p.pid} ready") for f in (tmp / "sotto/state", tmp / "librewispr/state") if f.exists())
+
+
 def start(mic):
     (tmp / "sotto/config.json").write_text(json.dumps({"setup_done": True, "setup_seen": True, "sound": "off", "cleanup": False, "stt_source": "builtin", "stt_local": "parakeet-small", "mic_command": mic}))
     p = subprocess.Popen([SOTTO, "run", "--hidden"], env=env, stderr=open(tmp / "log", "a"))
-    ready = lambda: any(f.read_text(encoding="utf-8").startswith(f"{p.pid} ready") for f in (tmp / "sotto/state", tmp / "librewispr/state") if f.exists())  # noqa: E731
-    wait(ready, 20 if not os.environ.get("SOTTO_TEST_APP") else 4)  # a slow computer needs longer than others
+    wait(lambda: ready(p), 20 if not os.environ.get("SOTTO_TEST_APP") else 4)  # a slow computer needs longer than others
     time.sleep(1.5)
     return p
 
@@ -84,8 +87,9 @@ expect(wait(lambda: box.read_text().count("report") == 2, 4), "`librewispr paste
 before = box.read_text()
 subprocess.run([SOTTO, "type"], env=env)
 expect(wait(lambda: box.read_text() == before + before[len(before) // 2:], 12), f"`librewispr type` does it key by key: {box.read_text()[len(before):]!r}")
+wait(lambda: ready(app), 5)  # the last letter comes a little before it's done, and until then it takes no second one
 subprocess.run([SOTTO, "type"], env=env)
-time.sleep(0.6)
+wait(lambda: len(box.read_text()) > len(before) * 1.5, 5)  # the first letters are there
 key("Escape", True)
 key("Escape", False)
 time.sleep(1.2)
