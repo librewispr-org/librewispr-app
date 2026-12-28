@@ -119,6 +119,7 @@ class Place:
     pasted: bool
     score: float = 0.0
     other: str = ""  # the other half: what was answered, or what was asked
+    short: str = ""  # the few words that tell it apart from the others that are offered
 
 
 @dataclass
@@ -278,6 +279,8 @@ class Chats(Memory):
         """Going to the wrong place is worse than asking, and going somewhere for what was never said is worst. So it has to stand out by far, and a name that only sounds alike isn't sure."""
         look.near = [p for p in ranked if p.score >= ranked[0].score * CLOSE][:READ]
         look.places = [p for p in look.near if p.score >= ENOUGH][:3]
+        for p, words in zip(look.places, apart(q.words, [p.text for p in look.places])):
+            p.short = words
         look.clear = bool(look.places) and ranked[0].score >= SURE and (len(ranked) < 2 or ranked[0].score >= ranked[1].score * AHEAD) and not self._heard
 
     def _like_it(self, question: str, span) -> dict[int, float]:
@@ -357,9 +360,32 @@ def stamp(p: Place, chat: dict) -> str:
     return f"{who}, " + (f"{d:%A}, {d:%B} {d.day}, {d.strftime('%I:%M %p').lstrip('0')}" if p.timed else "earlier")
 
 
+def whole(text: str) -> str:
+    """On one line, without marks for bold and without anything that a terminal would act on."""
+    return " ".join(re.sub(r"[\x00-\x1f\x7f-\x9f]", " ", _PASTED.sub(" ", text)).replace("**", "").replace("`", "").split())
+
+
 def excerpt(p: Place, most: int = 260) -> str:
-    words = " ".join(re.sub(r"[\x00-\x1f\x7f-\x9f]", " ", _PASTED.sub(" ", p.text)).replace("**", "").split())
+    words = whole(p.text)
     return words if len(words) <= most else words[:most].rsplit(" ", 1)[0] + " \u2026"
+
+
+def apart(question: str, texts: list[str], n: int = 24) -> list[str]:
+    """For each text the `n` words in a row that have the most to do with the question and are the least like the others."""
+    asked, bags = {w[:5] for w in question.split() if len(w) > 2 and w not in memory.COMMON["en"] and w not in memory.FAINT}, [{w[:5] for w in plain(t).split()} for t in texts]
+    out = []
+    for i, text in enumerate(texts):
+        words = whole(text).split()
+        keys = [{k[:5] for k in plain(w).split()} for w in words]
+        others = set().union(*(b for j, b in enumerate(bags) if j != i))
+
+        def worth(at: int) -> float:
+            here = set().union(*keys[at:at + n])
+            return 2 * len(here & asked - others) + 0.7 * len(here & asked & others) + 0.7 * len({k for k in here - others - asked if len(k) > 3}) - 0.001 * at
+        begins = [k for k in range(max(1, len(words) - n + 1)) if k == 0 or re.search(r"[.!?:;,|]$", words[k - 1])]
+        at = max(begins + [*range(0, max(1, len(words) - n + 1), 6)], key=worth)
+        out.append(("\u2026 " if at else "") + " ".join(words[at:at + n]) + (" \u2026" if at + n < len(words) else ""))
+    return out
 
 
 # "Where was the log?" is answered by going there. "What did we decide about the price?" isn't: that wants to be told.

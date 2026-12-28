@@ -316,42 +316,56 @@ def test_what_is_not_in_the_chat_is_looked_up_as_before(life):
     assert card["spot"] == "none" and "Not found in this chat" in card["spotNote"] and "Lyon" in card["sources"][0]["words"] and w.herdr.pressed == []
 
 
-def test_torn_between_two_the_user_says_which(life):
+BACKUPS = [("g1", "user", "the backup of the photos goes to the second disk"), ("g2", "assistant", "It does now."), ("h1", "user", "the backup of the letters goes to the first disk"), ("h2", "assistant", "It does now.")]
+
+
+def test_torn_between_two_the_user_takes_one_and_then_the_other(life):
     w = life
-    w.asking._chats.take(given([("g1", "user", "the backup of the photos goes to the second disk"), ("g2", "assistant", "It does now."), ("h1", "user", "the backup of the letters goes to the first disk"), ("h2", "assistant", "It does now.")]))
+    w.asking._chats.take(given(BACKUPS))
     card = spoken(w, "where was that about the backup")
-    assert card["spot"] == "which" and len(card["places"]) == 2 and w.herdr.pressed == [], card
+    assert card["spot"] == "which" and len(card["places"]) == 2 and card["at"] == -1 and w.herdr.pressed == [], card
+    assert all(k in p["words"] for k, p in zip(("photos", "letters") if "photos" in card["places"][0]["words"] else ("letters", "photos"), card["places"])), "each shows what tells it apart"
     i = next(i for i, p in enumerate(card["places"]) if "photos" in p["words"])
-    assert w.engine.digit(i + 1) and w.wait(lambda: w.asking.card["spot"] == "there", 5) and w.herdr.at == ["g1"] and len(w.herdr.pressed) == 1
-    assert not w.engine.digit(1), "and then there's nothing to choose any more"
-    w.asking.choose(0)
-    assert len(w.herdr.pressed) == 1
+    w.asking.choose(i)
+    assert w.wait(lambda: w.asking.card["spot"] == "there", 5) and w.herdr.at == ["g1"] and len(w.herdr.pressed) == 1 and w.asking.card["at"] == i and len(w.asking.card["places"]) == 2
+    w.asking.choose(i)
+    assert len(w.herdr.pressed) == 1, "it's there already"
+    w.asking.choose(1 - i)
+    assert w.wait(lambda: w.asking.card["spot"] == "there", 5) and w.herdr.at == ["g1", "h1"] and len(w.herdr.pressed) == 2, "the other one is one key away"
 
 
-def test_a_model_on_this_computer_decides_and_a_server_never_sees_it(life, monkeypatch):
-    w, seen = life, []
-    from sotto.client import Client
-    w.asking._chats.take(given([("g1", "user", "the backup of the photos goes to the second disk"), ("g2", "assistant", "It does now."), ("h1", "user", "the backup of the letters goes to the first disk"), ("h2", "assistant", "It does now.")]))
-    monkeypatch.setattr(w.client, "ask", lambda messages, limit, cut=False: seen.append(messages) or "2")
-    for by, asked in (("your own server", False), ("OpenAI", False), ("this computer", True)):
-        monkeypatch.setattr(asking.recall, "who_reads", lambda client, by=by: (by, by == "OpenAI"))
-        monkeypatch.setattr(Client, "writer", property(lambda c: "server"))
-        w.config.data["memory_write"] = True
-        monkeypatch.setattr(w.asking.recall, "ask", lambda *a, **k: asking.Answer("x"))
-        card = spoken(w, "where was that about the backup")
-        assert bool(seen) == asked and card["spot"] == ("there" if asked else "which"), by
-    assert "photos" in seen[0][1]["content"] and "letters" in seen[0][1]["content"]
+def test_the_reply_keys_and_a_number_take_a_place(life):
+    w = life
+    w.asking._chats.take(given(BACKUPS))
+    from sotto.deck import Deck
+    w.engine.cards = w.cards
+    w.deck2 = Deck(w.cards, w.asking, w.fix, w.capture)
+    card = spoken(w, "where was that about the backup")
+    assert w.deck2.top == "answer" and w.engine._choosing()
+    w.engine._on_key("reply", time.monotonic())
+    assert not w.engine.recorder and w.deck2.top == "answer", "with a list in view the two keys alone do nothing"
+    w.engine._on_key("2", time.monotonic())
+    assert w.wait(lambda: w.asking.card["at"] == 1 and w.asking.card["spot"] == "there", 5) and w.herdr.at == [{"photos": "g1", "letters": "h1"}[next(k for k in ("photos", "letters") if k in card["places"][1]["words"])]]
+    w.engine._on_key("9", time.monotonic())
+    w.asking.close()
+    assert len(w.herdr.pressed) == 1 and not w.engine._choosing()
 
 
-def test_without_room_for_the_model_the_places_are_shown(life, monkeypatch):
-    from sotto.client import Client
-    monkeypatch.setattr(asking.recall, "who_reads", lambda client: ("this computer", False))
-    monkeypatch.setattr(Client, "writer", property(lambda c: "builtin"))
-    monkeypatch.setattr(asking.locallm, "for_notes", lambda chosen="": next(iter(asking.locallm.NOTES_MODELS)))
-    monkeypatch.setattr(asking, "free_gb", lambda: 3.0)
-    assert not life.asking._can_look_closer()
-    monkeypatch.setattr(asking, "free_gb", lambda: 20.0)
-    assert life.asking._can_look_closer()
+def test_an_older_jump_does_not_take_over_from_a_newer_choice(life):
+    w = life
+    w.asking._chats.take(given(BACKUPS))
+    spoken(w, "where was that about the backup")
+    asked, spot = w.asking._card, w.asking._card.spot
+    spot.turn = spot.at = 1
+    w.asking._on_spotted(asked, spot, 0, "old")
+    assert spot.at == 1 and spot.state != "old"
+
+
+def test_what_tells_places_apart():
+    texts = ["We went through the plan for the summer party again and then you said that the invoice for the tent should go to Anna and not to the club, because she pays it.",
+             "We went through the plan for the summer party again and then you said that the invoice for the band should wait until they have really played."]
+    a, b = chats.apart("invoice summer party", texts, 14)
+    assert "tent" in a and "band" in b and len(a.split()) <= 16 and a.startswith("\u2026")
 
 
 def test_a_program_that_starts_a_question_gets_no_key(life):

@@ -13,22 +13,21 @@ from functools import partial
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 from PySide6.QtGui import QGuiApplication
 
-from . import aloud, chats, jump, locallm, presence, recall
+from . import aloud, chats, jump, presence, recall
 from .chats import Chats, Place
 from .recall import Answer, Recall
-from .system import free_gb
 
 STAY_MS = 90_000  # how long an answer stays on the screen, unless the mouse is on it
-CLOSER_S = 12  # so long a model may take to tell places in a chat apart. By then somebody has read them
 
 
 @dataclass(eq=False)
 class Spot:
     """Where something was said in the chat in front."""
     chat: dict
-    ticket: jump.Ticket | None
     places: list[Place]
-    state: str = ""  # going | closer (a model reads them) | which (the user has to say) | there, type, old, stayed: jump.py | none
+    state: str = ""  # none | which (the user has to say) | going | there, type, old, stayed: jump.py
+    at: int = -1     # which of them that is about
+    turn: int = -1   # and the one that the user took last
 
 
 @dataclass(eq=False)
@@ -44,11 +43,8 @@ class Asked:
     spot: Spot | None = None
 
 
-SPARE_GB = 2  # what stays free beside the model. Below that, other programs begin to crawl
-_SPOT = {"": "", "going": "Found in this chat.", "closer": "It could be one of these. Looking closer\u2026", "which": "It could be one of these. Which one do you mean?",
-         jump.THERE: "Found in this chat. Your terminal has gone there.", jump.TYPE: "Found in this chat. Type /there in Claude Code to go to it.",
-         jump.OLD: "Found in this chat. It was said before the chat was shortened, so it's no longer on the screen.", jump.STAYED: "Found in this chat. It's no longer in the terminal.",
-         "none": "Not found in this chat."}
+_SPOT = {"": "", "going": "Found in this chat.", "none": "Not found in this chat.", jump.THERE: "Found in this chat. Your terminal has gone there.", jump.TYPE: "Found in this chat. Type /there in Claude Code to go to it.",
+         jump.OLD: "Found in this chat. It was said before the chat was shortened, so it's no longer on the screen.", jump.STAYED: "Found in this chat. It's no longer in the terminal."}
 
 
 class Asking(QObject):
@@ -57,7 +53,7 @@ class Asking(QObject):
     _first = Signal(object, object)
     _done = Signal(object, object)
     _voiced = Signal(bool)
-    _spotted = Signal(object, object, str)
+    _spotted = Signal(object, object, int, str)
 
     def __init__(self, engine, recall_: Recall):
         super().__init__()
@@ -75,7 +71,7 @@ class Asking(QObject):
         self._chats: Chats | None = None  # only there while it's switched on
         self._by_program = False
         self._spotted.connect(self._on_spotted)
-        engine.asked, engine.digit = self.listen, self._digit
+        engine.asked, engine.choosing, engine.choose = self.listen, self._choosing, lambda n: self.choose(n - 1)
         engine.changed.connect(self._on_engine)
 
     def mind(self, notes) -> None:
@@ -154,62 +150,38 @@ class Asking(QObject):
             look = there.look(question, chat["id"], personal)
         except Exception:  # the file is damaged or gone. It's only a copy
             return False
-        spot = Spot(chat, asked.ticket, look.places)
-        place = look.places[0] if look.clear else None
-        if not place and look.places and self._can_look_closer():
-            self._spotted.emit(asked, spot, "closer")
-            place = self._closer(question, look.places)
-            if spot.state not in ("", "closer"):  # they have chosen one in the meantime
-                return chats.wants_place(question)
-        if place:
-            spot.places = [place]
-            self._go(asked, spot)
-        else:
-            self._spotted.emit(asked, spot, "which" if look.places else "none")
+        spot = Spot(chat, look.places)
+        self._spotted.emit(asked, spot, -1, "which" if look.places else "none")
+        if look.clear:
+            self._go(asked, spot, 0, asked.ticket)
         return bool(look.places) and chats.wants_place(question)
 
-    def _go(self, asked: Asked, spot: Spot) -> None:
-        self._spotted.emit(asked, spot, "going")
-        there, p = self._chats, spot.places[0]
-        self._spotted.emit(asked, spot, jump.go(spot.chat, p.row, p.text, spot.ticket, there.after(p.id) if there else ""))
+    def _go(self, asked: Asked, spot: Spot, i: int, ticket: jump.Ticket | None) -> None:
+        there, p = self._chats, spot.places[i]
+        self._spotted.emit(asked, spot, i, jump.go(spot.chat, p.row, p.text, ticket, there.after(p.id) if there else ""))
 
-    def _can_look_closer(self) -> bool:
-        """Is there a model on this computer that may read a few places, and room for it? They never go anywhere else."""
-        client = self.recall.client
-        if not client.config["memory_write"] or recall.who_reads(client)[0] != "this computer":
-            return False
-        name = locallm.for_notes(client.config["notes_model"])
-        return client.writer != "builtin" or client.local_big.name == name and client.local_big.running or free_gb() > locallm.NOTES_MODELS[name]["mb"] * 1.25 / 1000 + SPARE_GB
-
-    def _closer(self, question: str, places: list[Place]) -> Place | None:
-        """Which of these is meant, going by the notes model? It may take a few seconds, and after that the user has to say."""
-        got: list[str] = []
-        ask = threading.Thread(target=lambda: got.append(self.recall.client.ask(chats.which_messages(question, places), 4, cut=True)), daemon=True)
-        ask.start()
-        ask.join(CLOSER_S)
-        return chats.read_which(got[0], places) if got else None
-
-    def _on_spotted(self, asked: Asked, spot: Spot, state: str) -> None:
-        if spot.state in ("", "closer") or state not in ("closer", "which", "none"):
-            spot.state = state
-        asked.spot = spot
+    def _on_spotted(self, asked: Asked, spot: Spot, at: int, state: str) -> None:
+        if spot.turn not in (-1, at) and at >= 0:  # they have taken another one since
+            return
+        spot.at, spot.state, asked.spot = at, state, spot
         self.changed.emit()
 
     @Slot(int)
     def choose(self, i: int) -> None:
-        """The user says which of the places it is."""
-        asked = self._card
-        if asked and asked.spot and asked.spot.state in ("closer", "which") and i < len(asked.spot.places):
-            spot = asked.spot
-            spot.places, spot.state = [spot.places[i]], "going"
-            threading.Thread(target=self._go, args=(asked, spot), daemon=True).start()
+        """The user takes one of the places, also after having been taken to another one. That is as good a reason for one key as the question was."""
+        spot = self._card.spot if self._card else None
+        if spot and 0 <= i < len(spot.places) and i != spot.at:
+            spot.turn = spot.at = i
+            spot.state = "going"
+            if self._card.stage == "done":
+                self._leave.start()
+            threading.Thread(target=self._go, args=(self._card, spot, i, jump.Ticket()), daemon=True).start()
             self.changed.emit()
 
-    def _digit(self, n: int) -> bool:
-        choosing = bool(self._card and self._card.spot and self._card.spot.state in ("closer", "which"))
-        if choosing:
-            self.choose(n - 1)
-        return choosing
+    def _choosing(self) -> bool:
+        """Is there a list of places that the user can take one from?"""
+        spot = self._card.spot if self._card else None
+        return bool(spot and spot.places and (len(spot.places) > 1 or spot.at < 0))
 
     @Slot()
     def everywhere(self) -> None:
@@ -293,13 +265,14 @@ class Asking(QObject):
     # --- what the card and Home show -----------------------------------------------------------------------------
     def _view(self, asked: Asked | None) -> dict:
         """stage ("" for nothing), question, text (the answer), note (instead of one, or above the passages), sources [{label, words}], by, more (the passages are the answer, because there's no model to write one)"""
-        view = {"stage": "", "question": "", "text": "", "note": "", "sources": [], "by": "", "more": False, "spot": "", "spotNote": "", "places": []}
+        view = {"stage": "", "question": "", "text": "", "note": "", "sources": [], "by": "", "more": False, "spot": "", "at": -1, "spotNote": "", "places": []}
         if not asked:
             return view
         a = asked.answer
         view |= {"stage": asked.stage, "question": asked.question}
         if s := asked.spot:
-            view |= {"spot": s.state, "spotNote": _SPOT[s.state], "places": [{"label": chats.stamp(p, s.chat), "words": chats.excerpt(p)} for p in s.places]}
+            note = _SPOT.get(s.state) or ("It could be one of these." if len(s.places) > 1 else "It could be this one.")
+            view |= {"spot": s.state, "at": s.at, "spotNote": note, "places": [{"label": chats.stamp(p, s.chat), "words": p.short or chats.excerpt(p)} for p in s.places]}
         if not a:
             return view
         by, away = recall.who_reads(self.recall.client)
@@ -369,7 +342,7 @@ class Asking(QObject):
     def _words(self, asked: Asked | None) -> str:
         a = asked.answer if asked else None
         if asked and asked.spot and asked.spot.places and not (a and a.found):
-            return asked.spot.places[0].text
+            return chats.whole(asked.spot.places[max(0, asked.spot.at)].text)
         return a.text or (a.sources[0].text if a.sources else "") if a else ""
 
     @Slot(bool)

@@ -779,7 +779,7 @@ class Engine(QObject):
         self._parts: list[str] = []  # what is left of a long text being pasted in pieces
         self.cards = None  # what agents are waiting for: cards.py
         self.asked = None  # called with what is said after the key for asking: asking.py
-        self.digit = lambda n: False  # and with a digit while the reply keys are held. Was it for the answer that is shown?
+        self.choosing, self.choose = lambda: False, None  # is a list of places in a chat open there, and what to call with the number of one
         self.lesson = None  # gets each dictation first, and says whether it was for the window: teach.py
         self._offer = None  # what the notice's button does, when it isn't Undo or Try again
         self._spelled = "", "", ""  # a text with a formatted snippet that is on its way in, the same with the signs of Markdown, and what is seen of it where it's formatted
@@ -962,7 +962,7 @@ class Engine(QObject):
         if what == "reply" and active and (self._free or self._tap.isActive()):
             what = "down"
         if what == "reply":
-            if not self.cards:
+            if not self.cards or self._choosing():  # with a list of places in view, the two keys only wait for its number
                 pass
             elif not active:
                 self._pressed_at = at
@@ -980,8 +980,8 @@ class Engine(QObject):
         elif what.isdigit() or what in ("next", "previous"):
             if self.rewrites and self.rewrites.isOpen:
                 self.rewrites.key(what)
-            elif what.isdigit() and self.cards and self.cards.covered() and self.digit(int(what)):
-                pass  # a place in a chat was chosen: asking.py
+            elif what.isdigit() and self._choosing():
+                self.choose(int(what))
             elif self.cards and what.isdigit():
                 self.cards.digit(int(what))
         elif what == "down":
@@ -1182,6 +1182,9 @@ class Engine(QObject):
         session.reply, session.folder = to or self.cards.begin()
         session.about = "" if to else self.cards.question
         session.category, session.style, session.press_enter = "prompts", self.config["styles"]["prompts"], False
+
+    def _choosing(self) -> bool:
+        return bool(self.cards and self.cards.covered() and self.choosing())
 
     def ask_hands_free(self) -> None:
         """Ask about what was said, without holding a key."""
