@@ -164,9 +164,11 @@ def test_the_parts_have_names_for_the_eye_and_the_ear(first):
     for step, name in (("check", "Step 2 of 5, Check"), ("free", "Step 3 of 5, Try, page 2 of 3"), ("FirstCalls", "Step 5 of 5, More, page 2 of 4")):
         w.first(step)
         assert line() == name
-    names = [w.find(n) for n in ("Start", "Check", "Try", "Your words", "More")]
+    names = [w.find(n) for n in ("Start", "Check", "Try", "Your words", "More, 2 of 4")]
     assert [n.property("font").bold() for n in names] == [False] * 4 + [True], "not by the colour alone"
     assert [any(s.property("name") == "check" and s.isVisible() for s in n.parentItem().childItems()) for n in names] == [True] * 4 + [False] and w.complaints == []
+    w.first("free")
+    assert w.find("Try, 2 of 3") and w.find("Your words") and w.find("More, 4 pages"), "how much there is to come"
 
 
 def test_it_goes_on_where_it_was(first):

@@ -33,6 +33,10 @@ Item {
     // The parts of it, for the line at the top.
     function part(step) { return ({ uses: "Start", check: "Check", hold: "Try", free: "Try", talk: "Try", words: "Your words", style: "Your words" })[step] ?? "More" }
     readonly property var parts: steps.map(part).filter((p, i, all) => p !== all[i - 1])
+    function named(p, i, now) {  // so that nobody wonders how much there is to come
+        const pages = steps.filter(s => part(s) === p)
+        return pages.length < 2 ? p : i === now ? p + ", " + (pages.indexOf(step) + 1) + " of " + pages.length : p === "More" ? p + ", " + pages.length + " pages" : p
+    }
     readonly property string where: {
         const here = part(step), pages = steps.filter(s => part(s) === here)
         return "Step " + (parts.indexOf(here) + 1) + " of " + parts.length + ", " + here + (pages.length > 1 ? ", page " + (pages.indexOf(step) + 1) + " of " + pages.length : "")
@@ -68,7 +72,7 @@ Item {
     }
 
     function turn(n) {
-        page.follow = impatient = false; moved = true; at = Math.max(0, Math.min(steps.length - 1, n)); page.contentY = 0
+        page.follow = impatient = false; tail.tall = 0; moved = true; at = Math.max(0, Math.min(steps.length - 1, n)); page.contentY = 0
         if (!again) hub.cameTo(step, uses, wordsFirst)
         if (step === "end") hub.tries.look(); else if (step === "words") asked = true
         if (step === "check") check.forceActiveFocus(); else if (!trying && step !== "words") next.forceActiveFocus()
@@ -125,7 +129,12 @@ Item {
         // What was heard makes the page longer: bring it into view.
         property bool follow: false
         property real reach: 0
-        onContentHeightChanged: if (follow) contentY = Math.max(0, Math.min(contentHeight - height, reach))
+        onContentHeightChanged: if (follow) settle()
+        function settle() {  // what came of it at the top, and no field above it cut in half. If all of it is in view anyway, nothing moves
+            const own = contentHeight - tail.tall, over = own > height
+            tail.tall = over ? Math.max(0, reach + 18 + height - own) : 0
+            contentY = over ? reach + 18 : 0  // 10 below the edge, which is less than there is between the box and the field above it
+        }
         onMovementStarted: follow = false
         component Strong: Text { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.Wrap; font.family: Theme.sans; font.pixelSize: 15; font.weight: Font.DemiBold; color: Theme.ink }
 
@@ -249,6 +258,7 @@ Item {
                 }
             }
         }
+        Item { id: tail; property real tall: 0; Layout.fillWidth: true; implicitHeight: tall }  // room to scroll in, see settle()
     }
 
     // How far they are, by name. It stands in the strip with the window's buttons, so that it takes no room from the page.
@@ -268,7 +278,7 @@ Item {
                     id: said
                     spacing: 5
                     Icon { visible: one.index < line.now; anchors.verticalCenter: parent.verticalCenter; name: "check"; size: 12; stroke: 2.6; color: Theme.soft }
-                    Text { text: one.modelData; Accessible.ignored: true; font.family: Theme.sans; font.pixelSize: 13; font.weight: one.index === line.now ? Font.Bold : Font.Medium; color: one.index === line.now ? Theme.ink : one.index < line.now ? Theme.soft : Theme.faint }
+                    Text { text: root.named(one.modelData, one.index, line.now); Accessible.ignored: true; font.family: Theme.sans; font.pixelSize: 13; font.weight: one.index === line.now ? Font.Bold : Font.Medium; color: one.index === line.now ? Theme.ink : one.index < line.now ? Theme.soft : Theme.faint }
                 }
                 Rectangle { visible: one.index === line.now; y: 20; width: parent.width; height: 2; radius: 1; color: Theme.ink }
             }

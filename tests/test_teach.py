@@ -182,6 +182,31 @@ def test_one_click_skips_it_and_keeps_nothing(step):
     assert step.config["setup_done"] and step.store.words() == [] and step.config["name"] == "" and step.asked == [False]
 
 
+def test_the_results_are_at_the_top_and_no_field_is_cut_in_half(step):
+    w = step
+    w.type("Kubernetes, Priya, Tailscale, Anoushka")
+    page = next(c for c in w.items() if c.property("contentY") is not None and c.property("subtitle") is not None)
+    box = next(c for c in w.items() if c.property("text") == "and say").parentItem().parentItem().parentItem()
+    rows = [{"word": x, "heard": "Win", "how": "left"} for x in ("Kyra", "Nguyen", "Kubernetes", "Priya", "Tailscale", "Anoushka")]
+    for height, scrolls in ((740, True), (560, True), (1100, False)):
+        w.win.setHeight(height)
+        w.hub.teach._rows = []
+        w.hub.teach.changed.emit()
+        page.setProperty("follow", False)
+        page.setProperty("contentY", 0)
+        w.wait()
+        w.hub.teach._rows = rows
+        w.hub.teach.changed.emit()
+        w.wait(seconds=0.4)
+        if scrolls:
+            assert abs(box.mapToItem(page, 0, 0).y() - 10) < 2 and all(f.mapToItem(page, 0, f.height()).y() <= 0 for f in fields(w)), height
+        else:
+            assert page.property("contentY") == 0 and all(f.mapToItem(page, 0, 0).y() > 0 for f in fields(w)), "all of it is in view, so nothing moves"
+    w.find("Next").click()
+    w.wait()
+    assert page.property("contentY") == 0 and page.property("contentHeight") < 1100 and w.complaints == [], "and the next page has no empty end"
+
+
 def test_words_can_be_added_without_saying_them(step):
     step.type("Kubernetes")
     step.find("Add them without saying them").click()
