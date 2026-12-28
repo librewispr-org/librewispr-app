@@ -106,9 +106,9 @@ A recorded call ends with notes, decisions and a to-do list. Give all of it to a
 claude "$(librewispr handoff)"
 ```
 
-That's the newest recording; `librewispr handoff 2` is the one before. In the window, open a recording and press **Start working on this**: it lists the agents that are running in tmux or Herdr, or copies the words for any other. The agent gets a file with the notes and the full text, and your own to-dos at the top: those that the notes give to "You" or to your name, not those of the others. If nobody said whose they are, it asks you. It's told to begin with a plan, and to wait for your go before it changes anything.
+That's the newest recording; `librewispr handoff 2` is the one before. In the window, open a recording and press **Give to an agent**, which is there when one is connected or running. It lists the agents that are running in tmux or Herdr, or copies the words for any other. The agent gets a file with the notes and the full text, and your own to-dos at the top: those that the notes give to "You" or to your name, not those of the others. If nobody said whose they are, it asks you. It's told to begin with a plan, and to wait for your go before it changes anything.
 
-**What an agent reads goes to the company behind it**, unless its model runs on your own hardware. If a call has to stay with you, turn on **Private** on its page: no agent gets it through LibreWispr, by this or any other way, and a file that one got before is taken away again. That's a promise about LibreWispr, not a lock:
+**What an agent reads goes to the company behind it**, unless its model runs on your own hardware. If a call has to stay with you, turn on **Hide from agents** on its page: no agent gets it through LibreWispr, by this or any other way, and a file that one got before is taken away again. That's a promise about LibreWispr, not a lock:
 a program that may read all of your files can still find it.
 
 ## Let agents use LibreWispr

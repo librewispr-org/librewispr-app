@@ -130,7 +130,7 @@ Install the new file over the old version. Your settings, history, words and mod
 - **Coding agents stay connected after an update.** The first start of 0.9.3 deleted settings that `librewispr connect` had made for Codex, Copilot, Gemini, Grok and Antigravity, and cards, names and tools stopped without a word. They come back by themselves. If something is still missing, run `librewispr connect` again.
 - **Cards say who asks and for what,** and can be switched off with **Settings > General > Show what agents ask as a card**. A silent program can no longer hold up the dictation key.
 - **A card has a button that says no.** It refuses, and the × only sets the card aside. Where a spoken yes is enough, there is a **Yes** as well.
-- **"Start working on this" begins with a plan.** After a call, the agent gets your own to-dos and not those of the others. It first tells you what it could do, and waits for your go.
+- **"Give to an agent" begins with a plan.** The button was called "Start working on this". After a call, the agent gets your own to-dos and not those of the others. It first tells you what it could do, and waits for your go.
 - **Long dictations are shown in full** in more terminals, also on Windows and macOS.
 - **A folder from somebody else can't start a program.** For the names in a project, LibreWispr asks Git, and Git goes by the settings in that folder. In one that was unpacked from an archive, they could name a program, which ran when you dictated in a terminal there. Now it isn't started.
 - **Commands wait for LibreWispr when it's busy.** `librewispr press` could say that it isn't running while it was, and a dictation was lost.

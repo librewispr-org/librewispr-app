@@ -257,9 +257,9 @@ def test_type_it_here_and_private(life, monkeypatch):
     w.store.set_note(w.note, private=1)
     w.client.ask = Model(citing("You settled on twelve dollars a month", "Then twelve"))
     w.asking.listen()({"text": "What did we decide about pricing?"})
-    assert w.wait(lambda: w.asking.card["stage"] == "done", 5) and w.asking.card["sources"][0]["label"].endswith(", private")
+    assert w.wait(lambda: w.asking.card["stage"] == "done", 5) and w.asking.card["sources"][0]["label"].endswith(", hidden from agents")
     w.asking.typeIt()
-    assert typed == [] and "private" in told[0] and w.asking.card["stage"] == "done", "it's still there to be copied"
+    assert typed == [] and "hidden from agents" in told[0] and w.asking.card["stage"] == "done", "it's still there to be copied"
     front.update({"class": "", "terminal": False})
     w.asking.typeIt()
     assert typed == [] and "can't see the app" in told[1], "on Wayland"

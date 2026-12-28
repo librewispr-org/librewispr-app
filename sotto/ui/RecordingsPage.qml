@@ -8,6 +8,7 @@ Page {
     id: page
     objectName: "recordingsPage"
     readonly property int openId: Window.window ? Window.window.recording : 0  // kept by the window, so it survives changing pages
+    onOpenIdChanged: if (openId) hub.findAgents()  // only with one there is somebody to give it to
     function show(id) { forceActiveFocus(); Window.window.moment = null; Window.window.recording = id; contentY = 0; tab = "notes" }
     function back() {
         if (name.activeFocus && open && name.text !== called) { name.text = Qt.binding(() => page.called); forceActiveFocus() }
@@ -78,15 +79,15 @@ Page {
                 }
                 Btn {
                     id: start
-                    visible: page.open !== null && !page.open.private && !page.busy && !(notes.active && notes.currentId === page.openId)
-                    primary: page.reading; text: "Start working on this"; onClicked: { hub.findAgents(); who.open() }
+                    visible: page.open !== null && (hub.agents.length > 0 || hub.hasAgents()) && !page.open.private && !page.busy && !(notes.active && notes.currentId === page.openId)
+                    primary: page.reading; text: "Give to an agent"; onClicked: { hub.findAgents(); who.open() }
                     Popup {
                         id: who
                         y: start.height + 8; width: 320; padding: 8; focus: true
                         background: Rectangle { radius: 16; color: Theme.raised; border.color: Theme.line }
                         contentItem: ColumnLayout {
                             spacing: 2
-                            Text { Layout.leftMargin: 12; Layout.topMargin: 6; Layout.bottomMargin: 4; text: hub.agents.length ? "Give it to" : "No agent is running right now"; font.family: Theme.sans; font.pixelSize: 13; font.weight: Font.DemiBold; color: Theme.soft }
+                            Text { Layout.leftMargin: 12; Layout.topMargin: 6; Layout.bottomMargin: 4; text: hub.agents.length ? "Give it to" : "None is running right now"; font.family: Theme.sans; font.pixelSize: 13; font.weight: Font.DemiBold; color: Theme.soft }
                             Repeater {
                                 model: [...hub.agents, { id: "", label: "Copy it for another agent", kind: "" }]
                                 RowBtn {
@@ -114,8 +115,8 @@ Page {
             RowLayout {
                 id: kept
                 spacing: 12
-                Text { visible: closed.visible; text: closed.checked ? "Private: LibreWispr gives this to no agent" : "Private"; font.family: Theme.sans; font.pixelSize: 14; color: Theme.soft }
-                Toggle { id: closed; visible: page.open !== null; Accessible.name: "Private: LibreWispr gives this to no agent"; checked: page.open !== null && !!page.open.private; onClicked: hub.setPrivate(page.openId, checked) }
+                Text { visible: closed.visible; text: "Hide from agents"; font.family: Theme.sans; font.pixelSize: 14; color: Theme.soft }
+                Toggle { id: closed; visible: page.open !== null; Accessible.name: "Hide from agents"; checked: page.open !== null && !!page.open.private; onClicked: hub.setPrivate(page.openId, checked) }
             }
         }
         LinkText {

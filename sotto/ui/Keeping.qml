@@ -18,7 +18,7 @@ ColumnLayout {
     Layout.fillWidth: true; spacing: 0
     SettingRow { title: "Save what I dictate"; detail: "The text, stored on this computer. When this is off, no word of it is kept, and LibreWispr picks up no new words by itself."; Toggle { checked: root.s.history; onClicked: hub.set("history", checked) } }
     SettingRow {
-        title: "Keep for"; detail: "Older dictations and recordings are deleted automatically."
+        title: "Keep for"; detail: root.s.keep_days > 0 ? "Older dictations and recordings are deleted automatically." : ""
         Dropdown { id: kept; width: 200; model: [{ value: 0, label: "Forever" }, { value: 1, label: "1 day" }, { value: 7, label: "1 week" }, { value: 30, label: "30 days" }, { value: 90, label: "90 days" }, { value: 365, label: "1 year" }]; value: root.keep < 0 ? root.s.keep_days : root.keep; onPicked: v => root.keepFor(v) }
     }
     SettingRow {  // a shorter time deletes at once and for good, so nothing is stored or deleted before a yes

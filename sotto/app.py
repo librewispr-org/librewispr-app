@@ -2140,7 +2140,7 @@ class App:
                     notes.stop()
                     return reply({"text": "Stopped"} if was else {"error": "Nothing is being recorded"})
                 if notes.active and to and self.store.note(notes.current)["private"]:
-                    return reply({"error": "This recording is private, so it isn't written to a file. You can export it in LibreWispr"})
+                    return reply({"error": "This recording is hidden from agents, so it isn't written to a file. You can export it in LibreWispr"})
                 if notes.active and (to or q.get("slides")):
                     to and notes.save_to(notes.current, to)
                 elif notes.active:

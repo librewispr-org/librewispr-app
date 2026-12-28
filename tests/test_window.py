@@ -367,6 +367,29 @@ def test_the_kind_is_chosen_for_the_recording_that_begins(window, monkeypatch):
     assert w.complaints == []
 
 
+def test_a_recording_is_offered_to_agents_only_where_there_are_any(window, monkeypatch):
+    from sotto import app
+    monkeypatch.setattr(app.route, "agents", lambda: [])
+    w = window()
+    n = w.store.new_note("meeting")
+    w.store.add_part(n, 0, 0, "x", "It costs twelve dollars.")
+    w.hub.dataChanged.emit()
+    w.win.setProperty("recording", n)
+    w.page("recordings")
+    w.wait(seconds=0.3)
+    assert not w.find("Give to an agent") and w.find("Hide from agents"), "who has none doesn't need the button. The switch is there before one comes"
+    monkeypatch.setattr(type(w.engine.cards), "heard", property(lambda s: True))
+    w.hub.agentsChanged.emit()
+    w.wait()
+    assert w.find("Give to an agent") and w.complaints == []
+    w.page("settings/privacy")
+    says = lambda: any("deleted automatically" in str(c.property("text")) for c in w.items())
+    assert not says(), "with Forever, it would contradict itself"
+    w.hub.set("keep_days", 30)
+    w.wait()
+    assert says()
+
+
 def test_what_would_do_nothing_isnt_there(window, monkeypatch):
     w = window(stt_source="builtin", stt_local="ribbon", llm_source="builtin")
     w.page("settings/microphone")
@@ -539,7 +562,7 @@ def test_no_program_gets_a_private_recording(window, tmp_path):
     assert not copy.exists()
     # and while it's running
     w.notes.current, w.notes._recorder = n, Some(seconds=5, stop=lambda: b"")
-    assert "private" in ask(do="record", to=str(tmp_path / "agent.md")) and not (tmp_path / "agent.md").exists()
+    assert "hidden from agents" in ask(do="record", to=str(tmp_path / "agent.md")) and not (tmp_path / "agent.md").exists()
     w.notes._recorder = None
 
 
@@ -556,13 +579,14 @@ def test_a_recording_is_handed_to_a_running_agent(window, monkeypatch):
     w.hub.dataChanged.emit()
     w.win.setProperty("recording", note)
     w.page(1)
-    w.find("Start working on this").click()
+    assert w.wait(lambda: w.find("Give to an agent"), 3), "as soon as one was found"
+    w.find("Give to an agent").click()
     assert w.wait(lambda: any(a["label"] == "importer" for a in w.hub.agents), 3)
     w.hub.handOver(note, "herdr:w1:p2")
     assert w.wait(lambda: sent, 3) and sent[0][0] == "importer" and "Bike shop.md" in sent[0][1]
     w.hub.setPrivate(note, True)
     w.wait()
-    assert w.find("Start working on this") is None and w.find("Private: LibreWispr gives this to no agent")
+    assert w.find("Give to an agent") is None and w.find("Hide from agents")
     assert w.notes.hand_over(note) == "" and w.complaints == []
 
 
@@ -698,7 +722,7 @@ def test_nothing_long_pushes_a_page_out_of_the_window(window):
     try:
         w.win.setProperty("recording", n)
         w.page("recordings")
-        assert w.find("Write again") and w.find(f"Is Call {name}?") and w.find("Private")
+        assert w.find("Write again") and w.find(f"Is Call {name}?") and w.find("Hide from agents")
         fits("a recording")
         w.hub.setPrivate(n, True)
         fits("a private one")
@@ -1162,7 +1186,7 @@ def test_words_from_recordings_are_found_on_home(window):
     assert w.find("In recordings: 2") and w.find("The budget is fine.") and not w.find("Board meeting"), "one line, until somebody wants to see them"
     named(w, "recorded").setProperty("shown", True)
     w.wait()
-    assert w.find("Board meeting") and [c for c in w.items() if "2 times" in str(c.property("text"))] and [c for c in w.items() if str(c.property("text")).endswith(", private")]
+    assert w.find("Board meeting") and [c for c in w.items() if "2 times" in str(c.property("text"))] and [c for c in w.items() if str(c.property("text")).endswith(", hidden from agents")]
     opened = []
     w.hub.openMoment.connect(lambda *a: opened.append(a))
     hit = next(h for h in w.hub.inRecordings if h["note"] == one)

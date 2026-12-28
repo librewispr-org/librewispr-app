@@ -105,6 +105,8 @@ class Window:
         monkeypatch.setattr(engine, "KeyWatcher", Keyboard)
         monkeypatch.setattr(engine, "Desktop", lambda: type("Desktop", (), {"focused": lambda s: None, "shift_down": lambda s: False, "key_down": lambda s, k: True})())
         monkeypatch.setattr(app, "microphones", lambda: [{"value": "", "label": "System default"}])
+        if app.route.agents.__module__ == "sotto.route":  # not those that really run on this computer, unless the test has some of its own
+            monkeypatch.setattr(app.route, "agents", lambda: [])
         monkeypatch.setattr(asking.aloud, "command", lambda: ("true",))
         monkeypatch.setattr(app, "prefers_dark", lambda: False)
         monkeypatch.setattr(app, "prefers_still", lambda: self.still)

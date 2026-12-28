@@ -83,7 +83,7 @@ def test_it_stands_among_the_recordings_and_can_be_deleted_and_got_back(w):
     click(w, "All recordings")
     row = w.hub.recordings[0]
     assert (row["name"], row["length"], row["preview"]) == ("Plywood for the shed", "Draft", "Two sheets.")
-    assert w.find("Plywood for the shed") and not w.find("Private")
+    assert w.find("Plywood for the shed") and not w.find("Hide from agents")
     w.win.setProperty("recording", w.id)
     w.wait()
     assert not w.find("No speech was found in this recording.") and not w.find("Write notes") and not w.find("Really delete")

@@ -242,7 +242,7 @@ Page {
                         RowLayout {
                             spacing: 12
                             Text { textFormat: Text.PlainText; text: hit.modelData.title; elide: Text.ElideRight; Layout.maximumWidth: hit.width * 0.5; font.family: Theme.sans; font.pixelSize: 14; font.weight: Font.Medium; color: Theme.ink }
-                            Text { textFormat: Text.PlainText; Layout.fillWidth: true; elide: Text.ElideRight; text: hit.modelData.when + (hit.modelData.times > 1 ? ", " + hit.modelData.times + " times" : "") + (hit.modelData.private ? ", private" : ""); font.family: Theme.sans; font.pixelSize: 13; color: Theme.dim(hit.hovered) }
+                            Text { textFormat: Text.PlainText; Layout.fillWidth: true; elide: Text.ElideRight; text: hit.modelData.when + (hit.modelData.times > 1 ? ", " + hit.modelData.times + " times" : "") + (hit.modelData.private ? ", hidden from agents" : ""); font.family: Theme.sans; font.pixelSize: 13; color: Theme.dim(hit.hovered) }
                         }
                         SaidShort { Layout.fillWidth: true; maximumLineCount: 2; text: hit.modelData.text }
                     }
