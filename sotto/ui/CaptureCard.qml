@@ -68,13 +68,13 @@ Window {
         Accessible.role: Accessible.CheckBox; Accessible.name: text + ". " + detail; Accessible.checked: checked
         background: Rectangle { radius: 11; color: take.hovered && take.enabled ? "#22221E" : "transparent"; border.width: take.visualFocus ? 2 : 0; border.color: "#FFDB80" }
         contentItem: Item {
-            opacity: take.enabled ? 1 : 0.5
             Column {
                 x: 8; width: parent.width - 76; anchors.verticalCenter: parent.verticalCenter; spacing: 1
                 Words { text: take.text; font.weight: Font.Medium }
                 Words { width: parent.width; text: take.detail; color: win.soft; font.pixelSize: 13; elide: Text.ElideRight; wrapMode: Text.NoWrap }
             }
             Rectangle {
+                opacity: take.enabled ? 1 : 0.5  // the words stay as they are: they say why
                 width: 40; height: 24; radius: 12; anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
                 color: take.checked ? "#F2B93B" : "transparent"; border.width: take.checked ? 0 : 1.5; border.color: "#8F8D80"
                 Rectangle { width: 18; height: 18; radius: 9; y: 3; x: take.checked ? 19 : 3; color: take.checked ? "#161613" : "#8F8D80" }

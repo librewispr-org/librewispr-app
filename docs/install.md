@@ -131,7 +131,7 @@ Wayland support is new. It has been tested on GNOME, KDE Plasma 6.8 and Sway. If
 - **Any desktop, with the real Right Ctrl key:** if your user may read the keyboard (`sudo usermod -aG input $USER`, then log in again), the dictation key works exactly as it does on X11. Every program you run can then
   read the keyboard too, so decide whether you're comfortable with that.
 
-The AppImage needs `parecord` (from `pulseaudio-utils`) or `pw-record`, which nearly every desktop already has.
+The AppImage needs `parecord` (from `pulseaudio-utils`, or `libpulse` on Arch) or `pw-record`, which nearly every desktop already has.
 
 ## The dictation key
 

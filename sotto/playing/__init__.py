@@ -3,6 +3,7 @@
 Every system provides the same names:
 
   available()               can what the computer plays be recorded here?
+  package()                 if not: what somebody has to install for that, or "" where nothing is missing
   Playing(pid, name, window)   the sound of that app, or without one, of everything. start(lane), stop(), and `alone`: is it only that app right now?
                             Until the app itself has been heard, everything is recorded: a call whose sound comes from an unexpected
                             place must not end as an empty page.
@@ -23,13 +24,13 @@ _FADES = 1.5  # dB in 20 ms: how fast a sound dies away in a room
 _READY, _MOST = CHUNK * 5, RATE * 2  # start after 100 ms, so that small delays don't tear holes; never lag more than a second
 
 if sys.platform == "darwin":
-    from .macos import Playing, ask_permission, available, mic_in_use, permission
+    from .macos import Playing, ask_permission, available, mic_in_use, package, permission
 elif sys.platform == "win32":
-    from .windows import Playing, ask_permission, available, mic_in_use, permission
+    from .windows import Playing, ask_permission, available, mic_in_use, package, permission
 else:
-    from .linux import Playing, ask_permission, available, mic_in_use, permission
+    from .linux import Playing, ask_permission, available, mic_in_use, package, permission
 
-__all__ = ["Mixed", "Playing", "WithMicrophone", "ask_permission", "available", "mic_in_use", "own", "permission", "spoken"]
+__all__ = ["Mixed", "Playing", "WithMicrophone", "ask_permission", "available", "mic_in_use", "own", "package", "permission", "spoken"]
 
 
 class Lane:

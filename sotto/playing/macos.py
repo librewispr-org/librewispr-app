@@ -35,6 +35,10 @@ def available() -> bool:
     return True
 
 
+def package() -> str:
+    return ""
+
+
 def permission() -> str:
     return "" if Q.CGPreflightScreenCaptureAccess() else "macOS keeps what other apps show and play to itself until you allow it. It calls this Screen & System Audio Recording."
 

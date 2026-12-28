@@ -247,7 +247,7 @@ class Capture(QObject):
     running = Property(bool, lambda s: s.note > 0, notify=changed)
     isOpen = Property(bool, lambda s: s._open, notify=changed)
     canSee = Property(bool, lambda s: s.sees, constant=True)
-    canHear = Property(bool, lambda s: playing.available(), constant=True)
+    canHear = Property(bool, lambda s: playing.available(), notify=changed)  # it may have been installed just now
     windows = Property(list, lambda s: [{"value": w["id"], "label": label("", "", w["area"]) if w.get("area") else w["title"][:80] or w["app"]} for w in s._windows], notify=changed)
     window = Property(float, lambda s: float(s._window.get("id", 0)), notify=changed)
     kind = Property(str, lambda s: s._kind, notify=changed)
@@ -273,7 +273,7 @@ class Capture(QObject):
     def _hears(self) -> str:
         """Which sound it is, in words."""
         if not playing.available():
-            return "Needs PulseAudio's parecord"
+            return f"To hear it, install the package {name}" if (name := playing.package()) else "To hear it, install the program parecord"
         if self._all():
             return "Everything this computer plays"
         if self._ears and self._ears.playing and not self._ears.playing.alone:

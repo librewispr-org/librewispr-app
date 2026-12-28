@@ -121,3 +121,16 @@ def test_a_failure_is_not_nothing(monkeypatch, tmp_path):
     assert linux._streams() is None and linux.mic_in_use() is None
     (tmp_path / "pactl").write_text("#!/bin/sh\necho []\n")
     assert linux._streams() == [] and linux.mic_in_use() is False
+
+
+@pytest.mark.parametrize("about, name", [({"ID": "linuxmint", "ID_LIKE": "ubuntu debian"}, "pulseaudio-utils"), ({"ID": "fedora"}, "pulseaudio-utils"), ({"ID": "manjaro", "ID_LIKE": "arch"}, "libpulse"),
+                                         ({"ID": "opensuse-tumbleweed", "ID_LIKE": "opensuse suse"}, "pulseaudio-utils"), ({"ID": "something"}, ""), (None, "")])
+def test_what_to_install_is_called_as_the_distribution_does(monkeypatch, about, name):
+    from sotto.playing import linux
+
+    def read():
+        if about is None:
+            raise OSError
+        return about
+    monkeypatch.setattr(linux.platform, "freedesktop_os_release", read)
+    assert linux.package() == name

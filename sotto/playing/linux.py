@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -18,6 +19,16 @@ _RAW = ["parecord", "--raw", "--rate=16000", "--channels=1", "--format=s16le", "
 
 def available() -> bool:
     return bool(shutil.which("parecord"))
+
+
+def package() -> str:
+    """What to install for it, as this distribution calls it. Empty if that isn't known."""
+    try:
+        about = platform.freedesktop_os_release()
+    except OSError:
+        return ""
+    names = {about.get("ID", ""), *about.get("ID_LIKE", "").split()}
+    return "libpulse" if "arch" in names else "pulseaudio" if "nixos" in names else "pulseaudio-utils" if names & {"debian", "ubuntu", "fedora", "rhel", "suse", "opensuse", "alpine", "void"} else ""
 
 
 def permission() -> str:

@@ -235,6 +235,10 @@ def available() -> bool:
     return True
 
 
+def package() -> str:
+    return ""
+
+
 def permission() -> str:
     return ""
 
