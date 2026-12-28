@@ -168,7 +168,7 @@ async function follow($) {
     for (let i = 0; i < rows.length;) {
       let n = 0, size = 0
       while (i + n < rows.length && n < 200 && (!n || size < 500000)) size += rows[i + n++][2].length
-      const { exitCode } = await $.process.run(['@LAUNCHER@', 'chat'], { stdin: JSON.stringify({ session, agent: 'claude', rows: rows.slice(i, i + n) }), timeoutMs: 120000 })
+      const { exitCode } = await $.process.run(['@LAUNCHER@', 'chat'], { stdin: JSON.stringify({ session, agent: 'claude', read: now, rows: rows.slice(i, i + n) }), timeoutMs: 120000 })
       if (exitCode) throw new Error('not taken')
       i += n
     }

@@ -675,7 +675,7 @@ class Hub(QObject):
                 gone = self.store.prune(days, skip=self.notes.current if self.notes.active else 0)
             if not memory.wiped:
                 memory.wipe(self.store.db)
-        chats.sweep(self.config)
+        threading.Thread(target=chats.sweep, args=(self.config,), daemon=True).start()
         self.notes.forget_audio(gone)
         if gone:
             self.deleted.emit()

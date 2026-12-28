@@ -153,7 +153,7 @@ class Chats(Memory):
 
     # --- taking in ------------------------------------------------------------------------------------------------
     def take(self, q: dict, now: float | None = None) -> int:
-        """What the plugin hands over: {session, agent, folder, pane, pid, rows: [[name, role, text, milliseconds or 0]]}. Rows that are there already are left alone. Returns how many were new.
+        """What the plugin hands over: {session, agent, folder, pane, pid, read: when it read them, rows: [[name, role, text, milliseconds or 0]]}. Rows that are there already are left alone. Returns how many were new.
         The form can change with any version of the agent. What isn't understood is left out."""
         now, new = now or time.time(), 0
         session, given = str(q.get("session") or ""), q.get("rows")
@@ -170,6 +170,9 @@ class Chats(Memory):
         rows = [(name, mine, at, text := hide(words), _means(text)) for name, mine, at, words in rows if name not in have]  # before anything is written, and while nobody waits for the file
         with self._lock, self.db:
             self.db.execute("BEGIN IMMEDIATE")
+            forgot = self.db.execute("SELECT at FROM gone WHERE row=''").fetchone()
+            if forgot and isinstance(q.get("read"), (int, float)) and q["read"] / 1000 <= forgot[0]:  # on its way when everything was forgotten
+                return 0
             about = str(q.get("agent") or ""), str(q.get("folder") or ""), str(q.get("pane") or ""), int(q.get("pid") or 0), now
             self.db.execute("INSERT INTO chats(session,agent,folder,pane,pid,seen) VALUES(?,?,?,?,?,?) ON CONFLICT(session) DO UPDATE SET agent=excluded.agent, folder=excluded.folder, pane=excluded.pane, pid=excluded.pid, seen=excluded.seen", (session, *about))
             chat = self.db.execute("SELECT id FROM chats WHERE session=?", (session,)).fetchone()[0]
@@ -178,7 +181,7 @@ class Chats(Memory):
             turn = self.db.execute("SELECT turn FROM messages WHERE chat=? ORDER BY id DESC LIMIT 1", (chat,)).fetchone()
             turn = turn[0] if turn else 0
             for name, mine, at, words, means in rows:
-                id_ = self.db.execute("INSERT OR IGNORE INTO messages(chat,row,mine,turn,ts,timed,text) VALUES(?,?,?,?,?,?,?)", (chat, name, mine, turn, at or now, bool(at), words))
+                id_ = self.db.execute("INSERT OR IGNORE INTO messages(chat,row,mine,turn,ts,timed,text) SELECT ?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM gone WHERE row=?)", (chat, name, mine, turn, at or now, bool(at), words, name))
                 if id_.rowcount > 0:
                     new += 1
                     self.db.executemany("INSERT INTO means VALUES(?,?)", ((id_.lastrowid, v) for v in means))
@@ -195,6 +198,8 @@ class Chats(Memory):
             with self.db:
                 gone = memory.delete(self.db, "DELETE FROM messages WHERE ts<?" if older_than else "DELETE FROM messages WHERE ts>?", older_than)
                 self.db.execute("DELETE FROM gone WHERE at<?", (time.time() - 200 * 86400,))
+                if not older_than:
+                    self.db.execute("INSERT OR REPLACE INTO gone VALUES('', ?)", (time.time(),))
                 self.db.execute("DELETE FROM chats WHERE seen<? AND NOT EXISTS (SELECT 1 FROM messages WHERE chat=chats.id)" if older_than else "DELETE FROM chats WHERE seen>?", (older_than,))
             if gone:
                 memory.wipe(self.db)

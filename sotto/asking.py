@@ -3,6 +3,7 @@
 Nothing happens here with what is found except showing it. It's typed into another app only when the user presses the button for that."""
 from __future__ import annotations
 
+import sqlite3
 import threading
 import time
 from collections.abc import Callable
@@ -54,6 +55,7 @@ class Asking(QObject):
     _done = Signal(object, object)
     _voiced = Signal(bool)
     _spotted = Signal(object, object, int, str)
+    forgot = Signal(bool)  # all chats, or it didn't work
 
     def __init__(self, engine, recall_: Recall):
         super().__init__()
@@ -204,11 +206,19 @@ class Asking(QObject):
     @Slot()
     def forgetChats(self) -> None:
         """Delete all that is kept of chats."""
-        there = self._chats or (Chats() if chats.FILE.exists() else None)
-        if there:
-            there.forget()
-            if there is not self._chats:
-                there.close()
+        def work() -> None:  # many of them take a moment, and somebody else may just be writing
+            done = True
+            try:
+                if chats.FILE.exists():
+                    there = Chats()
+                    try:
+                        there.forget()
+                    finally:
+                        there.close()
+            except sqlite3.Error:
+                done = False
+            self.forgot.emit(done)
+        threading.Thread(target=work, daemon=True).start()
         jump.forget()
         for asked in (self._card, self._home):
             if asked:

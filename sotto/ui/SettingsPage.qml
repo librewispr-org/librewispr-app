@@ -101,6 +101,7 @@ Page {
         SettingRow { title: "Search my dictations"; detail: "What is off isn't in the index at all. Your history stays as it is."; Toggle { checked: page.s.memory_dictations; onClicked: hub.set("memory_dictations", checked) } }
         SettingRow { title: "Search my recordings"; detail: "Transcripts, slides and written notes."; Toggle { checked: page.s.memory_recordings; onClicked: hub.set("memory_recordings", checked) } }
         SettingRow { title: "Search my work with agents"; detail: "What you've said to coding agents and in terminals."; Toggle { checked: page.s.memory_agents; onClicked: hub.set("memory_agents", checked) } }
+        Connections { target: asking; function onForgot(done) { hub.toast(done ? "Your chats are forgotten" : "That didn't work. Try again in a moment") } }
         SettingRow {
             id: chats
             property bool leaves  // it was switched off, and what is there may go too
@@ -113,12 +114,12 @@ Page {
             Row {
                 spacing: 8
                 Btn { text: "Leave it"; onClicked: chats.leaves = false }
-                Btn { danger: true; text: "Delete"; onClicked: { asking.forgetChats(); chats.leaves = false; hub.toast("Deleted") } }
+                Btn { danger: true; text: "Delete"; onClicked: { asking.forgetChats(); chats.leaves = false } }
             }
         }
         SettingRow {
             visible: chats.visible && page.s.chats && page.s.history; title: "Forget my chats"; detail: "Deletes all that LibreWispr keeps of them. The chats in Claude Code stay as they are."
-            SureBtn { danger: true; what: "Forget"; ask: "Really forget"; onConfirmed: { asking.forgetChats(); hub.toast("Forgotten") } }
+            SureBtn { danger: true; what: "Forget"; ask: "Really forget"; onConfirmed: asking.forgetChats() }
         }
         SettingRow { title: "Write an answer"; detail: asking.canWrite ? asking.writer : answers.needs + " Without it, you see the passages themselves."; Toggle { visible: asking.canWrite; checked: page.s.memory_write; onClicked: hub.set("memory_write", checked) } BigModel { id: answers; visible: !asking.canWrite } }
         SettingRow { visible: asking.canSpeak; title: "Read answers aloud"; detail: "When you asked out loud. Uses the voice that came with your system."; Toggle { checked: page.s.read_aloud; onClicked: hub.set("read_aloud", checked) } }

@@ -112,6 +112,13 @@ def test_forgetting_leaves_no_word(there, tmp_path):
     assert there.take(given([("k1", "user", "Marta wants it lighter after all")])) == 1 and places(there, "What did I say about Marta?") == (True, ["k1"]), "and it goes on"
 
 
+def test_what_was_on_its_way_when_everything_was_forgotten_stays_away(there):
+    read = time.time() * 1000
+    there.forget()
+    late = given([("l1", "user", "the rest of the old chat, about Marta")])
+    assert there.take({**late, "read": read}) == 0 and there.take({**late, "read": time.time() * 1000 + 5}) == 1
+
+
 def test_a_long_chat_is_searched_quickly(tmp_path):
     import random
     from pathlib import Path
@@ -408,7 +415,34 @@ def test_switched_off_everything_is_as_before(life, tmp_path):
     assert card["spot"] == "" and card["places"] == [] and w.herdr.pressed == [] and w.wait(lambda: w.warmed, 2)
     assert w.asking.keepsChats()
     w.asking.forgetChats()
-    assert not w.asking.keepsChats()
+    assert w.wait(lambda: not w.asking.keepsChats(), 5)
+
+
+def item(w, name):
+    return next((c for c in w.items() if str(c.property("title") or "") == name and c.isVisible()), None)
+
+
+def test_the_switch_and_what_it_leaves_behind(window, monkeypatch, tmp_path):
+    monkeypatch.setattr(chats, "FILE", tmp_path / "chats.db")
+    monkeypatch.setattr(chats.Chats.__init__, "__defaults__", (tmp_path / "chats.db",))
+    from sotto import app
+    monkeypatch.setattr(app.connect, "Record", lambda: SimpleNamespace(agents={"claude": {}}))
+    w = window()
+    w.hub.configChanged.connect(w.asking.follow)
+    w.page("settings/memory")
+    row = item(w, "Find things in my chats with Claude Code")
+    assert row and w.config["chats"] is False and not item(w, "Forget my chats") and not (tmp_path / "chats.db").exists()
+    assert "30 days" in row.property("detail") and "not what commands print" in row.property("detail")
+    inside = lambda c: c is row or bool(c.parentItem()) and inside(c.parentItem())
+    toggle = next(c for c in w.items() if c.property("checked") is not None and inside(c))
+    toggle.click()
+    assert w.wait(lambda: w.config["chats"] is True and item(w, "Forget my chats"), 3) and (tmp_path / "chats.db").exists()
+    w.asking._chats.take(given())
+    w.hub.set("chats", False)
+    w.wait()
+    assert w.asking._chats is None and w.asking.keepsChats()
+    w.asking.forgetChats()
+    assert w.wait(lambda: not w.asking.keepsChats(), 5) and w.complaints == []
 
 
 def test_agents_get_nothing_of_it():
