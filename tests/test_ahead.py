@@ -451,7 +451,8 @@ def thinker(tmp_path, monkeypatch):
 
     def clean(raw, *a, halt=None):
         ears.cleaned.append(raw)
-        for _ in range(round(ears.takes(raw) * 100)):
+        until = time.monotonic() + ears.takes(raw)
+        while time.monotonic() < until:  # by the clock: on Windows, each of these takes half as long again
             time.sleep(0.01)
             if halt and halt.is_set():
                 ears.halted.append(raw)
@@ -480,11 +481,12 @@ def test_the_text_is_ready_when_the_key_goes_up(thinker):
 
 @to_the_moment
 def test_one_that_is_halfway_is_waited_for(thinker):
+    thinker.ears.takes = lambda raw: 1
     thinker.look(sound(3))
-    time.sleep(0.15)
+    time.sleep(0.5)
     begun = time.monotonic()
     thinker.finish(sound(3), begun, said_all=True)
-    assert thinker.there.wait(2) and time.monotonic() - begun < 0.3 and thinker.ears.cleaned == ["w0 w1 w2."]
+    assert thinker.there.wait(3) and time.monotonic() - begun < 0.95 and thinker.ears.cleaned == ["w0 w1 w2."], "it would take a second to begin again"
 
 
 def test_somebody_who_goes_on_talking_gets_all_of_it(thinker):

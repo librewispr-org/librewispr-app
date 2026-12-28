@@ -166,6 +166,7 @@ def test_nothing_personal_gets_into_a_report(desk, monkeypatch, tmp_path):
 
 def test_how_somebody_types_is_not_noted(window):
     e = window().engine
+    debug._lines.clear()  # opening the window may have noted something, which says nothing about keys
     for _ in range(20):
         e._on_key("other", time.monotonic())
         e._on_key("click", time.monotonic())
