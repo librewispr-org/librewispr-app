@@ -11,7 +11,6 @@ import re
 import sqlite3
 import sys
 import time
-from collections import Counter
 from collections.abc import Iterable
 from contextlib import suppress
 from dataclasses import dataclass, field
@@ -20,9 +19,9 @@ from pathlib import Path
 
 import numpy as np
 
-from . import meaning, memory
+from . import jargon, meaning, memory, project
 from .config import DATA_DIR
-from .learn import alike, common, ordinary, sound
+from .learn import Personal, Term, common, names, ordinary
 from .memory import LITTLE, Memory, Moment, language, plain
 from .veil import hide
 
@@ -146,7 +145,7 @@ class Chats(Memory):
         self.chat = 0
         self._listed = None  # which of the index's entries are in temp.hidden
         self._thoughts: tuple = None, None, None  # what the turns of one chat are about, and which pieces the user said
-        self._named: tuple = None, {}  # and the names that come up there, by their sound
+        self._named: tuple = None, None  # and the names and files that come up there
         self._heard: set[str] = set()  # of the question: names that are only there in another spelling
 
     def _shelf(self) -> Shelf:
@@ -235,6 +234,7 @@ class Chats(Memory):
         return "", False
 
     def take_apart(self, question, personal, now, more=()):
+        question = jargon.fix(self._names()[1].fix(question))  # "index dot ts", "cube control"
         q = super().take_apart(question, personal, now, more)
         q.kinds = set()  # "the notes from the meeting" are something that was pasted here
         q.ideas = [[(p, LITTLE if idea[0][0] in _THINGS else 1.0 if p in memory._KINDS and w == LITTLE else w) for p, w in idea] for idea in q.ideas]
@@ -244,23 +244,43 @@ class Chats(Memory):
                 parts = [(a, w[k:]) for k in range(3, len(w) - 1) if self._matches(memory.quoted(w[k:])) for a in [w[:k], *self._like(w[:k])]]
                 idea += [(f"{a} {b}", 0.9) for a, b in parts if self._matches(memory.quoted(f"{a} {b}"))][:3]
         self._heard = set()
-        spoken = {plain(w) for w in re.findall(r"\b[A-Z][\w'-]{2,}", re.sub(r"^\W*(?:What|Where|When|Who|Why|How|Which|The|That|You|Did|Show|Take|Is|Was)\b", "", question))}
-        for idea in q.ideas:  # speech recognition writes a name as it sounds: "Coffee lost his phone" for Kofi
+        words, mine = q.words.split(), self._names()[0]
+        for idea in q.ideas:
             w = idea[0][0]
-            if w in spoken and (near := [n for n, s in self._names().items() if n != w and alike(s, sound(w)) >= 0.8 and n not in [p for p, _ in idea]]):
-                idea += [(n, 0.8) for n in near[:3]]
-            if len(idea) > 1 and (w in spoken or not ordinary(w)) and not self._matches(memory.quoted(w)):
+            if len(idea) > 1 and not ordinary(w) and not self._matches(memory.quoted(w)):  # what was found for it only sounds like it
                 self._heard.add(w)
+        # Speech recognition writes a name as it sounds: "Coffee lost his phone" for Kofi, "engine x" for nginx. That is a second way to read it, beside the first.
+        for n in (1, 2, 3):
+            for k in range(len(words) - n + 1):
+                some = words[k:k + n]
+                if len("".join(some)) < 4 or all(w in memory.COMMON["en"] or w in memory.FAINT for w in some):
+                    continue
+                near = [x for x in mine.sounding("".join(some), SOUNDS if n == 1 else SOUNDS + 0.02) if plain(x) != " ".join(some) and plain(x) not in some][:3]
+                if not near:
+                    continue
+                said, there = " ".join(some), self._matches(memory.quoted(" ".join(some)))
+                idea = next((x for x in q.ideas if n == 1 and x[0][0] == said), None)
+                if idea is None:
+                    q.ideas = [x for x in q.ideas if x[0][0] not in some or len(x) > 1 or self._matches(memory.quoted(x[0][0]))]  # the pieces of it say nothing by themselves
+                    q.ideas.append(idea := [(said, 1.0)])
+                idea += [(plain(x), 0.8) for x in near if plain(x) not in [p for p, _ in idea]]
+                if not there:
+                    self._heard.add(said)
         return q
 
-    def _names(self) -> dict[str, str]:
-        """What is mostly written with a capital in the middle of a sentence, and its sound."""
+    def _names(self) -> tuple[Personal, project.Project]:
+        """The names and other unusual words of this chat, by their sound, and the files that come up in it."""
         last = self.chat, self.db.execute("SELECT COALESCE(MAX(id), 0) FROM messages WHERE chat=?", (self.chat,)).fetchone()[0]
         if last != self._named[0]:
-            large: Counter = Counter()
+            words, files, usual = set(), {}, common()
             for (text,) in self.db.execute("SELECT text FROM messages WHERE chat=?", (self.chat,)):
-                large.update(re.findall(r"(?<=[a-z,;:] )[A-Z][a-z]{2,}", text))
-            self._named = last, {plain(w): sound(w) for w, n in large.items() if w.lower() not in common() or n >= 0.4 * self._matches(memory.quoted(plain(w)))}
+                words.update(w for w in re.findall(r"[^\W\d_]{4,20}", text) if w.lower() not in usual or w.lower() in names())
+                words.update(re.findall(r"(?<=[a-z,;:] )[A-Z][a-z]{2,}", text))
+                for stem, end in re.findall(r"(?<![\w.])([\w-]+)\.([a-z]{1,6}\d?)\b(?!\.\w)", text):
+                    if re.search(r"[A-Za-z]", stem):
+                        files.setdefault(end, {})[project._letters(stem)] = f"{stem}.{end}"
+            one = {w.lower(): w for w in sorted(words, key=str.islower)}
+            self._named = last, (Personal([Term(w, trusted=False, passing=True) for w in one.values()]), project.Project(files=files))
         return self._named[1]
 
     def look(self, question: str, chat: int, personal=None, now: float | None = None) -> Look:
@@ -333,6 +353,7 @@ class Chats(Memory):
         return pieces(text)[0] if about is None else max(pieces(text), key=lambda p: float(meaning.of(p) @ about))
 
 
+SOUNDS = 0.8  # how alike a word has to sound to be another way to read the question
 NEAR = 60     # that are looked at more closely
 OTHERS = 0.85  # what counts the piece of the one who isn't said to have said it
 WHOLE = 0.25   # how much a question and its answer as a whole count beside the piece that fits best

@@ -1,6 +1,6 @@
 // LibreWispr's pill in Claude Code, in the middle under the prompt. Written by `librewispr connect`, taken away by `librewispr disconnect`.
 // LibreWispr keeps a small file with what it is doing and how loud it is. This reads that file and draws the pill.
-// If "Ask about my chats with agents" is switched on in LibreWispr, it also hands over what is said in this chat, and goes to a message when LibreWispr asks for it. That is at the end of this
+// If "Find things in my chats with Claude Code" is switched on in LibreWispr, it also hands over what is said in this chat, and goes to a message when LibreWispr asks for it. That is at the end of this
 // file. Otherwise it starts nothing and sends nothing.
 const FILE = '@STATE@'
 const [DARK, CREAM, GOLD] = [[22, 22, 20], [253, 252, 240], [255, 219, 128]]

@@ -2,7 +2,6 @@
 import io
 import json
 import re
-import subprocess
 import sys
 import time
 from types import SimpleNamespace
@@ -76,6 +75,23 @@ def test_with_and_without_the_table(table, tmp_path):
 def test_a_name_that_only_sounds_alike_is_offered_and_not_gone_to(there):
     clear, rows = places(there, "What did Martha want?")
     assert not clear and "a1" in rows
+
+
+SPOKEN = [("s1", "user", "we call it Oventide from now on, not Crumbline"), ("s2", "assistant", "Renamed everywhere. In `nginx.conf` the name stands twice, and notify/sms.py is gone."), ("s3", "user", "Ottilie can't sign in, and Kofi neither"), ("s4", "assistant", "There was a dot missing in her address."),
+          ("s5", "user", "the kubectl command from yesterday doesn't work any more"), ("s6", "assistant", "The cluster has a new address.")]
+
+
+@pytest.mark.parametrize("question, row", [("when did I say it's called oven tied", "s1"), ("where was that about oh tilly", "s3"), ("What did I say about Coffee?", "s3"), ("when did you talk about engine x", "s2"), ("when did s m s dot pie go", "s2"), ("the cube control command", "s5")])
+def test_a_name_as_speech_recognition_hears_it(there, question, row):
+    there.take(given(SPOKEN))
+    there.chat, turn = 1, lambda row: there.db.execute("SELECT turn FROM messages WHERE row=?", (row,)).fetchone()[0]
+    _, ranked = there._rank(question, None, time.time())
+    assert turn(ranked[0].row) == turn(row), [(p.row, p.score) for p in ranked]
+
+
+def test_a_word_that_only_sounds_like_a_name_still_means_itself(there):
+    there.take(given([*SPOKEN, ("t1", "user", "the coffee machine in the kitchen is broken"), ("t2", "assistant", "I'm sorry to hear that.")]))
+    assert places(there, "what was it with the coffee machine")[1][0] == "t1"
 
 
 def test_what_was_never_said_is_not_found(there):

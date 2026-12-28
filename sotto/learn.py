@@ -271,6 +271,11 @@ class Personal:
             self._found[snd, least] = [t for _, t in sorted((n, t) for s in (there.like(snd, least, 2 + len(snd) // 4) if there else ()) for n, t in self._by_sound[s])]
         return self._found[snd, least]
 
+    def sounding(self, heard: str, least: float) -> list[str]:
+        """The words that sound like this, for looking something up. For what is typed that would be far too generous."""
+        there = self._starts.get(self._start(snd)) if (snd := sound(heard)) else None
+        return list(dict.fromkeys(t.word for s in (there.like(snd, least, 2 + len(snd) // 4) if there else ()) for _, t in self._by_sound[s]))
+
     def with_names(self, names: list[str]) -> Personal:
         """The same, and these names, which aren't kept."""
         return Personal([*self.terms, *(Term(n, trusted=False, passing=True) for n in names if n not in {t.word for t in self.terms})], self.confusions, self.same)
