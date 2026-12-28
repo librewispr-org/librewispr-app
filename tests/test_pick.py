@@ -76,3 +76,25 @@ def test_dragging_a_rectangle(picker):
     picker.point(cover, QPointF(120, 100), True)
     picker.release(cover, QPointF(120, 100))
     assert picker.got == [{"area": "selection", "rect": (120, 100, 280, 200)}]
+
+
+@pytest.mark.parametrize("title", ["第三季度产品路线图评审会议与预算讨论" * 4, "W" * 60, "Notes for the shed"])
+def test_a_long_name_leaves_nothing_behind(picker, title, monkeypatch):
+    """The label can be much wider than the window, and near the edge of the screen it isn't in the middle of it."""
+    from PySide6.QtGui import QFontMetrics
+
+    from sotto import pick
+    cover, drawn = picker.covers[0], []
+    picker.still = True
+    monkeypatch.setattr(pick._Cover, "update", lambda self, region: drawn.append(region))
+    picker.windows = [{"id": n, "app": "x", "title": title if n else "Short", "rect": rect} for n, rect in enumerate([(300, 300, 300, 200), (0, 60, 300, 200)])]
+    picker.point(cover, QPointF(100, 100), False)
+    label = cover.places()[2]
+    assert picker.words.endswith(": click to take notes") and picker.words[:5] == title[:5]
+    assert QFontMetrics(pick.tag_font()).horizontalAdvance(picker.words) + 22 <= min(pick.WIDEST, cover.width()) and (label.x() == 0) == (label.width() > 300), "moved in from the edge"
+    assert drawn[-1].intersected(label).boundingRect() == label, "it is drawn"
+    picker.point(cover, QPointF(400, 400), False)
+    assert picker.words == "Short: click to take notes" and drawn[-1].intersected(label).boundingRect() == label, "and drawn over"
+    picker.windows[0]["rect"] = picker.windows[1]["rect"]
+    picker.key(Qt.Key.Key_Tab)
+    assert picker.hot["id"] == 1 and drawn[-1].intersected(cover.places()[2]).boundingRect() == cover.places()[2], "two windows in the same place have two names"

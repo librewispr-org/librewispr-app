@@ -6,8 +6,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import QObject, QRect, Qt
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QPainter, QPainterPath, QRasterWindow, QSurfaceFormat
+from PySide6.QtCore import QObject, QPoint, QRect, Qt
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QPainter, QPainterPath, QRasterWindow, QRegion, QSurfaceFormat
 
 from .system import MAC
 
@@ -166,6 +166,18 @@ class Outline(QObject):
                 self.desktop.overlay(int(w.winId()))
                 if w in (self._too, self._change) and hasattr(self.desktop, "click_through"):
                     self.desktop.click_through(int(w.winId()), False)
+
+    def leave_out(self, ours: list[QRect]) -> None:
+        """Where LibreWispr's own card and pill are, there is no line. On X11 it would lie on top of them, whatever was opened last."""
+        ours = [on_screen(r.getRect())[0] for r in ours]
+        for w in self.windows:
+            g = w.geometry()
+            whole = left = QRegion(QRect(QPoint(0, 0), g.size()))
+            for r in ours:
+                left = left.subtracted(QRegion(r.translated(-g.topLeft())))
+            mask = QRegion() if left == whole else QRegion(-1, -1, 1, 1) if left.isEmpty() else left  # an empty one would mean all of it
+            if mask != w.mask():
+                w.setMask(mask)
 
     def lift(self) -> None:
         """Back on top, for window managers that put a window used just now above everything."""

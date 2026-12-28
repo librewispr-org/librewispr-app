@@ -15,6 +15,7 @@ DIM = QColor(12, 12, 10, 92)
 MOVE_MS = 80
 _ENDS = (Qt.Key.Key_Escape, Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space)
 LEAST = 60  # a selection smaller than this is a slip of the hand
+WIDEST = 620  # the label. A title of wide letters, such as Chinese ones, would be wider than some screens
 
 
 def under(x: float, y: float, windows: list[dict]) -> dict | None:
@@ -39,6 +40,7 @@ class _Cover(QRasterWindow):
         self.setCursor(Qt.CursorShape.CrossCursor)
         self.setGeometry(screen.geometry())
         self.back = None  # without a compositor nothing is see-through: show how the screen looked just now
+        self.drew = QRegion()  # where the frame and its label are
 
     # Between this window's own units and the system's: pixels, or points on a Mac.
     @property
@@ -57,6 +59,23 @@ class _Cover(QRasterWindow):
         g = self.screen().geometry()
         return g.x(), g.y(), round(g.width() * self._scale), round(g.height() * self._scale)
 
+    def places(self) -> tuple[QRect, QRect, QRect]:
+        """What isn't dimmed, the frame around it, and the label."""
+        all_, at = QRect(0, 0, self.width(), self.height()), self.picker.at
+        hole = self.own(at).toRect() & all_ if at else QRect()
+        if hole.isEmpty():
+            return QRect(), QRect(), QRect()
+        frame = hole.adjusted(-THICK, -THICK, THICK, THICK) & all_
+        wide = min(QFontMetrics(tag_font()).horizontalAdvance(self.picker.words) + 22, self.width())
+        y = frame.y() - TALL + THICK
+        return hole, frame, QRect(max(0, min(frame.x() + (frame.width() - wide) // 2, self.width() - wide)), y if y >= 0 else frame.y(), wide, TALL)
+
+    def follow(self) -> None:
+        """Draws again where the frame and the label were, and where they are now."""
+        _, frame, tag = self.places()
+        before, self.drew = self.drew, QRegion(frame.adjusted(-1, -1, 1, 1)) + QRegion(tag.adjusted(-1, -1, 1, 1)) if not frame.isEmpty() else QRegion()
+        self.update(before + self.drew)
+
     def paintEvent(self, e) -> None:
         p, all_ = QPainter(self), QRect(0, 0, self.width(), self.height())
         p.setClipRegion(e.region())
@@ -64,30 +83,25 @@ class _Cover(QRasterWindow):
         if self.back:
             p.drawPixmap(all_, self.back)
             p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
-        at = self.picker.at
-        hole = self.own(at).toRect() & all_ if at else QRect()
+        hole, frame, tag = self.places()
         for r in QRegion(all_).subtracted(QRegion(hole)):
             p.fillRect(r, DIM)
         if hole.isEmpty():
             return
         if not self.back:
             p.fillRect(hole, QColor(0, 0, 0, 1))  # nearly nothing, because Windows lets clicks through where there is nothing at all
-        frame = hole.adjusted(-THICK, -THICK, THICK, THICK) & all_
         p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
         for r in QRegion(frame).subtracted(QRegion(frame.adjusted(THICK, THICK, -THICK, -THICK))):
             p.fillRect(r, QColor(GOLD))
-        font, words = tag_font(), self.picker.words
-        wide = min(QFontMetrics(font).horizontalAdvance(words) + 22, self.width())
-        up = frame.y() - TALL + THICK >= 0
-        tag = QRect(max(0, min(frame.x() + (frame.width() - wide) // 2, self.width() - wide)), frame.y() - TALL + THICK if up else frame.y(), wide, TALL)
+        up = tag.y() < frame.y()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         shape = QPainterPath()
         shape.addRoundedRect(QRectF(tag.x(), tag.y() - (0 if up else 8), tag.width(), TALL + 8), 8, 8)
         p.setClipRegion(QRegion(tag) & e.region())
         p.fillPath(shape, QColor(GOLD))
-        p.setFont(font)
+        p.setFont(tag_font())
         p.setPen(QColor(INK))
-        p.drawText(tag, Qt.AlignmentFlag.AlignCenter, words)
+        p.drawText(tag, Qt.AlignmentFlag.AlignCenter, self.picker.words)
 
     def mouseMoveEvent(self, e) -> None:
         self.picker.point(self, self.real(e.position()), bool(e.buttons() & Qt.MouseButton.LeftButton))
@@ -238,12 +252,12 @@ class Picker(QObject):
         if to == self.hot:
             return
         self.hot = to
-        self.words = f"{self.name(to)}: click to take notes" if to and self.mode != "selection" else "Let go to take notes of this" if to else ""
+        self.words = self._words(to) if to and self.mode != "selection" else "Let go to take notes of this" if to else ""
         self._slide.stop()
         if not to:
             return self._move(None)
         end = QRectF(*to["rect"])
-        if jump or self.at is None or self.still:
+        if jump or self.at in (None, end) or self.still:
             self._move(end)
         else:
             self._slide.setStartValue(self.at)
@@ -251,16 +265,15 @@ class Picker(QObject):
             self._slide.start()
         self.changed.emit()
 
+    def _words(self, to: dict) -> str:
+        """The name gives way, and what to do always stays."""
+        m, do = QFontMetrics(tag_font()), ": click to take notes"
+        return m.elidedText(self.name(to), Qt.TextElideMode.ElideRight, min(WIDEST, *(c.width() for c in self.covers)) - 22 - m.horizontalAdvance(do)) + do
+
     def _move(self, r: QRectF | None) -> None:
-        before, self.at = self.at, r
+        self.at = r
         for c in self.covers:
-            dirty = QRegion()
-            for x in (before, r):
-                if x is not None:
-                    o = c.own(x).toAlignedRect().adjusted(-THICK - 1, -TALL - 2, THICK + 1, TALL + 2)
-                    wide = max(0, 700 - o.width()) // 2  # the name can be wider than the window
-                    dirty += QRegion(o) + QRegion(QRect(o.x() - wide, o.y(), o.width() + 2 * wide, 2 * TALL + 4))
-            c.update(dirty)
+            c.follow()
 
     # --- the end ----------------------------------------------------------------------------------------------
     def choose(self) -> None:
