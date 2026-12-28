@@ -315,8 +315,10 @@ def spoken(w, words, **how):
 
 
 def test_a_spoken_question_moves_the_terminal_and_shows_the_place(life):
-    w = life
+    w, shown = life, []
+    w.asking.changed.connect(lambda: shown.append(w.asking.card["spotNote"]))
     card = spoken(w, "What did I say about Marta?")
+    assert not any("could be" in note for note in shown), "no list flashes up on the way"
     assert card["spot"] == "there" and "gone there" in card["spotNote"] and w.herdr.at == ["a1"] and len(w.herdr.pressed) == 1
     assert len(card["places"]) == 1 and card["places"][0]["label"] == "You, earlier" and "dark blue" in card["places"][0]["words"]
     assert not card["text"] and not card["sources"] and not w.warmed, "for a place, no model is loaded and nothing else is looked up"

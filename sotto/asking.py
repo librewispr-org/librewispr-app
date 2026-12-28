@@ -156,9 +156,11 @@ class Asking(QObject):
         except Exception:  # the file is damaged or gone. It's only a copy
             return False
         spot = Spot(chat, look.places, weak=look.weak)
-        self._spotted.emit(asked, spot, -1, "which" if look.places else "none")
         if look.clear:
+            self._spotted.emit(asked, spot, 0, "going")
             self._go(asked, spot, 0, asked.ticket)
+        else:
+            self._spotted.emit(asked, spot, -1, "which" if look.places else "none")
         return bool(look.places) and chats.wants_place(question)
 
     def _go(self, asked: Asked, spot: Spot, i: int, ticket: jump.Ticket | None) -> None:
