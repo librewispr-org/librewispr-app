@@ -95,9 +95,11 @@ def test_the_start_sound_waits_for_one_that_wakes_up_late(talk, monkeypatch):
     played = []
     monkeypatch.setattr(engine, "LATE_S", 1.2)
     monkeypatch.setattr(engine.sounds, "play", lambda name, style: played.append((name, e.recorder.seconds)))
+    warned = []  # each time it changes, because on a busy computer it can come and go between two looks
+    talk.engine.changed.connect(lambda: warned.append(talk.engine.quiet))
     e = talk.begin(("nothing", 0.8), ("room", 9))
     assert talk.wait(lambda: played, 0.8) and played[0][1] < 0.5, "nobody knows it yet, and a filter for noise gives nothing either until somebody talks"
-    assert talk.wait(lambda: e.quiet, 1.5) and talk.wait(lambda: not e.quiet, 1.5)
+    assert talk.wait(lambda: True in warned and not e.quiet, 3)
     e.cancel(silent=True)
     played.clear()
     e = talk.begin(("nothing", 0.8), ("room", 9))
