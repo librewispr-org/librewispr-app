@@ -139,8 +139,8 @@ Window {
                         textFormat: Text.PlainText; font.family: Theme.sans; font.pixelSize: 13; lineHeight: 1.3; color: Theme.soft
                         text: status.starting ? status.fault || hub.setup.waits || (hub.setup.busy ? "Downloading, " + Math.floor(hub.setup.share * 100) + "%" : "Press Download to start")
                             : !hub.server.ok ? hub.server.message
-                            : (hub.settings.stt_source === "builtin" ? "Listening on this computer" : "Listening through your server")
-                              + ({ "": ", with clean-up", "off": ", basic clean-up", "none": ", basic clean-up", "standby": ". Your server is away, so this computer cleans up", "unloaded": ". The clean-up model isn't loaded, so clean-up is basic" }[hub.server.clean] ?? ". Clean-up is basic: can't use the model")
+                            : hub.server.clean === "standby" ? "Your server is away, so this computer cleans up"
+                            : (hub.settings, hub.goesTo) + ({ "": "", "off": ". Clean-up is basic", "none": ". Clean-up is basic", "unloaded": ". The clean-up model isn't loaded, so clean-up is basic" }[hub.server.clean] ?? ". Clean-up is basic: can't use the model")
                     }
                 }
                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: win.go(status.starting || hub.permission ? "home" : "models") }  // there it says how to give it

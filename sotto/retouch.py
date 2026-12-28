@@ -482,5 +482,5 @@ class Retouch(QObject):
             else:
                 self.store.add_fix(f.heard, f.typed)
             self.engine.wordsLearned.emit()
-            self.engine.tell(f"Got it. LibreWispr listens for {f.typed} now.")
+            self.engine.tell(f"{f.typed} is in your dictionary now")
         return add

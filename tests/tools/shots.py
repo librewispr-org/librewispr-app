@@ -405,8 +405,8 @@ def answered():
 
 
 steps += [answered, lambda: None, lambda: None, lambda: a.answer_card.grabWindow().save(str(out / "answer-and-agent.png")), lambda: (a.cards.later(), a.asking.close())]
-steps += [lambda: a.engine.tell("Got it. LibreWispr listens for Kowalski now."), lambda: None, lambda: a.pill.grabWindow().save(str(out / "pill-learned.png")),
-          lambda: a.engine.leave("x", "Got it. LibreWispr listens for Kowalski now.", {}), lambda: None, lambda: a.pill.grabWindow().save(str(out / "pill-learned-copied.png"))]
+steps += [lambda: a.engine.tell("Kowalski is in your dictionary now"), lambda: None, lambda: a.pill.grabWindow().save(str(out / "pill-learned.png")),
+          lambda: a.engine.leave("x", "Kowalski is in your dictionary now", {}), lambda: None, lambda: a.pill.grabWindow().save(str(out / "pill-learned-copied.png"))]
 
 
 faults = []

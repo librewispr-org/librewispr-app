@@ -1182,6 +1182,7 @@ class Hub(QObject):
 
     # --- models -------------------------------------------------------------------------------------------
     server = Property(dict, lambda s: s._server, notify=statusChanged)
+    goesTo = Property(str, lambda s: s.client.goes_to, notify=statusChanged)
     speechProviders = Property(list, lambda s: providers.SPEECH, constant=True)
     cleanupProviders = Property(list, lambda s: providers.CLEANUP, constant=True)
     recommended = Property(str, lambda s: providers.RECOMMENDED_OLLAMA, constant=True)

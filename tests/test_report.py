@@ -192,7 +192,7 @@ def test_only_sentences_of_librewispr_itself_are_noted():
     import sotto.app  # noqa: F401
     assert debug.own("Can't open the microphone") == "Can't open the microphone" and debug.own("") == ""
     assert debug.own("Can't write to letter to Anna.md: No space left. The recording is safe in LibreWispr") == "Can't write to …"
-    assert debug.own("Got it. LibreWispr listens for Kyra now.") == "Got it. LibreWispr listens for …"
+    assert debug.own("Kyra is in your dictionary now") == "…"
     assert debug.own("Kyra Nguyen") == debug.own("The Kyra") == "…"
 
 

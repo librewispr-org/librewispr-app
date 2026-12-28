@@ -752,3 +752,21 @@ def test_neither_does_editing_fail_without_a_reason(other_models, monkeypatch):
     monkeypatch.setattr(clients.locallm, "for_notes", lambda chosen="": "qwen3.5-4b")
     monkeypatch.setattr(client, "_ask_big", lambda *a, **k: "Thank you.")
     assert client.edit("make it polite", "thanks", "email", Personal()) == "Thank you."
+
+
+def test_it_says_what_goes_where(tmp_path):
+    """The box in the window says it next to a green dot, so it has to be true."""
+    c = Config(tmp_path / "config.json")
+    client = Client(c)
+    here, mine, openai, groq = "http://localhost:11434/v1", "http://192.168.1.5:8080/v1", "https://api.openai.com/v1", "https://api.groq.com/openai/v1"
+
+    def said(**settings):
+        c.data.update({"stt_source": "builtin", "stt_url": "", "cleanup": True, "llm_source": "builtin", "llm_url": "", "llm_model": "", "llm_writer": "", **settings})
+        return client.goes_to
+    assert said() == said(cleanup=False) == said(stt_source="server", stt_url=here, llm_source="server", llm_url=here, llm_model="x") == "Everything runs on this computer"
+    assert said(stt_url=openai) == "Everything runs on this computer", "entered once, and not used"
+    assert said(stt_source="server", stt_url=mine) == "Your voice goes to your server. The rest runs on this computer"
+    assert said(llm_source="server", llm_url=openai, llm_model="gpt-5-mini") == "Your text goes to OpenAI. Your voice stays on this computer"
+    assert said(llm_url=openai, llm_model="gpt-5-mini") == "Your text goes to OpenAI. Your voice stays on this computer", "it edits and writes notes, though clean-up runs here"
+    assert said(stt_source="server", stt_url=groq, llm_source="server", llm_url=openai) == "Your voice goes to Groq, and your text to OpenAI"
+    assert said(stt_source="server", stt_url=mine, llm_source="server", llm_url=mine) == "Your voice and your text go to your server"

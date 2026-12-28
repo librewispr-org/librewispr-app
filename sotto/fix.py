@@ -107,7 +107,7 @@ def thanks(words: list[str]) -> str:
     """The line for words that were learned just now. It says what is always true: a word can still be misheard in a way nobody has heard before."""
     if not words:
         return ""
-    return f"Got it. LibreWispr listens for {' and '.join(words) if len(words) < 3 else f'{len(words)} new words'} now."
+    return f"{words[0]} is in your dictionary now" if len(words) == 1 else f"{' and '.join(words) if len(words) < 3 else f'{len(words)} new words'} are in your dictionary now"
 
 
 class _Marks(QSyntaxHighlighter):

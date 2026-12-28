@@ -192,6 +192,13 @@ class Client:
         return "" if not c["llm_url"] else c["llm_writer"] or (c["llm_model"] if not text.is_tuned(c["llm_model"]) else "")
 
     @property
+    def goes_to(self) -> str:
+        """What goes where, in a sentence. A server that is only used for editing and notes gets text as well."""
+        c = self.config
+        cleans = c["cleanup"] and c["llm_source"] == "server"
+        return providers.goes_to("" if c["stt_source"] == "builtin" else c["stt_url"], c["llm_url"] if cleans or self.server_writer else "")
+
+    @property
     def can_edit(self) -> bool:
         """Is there a model that can carry out an instruction?"""
         return bool(self.server_writer or locallm.for_notes(self.config["notes_model"]))

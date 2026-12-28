@@ -31,6 +31,24 @@ def is_local(url: str) -> bool:
             or host.startswith(("127.", "10.", "192.168.", "100.")) or any(host.startswith(f"172.{n}.") for n in range(16, 32)))
 
 
+def _whose(url: str) -> str:
+    """Who gets what is sent there. Empty if it doesn't leave this computer."""
+    host = urlsplit(url).hostname or ""
+    if not host or host in ("localhost", "::1") or host.startswith("127."):
+        return ""
+    return next((p["name"] for p in SPEECH + CLEANUP if p["key"] and urlsplit(p["url"]).hostname == host), "your server")
+
+
+def goes_to(voice: str, text: str) -> str:
+    """Two addresses, or "" for what is done here: in one sentence, what goes where."""
+    voice, text = _whose(voice), _whose(text)
+    if voice and text:
+        return f"Your voice and your text go to {voice}" if voice == text else f"Your voice goes to {voice}, and your text to {text}"
+    if voice:
+        return f"Your voice goes to {voice}. The rest runs on this computer"
+    return f"Your text goes to {text}. Your voice stays on this computer" if text else "Everything runs on this computer"
+
+
 def headers(url: str, key: str) -> dict:
     if not key:
         return {}
