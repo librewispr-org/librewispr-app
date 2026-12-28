@@ -29,6 +29,8 @@ import time  # noqa: E402
 
 import pytest  # noqa: E402
 
+from late import pytest_runtest_protocol, pytest_terminal_summary  # noqa: E402, F401  another try for tests that measure time, at GitHub only
+
 socketserver.BaseServer.handle_error = lambda *_: None  # LibreWispr hangs up on the made-up servers all the time. That is no error, and by then the test's output may be closed
 
 
