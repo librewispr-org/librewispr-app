@@ -77,8 +77,10 @@ Without Herdr, type `/there` in Claude Code to go to the place on the card. That
 
 - **Which agents?** Claude Code, connected with `librewispr connect`. It was tried with version 2.1.356, and can't work before 2.1.287. Other agents can't do it yet.
 - **What is found?** What you wrote and pasted, and what Claude answered. When you switch it on, that includes what has been said in the open chats so far, up to the last 4,096 messages of each. What has just been said is there as well: LibreWispr fetches it while you ask.
-- **In your own words.** You needn't remember how you put it. Such vague questions work best in English for now. In other languages, LibreWispr goes by the words themselves.
+- **In your own words.** A name, a file or an amount finds nearly everything. If you only remember roughly what it was about, that works in about six of ten cases, and best in English for now. In other languages, LibreWispr goes by the words themselves.
 - **After `/compact`** everything can still be reached, until you close the chat. When you resume it, Claude Code no longer has the older messages on the screen, and the card shows you what was said there.
+
+No model runs for this. With a chat of 10,000 messages it takes about 20 MB of memory and a fraction of a second. Following three busy chats uses less than half a percent of one processor core.
 
 What is kept for this, and for how long, is in [Privacy](privacy.md).
 

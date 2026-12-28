@@ -43,7 +43,7 @@ for the mark in your terminal. See [terminals and agents](agents.md).
 
 **Your chats with Claude Code.** LibreWispr doesn't read them, unless you switch on **Settings > Memory > Find things in my chats with Claude Code**. Then its plugin there hands over what you write and paste, and what Claude answers. What commands print is left out, and so are the files that Claude reads, though Claude's answers can quote from both.
 
-- **It stays on this computer,** in a file of its own, `chats.db`, next to the database. It is never sent to a server, not even one of your own, doesn't take part in sync, and no agent can ask for it.
+- **It stays on this computer,** in a file of its own, `chats.db`, next to the database, together with an index of the words and a few numbers for what each piece is about. It is never sent to a server, not even one of your own, doesn't take part in sync, and no agent can ask for it.
 - **For 30 days,** or as long as you keep your history if that is shorter. **Forget my chats**, in the same place, deletes all of it at once and overwrites the words. If you switch it off, LibreWispr asks whether what is there should go too.
 - **Keys and passwords are hidden before anything is stored.** LibreWispr knows them by their form and by what stands next to them. It can't know them all. In our tests, with made-up ones that it had never seen, it hid 98 of 100 that were pasted, but only two of three that somebody had put in their own words, such as "just type bluebird there".
   So the file can hold a password. Other people who use this computer can't read it, but programs that you start can.
