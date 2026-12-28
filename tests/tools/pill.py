@@ -224,7 +224,7 @@ a.engine._cancelled = None  # the one from above would come back first
 a.engine._paste = lambda words, target, waited=0: pasted.append(words)
 click(middle, low, 3)
 pump(0.3)
-click(*item("Paste the last one again"))
+click(*item("Paste the last dictation again"))
 expect(pump(1, lambda: pasted == ["Can you send me the draft by Thursday?"]) and focused(), "it can paste the last dictation again")
 click(middle, low, 3)
 pump(0.3)

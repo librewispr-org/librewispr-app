@@ -961,7 +961,7 @@ def test_lists_show_what_is_chosen_after_their_choices_change(window):
     w.hub._set_mics([{"value": "", "label": "System default"}, {"value": "hdmi", "label": "Monitor"}, {"value": "usb", "label": "Headset"}])
     w.wait()
     assert mics.property("displayText") == "Headset"
-    away = labelled(w.page("settings/keys"), "Key for putting the pill away")
+    away = labelled(w.page("settings/keys"), "Key for hiding the pill")
     w.hub.set("notes_key", "b")
     w.wait()
     assert away.property("displayText") == "H"

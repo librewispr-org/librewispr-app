@@ -198,7 +198,7 @@ Most of the time it's a permission, the microphone or another program. Where Lib
 
 - LibreWispr says **Copied** if the cursor wasn't in a text box. Click into one and paste, or press **Start a draft** and [go on writing there](recordings.md#drafts).
 - The last dictation can be pasted again: press Alt + Shift + Z, on a Mac Control + Command + V, or right-click the pill. If it was cancelled or failed, that brings it back too.
-- Remote desktops and virtual machines often take no paste. Right-click the pill and choose **Type it out, key by key**.
+- Remote desktops and virtual machines often take no paste. Right-click the pill and choose **Type the last one if paste fails**.
 
 **The words come out wrong**
 

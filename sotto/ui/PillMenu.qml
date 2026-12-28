@@ -46,13 +46,13 @@ Rectangle {
         Column {
             visible: root.page === ""; width: parent.width
             Choice { glyph: "notes"; text: capture.running ? "Stop taking notes" : "Take notes of a window"; onPicked: { root.close(); capture.choose() } }
-            Choice { glyph: "pen"; text: "Fix the last one"; onPicked: { root.close(); fix.open() } }
+            Choice { glyph: "pen"; text: "Correct the last dictation"; onPicked: { root.close(); fix.open() } }
             Choice { visible: rewrites.all.length > 0; glyph: "wand"; text: "Rewrite what's marked"; after: "right"; onPicked: root.page = "rewrites" }
-            Choice { glyph: "copy"; text: "Paste the last one again"; onPicked: { root.close(); engine.pasteLast() } }
-            Choice { glyph: "type"; text: "Type it out, key by key"; onPicked: { root.close(); engine.typeLast() } }
+            Choice { glyph: "copy"; text: "Paste the last dictation again"; onPicked: { root.close(); engine.pasteLast() } }
+            Choice { glyph: "type"; text: "Type the last one if paste fails"; onPicked: { root.close(); engine.typeLast() } }
             Choice { glyph: "mic"; text: "Microphone"; after: "right"; onPicked: root.page = "mics" }
             Choice { visible: root.away; glyph: "back"; text: "Back to its usual place"; onPicked: { root.close(); root.bringBack() } }
-            Choice { glyph: "down"; text: engine.hideLabel ? "Put away (" + engine.hideLabel + ")" : "Put away"; onPicked: { root.close(); engine.togglePill() } }
+            Choice { glyph: "down"; text: engine.hideLabel ? "Hide (" + engine.hideLabel + ")" : "Hide"; onPicked: { root.close(); engine.togglePill() } }
             Choice { glyph: "moon"; text: "Hide for an hour"; onPicked: { root.close(); engine.hideForAnHour() } }
             Choice { glyph: "home"; text: "Open LibreWispr"; onPicked: { root.close(); hub.openWindow() } }
         }

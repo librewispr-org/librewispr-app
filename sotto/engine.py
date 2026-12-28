@@ -2550,7 +2550,7 @@ class Engine(QObject):
         return self._caret.target if self._caret and self._caret.text.strip().removeprefix(". ") == words else {}
 
     def corrected(self, id_: int, before: str, after: str) -> None:
-        """What "Paste the last one again" pastes is right from now on, too."""
+        """What "Paste the last dictation again" pastes is right from now on, too."""
         if id_ == self._last_id and (id_ or self._last_text.strip() == before) and after:
             self._last_text = after
 

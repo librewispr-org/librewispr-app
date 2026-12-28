@@ -414,7 +414,7 @@ if a.right:
             a.engine.desktop.to_front(unseen[0])
             pump(0.5)
             print("     after the menu, in front:", a.engine.desktop.focused(), flush=True)
-            next(x for x in a.menu.actions() if x.text().startswith("Paste my last")).trigger()
+            next(x for x in a.menu.actions() if x.text().startswith("Paste the last dictation")).trigger()
             expect(pump(5, lambda: mirror.exists() and "Kowalski" in mirror.read_text(encoding="utf-8")), f"what is chosen in the menu of the tray is about the program used before it: {mirror.exists() and mirror.read_text(encoding='utf-8')!r}")
         else:
             print("     NOT PROVEN: the tray's own window isn't to be found", flush=True)

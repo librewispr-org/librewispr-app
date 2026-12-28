@@ -61,7 +61,7 @@ Window {
             x: 16; y: 14; width: parent.width - 32; spacing: 10
             Item {
                 width: parent.width; height: 20
-                Words { x: 2; text: "Put it right"; font.weight: Font.DemiBold; anchors.verticalCenter: parent.verticalCenter }
+                Words { x: 2; text: "Correct the last dictation"; font.weight: Font.DemiBold; anchors.verticalCenter: parent.verticalCenter }
                 AbstractButton {
                     id: shut
                     width: 26; height: 26; anchors { right: parent.right; rightMargin: -5; verticalCenter: parent.verticalCenter } focusPolicy: Qt.NoFocus; Accessible.name: "Close"

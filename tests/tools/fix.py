@@ -397,7 +397,7 @@ if p := case("from-the-menu"):  # a click on the pill isn't a click in the text
     menu.open("")
     pump(0.6)
     from PySide6.QtCore import QPointF
-    row = next(c for c in menu.findChildren(object) if c.property("text") == "Fix the last one" and c.property("glyph"))
+    row = next(c for c in menu.findChildren(object) if c.property("text") == "Correct the last dictation" and c.property("glyph"))
     at = a.pill.position() + row.mapToScene(QPointF(60, 17)).toPoint()
     xtest.fake_input(d, X.MotionNotify, x=at.x(), y=at.y()), d.sync(), pump(0.2)
     xtest.fake_input(d, X.ButtonPress, 1), d.sync(), pump(0.05), xtest.fake_input(d, X.ButtonRelease, 1), d.sync()

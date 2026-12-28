@@ -205,7 +205,7 @@ def test_a_name_that_others_have_as_well_is_asked_about(card):
 def test_the_same_code_learns_from_the_pen_on_home(card):
     card.hub.editEntry(card.engine._last_id, NEW)
     by_pen = (card.store.words(), card.store.db.execute("SELECT * FROM confusions").fetchall(), card.store.entry(1)["edited"])
-    assert card.engine._last_text == NEW and by_pen[0]  # "Paste the last one again" pastes the right version, too
+    assert card.engine._last_text == NEW and by_pen[0]  # "Paste the last dictation again" pastes the right version, too
     card.store.forget_learned()
     card.dictated()
     card.fix.open()

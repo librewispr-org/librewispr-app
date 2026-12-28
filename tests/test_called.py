@@ -103,14 +103,14 @@ def test_on_windows_it_comes_to_the_front(monkeypatch):
 
 def test_the_menu_names_the_keys_as_they_are_now(tray):
     a = tray(False, Some())
-    names = lambda: [line.words for line in a.menu.lines if "last" in line.words]  # noqa: E731
-    assert names() == ["Fix my last dictation\tRight Ctrl + J", "Paste my last dictation\tAlt + Shift + Z"]
+    names = lambda: [line.words for line in a.menu.lines if "the last dictation" in line.words]  # noqa: E731
+    assert names() == ["Correct the last dictation\tRight Ctrl + J", "Paste the last dictation again\tAlt + Shift + Z"]
     a.engine.fixLabel, a.config["paste_key"] = "F9 + K", False
     a.hub.configChanged.emit()
-    assert names() == ["Fix my last dictation\tF9 + K", "Paste my last dictation"]
+    assert names() == ["Correct the last dictation\tF9 + K", "Paste the last dictation again"]
     a.engine.fixLabel = ""  # as after a change of the desktop's own
     a.menu.opens[0]()
-    assert names()[0] == "Fix my last dictation"
+    assert names()[0] == "Correct the last dictation"
 
 
 def test_on_windows_the_menu_is_about_the_program_used_before_it(tray, monkeypatch):

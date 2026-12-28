@@ -149,7 +149,7 @@ Install the new file over the old version. Your settings, history, words and mod
 - **The dictation key works again after the computer was asleep.**
 - **In German, and in some other languages,** the clean-up model no longer stops working from the second start on.
 - **Commands and agents get every letter right,** also those that aren't in English.
-- **The window** no longer opens behind the others. **Paste my last dictation** and **Type it out** in the icon's menu go to the program you used before.
+- **The window** no longer opens behind the others. **Paste the last dictation again** and **Type the last one if paste fails** in the icon's menu go to the program you used before.
 
 ## GNU/Linux
 

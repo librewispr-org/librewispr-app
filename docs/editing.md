@@ -82,15 +82,15 @@ We've tried three smaller ones as well, with two to three billion parameters: Qw
 - **Another letter** instead of R: at the bottom of the Rewrites page. Without a model that can do it, and with **No key**, R belongs to your other apps.
 - If you mark more than about 4,000 words, LibreWispr asks you to choose less.
 
-## Put the last one right
+## Correct the last dictation
 
 One word is wrong in what LibreWispr just typed? **Hold the dictation key and press J** (Right Ctrl + J, or Right Option + J on a Mac). A small card opens with the text, and the cursor at its end. Put the word right and press
 Enter. Your history has the right version now, and LibreWispr has [learned from it](learning.md).
 
 - **Tab** goes to the words LibreWispr wasn't sure of: unusual ones it hasn't learned yet, and names. Then just type, or hold the dictation key and say it.
 - **Enter** saves, **Escape** closes. Shift + Enter makes a new line.
-- **Without the key:** right-click the pill, or the icon in the panel, and choose *Fix*. On Wayland, put `librewispr fix` on a key of your choice.
-- **Another letter** instead of J: **Settings > Keys > Key for fixing the last one**.
+- **Without the key:** right-click the pill, or the icon in the panel, and choose **Correct the last dictation**. On Wayland, put `librewispr fix` on a key of your choice.
+- **Another letter** instead of J: **Settings > Keys > Key for correcting the last dictation**.
 
 **What happens to the text you were typing in?** On Linux with X11, LibreWispr puts it right there as well, but only if nothing else can happen: the same window is in front, you haven't typed or clicked since, and what stands
 before the cursor is exactly what LibreWispr typed. It replaces the text from the wrong word on. In every other case it leaves your document alone, puts the right version on the clipboard and says so. That's always the case
@@ -111,5 +111,5 @@ because it can send something you'd have liked to read first.
 
 ## When a window takes no paste
 
-Remote desktops, the consoles of virtual machines and some login windows ignore a paste. Right-click the pill and choose **Type it out, key by key**, or run `librewispr type`: LibreWispr then presses a key for every character of your last dictation, about 60 a
+Remote desktops, the consoles of virtual machines and some login windows ignore a paste. Right-click the pill and choose **Type the last one if paste fails**, or run `librewispr type`: LibreWispr then presses a key for every character of your last dictation, about 60 a
 second. Escape stops it. A line break becomes the Enter key, so take care in a terminal.

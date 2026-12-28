@@ -1861,8 +1861,8 @@ class App:
             there(e.toggle)() if hasattr(e.desktop, "back_from_menu") and not e.recorder else e.toggle()
         for label, fn, *key in (("Open LibreWispr", self.show), ("Start or stop dictating", dictate),
                                 ("Start or stop a long recording", self.notes.toggle), ("Take notes of a window", there(self.capture.choose)), ("Ask what you've said", self.asking.talk),
-                                ("Fix my last dictation", there(self.fix.open), lambda: e.fixLabel), ("Paste my last dictation", there(e.pasteLast), lambda: self.config["paste_key"] and e.lastLabel),
-                                ("Type it out, key by key", there(e.typeLast)), (None, None), ("Quit", self.qt.quit)):
+                                ("Correct the last dictation", there(self.fix.open), lambda: e.fixLabel), ("Paste the last dictation again", there(e.pasteLast), lambda: self.config["paste_key"] and e.lastLabel),
+                                ("Type the last one if paste fails", there(e.typeLast)), (None, None), ("Quit", self.qt.quit)):
             if label is None:
                 self.menu.addSeparator()
             else:
