@@ -162,9 +162,9 @@ def test_a_card_that_arrives_or_leaves_while_talking(q):
     q.engine.hold()
     docs = asks(q, "docs")
     q.news({"event": "answered", "pane": "tmux:s:api", "session": "api"}, lambda r: None)
-    assert title(q) == "api has moved on"
+    assert title(q) == "api no longer needs an answer"
     q.engine.release("Keep it")
-    assert docs == [] and api == [{}] and q.engine.said == ["api has moved on. Not sent"]
+    assert docs == [] and api == [{}] and q.engine.said == ["api no longer needs an answer. Not sent"]
     q.say("Now for docs")
     assert docs == [{"answers": ["Now for docs"]}]
 
@@ -248,11 +248,42 @@ def test_the_answer_button(q):
     assert title(q) == "docs asks" and q.engine.session and not q.view["talk"]
     q.engine.release("Keep it")
     assert got == [{"answers": ["Keep it"]}]
-    wants(q, "api", "run", "npm test")
-    assert q.view["talk"] and not q.view["enter"]
+    asks(q, "docs", options=["Keep it", "Drop it"])
+    assert not q.view["talk"] and q.view["hint"] == "or say it", "next to choices, it would look as if it sent them"
+    q.engine.replyLabel = ""
+    assert q.view["talk"] == "Say something else", "without a reply key there is no other way"
+
+
+def test_no_is_a_button_and_yes_only_where_a_spoken_one_is_enough(q, monkeypatch):
+    got = wants(q, "api", "run", "git push")
+    assert q.view["no"] and not q.view["yes"] and q.view["enter"] and q.view["hint"] == "to allow it"
+    q.agree()
+    assert got == [], "a click is no key press"
+    q.refuse()
+    assert got == [{"allow": False, "why": ""}] and not q.aside, "and nothing waits in the terminal"
+    got = wants(q, "api", "run", "npm test")
+    assert q.view["no"] and q.view["yes"] and not q.view["enter"] and not q.view["talk"]
+    q._set_shown(False)
+    q.agree()
+    assert got == [], "not all of it is on the screen"
+    q._set_shown(True)
+    q.agree()
+    assert got == [{"allow": True}]
+    got = wants(q, "api", "run", "echo " + "x" * 900)
+    assert q.view["no"] and not q.view["yes"] and not q.view["enter"] and q.view["keys"] == [] and "in its terminal" in q.view["hint"]
+    q.refuse()
+    assert [g["allow"] for g in got] == [False]
+    question = asks(q, "docs")
+    q.refuse()
+    q.agree()
+    assert question == [] and not q.view["no"] and not q.view["yes"]
     q.later()
-    wants(q, "api", "run", "git push")
-    assert not q.view["talk"] and q.view["enter"]
+    monkeypatch.setattr(cards, "LOOK_S", 0.7)
+    got = wants(q, "api", "run", "npm test")
+    q.view
+    q.refuse()
+    q.agree()
+    assert got == [], "a click that was meant for something else"
 
 
 def test_the_resting_pill_remembers_what_was_set_aside(q):

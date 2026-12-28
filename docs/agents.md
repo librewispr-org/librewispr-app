@@ -31,8 +31,8 @@ The agent has to tell LibreWispr when it needs you, through [hooks in its settin
 - **Later:** hold the two keys and press Esc before you've said anything, or click the ×. The question is still open in the agent's own terminal, and as long as it is, the resting pill shows a small gold bar.
 - **In the terminal:** Claude Code's own prompt stays there too. Answer it there and the card goes away by itself. Codex shows its own once you've set the card aside, or after two minutes.
 - **Choices** are numbered: hold the two keys and press 1 for the first. You can also click one, read it out loud, or answer with something else altogether.
-- **Can't hold two keys?** Click **Answer** and talk, then press the pill's stop button.
-- **Too late?** If the agent has moved on while you were talking, your words go nowhere, and a button copies them.
+- **Can't hold two keys?** Click **Answer by voice** and talk, then press the pill's stop button.
+- **Too late?** If the agent no longer needs an answer when you've finished talking, your words go nowhere, and a button copies them.
 
 What you said is kept in your history, like any dictation, with the question you were answering.
 
@@ -40,11 +40,13 @@ What you said is kept in your history, like any dictation, with the question you
 
 | The agent wants to | What it takes |
 | --- | --- |
-| Read files of the project, run its tests or build it, with a plain command | A clear "yes", or the key press below |
+| Read files of the project, run its tests or build it, with a plain command | A clear "yes", a click on **Yes**, or the key press below |
 | Anything else: delete, install, push, publish, fetch, edit, or any command that LibreWispr doesn't know to be harmless | Hold the two keys and press Enter |
 | Something too long to show on the card | Only the terminal |
 
-"Okay", "sure" and "go ahead" decide nothing. "No" refuses, and so does anything longer, such as "use yarn instead": the agent is told what you said. The card shows the exact command, not the agent's description of it.
+**No** on the card refuses, whatever it is about. The × only sets the card aside, and the agent goes on waiting in its terminal.
+
+"Okay", "sure" and "go ahead" decide nothing. A spoken "no" refuses, and so does anything longer, such as "use yarn instead": the agent is told what you said. The card shows the exact command, not the agent's description of it.
 Characters that can't be seen are written out, and ↵ marks a line break that could pass for a wrapped line. The digits only pick answers, they never allow anything. There's no "always allow". The list of harmless commands is short on purpose, and it's in [`sotto/consent.py`](../sotto/consent.py).
 It knows whole commands, not just their first word: `make test` is on it, `make test deploy` isn't. A test or a build runs whatever the project's own scripts say, and may fetch the packages the project lists, so say yes only
 in projects you trust.
@@ -63,12 +65,12 @@ An agent is called what you named it in Herdr, or its tmux window, or else its p
 
 ## What doesn't work yet
 
-- **Wayland:** cards appear, but the reply key doesn't work there, because a Wayland desktop lets no app keep a key from the others. Click **Answer** on the card and talk. What needs a key press has to be allowed in the terminal, and "say who" isn't available.
+- **Wayland:** cards appear, but the reply key doesn't work there, because a Wayland desktop lets no app keep a key from the others. Click **Answer by voice** on the card and talk, or **Say something else** if there are choices. What needs a key press has to be allowed in the terminal, and "say who" isn't available.
 - **Windows and macOS:** the cards and the reply key are there but new. Try them on something unimportant first.
 - **Agents:** Claude Code asks questions and permission through cards. Codex only asks permission, and since it mostly asks to leave its sandbox, that always takes the key press. Other agents can use the `ask_by_voice` tool below.
   One prompt of Claude Code never reaches its hooks: the one for a sandboxed command that wants to use the network.
 - **Terminals:** other terminals, tmux servers with a name of their own and Herdr's new app aren't searched for agents. Their questions still come through.
-- **Yes and no** are understood in English. In other languages use the key.
+- **Spoken yes and no** are understood in English. In other languages use the buttons and the key.
 - `claude -p`, which scripts use, puts up no cards: there may be nobody to answer them.
 
 ## Speak into any command

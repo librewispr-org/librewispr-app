@@ -181,7 +181,7 @@ class Cards(QObject):
 
     def _take(self, card: Card, words: str) -> None:
         if card not in self._cards:
-            return self._unsent(f"{card.agent} has moved on", words)
+            return self._unsent(f"{card.agent} no longer needs an answer", words)
         if card.questions:
             return self._answer(card, words)
         decided = consent.verdict(words)
@@ -220,6 +220,20 @@ class Cards(QObject):
             self._done(card, {"allow": True}, "Allowed")
         else:
             self.engine.tell(f"Too long to show here. Answer {card.agent} in its terminal")
+
+    @Slot()
+    def refuse(self) -> None:
+        """The button No. Setting it aside is something else: then the agent still waits."""
+        card = self._front()
+        if card and not self._ask and not card.questions and card.seen:
+            self._done(card, {"allow": False, "why": ""}, f"Told {card.agent} no")
+
+    @Slot()
+    def agree(self) -> None:
+        """The button Yes. It's only there where a spoken yes would do as well."""
+        card = self._front()
+        if card and not self._ask and not card.questions and card.seen and card.by_voice and self._shown:
+            self._done(card, {"allow": True}, "Allowed")
 
     @Slot()
     def later(self) -> None:
@@ -302,7 +316,7 @@ class Cards(QObject):
         if waiting:
             return self._unsent(f"{agent.name} is waiting for an answer", words)
         if waiting is None:  # Enter in an open prompt could allow something
-            return self._choose(f"{agent.name} may have a question open, and this could answer it", words, [("Send it anyway", partial(self._deliver, agent, words))])
+            return self._choose(f"{agent.name} may be asking something. This would be your answer.", words, [("Send it anyway", partial(self._deliver, agent, words))])
         self._outgoing = agent, words
         self._stop.start()
         self.engine.keys.capture_escape(True)
@@ -369,20 +383,20 @@ class Cards(QObject):
         return (self._held or self._mine, True) if self._talking else (self._front(), False)
 
     def _view(self) -> dict:
-        """id (changes with the card), who, verb, next (what's to come), text, exact (as code), choices, keys (to hold), enter (and to press), hint (what for), sending (milliseconds), talk, later (buttons)"""
+        """id (changes with the card), who, verb, next (what's to come), text, exact (as code), choices, keys (to hold), enter (and to press), hint (what for), sending (milliseconds), yes, no, talk (what it says), later (buttons)"""
         talking = self._talking
         keys = self.engine.replyLabel.split(" + ") if self.engine.replyLabel and not talking else []
         listening = "Listening. Press stop when you're done" if self.engine.free else "Listening. Let go to send it"
-        view = {"id": 0, "who": "", "verb": "", "next": "", "text": "", "exact": False, "choices": [], "keys": [], "enter": False, "hint": "", "sending": 0, "talk": False, "later": False}
+        view = {"id": 0, "who": "", "verb": "", "next": "", "text": "", "exact": False, "choices": [], "keys": [], "enter": False, "hint": "", "sending": 0, "yes": False, "no": False, "talk": "", "later": False}
         if self._outgoing and not talking:
             to, words = self._outgoing
-            return {**view, "id": 1, "who": f"→ {to.name}", "next": to.via, "text": words, "keys": ["Esc"], "hint": "to stop it", "sending": STOP_MS}
+            return {**view, "id": 1, "who": f"→ {to.name}", "next": to.via, "text": words, "keys": ["Esc"], "hint": "to cancel", "sending": STOP_MS}
         if self._ask:
             question, words, choices = self._ask
             view |= {"id": 2, "who": question, "text": words, "choices": [label for label, _ in choices], "keys": keys, "later": True}
             if len(choices) == 1:
                 return {**view, "enter": bool(keys), "hint": "to send it" if keys else ""}
-            return {**view, "hint": listening if talking else "say the name" if keys else "", "talk": not talking}
+            return {**view, "hint": listening if talking else "or say the name" if keys else ""}
         card = self._held if talking else self._front()
         if talking and not card:
             names = ", ".join(dict.fromkeys(a.name for a in self._running or []))
@@ -396,18 +410,23 @@ class Cards(QObject):
         others = [c.agent for c in self._cards if c is not card and not c.busy]
         view |= {"id": id(card), "who": card.agent, "next": f"{others[0]} and {len(others) - 1} more" if len(others) > 1 else f"{others[0]} next" if others else "", "keys": keys, "later": True}
         if card not in self._cards:
-            return {**view, "verb": "has moved on", "keys": [], "later": False}
+            return {**view, "verb": "no longer needs an answer", "keys": [], "later": False}
         if card.questions:
             q = card.questions[len(card.answers)]
-            return {**view, "verb": "asks", "text": q["text"], "choices": q["options"], "hint": listening if talking else "say it" if keys else "", "talk": not talking}
+            view |= {"verb": "asks", "text": q["text"], "choices": q["options"]}
+            if talking:
+                return {**view, "hint": listening}
+            if q["options"]:  # the button would look as if it sent what was chosen. Without a reply key, it's the only way to say something else
+                return {**view, "hint": "or say it" if keys else "", "talk": "" if keys else "Say something else"}
+            return {**view, "hint": "say it" if keys else "", "talk": "Answer by voice"}
         view |= {"verb": "wants to run" if card.does in ("run", "Bash") else f"wants to use {card.does}", "exact": True,
                  "text": "\n".join(consent.rows(card.wants) if card.whole else consent.rows(card.wants[:400])[:6]) + "…" * (not card.whole)}
         if talking:
             return {**view, "hint": listening}
         if not card.whole:
-            return {**view, "hint": "say no. Allow it in its terminal" if keys else "Too long to show. Answer in its terminal"}
+            return {**view, "keys": [], "hint": "Too long to show. Allow it in its terminal", "no": True}
         if card.by_voice:
-            return {**view, "hint": "say yes or no", "talk": True}
-        return {**view, "enter": bool(keys), "hint": "to allow it, or say no" if keys else "Allow or refuse it in its terminal"}
+            return {**view, "hint": "or say it" if keys else "", "yes": True, "no": True}
+        return {**view, "enter": bool(keys), "hint": "to allow it" if keys else "Allow it in its terminal", "no": True}
 
     view = Property("QVariantMap", _view, notify=changed)
