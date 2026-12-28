@@ -71,8 +71,8 @@ Page {
         Mic { at: 2; title: "And when that isn't either" }
         SettingRow { visible: engine.keepsMicrophone; title: "Keep the microphone ready"; detail: "It stays open for " + engine.keptFor + " after a dictation, so that the next one starts at once and no first word is cut off. Your system shows it as in use. What it hears in between isn't saved and goes nowhere."; Toggle { checked: page.s.mic_ready; onClicked: hub.set("mic_ready", checked) } }
         SettingRow {
-            title: "Language"; detail: "If you speak more than one, leave it at \"Work it out\": each sentence is written in the language that you say it in. If it's always the same one, choosing it helps with single words. Used by the Cohere models and by servers that support it."
-            Dropdown { model: [["", "Work it out"], ["en", "English"], ["ar", "Arabic"], ["zh", "Chinese"], ["nl", "Dutch"], ["fr", "French"], ["de", "German"], ["el", "Greek"], ["it", "Italian"], ["ja", "Japanese"], ["ko", "Korean"], ["pl", "Polish"], ["pt", "Portuguese"], ["es", "Spanish"], ["vi", "Vietnamese"]].map(l => ({ value: l[0], label: l[1] })); value: page.s.language; onPicked: v => hub.set("language", v) }
+            visible: hub.hearsLanguage; title: "Language"; detail: "If you speak more than one, leave it at \"Detect it\": each sentence is written in the language that you say it in. If it's always the same one, choosing it helps with single words." + (page.s.stt_source === "builtin" ? "" : " Not every server goes by it.")
+            Dropdown { model: [["", "Detect it"], ["en", "English"], ["ar", "Arabic"], ["zh", "Chinese"], ["nl", "Dutch"], ["fr", "French"], ["de", "German"], ["el", "Greek"], ["it", "Italian"], ["ja", "Japanese"], ["ko", "Korean"], ["pl", "Polish"], ["pt", "Portuguese"], ["es", "Spanish"], ["vi", "Vietnamese"]].map(l => ({ value: l[0], label: l[1] })); value: page.s.language; onPicked: v => hub.set("language", v) }
         }
         SettingRow { title: "Mute other sounds while I dictate"; detail: "Music and videos are silent until you've finished. Calls are never muted."; Toggle { checked: page.s.hush; onClicked: hub.set("hush", checked) } }
     }
@@ -101,7 +101,7 @@ Page {
         SettingRow { title: "Search my dictations"; detail: "What is off isn't in the index at all. Your history stays as it is."; Toggle { checked: page.s.memory_dictations; onClicked: hub.set("memory_dictations", checked) } }
         SettingRow { title: "Search my recordings"; detail: "Transcripts, slides and written notes."; Toggle { checked: page.s.memory_recordings; onClicked: hub.set("memory_recordings", checked) } }
         SettingRow { title: "Search my work with agents"; detail: "What you've said to coding agents and in terminals."; Toggle { checked: page.s.memory_agents; onClicked: hub.set("memory_agents", checked) } }
-        SettingRow { title: "Write an answer"; detail: asking.writer; Toggle { checked: page.s.memory_write; onClicked: hub.set("memory_write", checked) } }
+        SettingRow { title: "Write an answer"; detail: asking.canWrite ? asking.writer : answers.needs + " Without it, you see the passages themselves."; Toggle { visible: asking.canWrite; checked: page.s.memory_write; onClicked: hub.set("memory_write", checked) } BigModel { id: answers; visible: !asking.canWrite } }
         SettingRow { visible: asking.canSpeak; title: "Read answers aloud"; detail: "When you asked out loud. Uses the voice that came with your system."; Toggle { checked: page.s.read_aloud; onClicked: hub.set("read_aloud", checked) } }
     }
     Group {

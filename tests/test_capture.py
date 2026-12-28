@@ -832,7 +832,7 @@ def test_a_model_is_offered_at_the_start(made, monkeypatch):
     notes.client.writer = ""
     monkeypatch.setattr(capture.locallm, "available", lambda: True)
     c.toggle()
-    assert notes.active and engine.offers[-1] == ("Taking notes of “CPU scheduling”", "Download", "To write notes, LibreWispr needs a model once: 3.4 GB.")
+    assert notes.active and engine.offers[-1] == ("Taking notes of “CPU scheduling”", "Download", "Written notes need a 3.4 GB download.")
 
 
 def test_the_sentence_for_the_chat_is_true(made):

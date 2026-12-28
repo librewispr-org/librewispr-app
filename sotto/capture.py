@@ -593,7 +593,7 @@ class Capture(QObject):
         said = f"Taking notes of {known or f'“{self.title}”'}" if w else "Taking notes. Wayland only lets LibreWispr hear, not see"
         heard = ["Your voice is taken in too."] if self._voice else []
         if self.offersModel:
-            self.engine.offer(said, "Download", self.needModel.emit, " ".join([*heard, f"To write notes, LibreWispr needs a model once: {self.modelSize}."]))
+            self.engine.offer(said, "Download", self.needModel.emit, " ".join([*heard, f"Written notes need a {self.modelSize} download."]))
         else:
             self.engine.tell(said, " ".join([*heard, "Esc in the next 5 seconds throws it away.", *filter(None, [self.notes.low()])]))
         info = self.notes.store.note(self.note)

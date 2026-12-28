@@ -318,7 +318,7 @@ class Rewrites(QObject):
             return self.engine.tell("The model for rewriting is on its way", f"{m['share'] * 100:.0f}% of {m['size']}. You'll be told when it's there.")
         if not m["possible"]:
             return self.engine.offer("Rewriting needs a larger model", "Open Models", self.engine.wantsModels.emit, "One on a server or behind an API key")
-        return self.engine.offer("Rewriting needs a model of its own", f"Download, {m['size']}", self.fetch, "The one for clean-up can only tidy up. This one runs on your computer too.", seconds=15)
+        return self.engine.offer("Rewriting needs one more download", f"Download, {m['size']}", self.fetch, "It also writes your notes, and your text stays on this computer.", seconds=15)
 
     @Slot()
     def fetch(self) -> None:

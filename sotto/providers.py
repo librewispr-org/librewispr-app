@@ -36,7 +36,7 @@ def _whose(url: str) -> str:
     host = urlsplit(url).hostname or ""
     if not host or host in ("localhost", "::1") or host.startswith("127."):
         return ""
-    return next((p["name"] for p in SPEECH + CLEANUP if p["key"] and urlsplit(p["url"]).hostname == host), "your server")
+    return next((p["name"] for p in SPEECH + CLEANUP if p["key"] and urlsplit(p["url"]).hostname == host), "your server" if is_local(url) else host)
 
 
 def goes_to(voice: str, text: str) -> str:

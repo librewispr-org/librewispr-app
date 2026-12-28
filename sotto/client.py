@@ -199,6 +199,17 @@ class Client:
         return providers.goes_to("" if c["stt_source"] == "builtin" else c["stt_url"], c["llm_url"] if cleans or self.server_writer else "")
 
     @property
+    def follows_wishes(self) -> bool:
+        """Does the clean-up model do what somebody has written on the Style page? Those that were trained for clean-up alone don't."""
+        c = self.config
+        return bool(c["cleanup"] and c["llm_source"] == "server" and c["llm_url"] and c["llm_model"] and not text.is_tuned(c["llm_model"]))
+
+    @property
+    def hears_language(self) -> bool:
+        """Does it make a difference which language was chosen? The other models here work it out in any case, and a server may."""
+        return self.config["stt_source"] != "builtin" or self.config["stt_local"].startswith("cohere")
+
+    @property
     def can_edit(self) -> bool:
         """Is there a model that can carry out an instruction?"""
         return bool(self.server_writer or locallm.for_notes(self.config["notes_model"]))

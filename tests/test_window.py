@@ -367,6 +367,51 @@ def test_the_kind_is_chosen_for_the_recording_that_begins(window, monkeypatch):
     assert w.complaints == []
 
 
+def test_what_would_do_nothing_isnt_there(window, monkeypatch):
+    w = window(stt_source="builtin", stt_local="ribbon", llm_source="builtin")
+    w.page("settings/microphone")
+    assert not w.find("Language"), "that model works it out in any case"
+    w.hub.set("stt_local", "cohere-nano")
+    w.wait()
+    assert w.find("Language")
+    wish = lambda: w.find("Anything else to keep in mind?")
+    w.page("style")
+    assert not wish() and any("follow wishes" in str(c.property("text")) for c in w.items()), "what it takes is said, and there is no box that nobody reads"
+    w.hub.configure({"cleanup": True, "llm_source": "server", "llm_url": "http://localhost:11434/v1", "llm_model": "text-edit-2b"})
+    w.wait()
+    assert not wish(), "trained for clean-up alone"
+    w.hub.configure({"llm_model": "qwen3.5:4b"})
+    w.wait()
+    assert wish() and w.complaints == []
+
+
+def test_one_large_model_is_offered_as_one(window, monkeypatch):
+    """Notes, rewriting and answers use the same, and each page offered it as if it were another."""
+    from sotto import locallm
+    monkeypatch.setattr(locallm, "available", lambda name="": True)
+    monkeypatch.setattr(locallm, "installed", lambda name: False)
+    w = window(stt_source="builtin", llm_source="builtin")
+    fetched = []
+    monkeypatch.setattr(type(w.hub), "alsoDownload", lambda s, name: fetched.append(name), raising=False)
+
+    def offered():
+        w.wait()
+        return [c for c in w.items() if str(c.property("text")).startswith("Download, ") and hasattr(c, "click")]
+    for place, words in (("rewrites", "Rewriting needs one more download"), ("settings/memory", "one more download, the same one for notes, rewriting and answers"), ("recordings", "one more download, the same one for notes, rewriting and answers")):
+        w.page(place)
+        if place == "recordings":
+            w.find("Options").click()
+        assert len(offered()) == 1 and any(words in str(c.property("text")) for c in w.items()), place
+    offered()[0].click()
+    assert len(fetched) == 1
+    w.hub._jobs = {fetched[0]: {"stage": "Downloading", "progress": 0.38, "error": "", "waits": False}}
+    w.rewrites.modelChanged.emit()
+    for place in ("recordings", "settings/memory", "rewrites"):
+        w.page(place)
+        assert offered() == [] and any("on its way" in str(c.property("text")) for c in w.items()) and w.find("38%"), place
+    assert w.complaints == []
+
+
 def test_finished_notes_are_a_page(window, tmp_path):
     from PySide6.QtGui import QImage
     w = window()
@@ -805,7 +850,7 @@ def test_a_wrong_clock_deletes_nothing(window, monkeypatch):
 
 @pytest.mark.parametrize("how", ["Ctrl+1", "Ctrl+W", "Escape", "close", "list"])
 def test_what_was_typed_is_kept_however_the_page_is_left(window, how):
-    w = window(cleanup=True, llm_source="server", llm_url="http://old:1/v1")
+    w = window(cleanup=True, llm_source="server", llm_url="http://old:1/v1", llm_model="qwen3.5:4b")
 
     def leave():
         if how == "Escape":

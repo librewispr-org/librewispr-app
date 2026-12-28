@@ -95,6 +95,7 @@ def back(w):
     w.press(Qt.Key.Key_Escape)
 
 
+FOLLOWS = {"cleanup": True, "llm_source": "server", "llm_url": "http://old:1/v1", "llm_model": "qwen3.5:4b"}  # only such a model does what is written on the Style page
 FORMS = {
     "snippet": (lambda w: (w.page("snippets"), write(w, "When I say")), "your snippet", lambda w: (write(w, "Type this"), click(w, "Save snippet"))),
     "only its text": (lambda w: (w.page("snippets"), write(w, "Type this")), "your snippet", lambda w: field(w, "Type this").clear()),
@@ -107,7 +108,7 @@ FORMS = {
     "words to say": (words_said, "your words", lambda w: click(w, "Add them without saying them")),
     "rewrite": (lambda w: (w.page("rewrites"), click(w, "Add your own"), write(w, "Name")), "your rewrite", lambda w: click(w, "Cancel")),
     "what it does": (lambda w: (w.page("rewrites"), click(w, "Edit"), w.type("x")), "your rewrite", lambda w: click(w, "Save")),
-    "wish": (lambda w: (w.page("style"), write(w, "For example")), "your wish", lambda w: w.press(Qt.Key.Key_Return)),
+    "wish": (lambda w: (w.hub.configure(FOLLOWS), w.page("style"), write(w, "For example")), "your wish", lambda w: w.press(Qt.Key.Key_Return)),
     "address": (lambda w: (w.hub.configure({"stt_source": "server", "stt_url": "http://old:1/v1"}), w.page("models"), write(w, "Address")), "what you typed under Models", lambda w: w.press(Qt.Key.Key_Return)),
     "key": (lambda w: (w.hub.configure({"stt_source": "server", "stt_url": "http://old:1/v1"}), w.page("models"), write(w, "API key")), "what you typed under Models", lambda w: w.press(Qt.Key.Key_Return)),
     "model": (lambda w: (w.hub.configure({"stt_source": "server", "stt_url": "http://old:1/v1"}), w.page("models"), write(w, "Model")), "what you typed under Models", lambda w: w.press(Qt.Key.Key_Return)),
@@ -252,6 +253,7 @@ def test_whoever_presses_the_button_is_asked(one):  # noqa: F811
 
 def test_what_saves_itself_is_saved_by_going_to_the_button(one):  # noqa: F811
     w = one()
+    w.hub.configure(FOLLOWS)
     w.page("style")
     write(w, "For example", "British spelling")
     assert w.updates.unsaved == "your wish"

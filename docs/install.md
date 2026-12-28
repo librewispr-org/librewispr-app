@@ -203,7 +203,7 @@ Most of the time it's a permission, the microphone or another program. Where Lib
 **The words come out wrong**
 
 - With every "um" in them: the clean-up model isn't running or can't be reached. The **Models** page says why.
-- Half in another language: under **Settings > Microphone > Language**, choose **Work it out**.
+- Half in another language: under **Settings > Microphone > Language**, choose **Detect it**. That row is only there if the speech model goes by it.
 
 **It can't be installed, or the download stops**
 

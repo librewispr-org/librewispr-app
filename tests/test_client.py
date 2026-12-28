@@ -769,4 +769,5 @@ def test_it_says_what_goes_where(tmp_path):
     assert said(llm_source="server", llm_url=openai, llm_model="gpt-5-mini") == "Your text goes to OpenAI. Your voice stays on this computer"
     assert said(llm_url=openai, llm_model="gpt-5-mini") == "Your text goes to OpenAI. Your voice stays on this computer", "it edits and writes notes, though clean-up runs here"
     assert said(stt_source="server", stt_url=groq, llm_source="server", llm_url=openai) == "Your voice goes to Groq, and your text to OpenAI"
+    assert said(stt_source="server", stt_url="https://speech.example.com/v1") == "Your voice goes to speech.example.com. The rest runs on this computer", "whose that is, LibreWispr can't know"
     assert said(stt_source="server", stt_url=mine, llm_source="server", llm_url=mine) == "Your voice and your text go to your server"

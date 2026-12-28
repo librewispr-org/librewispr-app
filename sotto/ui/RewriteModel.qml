@@ -15,14 +15,10 @@ Card {
         spacing: 14
         ColumnLayout {
             spacing: 5
-            Text { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "This needs a model of its own"; font.family: Theme.sans; font.pixelSize: 15; font.weight: Font.DemiBold; color: Theme.ink }
-            Detail { text: root.model.possible ? "The one for clean-up can only tidy up dictation. " + root.model.name + " follows instructions, runs on this computer, and your text stays here." : "Set up a server or an API key on the Models page." }
+            Text { Layout.fillWidth: true; wrapMode: Text.Wrap; text: root.model.busy ? "The download for rewriting is on its way" : root.model.possible ? "Rewriting needs one more download" : "Rewriting needs a larger model"; font.family: Theme.sans; font.pixelSize: 15; font.weight: Font.DemiBold; color: Theme.ink }
+            Detail { text: root.model.possible ? "It also writes your notes and answers, and your text stays on this computer." : "Set up a server or an API key on the Models page." }
         }
-        Btn {
-            primary: !root.model.busy; enabled: !root.model.busy
-            text: root.model.busy ? Math.floor(root.model.share * 100) + "%" : root.model.possible ? "Download, " + root.model.size : "Open Models"
-            onClicked: root.model.possible ? rewrites.fetch() : hub.openPage("models")
-        }
+        BigModel { primary: !root.model.busy }
     }
     Progress { visible: root.model.busy; value: root.model.share; Layout.fillWidth: true; Layout.topMargin: 6 }
     Detail { visible: text !== ""; color: root.model.trouble ? Theme.bad : Theme.soft; text: root.model.trouble || root.model.waits }

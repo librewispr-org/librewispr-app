@@ -22,7 +22,7 @@ At the top of the page is **Best for this computer**, and most people never need
 Cohere speaks 14 languages: Arabic, Chinese, Dutch, English, French, German, Greek, Italian, Japanese, Korean, Polish, Portuguese, Spanish and Vietnamese. If you speak one of the other 16 that LibreWispr knows, such as Swedish or
 Ukrainian, it picks Ribbon 1 on every computer. For Japanese, Korean, Chinese, Arabic and Vietnamese it is always a Cohere model, because nothing else here knows them.
 
-**If you speak more than one language,** choose **More than one** at the start, or **Work it out** under **Settings > Microphone > Language**. There is nothing to switch: each sentence is written in the language that you say it in. We've cut recordings in all 14 languages into short pieces and compared that with
+**If you speak more than one language,** choose **More than one** at the start, or **Detect it** under **Settings > Microphone > Language**. There is nothing to switch: each sentence is written in the language that you say it in. We've cut recordings in all 14 languages into short pieces and compared that with
 telling Cohere Transcribe, full size, which language it is. In so many pieces, more than half of the words were different:
 
 | Length | It works out the language | Another language is chosen |

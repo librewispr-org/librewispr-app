@@ -282,7 +282,7 @@ class Replay(QObject):
         if model and not model.startswith("cohere"):
             return []
         names = localstt.LANGUAGES.items() if not model else [(k, localstt.LANGUAGES[k]) for k in localstt.COHERE]
-        return [{"value": "", "label": "Work it out"}, *({"value": k, "label": v} for k, v in sorted(names, key=lambda x: x[1]))]
+        return [{"value": "", "label": "Detect it"}, *({"value": k, "label": v} for k, v in sorted(names, key=lambda x: x[1]))]
 
     @Slot(int, str, str)
     def again(self, id_: int, model: str, language: str) -> None:

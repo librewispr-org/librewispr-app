@@ -225,9 +225,9 @@ Page {
         visible: page.open === null && page.options; Layout.fillWidth: true; Layout.bottomMargin: 26; spacing: 0
         SettingRow {
             title: "Write notes from it"
-            detail: notes.canWrite ? "Topics, key terms and what there is to do, ready soon after you stop." : "Topics, key terms and what there is to do. Needs a larger model, which you can add on the Models page."
+            detail: notes.canWrite ? "Topics, key terms and what there is to do, ready soon after you stop." : "Topics, key terms and what there is to do. " + writes.needs
             Toggle { visible: notes.canWrite; checked: page.s.notes_write; onClicked: hub.set("notes_write", checked) }
-            Btn { visible: !notes.canWrite; text: "Add a model"; onClicked: hub.openPage("models") }
+            BigModel { id: writes; visible: !notes.canWrite }
         }
         SettingRow {
             id: apart

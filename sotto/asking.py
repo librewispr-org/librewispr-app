@@ -188,6 +188,7 @@ class Asking(QObject):
             return "The notes model on this computer writes it. Nothing is sent anywhere."
         return f"{by[:1].upper() + by[1:]} writes it. It gets your question and up to {recall.PASSAGES} passages, never the whole history."
     writer = Property(str, _who, notify=changed)
+    canWrite = Property(bool, lambda s: bool(recall.who_reads(s.recall.client)[0]), notify=changed)
 
     # --- Home ------------------------------------------------------------------------------------------------------
     @Slot(str, result=bool)

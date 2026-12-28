@@ -584,7 +584,7 @@ def test_without_a_model_one_click_gets_it(marked, monkeypatch):
     monkeypatch.setattr(marked.hub, "downloadModel", fetched.append)
     marked.rewrites.choose(0)
     e = marked.engine
-    assert e.notice == "Rewriting needs a model of its own" and e.action.startswith("Download, ") and not e.pending
+    assert e.notice == "Rewriting needs one more download" and e.action.startswith("Download, ") and not e.pending
     e.act()
     assert len(fetched) == 1
     monkeypatch.setattr(type(marked.client), "can_edit", property(lambda s: True))
