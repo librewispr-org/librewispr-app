@@ -26,7 +26,7 @@ from .when import fold
 _SAID = """CREATE VIRTUAL TABLE IF NOT EXISTS said USING fts5(words, about, tokenize="unicode61 remove_diacritics 0")"""  # the words as plain() makes them
 _SAID_GONE = "CREATE TRIGGER IF NOT EXISTS moments_gone AFTER DELETE ON moments BEGIN DELETE FROM said WHERE rowid=old.id; END"
 _OVERWRITE = "INSERT INTO said(said, rank) VALUES('secure-delete', 1)"  # otherwise deleted words stay in the file until they happen to be merged away
-SCHEMA = f"""
+INDEX = f"""
 CREATE TABLE IF NOT EXISTS moments(id INTEGER PRIMARY KEY, source TEXT NOT NULL, ref INTEGER NOT NULL, n INTEGER NOT NULL, ts REAL NOT NULL,
   kind TEXT NOT NULL, place TEXT NOT NULL, lang TEXT NOT NULL, UNIQUE(source, ref, n));
 CREATE INDEX IF NOT EXISTS moments_ts ON moments(ts);
@@ -35,6 +35,8 @@ CREATE TABLE IF NOT EXISTS unread(source TEXT NOT NULL, ref INTEGER NOT NULL, n 
 -- The triggers don't say OR IGNORE: the statement that fires one has its own rule for conflicts, and that would win.
 CREATE TABLE IF NOT EXISTS memory(made TEXT NOT NULL);  -- how the index was made. Something else is asked for: make it again
 {_SAID_GONE};
+"""
+SCHEMA = INDEX + """
 CREATE TRIGGER IF NOT EXISTS history_new AFTER INSERT ON history BEGIN INSERT INTO unread SELECT 'history', new.id, 0 WHERE NOT EXISTS (SELECT 1 FROM unread WHERE source='history' AND ref=new.id AND n=0); END;
 CREATE TRIGGER IF NOT EXISTS history_changed AFTER UPDATE OF ts, text, app, folder ON history BEGIN INSERT INTO unread SELECT 'history', new.id, 0 WHERE NOT EXISTS (SELECT 1 FROM unread WHERE source='history' AND ref=new.id AND n=0); END;
 CREATE TRIGGER IF NOT EXISTS history_gone AFTER DELETE ON history BEGIN
@@ -46,7 +48,7 @@ CREATE TRIGGER IF NOT EXISTS slides_new AFTER INSERT ON slides BEGIN INSERT INTO
 CREATE TRIGGER IF NOT EXISTS slides_changed AFTER UPDATE ON slides BEGIN INSERT INTO unread SELECT 'slides', new.note, new.n WHERE NOT EXISTS (SELECT 1 FROM unread WHERE source='slides' AND ref=new.note AND n=new.n); END;
 CREATE TRIGGER IF NOT EXISTS slides_gone AFTER DELETE ON slides BEGIN DELETE FROM moments WHERE source='slides' AND ref=old.note AND n=old.n; END;
 CREATE TRIGGER IF NOT EXISTS notes_changed AFTER UPDATE OF started, title, kind, written ON notes BEGIN INSERT INTO unread SELECT 'notes', new.id, 0 WHERE NOT EXISTS (SELECT 1 FROM unread WHERE source='notes' AND ref=new.id AND n=0); END;
-CREATE TRIGGER IF NOT EXISTS speakers_new AFTER INSERT ON speakers WHEN new.names<>'{{}}' BEGIN INSERT INTO unread SELECT 'notes', id, 0 FROM notes WHERE started=new.started AND NOT EXISTS (SELECT 1 FROM unread WHERE source='notes' AND ref=notes.id AND n=0); END;
+CREATE TRIGGER IF NOT EXISTS speakers_new AFTER INSERT ON speakers WHEN new.names<>'{}' BEGIN INSERT INTO unread SELECT 'notes', id, 0 FROM notes WHERE started=new.started AND NOT EXISTS (SELECT 1 FROM unread WHERE source='notes' AND ref=notes.id AND n=0); END;
 CREATE TRIGGER IF NOT EXISTS speakers_named AFTER UPDATE OF names ON speakers WHEN new.names<>old.names BEGIN INSERT INTO unread SELECT 'notes', id, 0 FROM notes WHERE started=new.started AND NOT EXISTS (SELECT 1 FROM unread WHERE source='notes' AND ref=notes.id AND n=0); END;
 CREATE TRIGGER IF NOT EXISTS notes_gone AFTER DELETE ON notes BEGIN
   DELETE FROM moments WHERE source IN ('parts', 'slides', 'notes') AND ref=old.id; DELETE FROM unread WHERE source IN ('parts', 'slides', 'notes') AND ref=old.id; END;
@@ -61,12 +63,12 @@ OVERWRITES = sqlite3.sqlite_version_info >= (3, 42)  # can it take single words 
 FORMAT = 1  # raise it when what goes into the index changes
 
 
-def prepare(db: sqlite3.Connection) -> str:
+def prepare(db: sqlite3.Connection, schema: str = "") -> str:
     """Make the tables, all or none. Returns what is in the way, if there can't be an index: everything else goes on without."""
     if db.execute("SELECT 1 FROM sqlite_master WHERE name='said'").fetchone():
-        script = SCHEMA
+        script = schema or SCHEMA
     else:
-        script = f"BEGIN IMMEDIATE; {SCHEMA}; {_OVERWRITE if OVERWRITES else ''}; COMMIT"
+        script = f"BEGIN IMMEDIATE; {schema or SCHEMA}; {_OVERWRITE if OVERWRITES else ''}; COMMIT"
     try:
         db.executescript(script)
     except sqlite3.OperationalError as e:
@@ -370,6 +372,8 @@ def quoted(phrase: str) -> str:
 class Memory:
     """The index. Any thread may use it: it has a connection of its own."""
 
+    schema = ""  # of what is stored beside the index, if that isn't the history
+
     def __init__(self, path: Path | str, kinds: Callable[[], Iterable[str]] = lambda: ("dictation", "agent", "recording")):
         self._lock = threading.RLock()
         self._kinds = kinds  # what may be searched. The rest isn't even in the index
@@ -377,15 +381,18 @@ class Memory:
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA secure_delete=ON")
         self.db.execute("PRAGMA synchronous=NORMAL")
-        self.trouble = prepare(self.db)
+        self.trouble = prepare(self.db, self.schema)
         self.ready = not self.trouble
-        self.shelf = Shelf(self.db)
+        self.shelf = self._shelf()
         self._places: list[tuple[str, bool]] | None = None  # projects and apps
         self._not = ""  # what the one who asks may not have, as a condition on the id
         self.db.execute("PRAGMA temp_store=MEMORY")
         self.db.execute("CREATE TABLE temp.hidden(id INTEGER PRIMARY KEY)")
         if self.ready:
             self.db.execute("CREATE VIRTUAL TABLE temp.vocabulary USING fts5vocab(main, said, row)")
+
+    def _shelf(self) -> Shelf:
+        return Shelf(self.db)
 
     def close(self) -> None:
         with self._lock:
