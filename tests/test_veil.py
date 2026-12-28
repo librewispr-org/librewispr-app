@@ -31,7 +31,10 @@ KEYS = {  # what stands there, and the part that must be gone
     "just beside it": ("Benutzer anna, Kennwort {}", "Tulpe!77"), "alarm": ("the code for the alarm at the shop is {} and then the green button", "480117"), "sent by a shop": ("Your sign-in code is {}. It expires soon.", "730 481"),
     "codes without a name": ("each one works once:\n{}", "sfh6q-7zu9w\nmnz2n-whbiw\n5xne9-msixu\nu7ioj-kbf82"), "wallet without a name": ("write these on paper: {}", "apple river stone cloud garden window silver market bridge yellow velvet winter"),
     "disk": ("{}", "-".join(made(6, string.digits) for _ in range(8))), "licence": ("Your licence: {}", "-".join(made(5, UP) for _ in range(5))), "link to sign in": ("https://app.example.org/login/magic/{}?next=home", made(40)),
-    "AES": ('aes_key = "{}"', made(32, HEX)), "mail server": ("334 UGFzc3dvcmQ6\n{}\n235 ok", "dHVsaXA3N2dhcmRlbg"), "SQL": ("CREATE USER anna IDENTIFIED BY '{}';", "Tulip!7")}
+    "PowerShell": ("$s = ConvertTo-SecureString '{}' -AsPlainText -Force", "Tulip$77.x"), "curl on two lines": ("curl -X POST https://example.org \\\n  -u anna:{}", "tulip78"),
+    "to get in": ("the zip is encrypted, you need {} to open it", "tulip_77_Garden"), "wifi": ("our wifi is called Meadow and you get on it with {}, set that up", "blueteapot42"), "at a door": ("if the alarm goes off just punch in {} and press disarm", "4471"),
+    "a lock": ("the padlock is set to {}, please close it again", "3-8-1-5"), "a safe": ("the safe opens with {}", "48 left, 12 right, 73 left"), "sent to a phone": ("it wants the six digits they texted me, that's {}, quick", "8 3 0 2 7 5"), "Geheimzahl": ("die Geheimzahl der neuen Karte ist jetzt {}", "8147"),
+    "my key": ("they finally sent me my key, it's {}, put it in", made(32, HEX)), "a passphrase": ("the passphrase is now {}", "copper lantern drifting north"), "AES": ('aes_key = "{}"', made(32, HEX)), "mail server": ("334 UGFzc3dvcmQ6\n{}\n235 ok", "dHVsaXA3N2dhcmRlbg"), "SQL": ("CREATE USER anna IDENTIFIED BY '{}';", "Tulip!7")}
 
 
 @pytest.mark.parametrize("kind", KEYS)
@@ -48,7 +51,9 @@ ORDINARY = ["fixed in 294bad7e1f0c3a5b6d7e8f901234567890abcdef", "id 9f1b2c3d-4e
             "data:image/png;base64," + "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk", '"integrity": "sha512-' + made(86) + '=="', "the password is wrong", "password: string", "const token = await getToken(user)", "token = request.headers.get('x')", "PASSWORD=$DB_PASS",
             "password: ${{ secrets.DB }}", "API_KEY=<your key here>", "the secret is to start small", "it asks for a password and then stops", "version 2.14.0-beta.3+build.20261104", "call +49 30 901820 on Monday", "order 4711-0815 for 1,250.00 euros", "getUserAccountSettingsFromLocalStorageOrDefault2",
             "The passcode field is empty", "tokens: 1532", "max_tokens = 4096", "a session is over after 90 minutes", "Donaudampfschifffahrtsgesellschaftskapitän", "2026-11-04T09:12:33.512Z ERROR timeout after 30000ms", "Kennwort vergessen?", "secret santa is on Friday", "key: value", "primary key (id)", "pin the version to 3.2", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5" + "AAAAI" + made(38) + " anna@laptop", "SHA256:" + made(43) + " anna@laptop (ED25519)", "the exit code is 127", "error code: 50012", "password = os.environ['DB']",
-            "it gives you four codes:\nred\ngreen\nblue\nyellow", "please market the garden window and the river bridge in winter"]
+            ".env.example:\nSMTP_PASSWORD=\nSESSION_SECRET=change-me", '"login.password.label": "Password",\n"login.password.forgot": "Forgot it?"', "password = getpass.getpass('Password: ')", "password = json.loads(secret)['p']", "DATABASE_URL: postgres://app:${DB_PASSWORD}@db:5432/app",
+            "-----BEGIN PUBLIC " + "KEY-----\n" + made(64) + "\n-----END PUBLIC " + "KEY-----", "undefined reference to `_ZN4core3fmt9Formatter26debug_struct_field2_finish17h7a4cf7e40abace73E'", "the log in fails since version 2.14 with error 50012, see LARK-2817", "logging in takes 1200 ms and the door closes in 2019",
+            "sign in, open src/login2fa.py and run python3.12 -m pytest", "it gives you four codes:\nred\ngreen\nblue\nyellow", "please market the garden window and the river bridge in winter"]
 
 
 @pytest.mark.parametrize("text", ORDINARY)

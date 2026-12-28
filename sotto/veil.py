@@ -45,21 +45,21 @@ _SHAPES = [re.compile(p, re.S) for p in (
 _NAME = (r"(?:pass(?:word|wd|phrase|code|wort)?|pwd|pw|kennwort|zugangscode|contrase(?:ñ|n)a|mot de passe|secret|token|api[ _-]?key|apikey|access[ _-]?key|account[ _-]?key|private[ _-]?key|secret[ _-]?key|encryption[ _-]?key|signing[ _-]?key|"
          r"shared[ _-]?access[ _-]?(?:key|signature)|master[ _-]?key|license[ _-]?key|auth[ _-]?key|session[ _-]?(?:id|key|token)|sessionid|credentials?|connect\.sid|csrf[ _-]?token|psk|jwt|sig|signature|otp|bearer|(?:aes|des|hmac|rsa|cipher|crypto?|enc|nonce|wep|wpa2?)[_-]?key|(?:logged[_-]in|secure[_-]auth|auth|nonce)[_-](?:key|salt)|salt|(?:private|access)[_-]key[_-]id|appid|passcode)")
 # DB_PASSWORD=, "clientSecret": , password: , --password=, access_token=...&
-_ASSIGNED = re.compile(rf"""(?ix)(?<![A-Za-z0-9])["']?(?:[A-Za-z0-9]+[_.-])*[A-Za-z0-9]*?{_NAME}(?:[_-]?(?:base|hash|value|prod|dev|live|test|\d))*["']?(?:\s*\([^)\n]{{0,30}}\))?
-    \s*(?:=>|:=|[:=])\s*(?:
+_ASSIGNED = re.compile(rf"""(?ix)(?<![A-Za-z0-9])["']?(?:[A-Za-z0-9]+[_.-])*[A-Za-z0-9]*?{_NAME}(?:[_-]?(?:base|hash|value|prod|dev|live|test|\d))*["']?(?:[ \t]*\([^)\n]{{0,30}}\))?
+    [ \t]*(?:=>|:=|[:=])[ \t]*(?:
         "((?:[^"\\\n]|\\.)+)" | '((?:[^'\\\n]|\\.)+)' | `([^`\n]+)`
       | ([^\s"'`,;&<>()\[\]{{}}|]{{3,}}) )""")
-_DEFINED = re.compile(rf"""(?i)["'](?:\w+[_.-])*\w*?{_NAME}\w*["']\s*,\s*(?:"([^"\n]{{3,}})"|'([^'\n]{{3,}})')""")  # define('DB_PASSWORD', '...')
+_DEFINED = re.compile(rf"""(?i)\(\s*["'](?:\w+[_.-])*\w*?{_NAME}\w*["'][ \t]*,[ \t]*(?:"([^"\n]{{3,}})"|'([^'\n]{{3,}})')|ConvertTo-SecureString\s+(?:-String\s+)?(?:"([^"\n]+)"|'([^'\n]+)')""")  # define('DB_PASSWORD', '...')
 _BLOCK = re.compile(rf"(?im)^([ \t]*)[\w.-]*{_NAME}[\w.-]*[ \t]*:[ \t]*[|>][+-]?[ \t]*\n((?:\1[ \t]+\S.*\n?)+)")  # a longer one in YAML
 _XML = re.compile(rf"(?is)<([\w:.-]*{_NAME}[\w:.-]*)(?:\s[^>]*)?>([^<\n]{{3,}})</\1>")
 _HEADER = re.compile(r"(?im)\b(?:proxy-)?authorization[\"']?\s*[:=]\s*[\"']?(?:(?:bearer|basic|token|digest|apikey|negotiate|aws4-hmac-sha256)\s+)?([^\"'\n]+)|\b(?:set-)?cookie[\"']?\s*:\s*[\"']?([^\"'\n]+)|\b(?:x-[\w-]*(?:key|token|secret|auth)[\w-]*)[\"']?\s*[:=]\s*[\"']?([^\s\"']+)")
 _BEARER = re.compile(r"(?i)\bbearer\s+([\w.~+/=-]{12,})")
-_FLAG = re.compile(rf"(?i)(?<!\S)--?[\w-]*(?:{_NAME})[ =]+(?:\"([^\"\n]+)\"|'([^'\n]+)'|([^\s\"'-]\S{{2,}}))|\b(?:sshpass|mysql|mysqldump|mariadb|docker login|htpasswd)\b[^\n|;]*?\s-p ?(?:\"([^\"\n]+)\"|'([^'\n]+)'|([^\s\"'-]\S{{2,}}))|\bcurl\b[^\n|;]*?\s(?:-u|--user)[ =]?[\"']?[^\s:\"']+:([^\s\"']+)")
+_FLAG = re.compile(rf"(?i)(?<!\S)--?[\w-]*(?:{_NAME})[ =]+(?:\"([^\"\n]+)\"|'([^'\n]+)'|([^\s\"'-]\S{{2,}}))|\b(?:sshpass|mysql|mysqldump|mariadb|docker login|htpasswd)\b[^\n|;]*?\s-p ?(?:\"([^\"\n]+)\"|'([^'\n]+)'|([^\s\"'-]\S{{2,}}))|\bcurl\b(?:[^\n|;]|\\\n)*?\s(?:-u|--user)[ =]?[\"']?[^\s:\"']+:([^\s\"']+)")
 _LOGIN = re.compile(r"(?im)\blogin\s+\S+\s+password\s+(\S+)|^\S+:(?:\d{2,5}|\*):[^\s:]+:[^\s:]+:(\S+)$|\bIDENTIFIED (?:WITH \S+ )?BY\s+'([^'\n]+)'|\b(?:WITH|SET)\s+PASSWORD\s+'([^'\n]+)'")
 # "the wifi password is sunflower7", "das Passwort fürs WLAN lautet ..."
 _SAID = re.compile(r"""(?ix)\b(?:pass(?:word|phrase|code|wort)|pw|kennwort|zugangscode|pin(?:\s?(?:code|number|nummer))?|(?:sign[ -]?in|log[ -]?in|verification|confirmation|bestätigungs|zutritts)[ -]?code|(?:door|gate|alarm|entry|access|security|unlock|tür)[ -]?code|code\s(?:for|to|of|vom|für)\s(?:the\s|our\s|die\s|das\s|den\s)?(?:\w+\s)?(?:alarm|door|gate|lock|safe|garage|shed|key\s?box|tür|tor|tresor|schloss|alarmanlage))\b
-    (?:['’]s\b)?(?:\s+(?!is\b|was\b|ist\b|war\b|lautet\b)[^\s.!?:=]+){0,7}?\s*(?:(?<=['’]s)\s+(?:still|now|always)?|\b(?:is|was|ist|war|lautet|to|auf)\b(?:\s*(?:now|still|jetzt|noch|again|:|=))*|:|=|->|→)\s*
-    (?:"([^"\n]+)"|'([^'\n]+)'|“([^”\n]+)”|„([^“\n]+)“|`([^`\n]+)`|([^\s"'`“„,;]{3,}))""")
+    (?:['’]s\b)?(?:\s+(?!is\b|was\b|ist\b|war\b|lautet\b)[^\s.!?:=]+){0,7}?\s*(?:(?<=['’]s)\s+(?:still|now|always)?|\b(?:is|was|ist|war|lautet|to|auf)\b(?:\s*(?:now|still|jetzt|noch|again|:|=))*|:|->|→)\s*
+    (?:"([^"\n]+)"|'([^'\n]+)'|“([^”\n]+)”|„([^“\n]+)“|`([^`\n]+)`|([^\s"'`“„,;()\[\]]{3,})(?![(\[]))""")
 # "Kennwort Blaubeere!1971": without a word between, it has to look like one
 _BARE = re.compile(r"(?i)\b(?:pass(?:word|phrase|code|wort)|pw|pwd|kennwort|zugangscode)\s+(?=\S*[^\W\d_])(?=\S*(?:\d|[!$%&#@+*?=~^]\S))([^\s\"'`,;:()<>]{5,})")
 _NUMBER = re.compile(r"(?i)(?<!error )(?<!status )(?<!exit )(?<!return )(?<!zip )(?<!postal )(?<!post )(?<!area )(?<!country )(?<!http )(?<!response )\bcode(?:\s+(?!is\b|ist\b)\w+){0,6}?\s*(?:\b(?:is|ist|lautet)\b|:)\s*(\d{3}[ -]?\d{3}|\d{5,8})(?![\w-])")  # that somebody was sent
@@ -67,6 +67,8 @@ _LINES = re.compile(r"(?m)(?:^[ \t]*(?:[-*•]|\d{1,2}[.):])?[ \t]*[A-Za-z0-9]{4
 _PHRASE = re.compile(r"(?i)\b(?:seed|recovery|mnemonic|secret|wallet)[ -]?(?:phrase|words|mnemonic)\b[^\n:]{0,60}[:\n]\s*((?:(?:\d+[.)]\s*)?[a-z]{3,8}(?:[ \t,]+|\s*\n\s*(?=\d+[.)]))){11,}(?:\d+[.)]\s*)?[a-z]{3,8})")
 _CODES = re.compile(r"(?im)\b(?:(?:recovery|backup|emergency|scratch|one[- ]time|2fa|mfa|two[- ]factor|wiederherstellungs|ersatz)[ -]?(?:codes?|keys?)|codes? (?:for|to) (?:2fa|two[- ]factor))\b[^\n]{0,120}((?:\n+[ \t]*(?:[-*•]|\d+[.):])?[ \t]*(?:[A-Za-z0-9]{3,12}(?:[- ][A-Za-z0-9]{3,12}){0,7})(?=[ \t]*(?:\n|\Z)))+|(?:[:,]?\s+[A-Za-z0-9]*\d[A-Za-z0-9]*(?:-[A-Za-z0-9]{3,12})+)+)")
 _TOTP = re.compile(r"(?i)\b(?:totp|authenticator|2fa|mfa)\b[^\n]{0,60}?\b((?:[A-Z2-7]{4}[ -]?){4,16})(?![\w])")
+_TOLD = [re.compile(p) for p in (r"(?i)\bkey\b\W+(?:is|it['’]s|its|ist|lautet|das ist)?:?\s*([0-9a-f]{24,})(?![\w-])", r"(?i)\bpassphrase\s+(?:is|ist|was)(?:\s+now|\s+jetzt)?\s+((?:[a-z]{3,12}[ -]){2,7}[a-z]{3,12})\b",
+                                  r"(?i)\b(?:i['’]?ll|let me|ich)\s+(?:spell|buchstabiere)\s+(?:it|es)\b[,:]?\s*([^\n.]{8,200})", r"(?i)(\d{1,2}\s+(?:left|right|links|rechts)(?:\W+(?:then\s+|dann\s+)?\d{1,2}\s+(?:left|right|links|rechts)){1,5})")]
 _CARD = re.compile(r"(?<![\d.-])(\d(?:[ -]?\d){12,18})(?![\d.-]*\d)")
 # What stands there when it is no password: another name for it, a type, or something in a program's text.
 _NONE = re.compile(r"""(?ix)\$[\w{(].*|%\w+%|\{\{?.*|<.*|\[.*|\*+|•+|x{3,}|\.{2,}|(?:process\.env|os\.environ|env|config|settings|secrets|vars?|self|this|args|opts|options|props|req|request|data|user|ctx|state|import\.meta)[.\[(].*|
@@ -77,6 +79,7 @@ _NONE = re.compile(r"""(?ix)\$[\w{(].*|%\w+%|\{\{?.*|<.*|\[.*|\*+|•+|x{3,}|\.{
 
 _LONG = re.compile(r"(?i:(?<!sha256:)(?<!public key: )(?<!publickey = )(?<!public_key=))(?<![\w/+=.-])[A-Za-z0-9_+/=~-]{24,}(?![\w/+=-])")
 _PICTURE = re.compile(r"AAAA[BCE][23A-Z]|iVBORw0KGgo|/9j/|R0lGOD|UklGR|PHN2Zy|AAABAA|Qk0|d09G|T1RUT|sha(?:1|256|384|512)-|h1:")
+_PUBLIC = re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*(?:PUBLIC KEY|CERTIFICATE|SIGNATURE|MESSAGE)(?: BLOCK| REQUEST)?-----.*?(?:-----END |\Z)", re.S)
 _WORDY = re.compile(r"[A-Z]?[a-z]{3,}|[A-Z]{3,}")
 
 
@@ -88,7 +91,7 @@ def _wallet_words() -> frozenset[str]:
 def _random(s: str) -> bool:
     """Is this a key rather than a name, a path or a hash? Those are made of words, or of nothing but hexadecimal digits."""
     bare = re.sub(r"[-_=+/~]", "", s)
-    if len(bare) < 22 or re.fullmatch(r"[0-9a-fA-F]+|\d+", bare) or _PICTURE.match(s) or not (re.search(r"\d", bare) and re.search(r"[a-z]", bare) and re.search(r"[A-Z]", bare)):
+    if len(bare) < 22 or s.startswith(("_ZN", "_R", "?")) or re.fullmatch(r"[0-9a-fA-F]+|\d+", bare) or _PICTURE.match(s) or not (re.search(r"\d", bare) and re.search(r"[a-z]", bare) and re.search(r"[A-Z]", bare)):
         return False
     if sum(len(w) for w in _WORDY.findall(s) if len(w) > 3 and ordinary(w.lower())) > 0.35 * len(bare):
         return False
@@ -99,6 +102,37 @@ def _random(s: str) -> bool:
 def _card(digits: str) -> bool:
     d = [int(c) for c in digits if c.isdigit()]
     return d[0] in (3, 4, 5, 6) and len(set(d)) > 3 and sum(x if i % 2 == 0 else x * 2 - 9 * (x > 4) for i, x in enumerate(reversed(d))) % 10 == 0
+
+
+# In a sentence about getting in somewhere, what looks like a password or a code most likely is one: "just punch in 4471 and press disarm", "the zip opens with tulip_77_garden".
+_GETTING_IN = re.compile(r"""(?ix)\b(?:pass(?:es|word\w*|phrase|code|wort)?|pw|wi-?fi|wlan|wpa2?|log(?:ged|ging|s)?[ -]?in|log[ -]?on|sign(?:ed|ing|s)?[ -]?in|sudo|unlock\w*|encrypt\w*|decrypt\w*|router|credentials?|kennwort|zugang\w*|anmeld\w*|einloggen|
+    api[ -]?key|key|schlüssel|get(?:ting)?\s(?:in|into|on\sit)|open\sit)\b""")
+_DOORS = re.compile(r"""(?ix)\b(?:doors?|gate|alarm|disarm|padlock|lock|safe|vault|locker|key[ ]?box|building|garage|shed|combination|pin|codes?|(?:four|five|six|eight)\s(?:digits?|numbers?)|digits|texted|unlocks?|voicemail|card|personal\sidentification\snumber|
+    geheimzahl|haustür|tür|tor|tresor|schloss|alarmanlage|raute|karte|wlan|wi-?fi|schlüssel)\b""")
+_NO_CODE = re.compile(r"(?i)(?:\b(?:error|status|exit|return|http|port|line|row|page|pr|issue|ticket|order|invoice|version|build|commit|step|zip|postal|area|country|year|ending|ends|room|house|id|size|width|height|limit|timeout|call|dial|phone|tel)\W{0,3}(?:in\W{0,2}|code\W{0,3})?|[#$€£.:/])$")
+_UNIT = re.compile(r"(?i)\s?(?:ms|s|sec\w*|min\w*|h|hours?|days?|px|%|kb|mb|gb|euros?|dollars?|€|items?|rows?|lines?|times?|tests?|files?|people|users?|years?|[:/.]\d)\b")
+_MIXED = re.compile(r"(?<![\w@/.:$=-])(?=\S*[A-Za-z])(?=\S*(?:\d|[!$%^&*?#+]\S))[A-Za-z0-9][\w!$%^&*?#+~.-]{5,40}[\w!$%^&*?#+~](?![\w@/(=\[])")
+# What has a number in it and is no password: a file, a version, a ticket, a constant, a hash, the name of something technical.
+_TECHNICAL = re.compile(r"v?\d[\w.-]*|[\w-]+\.[A-Za-z]{2,5}|(?i:sha|utf|md|aes|rsa|ed|base|http|ipv|x|win|py|python|node|php|h|mp|wpa|cp|iso|rfc|oauth|tls|ssl|qa|user|test|admin|id|step|version|port|line)[-_]?\d+[\w.-]*|[0-9a-f]{7,40}|[A-Z0-9_]+|[A-Z]{2,10}-\d+\S*")
+_DIGITS = re.compile(r"(?<![\w.,:/#+-])(\d(?:[ -]\d){3,7}|\d{4}(?:[ -]\d{4}){2,7}|\d{3}[ -]\d{3}|\d{4,8})(?![\w:/%]|[.,-]\d)")
+
+
+def _spoken(text: str) -> list[tuple[int, int]]:
+    out = []
+    for m in re.finditer(r"[^\n]+?(?:[.!?](?=\s)|$|(?=\n))", text):
+        if not (into := bool(_GETTING_IN.search(m[0]))) and not _DOORS.search(m[0]) or len(m[0]) > 600:
+            continue
+        if into:
+            for w in _MIXED.finditer(m[0]):
+                digits, marks = len(re.findall(r"\d", w[0])), len(re.findall(r"[!$%^&*?#+=](?=\w)", w[0]))
+                letters = re.findall(r"[A-Za-z]+", w[0])
+                if (digits >= 2 or marks or re.search(r"[a-z]\d[a-zA-Z]{2}", w[0]) and len(w[0]) > 7) and max(map(len, letters)) >= 3 and not _TECHNICAL.fullmatch(w[0]):
+                    out.append((m.start() + w.start(), m.start() + w.end()))
+        if _DOORS.search(m[0]):
+            for w in _DIGITS.finditer(m[0]):
+                if not _NO_CODE.search(m[0][:w.start()]) and not _UNIT.match(m[0][w.end():]) and not re.fullmatch(r"(?:19|20)\d\d", w[0]):
+                    out.append((m.start() + w.start(1), m.start() + w.end(1)))
+    return out
 
 
 def _wallets(text: str) -> list[tuple[int, int]]:
@@ -133,17 +167,18 @@ def hide(text: str) -> str:
         # "The password is wrong" says nothing, "the password is sunflower" does. Nobody can tell for all words, so the everyday ones stay.
         return bare and m.re is _SAID and word.isalpha() and word.islower() and ordinary(word)
     for shape in _SHAPES:
-        take(shape)
+        gone += [m.span(1) for m in shape.finditer(text) if m[1] and m[1].strip() and not re.fullmatch(r"\$\{?\w+(?::?-[^}]*)?\}?|<[^>]*>|\{\{?.*|%\w+%?|\*+|x{3,}", m[1])]
     for named in (_HEADER, _BEARER, _LOGIN, _PHRASE, _CODES, _TOTP, _BLOCK):
         take(named)
-    for named in (_BARE, _NUMBER):
+    for named in (_BARE, _NUMBER, *_TOLD):
         take(named)
     for named in (_ASSIGNED, _DEFINED, _XML, _FLAG, _SAID):
         take(named, sure=False)
     gone += [m.span() for m in _LINES.finditer(text) if len(re.findall(r"(?m)^.*\d.*$", m[0])) >= m[0].strip().count("\n") // 2 + 1]
-    gone += _wallets(text)
+    gone += _wallets(text) + _spoken(text)
     gone += [m.span(1) for m in _CARD.finditer(text) if _card(m[1])]
-    gone += [m.span() for m in _LONG.finditer(text) if _random(m[0])]
+    public = [m.span() for m in _PUBLIC.finditer(text)]
+    gone += [m.span() for m in _LONG.finditer(text) if _random(m[0]) and not any(a <= m.start() < b for a, b in public)]
     out, at = [], 0
     for a, b in sorted(gone):
         if b <= at:
