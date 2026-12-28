@@ -120,7 +120,8 @@ Page {
         property bool asks: false  // the click came while something wasn't saved yet
         readonly property bool halfway: hub.updates.unsaved !== "" && (asks || step === "waiting" || step === "installing")
         function go() { if (hub.updates.unsaved === "") hub.updates.install(); else asks = true }
-        visible: page.card === "update"; Layout.bottomMargin: 24
+        // Also below what doesn't work: the new version may be what repairs it.
+        visible: page.card === "update" || ["permission", "warning"].includes(page.card) && (step !== "" || news.version !== undefined); Layout.bottomMargin: 24
         ColumnLayout {
             spacing: 5
             Strong { text: hub.updates.title }

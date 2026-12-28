@@ -1169,8 +1169,8 @@ def test_home_asks_one_thing_at_a_time(window):
         done()
         w.wait()
         return [titles.index(t) for t in titles if w.find(t)]
-    assert next_card(lambda: None) == [0], "what doesn't work comes first"
-    assert next_card(lambda: w.hub._set_permission("")) == [1]
+    assert next_card(lambda: None) == [0, 2], "what doesn't work comes first, and an update that may repair it is never hidden by it"
+    assert next_card(lambda: w.hub._set_permission("")) == [1, 2]
     assert next_card(lambda: (setattr(w.devices, "_state", {**w.devices._state, "warnings": []}), w.devices.changed.emit())) == [2]
     assert next_card(lambda: w.find("Not now").click()) == [3]
     assert len([c for c in w.items() if str(c.property("text")).startswith("PR")]) == 3 and w.find("<a href='all'>Show all 5</a>")
