@@ -196,19 +196,19 @@ Page {
                 Btn { visible: capture.running; text: "Change"; onClicked: capture.change() }
                 Btn { primary: true; text: notes.active ? "Stop" : "Record"; enabled: notes.active || hub.server.ok; onClicked: notes.toggle() }
             }
+            Flow {
+                visible: !notes.active; Layout.columnSpan: panel.columns; Layout.fillWidth: true; spacing: 12
+                Text { height: 40; verticalAlignment: Text.AlignVCenter; text: "The next one is a"; font.family: Theme.sans; font.pixelSize: 15; color: "#C9DDD6" }
+                Segments { label: "The next recording is a"; value: page.s.notes_kind; options: [{ value: "lecture", label: "Lecture" }, { value: "meeting", label: "Meeting" }, { value: "talk", label: "Voice memo" }]; onPicked: v => hub.set("notes_kind", v) }
+            }
         }
     }
-    GridLayout {
-        visible: page.open === null; Layout.fillWidth: true; Layout.bottomMargin: 8; columnSpacing: 14; rowSpacing: 10
-        columns: kinds.implicitWidth + more.implicitWidth + 28 > page.room ? 1 : 2
-        Segments { id: kinds; value: page.s.notes_kind; options: [{ value: "lecture", label: "Lecture" }, { value: "meeting", label: "Meeting" }, { value: "talk", label: "Voice memo" }]; onPicked: v => hub.set("notes_kind", v) }
-        Row {
-            id: more
-            Layout.fillWidth: true; layoutDirection: parent.columns === 1 ? Qt.LeftToRight : Qt.RightToLeft; spacing: 8
-            Btn { text: "New draft"; onClicked: hub.startDraft() }
-            Btn { text: "Transcribe a file"; enabled: hub.server.ok; onClicked: { const id = hub.importRecording(); if (id) page.show(id) } }
-            Btn { text: page.options ? "Hide options" : "Options"; onClicked: page.options = !page.options }
-        }
+    RowLayout {
+        visible: page.open === null; Layout.fillWidth: true; Layout.bottomMargin: 8; spacing: 22
+        LinkText { enabled: hub.server.ok; opacity: enabled ? 1 : 0.5; text: "<a href='file'>Transcribe a file</a>"; label: "Transcribe a file"; onFollowed: { const id = hub.importRecording(); if (id) page.show(id) } }
+        LinkText { text: "<a href='draft'>New draft</a>"; label: "New draft"; onFollowed: hub.startDraft() }
+        Item { Layout.fillWidth: true }
+        Btn { text: page.options ? "Hide options" : "Options"; onClicked: page.options = !page.options }
     }
     Empty { visible: page.open === null && hub.recordings.length === 0; Layout.topMargin: 16; Layout.bottomMargin: 20; text: "Quiet so far. Press Record before the next lecture." }
     SettingRow {

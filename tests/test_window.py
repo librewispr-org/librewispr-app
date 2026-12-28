@@ -346,6 +346,27 @@ def test_empty_pages_say_something_kind(window):
     assert w.wait(lambda: w.find("You haven't said 'plywood' yet."), 1) and w.complaints == []
 
 
+def test_the_kind_is_chosen_for_the_recording_that_begins(window, monkeypatch):
+    """It stood above the list and looked like a filter for it."""
+    w = window()
+    n = w.store.new_note("meeting")
+    w.store.add_part(n, 0, 0, "x", "It costs twelve dollars.")
+    w.store.set_note(n, title="Pricing")
+    w.hub.dataChanged.emit()
+    w.page("recordings")
+    kinds = next(c for c in w.items() if c.property("label") == "The next recording is a")
+    assert [c.property("text") for c in w.items(kinds) if c.property("text")] == ["Lecture", "Meeting", "Voice memo"]
+    assert kinds.mapToScene(QPointF(0, 0)).y() < w.find("Options").mapToScene(QPointF(0, 0)).y() < w.find("Pricing").mapToScene(QPointF(0, 0)).y()
+    began = []
+    monkeypatch.setattr(type(w.hub), "startDraft", lambda s: began.append("draft"), raising=False)
+    draft = next(c for c in w.items() if c.property("label") == "New draft")
+    assert draft.activeFocusOnTab() and next(c for c in w.items() if c.property("label") == "Transcribe a file").activeFocusOnTab(), "with the keyboard, too"
+    kinds.picked.emit("meeting")
+    w.wait()
+    assert w.config["notes_kind"] == "meeting" and w.find("Pricing"), "and the list stays as it is"
+    assert w.complaints == []
+
+
 def test_finished_notes_are_a_page(window, tmp_path):
     from PySide6.QtGui import QImage
     w = window()
