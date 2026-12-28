@@ -779,6 +779,7 @@ class Engine(QObject):
         self._parts: list[str] = []  # what is left of a long text being pasted in pieces
         self.cards = None  # what agents are waiting for: cards.py
         self.asked = None  # called with what is said after the key for asking: asking.py
+        self.digit = lambda n: False  # and with a digit while the reply keys are held. Was it for the answer that is shown?
         self.lesson = None  # gets each dictation first, and says whether it was for the window: teach.py
         self._offer = None  # what the notice's button does, when it isn't Undo or Try again
         self._spelled = "", "", ""  # a text with a formatted snippet that is on its way in, the same with the signs of Markdown, and what is seen of it where it's formatted
@@ -979,6 +980,8 @@ class Engine(QObject):
         elif what.isdigit() or what in ("next", "previous"):
             if self.rewrites and self.rewrites.isOpen:
                 self.rewrites.key(what)
+            elif what.isdigit() and self.cards and self.cards.covered() and self.digit(int(what)):
+                pass  # a place in a chat was chosen: asking.py
             elif self.cards and what.isdigit():
                 self.cards.digit(int(what))
         elif what == "down":

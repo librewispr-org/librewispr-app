@@ -1,0 +1,348 @@
+"""Following a chat with a coding agent, and going to the place that somebody asks about."""
+import io
+import json
+import re
+import subprocess
+import sys
+import time
+from types import SimpleNamespace
+
+import pytest
+
+from sotto import asking, chats, jump, presence, route
+from sotto.chats import Chats
+
+TALK = [("a1", "user", "The invoice header should be dark blue, Marta asked for that."), ("a2", "assistant", "I changed the colour in `invoice.css` and ran the tests. All 42 pass."),
+        ("b1", "user", "here is what the server says\n\n<pasted_content id=\"77\">\n2026-11-03 12:01 worker started\n2026-11-03 12:04 ERROR upstream timed out after 30 s\nDB_PASSWORD=tulip-77-garden\n</pasted_content>"),
+        ("b2", "assistant", "The payment service didn't answer in time. I'd raise the limit to 60 seconds, and add a second try."),
+        ("c1", "user", "no, keep the limit. Call them again after five minutes instead"), ("c2", "assistant", "Done. `retry.py` waits five minutes now."),
+        ("d1", "user", "the newsletter goes out on Thursdays from now on"), ("d2", "assistant", "I moved the job to Thursday at nine.")]
+
+
+def given(rows=TALK, session="one", at=0, **more):
+    return {"session": session, "agent": "claude", "pane": "herdr:w1:p1", "pid": 4711, "folder": "/work/shop", "rows": [[*r, at] for r in rows], **more}
+
+
+@pytest.fixture
+def there(tmp_path):
+    c = Chats(tmp_path / "chats.db")
+    c.take(given())
+    yield c
+    c.close()
+
+
+def places(c, question, chat="one", **more):
+    look = c.look(question, c.db.execute("SELECT id FROM chats WHERE session=?", (chat,)).fetchone()[0], **more)
+    return look.clear, [p.row for p in look.places]
+
+
+@pytest.mark.parametrize("question, row", [("What did I say about Marta?", "a1"), ("where was that log with the timeout", "b1"), ("When did you suggest a second try?", "b2"), ("take me to the newsletter thing", "d1")])
+def test_it_finds_where_something_was_said(there, question, row):
+    assert places(there, question) == (True, [row])
+
+
+def test_what_was_never_said_is_not_found(there):
+    for question in ("What did I say about the zebra?", "Where did I paste the train tickets?", "What did I say about Leonora?"):
+        assert places(there, question) == (False, []), question
+
+
+def test_only_the_chat_that_was_asked_about(there):
+    there.take(given([("x1", "user", "Marta wants the menu in green")], session="two", pane="herdr:w1:p2"))
+    assert places(there, "What did I say about Marta?")[1] == ["a1"] and places(there, "What did I say about Marta?", "two")[1] == ["x1"]
+    assert places(there, "Where was the newsletter?", "two") == (False, [])
+
+
+def test_each_message_counts_once_and_what_the_program_writes_does_not(there):
+    n = lambda: there.db.execute("SELECT COUNT(*) FROM messages").fetchone()[0]
+    assert there.take(given()) == 0 and n() == len(TALK)
+    assert there.take(given([("e1", "user", "<command-name>/compact</command-name>"), ("e2", "user", "<local-command-stdout>Compacted</local-command-stdout>"), ("e3", "user", "This session is being continued from a previous conversation that ran out of context. Marta"),
+                             ("e4", "user", "[Request interrupted by user]"), ("e5", "user", "<task-notification>done</task-notification>"), ("e6", "user", "yes do that\n<system-reminder>Marta is in here</system-reminder>")])) == 1
+    assert there.db.execute("SELECT text FROM messages WHERE row='e6'").fetchone()[0] == "yes do that"
+
+
+def test_a_password_is_in_no_byte_of_the_file(there, tmp_path):
+    there.refresh()
+    assert "•••" in there.db.execute("SELECT text FROM messages WHERE row='b1'").fetchone()[0]
+    files = [f.read_bytes() for f in tmp_path.glob("chats.db*")]
+    assert files and not any(b"tulip-77" in f or b"tulip 77" in f for f in files) and any(b"upstream" in f for f in files)
+
+
+def test_forgetting_leaves_no_word(there, tmp_path):
+    there.refresh()
+    assert there.forget() == len(TALK) and there.empty()
+    assert not any(b"Marta" in f.read_bytes() or b"marta" in f.read_bytes() for f in tmp_path.glob("chats.db*"))
+    assert there.take(given()) == len(TALK) and places(there, "What did I say about Marta?") == (True, ["a1"]), "and it goes on"
+
+
+def test_what_is_older_than_thirty_days_goes_or_sooner_if_that_is_set(tmp_path):
+    now, c = time.time(), Chats(tmp_path / "old.db")
+    c.take(given(TALK[:2], at=int((now - 31 * 86400) * 1000)), now=now - 31 * 86400)
+    c.take(given(TALK[2:], at=int((now - 8 * 86400) * 1000)), now=now - 8 * 86400)
+    assert (chats.days({"keep_days": 0}), chats.days({"keep_days": 365}), chats.days({"keep_days": 7})) == (30, 30, 7)
+    assert c.forget(now - 30 * 86400) == 2 and c.forget(now - 7 * 86400) == 6 and c.empty() and not c.db.execute("SELECT 1 FROM chats").fetchone()
+    c.close()
+
+
+def test_a_place_has_one_chat(there):
+    assert there.found_at("herdr:w1:p1")["session"] == "one" == there.found_at(pids=[4711])["session"] and there.found_at("herdr:w9:p9") is None and there.found_at("", []) is None
+    there.take(given([("x1", "user", "something else")], session="two"))
+    assert there.found_at("herdr:w1:p1")["session"] == "two"
+
+
+@pytest.mark.parametrize("rows", [None, "text", {"a": 1}, [None, 3, "x", [], ["a"], ["a", "user"], ["a", "user", None, 0], ["", "user", "x", 0], ["a", "tool", "x", 0], ["a", "user", {"text": "x"}, 0], [1, "user", "x", 0]]])
+def test_another_form_of_the_messages_means_that_nothing_new_is_found(there, rows):
+    assert there.take({**given(), "rows": rows}) == 0 and places(there, "What did I say about Marta?") == (True, ["a1"])
+    assert there.take({}) == 0 and there.take(given([("f1", "user", "but this is fine")], at="soon")) == 1
+
+
+def test_a_long_message_is_found_by_a_piece_in_the_middle(tmp_path):
+    c = Chats(tmp_path / "long.db")
+    c.take(given([("p1", "user", "the whole list:\n<pasted_content id=\"1\">\n" + "\n".join(f"item {i} costs {i * 3} euros" for i in range(300)) + "\nthe harpsichord needs new strings\n" + "\n".join(f"item {i} is there" for i in range(300)) + "\n</pasted_content>"), ("p2", "assistant", "Noted.")]))
+    look = c.look("where was the harpsichord?", 1)
+    assert look.clear and look.places[0].pasted and "harpsichord" in look.places[0].text and len(look.places[0].text.split()) <= chats.PIECE and "pasted_content" not in chats.excerpt(look.places[0])
+    c.close()
+
+
+# --- the command ------------------------------------------------------------------------------------------------------
+
+def fed(monkeypatch, tmp_path, what, **settings):
+    monkeypatch.setattr(chats, "FILE", tmp_path / "chats.db")
+    monkeypatch.setattr("sotto.config.Config", lambda: {"chats": True, "history": True, "keep_days": 0, **settings})
+    monkeypatch.setattr(chats.Chats.__init__, "__defaults__", (tmp_path / "chats.db",))
+    monkeypatch.setattr(route, "my_pane", lambda: "herdr:w1:p1")
+    monkeypatch.setattr(sys, "stdin", SimpleNamespace(buffer=io.BytesIO(what if isinstance(what, bytes) else json.dumps(what).encode())))
+    return chats.run([])
+
+
+def test_the_command_takes_it_in_and_only_if_that_is_switched_on(monkeypatch, tmp_path):
+    for off in ({"chats": False}, {"history": False}):
+        assert fed(monkeypatch, tmp_path, given(), **off) == 0 and not (tmp_path / "chats.db").exists()
+    assert fed(monkeypatch, tmp_path, given()) == 0 and (tmp_path / "chats.db").exists()
+    assert fed(monkeypatch, tmp_path, b"{nonsense") == 1 and fed(monkeypatch, tmp_path, b"[1]") == 1
+    c = Chats(tmp_path / "chats.db")
+    assert c.db.execute("SELECT COUNT(*) FROM messages").fetchone()[0] == len(TALK) and not c.shelf.unread(1), "and it's in the index already"
+    if sys.platform != "win32":
+        assert (tmp_path / "chats.db").stat().st_mode & 0o77 == 0
+    c.close()
+
+
+# --- the jump -----------------------------------------------------------------------------------------------------------
+
+class Herdr:
+    """herdr with Claude Code and its plugin in one pane."""
+
+    def __init__(self, session="one", deny="", finds=True):
+        self.session, self.deny, self.finds, self.pressed, self.scrolled, self.at, self.used = session, deny, finds, [], [], [], set()
+
+    def press(self, pane):
+        self.pressed.append(pane)
+        if pane != "herdr:w1:p1":
+            return False
+        to = json.loads(jump.TARGET.read_text())
+        if to["session"] == self.session and to["n"] not in self.used and time.time() * 1000 < to["key"] and self.deny is not None:
+            self.used.add(to["n"])
+            self.at.append(to["row"])
+            jump.DONE.write_text(json.dumps({"n": to["n"], "deny": self.deny}))
+        return True
+
+    def scroll_to(self, pane, words):
+        self.scrolled.append((pane, words))
+        return self.finds
+
+    def pane_in_front(self, client):
+        return "herdr:w1:p1"
+
+
+@pytest.fixture
+def herdr(monkeypatch, tmp_path):
+    monkeypatch.setattr(jump, "CACHE_DIR", tmp_path)
+    monkeypatch.setattr(jump, "TARGET", tmp_path / "chat-target")
+    monkeypatch.setattr(jump, "DONE", tmp_path / "chat-done")
+    monkeypatch.setattr(jump, "ANSWER_S", 0.15)
+    h = Herdr()
+    monkeypatch.setitem(route.TERMINALS, "herdr", h)
+    return h
+
+
+CHAT = {"session": "one", "pane": "herdr:w1:p1", "agent": "claude"}
+
+
+def test_one_key_for_one_question(herdr):
+    ticket = jump.Ticket()
+    assert jump.go(CHAT, "a1", "x", ticket) == jump.THERE and herdr.pressed == ["herdr:w1:p1"] and herdr.at == ["a1"] and not jump.TARGET.exists()
+    assert jump.go(CHAT, "b1", "x", ticket) == jump.TYPE and jump.go(CHAT, "b1", "x", None) == jump.TYPE and herdr.pressed == ["herdr:w1:p1"], "a ticket is good for one, and without one there's none"
+    left = json.loads(jump.TARGET.read_text())
+    assert left["key"] == 0 and left["typed"] > time.time() * 1000, "what is left can only be used by typing /there"
+
+
+def test_the_key_counts_for_a_few_seconds_only(herdr, monkeypatch):
+    seen = []
+    monkeypatch.setattr(herdr, "press", lambda pane: seen.append(json.loads(jump.TARGET.read_text())) or True)
+    before = time.time() * 1000
+    assert jump.go(CHAT, "a1", "x", jump.Ticket()) == jump.TYPE and before + 4000 < seen[0]["key"] < before + 6000
+
+
+def test_without_herdr_no_key_goes_out(herdr):
+    for pane in ("", "tmux:/tmp/tmux-1000/default:%3"):
+        assert jump.go({**CHAT, "pane": pane}, "a1", "x", jump.Ticket()) == jump.TYPE and herdr.pressed == [] and json.loads(jump.TARGET.read_text())["key"] == 0
+
+
+def test_when_it_is_no_longer_on_the_screen_and_when_the_terminal_has_the_text(herdr):
+    herdr.deny = "nothing drawn under that requestId"
+    assert jump.go(CHAT, "a1", "x", jump.Ticket()) == jump.OLD and not herdr.scrolled
+    herdr.deny = "transcript not scrollable here"
+    assert jump.go(CHAT, "a1", "The invoice header should be dark blue, Marta asked for that.", jump.Ticket(), "Marta asked for that. Again") == jump.THERE
+    assert herdr.scrolled[0][1][0] == ("The invoice header should be dark", 0)
+    herdr.finds = False
+    assert jump.go(CHAT, "a1", "x", jump.Ticket()) == jump.STAYED and len(herdr.pressed) == 3
+
+
+def test_a_phrase_that_comes_again_is_told_apart():
+    assert dict(jump.phrases("yes do that now please", "no\nyes do that now please\nyes do that now please"))["yes do that"] == 2
+    assert all("`" not in p and "*" not in p for p, _ in jump.phrases("I changed **the colour** in `invoice.css` and ran all the tests"))
+
+
+def test_several_agents_in_front_mean_that_nobody_can_be_sure(monkeypatch, herdr):
+    front = lambda tabs: jump.in_front(SimpleNamespace(in_front=lambda target: tabs), {"pid": 1})
+    assert front([{5: "herdr"}]) == (["herdr:w1:p1"], []) and front([{7: "claude"}]) == ([], [7]) and front([{8: "bash"}]) == ([], [])
+    assert front([{7: "claude"}, {9: "claude"}]) == ([], [7, 9])
+
+
+# --- in the app ----------------------------------------------------------------------------------------------------------
+
+@pytest.fixture
+def life(window, herdr, monkeypatch, tmp_path):
+    monkeypatch.setattr(chats, "FILE", tmp_path / "chats.db")
+    monkeypatch.setattr(chats.Chats.__init__, "__defaults__", (tmp_path / "chats.db",))
+    w = window(chats=True)
+    w.told = []
+    monkeypatch.setattr(presence, "chats", w.told.append)
+    w.asking.follow()
+    w.asking._chats.take(given())
+    w.engine.desktop.focused = lambda: {"window": 1, "pid": 1, "terminal": True, "class": "ghostty"}
+    w.engine.desktop.in_front = lambda target: [{5: "herdr"}]
+    w.warmed = []
+    monkeypatch.setattr(w.asking.recall, "warm", lambda: w.warmed.append(1))
+    w.herdr = herdr
+    return w
+
+
+def spoken(w, words, **how):
+    w.asking._by_program = how.get("by_program", False)
+    heard = w.asking.listen()
+    heard({"text": words})
+    assert w.wait(lambda: w.asking.card["stage"] == "done", 8), w.asking.card
+    return w.asking.card
+
+
+def test_a_spoken_question_moves_the_terminal_and_shows_the_place(life):
+    w = life
+    card = spoken(w, "What did I say about Marta?")
+    assert card["spot"] == "there" and "gone there" in card["spotNote"] and w.herdr.at == ["a1"] and len(w.herdr.pressed) == 1
+    assert len(card["places"]) == 1 and card["places"][0]["label"] == "You, earlier" and "dark blue" in card["places"][0]["words"]
+    assert not card["text"] and not card["sources"] and not w.warmed, "for a place, no model is loaded and nothing else is looked up"
+    assert w.told == [True]
+
+
+def test_a_question_that_wants_an_answer_gets_one_as_well(life, monkeypatch):
+    w = life
+    from tests.test_memory import say
+    say(w.store, "Marta wants dark blue for the invoices", "2026-07-23 08:40")
+    card = spoken(w, "What colour did Marta want?")
+    assert card["spot"] == "there" and len(w.herdr.pressed) == 1 and card["sources"] and "invoices" in card["sources"][0]["words"]
+
+
+def test_what_is_not_in_the_chat_is_looked_up_as_before(life):
+    w = life
+    from tests.test_memory import say
+    say(w.store, "The train to Lyon leaves at nine", "2026-07-23 08:40")
+    card = spoken(w, "What did I say about Lyon?")
+    assert card["spot"] == "none" and "Not found in this chat" in card["spotNote"] and "Lyon" in card["sources"][0]["words"] and w.herdr.pressed == []
+
+
+def test_torn_between_two_the_user_says_which(life):
+    w = life
+    w.asking._chats.take(given([("g1", "user", "the backup of the photos goes to the second disk"), ("g2", "assistant", "It does now."), ("h1", "user", "the backup of the letters goes to the first disk"), ("h2", "assistant", "It does now.")]))
+    card = spoken(w, "where was that about the backup")
+    assert card["spot"] == "which" and len(card["places"]) == 2 and w.herdr.pressed == [], card
+    i = next(i for i, p in enumerate(card["places"]) if "photos" in p["words"])
+    assert w.engine.digit(i + 1) and w.wait(lambda: w.asking.card["spot"] == "there", 5) and w.herdr.at == ["g1"] and len(w.herdr.pressed) == 1
+    assert not w.engine.digit(1), "and then there's nothing to choose any more"
+    w.asking.choose(0)
+    assert len(w.herdr.pressed) == 1
+
+
+def test_a_model_on_this_computer_decides_and_a_server_never_sees_it(life, monkeypatch):
+    w, seen = life, []
+    from sotto.client import Client
+    w.asking._chats.take(given([("g1", "user", "the backup of the photos goes to the second disk"), ("g2", "assistant", "It does now."), ("h1", "user", "the backup of the letters goes to the first disk"), ("h2", "assistant", "It does now.")]))
+    monkeypatch.setattr(w.client, "ask", lambda messages, limit, cut=False: seen.append(messages) or "2")
+    for by, asked in (("your own server", False), ("OpenAI", False), ("this computer", True)):
+        monkeypatch.setattr(asking.recall, "who_reads", lambda client, by=by: (by, by == "OpenAI"))
+        monkeypatch.setattr(Client, "writer", property(lambda c: "server"))
+        w.config.data["memory_write"] = True
+        monkeypatch.setattr(w.asking.recall, "ask", lambda *a, **k: asking.Answer("x"))
+        card = spoken(w, "where was that about the backup")
+        assert bool(seen) == asked and card["spot"] == ("there" if asked else "which"), by
+    assert "photos" in seen[0][1]["content"] and "letters" in seen[0][1]["content"]
+
+
+def test_without_room_for_the_model_the_places_are_shown(life, monkeypatch):
+    from sotto.client import Client
+    monkeypatch.setattr(asking.recall, "who_reads", lambda client: ("this computer", False))
+    monkeypatch.setattr(Client, "writer", property(lambda c: "builtin"))
+    monkeypatch.setattr(asking.locallm, "for_notes", lambda chosen="": next(iter(asking.locallm.NOTES_MODELS)))
+    monkeypatch.setattr(asking, "free_gb", lambda: 3.0)
+    assert not life.asking._can_look_closer()
+    monkeypatch.setattr(asking, "free_gb", lambda: 20.0)
+    assert life.asking._can_look_closer()
+
+
+def test_a_program_that_starts_a_question_gets_no_key(life):
+    card = spoken(life, "What did I say about Marta?", by_program=True)
+    assert card["spot"] == "type" and "/there" in card["spotNote"] and life.herdr.pressed == []
+
+
+def test_a_question_that_is_worked_out_again_goes_nowhere(life):
+    w = life
+    spoken(w, "What did I say about Marta?")
+    w.asking._card.answer = asking.Answer("x", sources=[SimpleNamespace(source="history", ref=9)])
+    w.asking.corrected(9)
+    assert w.wait(lambda: w.asking.card["stage"] == "done", 5) and len(w.herdr.pressed) == 1
+
+
+def test_typed_on_home_it_stays_in_memory(life):
+    life.asking.ask("What did I say about Marta?")
+    assert life.wait(lambda: life.asking.home["stage"] == "done", 5) and life.asking.home["spot"] == "" and life.herdr.pressed == []
+
+
+def test_switched_off_everything_is_as_before(life, tmp_path):
+    w = life
+    w.config.data["chats"] = False
+    w.asking.follow()
+    assert w.told == [True, False] and w.asking._chats is None and not jump.TARGET.exists()
+    card = spoken(w, "What did I say about Marta?")
+    assert card["spot"] == "" and card["places"] == [] and w.herdr.pressed == [] and w.wait(lambda: w.warmed, 2)
+    assert w.asking.keepsChats()
+    w.asking.forgetChats()
+    assert not w.asking.keepsChats()
+
+
+def test_agents_get_nothing_of_it():
+    """The tools of agents, sync and the answers from memory don't know the file."""
+    from pathlib import Path
+    folder = Path(chats.__file__).parent
+    knows = {f.relative_to(folder).as_posix() for f in folder.rglob("*.py") if re.search(r"import [^\n]*\bchats\b|\bchats\.(?:db|FILE|Chats)\b", f.read_text(encoding="utf-8"))}
+    assert knows == {"__main__.py", "app.py", "asking.py", "chats.py"}
+
+
+def test_plugins_are_told_only_when_it_is_on(monkeypatch):
+    lines = []
+    monkeypatch.setattr(presence, "_soon", lambda line=None: lines.append(line))
+    monkeypatch.setattr(presence, "_said", "")
+    monkeypatch.setattr(presence, "_chats", False)
+    presence.tell("idle", "/door")
+    presence.chats(True)
+    presence.tell("recording", "/door", "▁▂")
+    presence.chats(False)
+    assert [line.split(" ", 1)[1] for line in lines] == ["ready\n/door\n", "ready\n/door\n\nchats\n", "listening\n/door\n▁▂\nchats\n", "listening\n/door\n▁▂\n"]

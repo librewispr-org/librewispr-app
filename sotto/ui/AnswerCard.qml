@@ -12,6 +12,8 @@ Window {
     readonly property var v: asking.card
     readonly property bool up: v.stage !== ""
     readonly property bool listening: v.stage === "listening"
+    readonly property bool choosing: v.spot === "which" || v.spot === "closer"
+    readonly property bool onlySpot: v.stage === "done" && v.places.length > 0 && !v.text && !v.note && !v.sources.length
     readonly property var keys: engine.askLabel ? engine.askLabel.split(" + ") : []
     onUpChanged: if (up && !Theme.still) rise.restart()
 
@@ -50,7 +52,7 @@ Window {
         NumberAnimation on y { id: rise; from: 6; to: 0; duration: Theme.ms(120); easing.type: Easing.OutCubic; running: false }
         HoverHandler { onHoveredChanged: asking.linger(hovered) }
         Accessible.role: Accessible.AlertMessage
-        Accessible.name: root.v.question + " " + (root.v.text || root.v.note)
+        Accessible.name: [root.v.question, root.v.spotNote, root.v.text || root.v.note].filter(t => t).join(" ")
 
         Column {
             id: col
@@ -64,8 +66,33 @@ Window {
                     MouseArea { id: away; anchors.fill: parent; anchors.margins: -10; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: asking.close() }
                 }
             }
+            Words { objectName: "spotNote"; visible: text !== ""; width: parent.width; text: root.v.spotNote; font.pixelSize: 15 }
+            Column {  // where it was said in the chat in front: one place, or a few to choose from
+                visible: root.v.places.length > 0; width: parent.width + 16; x: -8; spacing: 2
+                Repeater {
+                    model: root.v.places
+                    Rectangle {
+                        id: place
+                        required property int index
+                        required property var modelData
+                        readonly property bool open: root.choosing
+                        objectName: "place" + index
+                        width: parent.width; height: said.height + 14; radius: 9; color: open && over.containsMouse ? "#2A2A26" : "transparent"
+                        Accessible.role: open ? Accessible.Button : Accessible.StaticText; Accessible.name: (open ? index + 1 + ", " : "") + modelData.label + ". " + modelData.words; Accessible.onPressAction: asking.choose(index)
+                        Words { id: digit; visible: place.open; x: 8; y: 7; text: place.index + 1; font.pixelSize: 13; font.weight: Font.DemiBold; color: "#FFDB80" }
+                        Column {
+                            id: said
+                            x: place.open ? 26 : 8; y: 7; width: parent.width - x - 8; spacing: 2
+                            Words { width: parent.width; text: place.modelData.label; font.pixelSize: 13; font.weight: Font.DemiBold; color: "#FFDB80"; wrapMode: Text.NoWrap; elide: Text.ElideRight }
+                            Words { width: parent.width; text: place.modelData.words; font.pixelSize: place.open ? 13 : 14; lineHeight: 1.25; color: place.open ? "#D9D7C8" : "#FDFCF0"; maximumLineCount: place.open ? 2 : 5; elide: Text.ElideRight }
+                        }
+                        MouseArea { id: over; anchors.fill: parent; enabled: place.open; hoverEnabled: true; cursorShape: place.open ? Qt.PointingHandCursor : Qt.ArrowCursor; onClicked: asking.choose(place.index) }
+                    }
+                }
+            }
+            Rectangle { visible: root.v.spot !== "" && (root.v.text !== "" || notes.visible || root.v.sources.length > 0); width: parent.width; height: 1; color: "#26FDFCF0" }
             Words { objectName: "answerText"; visible: text !== ""; width: parent.width; text: root.v.text; font.pixelSize: 16; lineHeightMode: Text.FixedHeight; lineHeight: 22; maximumLineCount: 9; elide: Text.ElideRight }
-            Words { visible: text !== ""; width: parent.width; text: root.listening && !root.v.text ? "\u201cWhat did we decide about pricing?\u201d" : root.v.stage === "looking" && !root.v.sources.length ? "Looking\u2026" : root.v.note; color: "#B9B7A8" }
+            Words { id: notes; visible: text !== ""; width: parent.width; text: root.listening && !root.v.text ? "\u201cWhat did we decide about pricing?\u201d" : root.v.stage === "looking" && !root.v.sources.length ? (root.v.places.length ? "" : "Looking\u2026") : root.v.note; color: "#B9B7A8" }
             Column {
                 visible: root.v.sources.length > 0; width: parent.width + 16; x: -8; spacing: 2
                 Repeater {
@@ -108,9 +135,10 @@ Window {
                     text: root.listening ? (engine.free ? "Listening. Press stop when you're done" : "Listening. Let go to ask") : root.v.sources.length ? "Reading\u2026" : ""
                 }
                 Row {
-                    visible: root.v.stage === "done" && (root.v.text !== "" || root.v.more); anchors.right: parent.right; spacing: 8
-                    Do { text: "Copy"; onClicked: asking.copy(true) }
-                    Do { objectName: "typeIt"; text: "Type it here"; strong: true; onClicked: asking.typeIt() }
+                    visible: root.v.stage === "done" && (root.v.text !== "" || root.v.more || root.onlySpot); anchors.right: parent.right; spacing: 8
+                    Do { objectName: "everywhere"; visible: root.onlySpot; text: "Search everything"; onClicked: asking.everywhere() }
+                    Do { visible: !root.onlySpot || !root.choosing; text: "Copy"; onClicked: asking.copy(true) }
+                    Do { objectName: "typeIt"; visible: !root.onlySpot; text: "Type it here"; strong: true; onClicked: asking.typeIt() }
                 }
             }
         }

@@ -1,5 +1,7 @@
 // LibreWispr's pill in Claude Code, in the middle under the prompt. Written by `librewispr connect`, taken away by `librewispr disconnect`.
-// LibreWispr keeps a small file with what it is doing and how loud it is. This reads that file and draws the pill. It starts nothing and sends nothing.
+// LibreWispr keeps a small file with what it is doing and how loud it is. This reads that file and draws the pill.
+// If "Ask about my chats with agents" is switched on in LibreWispr, it also hands over what is said in this chat, and goes to a message when LibreWispr asks for it. That is at the end of this
+// file. Otherwise it starts nothing and sends nothing.
 const FILE = '@STATE@'
 const [DARK, CREAM, GOLD] = [[22, 22, 20], [253, 252, 240], [255, 219, 128]]
 const N = 9 // bars, as in the pill on the screen: low voices in the middle, consonants at the edges
@@ -25,7 +27,8 @@ async function look($) {
   try {
     const { mtimeMs } = await $.fs.stat(FILE)
     if (mtimeMs !== seen) {
-      const [first, , third = ''] = (await $.fs.read(FILE)).split('\n')
+      const [first, , third = '', fourth = ''] = (await $.fs.read(FILE)).split('\n')
+      follows = fourth === 'chats'
       const said = first.replace(/^\d+ /, '')
       word = ['ready', 'listening', 'tidying up'].includes(said) ? said : ''
       const bars = [...third.trim()].map(c => ' ▁▂▃▄▅▆▇█'.indexOf(c) - 1)
@@ -38,6 +41,7 @@ async function look($) {
   } catch {
     word = ''
     seen = 0
+    follows = false
   } finally {
     busy = false
   }
@@ -46,6 +50,7 @@ async function look($) {
     moving = $.clock.every(40, () => move($))
   }
   if (!was !== !word) $.ui.invalidate('ui.render')
+  if (follows && word && Date.now() > again) follow($)
 }
 
 // One step of everything that moves, with the times of the pill on the screen.
@@ -128,7 +133,76 @@ function letters() {
   return [['▐', mix(DARK, 1)], ...cells, ['▌', mix(DARK, 1)]]
 }
 
+// --- the chat, for whoever has switched that on ----------------------------------------------------------------
+
+const PLACE = FILE.replace(/[^/]*$/, 'chat-') // where LibreWispr says which message to go to, and gets to know what came of it
+let follows = false
+let session = ''
+let last = '' // the newest message that LibreWispr has
+let looked = 0 // when this was last looked at
+let again = 0 // and when to look again
+let reading = false
+let used = '' // a place to go to counts once
+let known = false // the command
+
+// What is new: the words of the user and of Claude. What a command printed comes in fields of its own, and nobody looks at those.
+async function follow($) {
+  if (reading) return
+  reading = true
+  again = Date.now() + 5000
+  try {
+    if (!known) {
+      known = true
+      await $.command.register({ name: 'there', description: 'Go to the message that LibreWispr has found' })
+    }
+    const id = await $.session.id()
+    if (id !== session) [session, last, looked] = [id, '', 0]
+    const got = await $.session.messages(last ? { after: last } : { last: 4096 })
+    if (!Array.isArray(got)) { // it has been shortened since. Next time from the start: what is known already doesn't count twice
+      last = ''
+      return
+    }
+    const now = Date.now()
+    const at = looked && now - looked < 20000 ? now : 0 // otherwise nobody knows when it was said
+    const rows = got.filter(m => typeof m?.uuid === 'string' && typeof m.text === 'string' && m.text.trim()).map(m => [m.uuid, m.role, m.text, at])
+    for (let i = 0; i < rows.length;) {
+      let n = 0, size = 0
+      while (i + n < rows.length && n < 200 && (!n || size < 500000)) size += rows[i + n++][2].length
+      const { exitCode } = await $.process.run(['@LAUNCHER@', 'chat'], { stdin: JSON.stringify({ session, agent: 'claude', rows: rows.slice(i, i + n) }), timeoutMs: 120000 })
+      if (exitCode) throw new Error('not taken')
+      i += n
+    }
+    last = got.at(-1)?.uuid ?? last
+    looked = now
+  } catch {
+    again = Date.now() + 60000 // LibreWispr has moved, or this version of Claude Code gives its messages in another way
+  } finally {
+    reading = false
+  }
+}
+
+// Go to the message that the user has just asked LibreWispr about. Only for this chat, only once, and only for a short time. Claude Code allows it in answer to a key or a command.
+async function there($, how) {
+  try {
+    const to = JSON.parse(await $.fs.read(PLACE + 'target'))
+    if (!follows || to.session !== session || to.n === used || !(Date.now() < to[how])) return null
+    used = to.n
+    const { deny = '' } = await $.ui.scroll({ to: { requestId: to.row }, block: 'start' })
+    $.fs.write(PLACE + 'done', JSON.stringify({ n: to.n, deny })).catch(() => {})
+    return { deny }
+  } catch {
+    return null
+  }
+}
+
 export function register(on) {
+  on('ui.key', { component: 'Prompt', key: 'f12' }, async ($, e, next) => (follows && e.ctrl && e.shift && (await there($, 'key')) ? {} : next(e)))
+  on('command.run', { command: 'there' }, async $ => {
+    const got = await there($, 'typed')
+    if (!got) return { text: 'There is nothing to go to. Ask LibreWispr about this chat first.' }
+    if (!got.deny) return {}
+    return { text: got.deny.includes('scrollable') ? "Claude Code can only do that in its fullscreen mode, which you get with /tui fullscreen. LibreWispr's card shows what was said." : "That is no longer on this screen. LibreWispr's card shows what was said." }
+  })
   on('session.start', async ($, e, next) => {
     try { pictures = ['ghostty', 'kitty'].includes(await $.env.get('TERM_PROGRAM')) || !!(await $.env.get('KITTY_WINDOW_ID')) } catch {}
     $.clock.every(100, () => look($))

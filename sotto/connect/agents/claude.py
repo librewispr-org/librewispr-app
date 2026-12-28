@@ -49,6 +49,6 @@ class Claude(Agent):
                 "author": {"name": "LibreWispr contributors"}, "homepage": "https://github.com/librewispr-org/librewispr-app", "license": "GPL-3.0-or-later"})),
             Change(own / ".mcp.json", "its tools", pretty({"mcpServers": {"sotto": server(me)}})),
             Change(own / "hooks/hooks.json", "tells LibreWispr which project a session is in, and when it needs you", pretty({**({"modules": ["./mark.js"]} if mods else {}), "hooks": hooks})),
-            *([Change(own / "hooks/mark.js", "the mark", template("claude-mark.js"))] if mods else []),
+            *([Change(own / "hooks/mark.js", "the mark", template("claude-mark.js", LAUNCHER=me.launcher.as_posix()))] if mods else []),
             Change(own / "skills/recap/SKILL.md", "/sotto:recap", skill(me)),
             status_line(home / "settings.json", me, {"refreshInterval": 1}, wanted=not mods)]

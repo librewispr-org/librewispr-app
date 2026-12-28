@@ -25,7 +25,7 @@ USAGE = """usage: librewispr [command]
   handoff [N]      hand your last recording to an agent, notes and all: claude "$(librewispr handoff)"
   connect          plug LibreWispr into the coding agents on this computer: Claude Code, Codex, Antigravity, OpenCode, Pi and more
   disconnect       take it out of them again
-  mcp, hook AGENT  what those agents run
+  mcp, hook AGENT, chat  what those agents run
   serve            let other programs use this computer's models, with OpenAI's API; --lan for other computers too
   words FILE       add words and snippets from a CSV or a list, for example from another dictation app; - reads what you pipe in
   words --save F   write yours to a CSV
@@ -136,6 +136,9 @@ def main() -> int:
             from . import hooks
             return hooks.run(args[1:])
         return getattr(agent, cmd)(args[1:])
+    if cmd == "chat":
+        from . import chats
+        return chats.run(args[1:])
     if cmd in ("connect", "disconnect"):
         from . import connect
         return getattr(connect, cmd)(args[1:])

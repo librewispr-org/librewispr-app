@@ -26,7 +26,7 @@ from PySide6.QtQuick import QQuickTextDocument
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QSystemTrayIcon
 
-from . import __version__, bring, connect, debug, locallm, localstt, memory, ours, overnight, playing, presence, project, providers, recall, replay, rescue, rich, route, sheet, signs, sounds, spot, text, voice
+from . import __version__, bring, chats, connect, debug, locallm, localstt, memory, ours, overnight, playing, presence, project, providers, recall, replay, rescue, rich, route, sheet, signs, sounds, spot, text, voice
 from .asking import Asking
 from .best import Best
 from .capture import Capture
@@ -675,6 +675,7 @@ class Hub(QObject):
                 gone = self.store.prune(days, skip=self.notes.current if self.notes.active else 0)
             if not memory.wiped:
                 memory.wipe(self.store.db)
+        chats.sweep(self.config)
         self.notes.forget_audio(gone)
         if gone:
             self.deleted.emit()
@@ -2152,7 +2153,7 @@ class App:
                 info = self.store.note(notes.current) if notes.active else None
                 reply({"text": f"Recording to {info['file']}" if info["file"] else "Recording"} if info else {"error": FULL if notes.room() < NO_MB else "Can't open the microphone"})
             elif what == "ask_aloud":
-                self.asking.talk()
+                self.asking.talk(by_program=True)
                 reply({"text": ""} if engine.asking else {"error": "The microphone is already in use"})
             elif what in ("recall", "ask_memory"):
                 self._recall(q, reply)

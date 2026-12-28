@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import time
 from dataclasses import dataclass
@@ -20,7 +21,7 @@ from .system import LINUX, WINDOWS
 KINDS = {"claude", "codex", "pi", "opencode", "gemini", "cursor-agent", "amp", "aider", "goose", "droid", "copilot", "agy", "kimi", "qwen", "grok"}
 FILES = KINDS - {"aider", "goose"}  # these know that @src/index.ts is a file. Aider has a command for it
 _EDITORS = re.compile(r"cursor|windsurf|antigravity|\bzed\b", re.I)  # and so does the chat in these
-_AROUND = {"tmux: client", "tmux", "herdr"}  # what these show runs elsewhere
+AROUND = {"tmux: client", "tmux", "herdr"}  # what these show runs elsewhere
 _BUSY = re.compile(r"(?:^|\u2014 )[\u2733\u2800-\u28ff] ")  # Claude Code begins its title with a star, or with dots that move. Apple's Terminal puts the folder and a dash before it
 
 
@@ -83,6 +84,44 @@ class Herdr:
         ok, out = _run("herdr", "agent", "list")
         return next(((a["agent"], a.get("cwd") or "") for a in json.loads(out)["result"]["agents"] if a.get("focused") and a.get("agent")), ("", "")) if ok else ("", "")
 
+    def pane_in_front(self, client: int) -> str:
+        if project.arguments(client):
+            return ""
+        ok, out = _run("herdr", "agent", "list")
+        return next(("herdr:" + a["pane_id"] for a in json.loads(out)["result"]["agents"] if a.get("focused") and a.get("agent")), "") if ok else ""
+
+    def press(self, pane: str) -> bool:
+        """The key that the plugin in Claude Code waits for: jump.py. Herdr gives it to an agent or to nobody."""
+        return _run("herdr", "agent", "send-keys", pane.removeprefix("herdr:"), "ctrl+shift+f12")[0]
+
+    def scroll_to(self, pane: str, words: list[tuple[str, int]]) -> bool:
+        """Show the place where one of these stands. With each comes how often it was said again later. Herdr looks for it and only says in which line it is."""
+        pane = pane.removeprefix("herdr:")
+        try:
+            s = self._ask("pane.get", pane_id=pane)["pane"]["scroll"]
+            rows = s["max_offset_from_bottom"] + s["viewport_rows"]
+            for w, later in words:
+                now = self._ask("pane.copy_motion", pane_id=pane, cursor={"row": 0, "col": 0}, motion="first_non_blank", content_revision=None)["content_revision"]
+                got = self._ask("pane.copy_search", pane_id=pane, query=w, direction="backward", cursor={"row": rows - 1, "col": 0}, content_revision=now)
+                if at := sorted(m["start"]["row"] for m in got["matches"]):
+                    row = at[max(0, len(at) - 1 - later)]
+                    self._ask("pane.scroll", pane_id=pane, offset_from_bottom=max(0, min(s["max_offset_from_bottom"], rows - row - s["viewport_rows"] + 2)))
+                    return True
+        except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError):  # another version of herdr, or none, or Windows
+            pass
+        return False
+
+    @staticmethod
+    def _ask(method: str, **what) -> dict:
+        """Its own socket, for what its command line doesn't have."""
+        home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+        with socket.socket(socket.AF_UNIX) as s:
+            s.settimeout(2)
+            s.connect(str(home / "herdr/herdr.sock"))
+            s.sendall((json.dumps({"id": "1", "method": method, "params": what}) + "\n").encode())
+            with s.makefile(encoding="utf-8") as f:
+                return json.loads(f.readline())["result"]
+
     def mine(self) -> str:
         return "herdr:" + os.environ["HERDR_PANE_ID"] if os.environ.get("HERDR_PANE_ID") else ""
 
@@ -121,6 +160,10 @@ class Tmux:
         rows = [r.split("\t") for r in out.splitlines()] if ok else []
         return next(((kind, r[4]) for r in rows if len(r) == 5 and r[0] == str(client) and r[3] != "1" and (kind := self._program(r[1], r[2])) in KINDS), ("", ""))
 
+    def pane_in_front(self, client: int) -> str:
+        ok, out = _run("tmux", "list-clients", "-F", "#{client_pid}\t#{socket_path}:#{pane_id}")
+        return next(("tmux:" + r[1] for r in (line.split("\t") for line in out.splitlines()) if len(r) == 2 and r[0] == str(client)), "") if ok else ""
+
     def mine(self) -> str:
         return f"tmux:{os.environ['TMUX'].split(',')[0]}:{os.environ['TMUX_PANE']}" if os.environ.get("TMUX") and os.environ.get("TMUX_PANE") else ""
 
@@ -136,12 +179,20 @@ def in_front(program: str, client: int) -> tuple[str, str]:
         return "", ""
 
 
+def pane_in_front(program: str, client: int) -> str:
+    """The pane that this program shows, if an agent may be in it."""
+    try:
+        return TERMINALS[program].pane_in_front(client)
+    except (ValueError, KeyError, TypeError, OSError):
+        return ""
+
+
 def shown(tabs: list[dict[int, str]], title: str) -> tuple[str, str]:
     """Which agent is in front in a terminal's window, and its folder, if something like tmux shows it: `tabs` has what runs in each one that could be. Nothing with a shell
     beside it, because then nobody can be sure."""
     found = set()
     for programs in tabs:
-        around = next(((n.partition(":")[0], p) for p, n in programs.items() if n in _AROUND), None)
+        around = next(((n.partition(":")[0], p) for p, n in programs.items() if n in AROUND), None)
         found.add(in_front(*around) if around else (next((kind for n in programs.values() if (kind := kind_of(n)) in KINDS), ""), ""))
     if len({kind for kind, _ in found}) > 1 and _BUSY.search(title):
         found = {f for f in found if f[0] == "claude"}

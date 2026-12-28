@@ -4,7 +4,8 @@ A mark in a terminal's status line has to be instant and can't start a program t
 "PROCESS tidying up" whenever that changes, and takes the file away when it closes. It never says what was heard.
 
 The second line is where the app's socket is. Coding agents start programs with another temporary folder, or without DISPLAY, and those can't work it out.
-The third is there while it listens: thirteen bars, as high as those in the pill, about ten times a second."""
+The third is there while it listens: thirteen bars, as high as those in the pill, about ten times a second.
+The fourth, "chats", is only there if the user wants to ask about their chats with agents: chats.py. Without it, no plugin reads one."""
 from __future__ import annotations
 
 import os
@@ -19,6 +20,7 @@ MARK = "▂▄▆▃▁"  # the five bars of the icon
 _WORDS = {"recording": "listening", "processing": "tidying up"}
 _BLOCKS = "▁▂▃▄▅▆▇█"
 _said = _door = ""
+_last, _chats = ("ready", ""), False
 _change, _due, _writer, _busy = threading.Condition(), {}, None, False
 
 
@@ -28,12 +30,21 @@ def bars(bands: list[float]) -> str:
 
 
 def tell(state: str, door: str = "", shown: str = "") -> None:
-    global _said, _door
-    _door = door or _door
-    line = f"{os.getpid()} {_WORDS.get(state, 'ready')}\n{_door}\n" + (f"{shown}\n" if shown else "")
+    global _said, _door, _last
+    _door, _last = door or _door, (state, shown)
+    line = f"{os.getpid()} {_WORDS.get(state, 'ready')}\n{_door}\n" + (f"{shown}\n" if shown or _chats else "") + ("chats\n" if _chats else "")
     if line != _said:
         _said = line
         _soon(line)
+
+
+def chats(on: bool) -> None:
+    """May plugins follow the chat they are in?"""
+    global _chats
+    if on != _chats:
+        _chats = on
+        if _said:
+            tell(*_last[:1], shown=_last[1])
 
 
 def alive() -> None:

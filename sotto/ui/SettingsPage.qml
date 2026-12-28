@@ -101,6 +101,25 @@ Page {
         SettingRow { title: "Search my dictations"; detail: "What is off isn't in the index at all. Your history stays as it is."; Toggle { checked: page.s.memory_dictations; onClicked: hub.set("memory_dictations", checked) } }
         SettingRow { title: "Search my recordings"; detail: "Transcripts, slides and written notes."; Toggle { checked: page.s.memory_recordings; onClicked: hub.set("memory_recordings", checked) } }
         SettingRow { title: "Search my work with agents"; detail: "What you've said to coding agents and in terminals."; Toggle { checked: page.s.memory_agents; onClicked: hub.set("memory_agents", checked) } }
+        SettingRow {
+            id: chats
+            property bool leaves  // it was switched off, and what is there may go too
+            visible: hub.hasAgents(); title: "Find things in my chats with Claude Code"; opacity: page.s.history ? 1 : 0.4
+            detail: "Ask \"where was the log I pasted?\" in front of a chat, and the terminal goes there. For that, LibreWispr keeps what you write and paste in Claude Code and what Claude answers for " + (page.s.keep_days > 0 && page.s.keep_days < 30 ? page.s.keep_days + (page.s.keep_days === 1 ? " day" : " days") : "30 days") + ", not what commands print, and hides keys and passwords as far as it can tell them." + (page.s.history ? "" : " It needs \"Save what I dictate\", under Privacy.")
+            Toggle { enabled: page.s.history; checked: page.s.chats && page.s.history; onClicked: { hub.set("chats", checked); chats.leaves = !checked && asking.keepsChats() } }
+        }
+        SettingRow {
+            visible: chats.leaves && !page.s.chats; title: "Delete what is kept of them too?"; detail: "Otherwise it goes by itself, day by day. The chats in Claude Code stay as they are."
+            Row {
+                spacing: 8
+                Btn { text: "Leave it"; onClicked: chats.leaves = false }
+                Btn { danger: true; text: "Delete"; onClicked: { asking.forgetChats(); chats.leaves = false; hub.toast("Deleted") } }
+            }
+        }
+        SettingRow {
+            visible: chats.visible && page.s.chats && page.s.history; title: "Forget my chats"; detail: "Deletes all that LibreWispr keeps of them. The chats in Claude Code stay as they are."
+            SureBtn { danger: true; what: "Forget"; ask: "Really forget"; onConfirmed: { asking.forgetChats(); hub.toast("Forgotten") } }
+        }
         SettingRow { title: "Write an answer"; detail: asking.canWrite ? asking.writer : answers.needs + " Without it, you see the passages themselves."; Toggle { visible: asking.canWrite; checked: page.s.memory_write; onClicked: hub.set("memory_write", checked) } BigModel { id: answers; visible: !asking.canWrite } }
         SettingRow { visible: asking.canSpeak; title: "Read answers aloud"; detail: "When you asked out loud. Uses the voice that came with your system."; Toggle { checked: page.s.read_aloud; onClicked: hub.set("read_aloud", checked) } }
     }

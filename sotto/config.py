@@ -92,6 +92,7 @@ DEFAULTS: dict = {
     "memory_recordings": True,
     "agent_cards": True,  # what a coding agent asks, and the permission it needs, is shown as a card at the pill
     "memory_agents": True,  # what was said to coding agents and in terminals
+    "chats": False,        # follow the chats with coding agents, to be able to ask where something was: chats.py
     "memory_write": True,  # let the general model write an answer from the passages found. Off shows only those
     "read_aloud": False,   # read answers aloud, with a voice that the system has
     "theme": "system",  # system | light | dark
