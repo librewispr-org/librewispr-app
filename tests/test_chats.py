@@ -361,6 +361,19 @@ def test_an_older_jump_does_not_take_over_from_a_newer_choice(life):
     assert spot.at == 1 and spot.state != "old"
 
 
+def test_who_said_it_and_when():
+    from datetime import datetime
+    at, now = lambda *a: datetime(2026, 12, *a).timestamp(), datetime(2026, 12, 28, 18, 0).timestamp()
+    said = lambda ts, **k: chats.stamp(chats.Place(1, "a", **{"mine": True, "ts": ts, "timed": True, "text": "x", "pasted": False, **k}), {"agent": "claude"}, now)
+    assert [said(at(28, 9, 12)), said(at(27, 23, 59)), said(at(23, 0, 5)), said(at(4, 14, 30))] == ["You, today, 9:12 AM", "You, yesterday, 11:59 PM", "You, Wednesday, 12:05 AM", "You, December 4, 2:30 PM"]
+    assert said(at(28, 9, 12), mine=False) == "Claude, today, 9:12 AM" and said(0, timed=False, pasted=True) == "You pasted this, earlier"
+
+
+def test_something_pasted_comes_with_what_was_written_before_it(there):
+    look = there.look("where was that log with the timeout", 1)
+    assert look.places[0].short.startswith("here is what the server says") and "timed out" in look.places[0].short
+
+
 def test_what_tells_places_apart():
     texts = ["We went through the plan for the summer party again and then you said that the invoice for the tent should go to Anna and not to the club, because she pays it.",
              "We went through the plan for the summer party again and then you said that the invoice for the band should wait until they have really played."]

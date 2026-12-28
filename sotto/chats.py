@@ -119,6 +119,7 @@ class Place:
     pasted: bool
     score: float = 0.0
     other: str = ""  # the other half: what was answered, or what was asked
+    lead: str = ""   # for something pasted: what they wrote before it
     short: str = ""  # the few words that tell it apart from the others that are offered
 
 
@@ -280,7 +281,7 @@ class Chats(Memory):
         look.near = [p for p in ranked if p.score >= ranked[0].score * CLOSE][:READ]
         look.places = [p for p in look.near if p.score >= ENOUGH][:3]
         for p, words in zip(look.places, apart(q.words, [p.text for p in look.places])):
-            p.short = words
+            p.short = f"{p.lead} {words}" if p.lead and not p.text.startswith(p.lead[:20]) else words
         look.clear = bool(look.places) and ranked[0].score >= SURE and (len(ranked) < 2 or ranked[0].score >= ranked[1].score * AHEAD) and not self._heard
 
     def _like_it(self, question: str, span) -> dict[int, float]:
@@ -320,7 +321,7 @@ class Chats(Memory):
             score *= THEN if any(q.span.start <= x["ts"] < q.span.end for x in both) else 1 / THEN
         text = m.text if m and m.ref == r["id"] else self._best(r["text"], question)
         other = next((x["text"] for x in both if bool(x["mine"]) != bool(r["mine"])), "")
-        return Place(r["id"], r["row"], bool(r["mine"]), r["ts"], bool(r["timed"]), text, "<pasted_content" in r["text"], score, " ".join(_PASTED.sub(" ", other).split()[:40]))
+        return Place(r["id"], r["row"], bool(r["mine"]), r["ts"], bool(r["timed"]), text, "<pasted_content" in r["text"], score, " ".join(_PASTED.sub(" ", other).split()[:40]), " ".join(r["text"].partition("<pasted_content")[0].split()[-12:]) if r["mine"] and "<pasted_content" in r["text"] else "")
 
     @staticmethod
     def _best(text: str, question: str) -> str:
@@ -353,11 +354,13 @@ _I_PASTED = re.compile(r"\b(?:paste|pasted|copied|gave you|give you|sent you|sen
 _NAMES = {"claude": "Claude"}
 
 
-def stamp(p: Place, chat: dict) -> str:
-    """Who said it, and when: "You, Monday, May 4, 9:12 AM", "You pasted this, earlier"."""
+def stamp(p: Place, chat: dict, now: float | None = None) -> str:
+    """Who said it, and when: "You, Monday, 9:12 AM", "You pasted this, earlier"."""
     who = ("You pasted this" if p.pasted else "You") if p.mine else _NAMES.get(chat["agent"], "The agent")
-    d = datetime.fromtimestamp(p.ts)
-    return f"{who}, " + (f"{d:%A}, {d:%B} {d.day}, {d.strftime('%I:%M %p').lstrip('0')}" if p.timed else "earlier")
+    d, today = datetime.fromtimestamp(p.ts), datetime.fromtimestamp(now or time.time())
+    ago = (today.date() - d.date()).days
+    day = "today" if not ago else "yesterday" if ago == 1 else f"{d:%A}" if 1 < ago < 7 else f"{d:%B} {d.day}"
+    return f"{who}, " + (f"{day}, {d.strftime('%I:%M %p').lstrip('0')}" if p.timed else "earlier")
 
 
 def whole(text: str) -> str:
@@ -381,7 +384,7 @@ def apart(question: str, texts: list[str], n: int = 24) -> list[str]:
 
         def worth(at: int) -> float:
             here = set().union(*keys[at:at + n])
-            return 2 * len(here & asked - others) + 0.7 * len(here & asked & others) + 0.7 * len({k for k in here - others - asked if len(k) > 3}) - 0.001 * at
+            return 2 * len(here & asked - others) + len(here & asked & others) + 0.5 * min(4, len({k for k in here - others - asked if len(k) > 3})) - 0.001 * at
         begins = [k for k in range(max(1, len(words) - n + 1)) if k == 0 or re.search(r"[.!?:;,|]$", words[k - 1])]
         at = max(begins + [*range(0, max(1, len(words) - n + 1), 6)], key=worth)
         out.append(("\u2026 " if at else "") + " ".join(words[at:at + n]) + (" \u2026" if at + n < len(words) else ""))

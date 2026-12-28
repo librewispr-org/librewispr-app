@@ -105,7 +105,7 @@ Page {
             id: chats
             property bool leaves  // it was switched off, and what is there may go too
             visible: hub.hasAgents(); title: "Find things in my chats with Claude Code"; opacity: page.s.history ? 1 : 0.4
-            detail: "Ask \"where was the log I pasted?\" in front of a chat, and the terminal goes there. For that, LibreWispr keeps what you write and paste in Claude Code and what Claude answers for " + (page.s.keep_days > 0 && page.s.keep_days < 30 ? page.s.keep_days + (page.s.keep_days === 1 ? " day" : " days") : "30 days") + ", not what commands print, and hides keys and passwords as far as it can tell them." + (page.s.history ? "" : " It needs \"Save what I dictate\", under Privacy.")
+            detail: "Ask \"where was the log I pasted?\" in front of a chat, and the terminal goes there. For that, LibreWispr keeps what you write and paste there and what Claude answers, but not what commands print. After " + (page.s.keep_days > 0 && page.s.keep_days < 30 ? page.s.keep_days + (page.s.keep_days === 1 ? " day" : " days") : "30 days") + " it's deleted. Keys and passwords are hidden as far as they can be told." + (page.s.history ? "" : " It needs \"Save what I dictate\", under Privacy.")
             Toggle { enabled: page.s.history; checked: page.s.chats && page.s.history; onClicked: { hub.set("chats", checked); chats.leaves = !checked && asking.keepsChats() } }
         }
         SettingRow {
