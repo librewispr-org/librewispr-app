@@ -114,7 +114,7 @@ Item {
                      uses: root.again ? "Tick what you'd like to set up or change. What is set up stays as it is until you change it."
                          : "Dictating works in any case. Tick what else you'd like, and LibreWispr sets it up with you after the first tries." + (root.ready ? "" : " The download goes on meanwhile."),
                      check: "Both can be tried in one go." + (root.ready ? "" : " The download goes on meanwhile."),
-                     hold: "Let go, and the words are typed where the cursor is. It works like this in every program.",
+                     hold: "Let go, and the words are typed where the cursor is. It works like this in every program. The small dark pill at the edge of the screen shows when it hears you.",
                      free: "For longer texts. Tap the key twice, take your hand away and talk. One more tap ends it.",
                      talk: root.untidy || hub.tidiesSoon ? "Say it as it comes. For now, only the ums go. What you take back goes too, once the part that tidies up is " + (root.untidy ? "here." : "ready.")
                          : "Say it as it comes, and change your mind on the way. LibreWispr leaves out the ums and what you take back.",
