@@ -29,6 +29,7 @@ class Spot:
     state: str = ""  # none | which (the user has to say) | going | there, type, old, stayed: jump.py
     at: int = -1     # which of them that is about
     turn: int = -1   # and the one that the user took last
+    weak: bool = False  # none of them fits well
 
 
 @dataclass(eq=False)
@@ -44,6 +45,7 @@ class Asked:
     spot: Spot | None = None
 
 
+NOWHERE = "Not found, neither in this chat nor in anything else you've said."
 _SPOT = {"": "", "going": "Found in this chat.", "none": "Not found in this chat.", jump.THERE: "Found in this chat. Your terminal has gone there.", jump.TYPE: "Found in this chat. Type /there in Claude Code to go to it.",
          jump.OLD: "Found in this chat. It was said before the chat was shortened, so it's no longer on the screen.", jump.STAYED: "Found in this chat. It's no longer in the terminal."}
 
@@ -152,7 +154,7 @@ class Asking(QObject):
             look = there.look(question, chat["id"], personal)
         except Exception:  # the file is damaged or gone. It's only a copy
             return False
-        spot = Spot(chat, look.places)
+        spot = Spot(chat, look.places, weak=look.weak)
         self._spotted.emit(asked, spot, -1, "which" if look.places else "none")
         if look.clear:
             self._go(asked, spot, 0, asked.ticket)
@@ -281,7 +283,8 @@ class Asking(QObject):
         a = asked.answer
         view |= {"stage": asked.stage, "question": asked.question}
         if s := asked.spot:
-            note = _SPOT.get(s.state) or ("It could be one of these." if len(s.places) > 1 else "It could be this one.")
+            many = len(s.places) > 1
+            note = _SPOT.get(s.state) or ("Nothing fits well. " + ("These come closest." if many else "This comes closest.") if s.weak else "It could be one of these." if many else "It could be this one.")
             view |= {"spot": s.state, "at": s.at, "spotNote": note, "places": [{"label": chats.stamp(p, s.chat), "words": p.short or chats.excerpt(p)} for p in s.places]}
         if not a:
             return view
@@ -293,6 +296,8 @@ class Asking(QObject):
             view |= {"text": a.text, "by": f"Written by {by} from {a.read} passages" if away else f"Written on {by}" if by == "this computer" else f"Written by {by}" if by else ""}
         elif a.trouble:
             view["note"] = f"{a.trouble}. This fits best:" if a.sources else a.trouble
+        elif not a.sources and view["spot"] == "none":  # once is enough
+            view["spotNote"] = NOWHERE
         elif a.by or not a.sources:
             view["note"] = recall.NOT_FOUND + (" The closest things you said:" if a.sources else "")
         else:

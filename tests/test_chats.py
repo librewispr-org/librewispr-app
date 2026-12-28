@@ -320,7 +320,27 @@ def test_what_is_not_in_the_chat_is_looked_up_as_before(life):
     from tests.test_memory import say
     say(w.store, "The train to Lyon leaves at nine", "2026-07-23 08:40")
     card = spoken(w, "What did I say about Lyon?")
-    assert card["spot"] == "none" and "Not found in this chat" in card["spotNote"] and "Lyon" in card["sources"][0]["words"] and w.herdr.pressed == []
+    assert card["spot"] == "none" and card["spotNote"] == "Not found in this chat." and "Lyon" in card["sources"][0]["words"] and w.herdr.pressed == []
+
+
+def test_what_is_nowhere_is_said_once(life):
+    card = spoken(life, "What did I say about the zebra?")
+    assert card["spotNote"] == "Not found, neither in this chat nor in anything else you've said." and card["note"] == card["text"] == "" and not card["places"] and not card["sources"]
+
+
+def test_when_nothing_fits_well_the_card_says_so(life, monkeypatch):
+    w = life
+    p = lambda i, s: chats.Place(i, f"r{i}", True, time.time(), True, f"text {i}", False, s)
+    look = chats.Look()
+    w.asking._chats._decide(look, [p(1, 0.4), p(2, 0.35)], SimpleNamespace(words="text"))
+    assert look.weak and not look.clear and len(look.places) == 2
+    monkeypatch.setattr(w.asking._chats, "look", lambda *a: look)
+    assert spoken(w, "where was that text")["spotNote"] == "Nothing fits well. These come closest."
+    look.places.pop()
+    assert spoken(w, "where was that text")["spotNote"] == "Nothing fits well. This comes closest."
+    strong = chats.Look()
+    w.asking._chats._decide(strong, [p(1, 0.6), p(2, 0.55)], SimpleNamespace(words="text"))
+    assert not strong.weak and not strong.clear
 
 
 BACKUPS = [("g1", "user", "the backup of the photos goes to the second disk"), ("g2", "assistant", "It does now."), ("h1", "user", "the backup of the letters goes to the first disk"), ("h2", "assistant", "It does now.")]

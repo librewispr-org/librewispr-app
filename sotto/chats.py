@@ -128,6 +128,7 @@ class Look:
     """What came of looking: one place that is clearly meant, a few to choose from, or none."""
     places: list[Place] = field(default_factory=list)
     clear: bool = False
+    weak: bool = False  # none of them fits well
     near: list[Place] = field(default_factory=list)  # and what else comes close, for a model to read
     ms: float = 0.0
 
@@ -288,6 +289,7 @@ class Chats(Memory):
         look.places = [p for p in look.near if p.score >= ENOUGH][:3]
         for p, words in zip(look.places, apart(q.words, [p.text for p in look.places])):
             p.short = f"{p.lead} {words}" if p.lead and not p.text.startswith(p.lead[:20]) else words
+        look.weak = bool(look.places) and ranked[0].score < SURE
         look.clear = bool(look.places) and ranked[0].score >= SURE and (len(ranked) < 2 or ranked[0].score >= ranked[1].score * AHEAD) and not self._heard
 
     def _like_it(self, question: str, span) -> dict[int, float]:
@@ -338,7 +340,7 @@ PASTED = 1.15  # for what was pasted, if that is what they ask for
 THEN = 1.25    # for the time they name
 BY_WORDS = 0.5  # how much the words themselves count. The rest is what is meant
 ENOUGH = 0.3  # below that it isn't about the question
-SURE = 0.45   # and with this much it can be gone to without asking
+SURE = 0.45   # and with this much it can be gone to without asking. With less, the card says that nothing fits well
 AHEAD = 1.7   # if it's so much better than the next one. With 35 vague questions and their answers taken out of the chat, anything less still went somewhere
 CLOSE = 0.5   # of the best: what else is offered
 READ = 8      # places that a model reads
