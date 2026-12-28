@@ -139,6 +139,7 @@ function letters() {
 
 const PLACE = FILE.replace(/[^/]*$/, 'chat-') // where LibreWispr says which message to go to, and gets to know what came of it
 const EVERY = 300000 // for so long what is new is collected here. Handing it over starts a program, and that costs more than all the rest
+// What is still here when the session ends isn't lost: nobody asks about a closed chat, and when it's resumed, all of it is read again.
 let follows = false
 let session = ''
 let newest = '' // the newest message that was read
@@ -225,13 +226,6 @@ async function there($, how) {
 }
 
 export function register(on) {
-  on('session.end', async ($, e, next) => {
-    if (follows) {
-      hurry = true
-      await follow($)
-    }
-    return next(e)
-  })
   on('ui.key', { component: 'Prompt', key: 'f12' }, async ($, e, next) => (follows && e.ctrl && e.shift && (await there($, 'key')) ? {} : next(e)))
   on('command.run', { command: 'there' }, async $ => {
     const got = await there($, 'typed')
