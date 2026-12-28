@@ -165,22 +165,28 @@ Page {
         }
     }
     Rectangle {
-        visible: page.card === "learned"; Layout.fillWidth: true; Layout.bottomMargin: 24; implicitHeight: learned.implicitHeight + 40; radius: 20; color: Theme.raised; border.color: Theme.line
+        visible: page.card === "learned"; Layout.fillWidth: true; Layout.bottomMargin: 24; implicitHeight: learned.implicitHeight + 32; radius: 20; color: Theme.raised; border.color: Theme.line
         ColumnLayout {
             id: learned
+            property bool open: false
             property bool all: false
             readonly property var rows: hub.lastNight.rows || []
-            anchors { left: parent.left; right: parent.right; margins: 24; verticalCenter: parent.verticalCenter } spacing: 4
-            Text { textFormat: Text.PlainText; text: hub.lastNight.title || ""; font.family: Theme.serif; font.pixelSize: 27; color: Theme.ink }
-            Detail { Layout.fillWidth: true; Layout.bottomMargin: 8; text: hub.lastNight.detail || "" }
-            HabitList { habits: learned.all ? learned.rows : learned.rows.slice(0, 3) }
-            LinkText { visible: learned.rows.length > 3 && !learned.all; Layout.topMargin: 4; text: "<a href='all'>Show all " + learned.rows.length + "</a>"; label: "Show all " + learned.rows.length; onFollowed: learned.all = true }
-            Text { textFormat: Text.PlainText; visible: text !== ""; Layout.fillWidth: true; Layout.topMargin: 4; wrapMode: Text.Wrap; lineHeight: 1.3; text: hub.lastNight.shown || ""; font.family: Theme.sans; font.pixelSize: 15; color: Theme.ink }
-            RowLayout {
-                Layout.topMargin: 8; spacing: 10
-                Btn { text: "Good"; primary: true; onClicked: hub.nightRead() }
-                SureBtn { what: "Undo all"; ask: "Really undo all of it"; onConfirmed: hub.undoNight() }
+            anchors { left: parent.left; right: parent.right; margins: 20; verticalCenter: parent.verticalCenter } spacing: 4
+            GridLayout {
+                Layout.fillWidth: true; columnSpacing: 16; rowSpacing: 8; columns: learnedWhat.implicitWidth + learnedDo.implicitWidth + 16 > page.room - 40 ? 1 : 2
+                Strong { id: learnedWhat; text: hub.lastNight.title || "" }
+                RowLayout {
+                    id: learnedDo
+                    spacing: 8
+                    Btn { text: learned.open ? "Hide" : "Show"; Accessible.name: learned.open ? "Hide what was learned" : "Show what was learned"; onClicked: learned.open = !learned.open }
+                    SureBtn { what: "Undo all"; ask: "Really undo all of it"; onConfirmed: hub.undoNight() }
+                }
             }
+            HabitList { visible: learned.open; Layout.topMargin: 6; habits: learned.all ? learned.rows : learned.rows.slice(0, 5) }
+            LinkText { visible: learned.open && learned.rows.length > 5 && !learned.all; Layout.topMargin: 4; text: "<a href='all'>Show all " + learned.rows.length + "</a>"; label: "Show all " + learned.rows.length; onFollowed: learned.all = true }
+            Detail { visible: learned.open && text !== ""; Layout.topMargin: 4; text: hub.lastNight.shown || "" }
+            Detail { visible: learned.open; Layout.topMargin: 4; text: hub.lastNight.detail || "" }
+            Btn { visible: learned.open; Layout.topMargin: 12; text: "Good"; primary: true; onClicked: hub.nightRead() }
         }
     }
     property bool bySession: false

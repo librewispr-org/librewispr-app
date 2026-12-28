@@ -61,7 +61,7 @@ stops at once when you come back.
 - **Where it uses them:** only in the kinds of text you corrected. "Patient" can become "pt" in your notes and stay "patient" in your email.
 - **What it never learns:** leaving out something you said, or changing a number.
 - **It has to prove itself.** Before anything is used, LibreWispr tries it on corrected dictations it hasn't learned from. If that doesn't save you work compared with the day before, it's thrown away.
-- **You can see it and take it back.** The Home page lists what was learned, with a way to delete one line or undo the whole night. All of it is on the Dictionary page too. LibreWispr doesn't
+- **You can see it and take it back.** The Home page says how much was learned. **Show** lists it, and you can delete one line or undo the whole night. All of it is on the Dictionary page too. LibreWispr doesn't
   learn again what you've deleted.
 
 In the same night LibreWispr tries something else: it lets your clean-up model tidy up to twenty of your corrected dictations again, and shows it how you corrected the three most similar ones

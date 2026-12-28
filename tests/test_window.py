@@ -1157,13 +1157,13 @@ def test_home_asks_one_thing_at_a_time(window):
     """Somebody could open it to four cards at once, and to none of their own words."""
     from sotto.habits import Habit
     w = window(updates="yes", updates_seen={"at": time.time(), "version": "v99.0", "news": [], "files": []}, overnight=True, setup_seen=False)
-    w.store.add_night([Habit(f"pull request {n}", f"PR{n}", ("work",), 7) for n in "abcde"], [], [], 21, 34, 12, 0)
+    w.store.add_night([Habit(f"pull request {n}", f"PR{n}", ("work",), 7) for n in "abcdef"], [], [], 21, 34, 12, 0)
     w.devices._state = {**w.devices._state, "on": True, "warnings": ["Another device was let in"]}
     w.hub._set_status({"ok": True, "llm": True, "message": "", "clean": "", "permission": "Let LibreWispr type into your other apps."})
     w.devices.changed.emit()
     w.hub.dataChanged.emit()
     w.page(0)
-    titles = ["Let LibreWispr type into your other apps.", "Something changed in who can open your synced things", "Update available", "LibreWispr learned 5 things last night", "There is more to set up, if you like"]
+    titles = ["Let LibreWispr type into your other apps.", "Something changed in who can open your synced things", "Update available", "LibreWispr learned 6 things from your corrections", "There is more to set up, if you like"]
 
     def next_card(done):
         done()
@@ -1173,10 +1173,15 @@ def test_home_asks_one_thing_at_a_time(window):
     assert next_card(lambda: w.hub._set_permission("")) == [1, 2]
     assert next_card(lambda: (setattr(w.devices, "_state", {**w.devices._state, "warnings": []}), w.devices.changed.emit())) == [2]
     assert next_card(lambda: w.find("Not now").click()) == [3]
-    assert len([c for c in w.items() if str(c.property("text")).startswith("PR")]) == 3 and w.find("<a href='all'>Show all 5</a>")
-    w.find("<a href='all'>Show all 5</a>").followed.emit()
-    w.wait()
-    assert len([c for c in w.items() if str(c.property("text")).startswith("PR")]) == 5
+
+    def learned():
+        w.wait()
+        return len([c for c in w.items() if str(c.property("text")).startswith("PR")])
+    assert learned() == 0 and w.find("Undo all") and not any("21 dictations" in str(c.property("text")) for c in w.items()), "one line, and the rest for whoever wants to see it"
+    w.find("Show").click()
+    assert learned() == 5 and any("21 dictations" in str(c.property("text")) for c in w.items())
+    w.find("<a href='all'>Show all 6</a>").followed.emit()
+    assert learned() == 6
     assert next_card(lambda: w.find("Good").click()) == [4]
     assert next_card(lambda: w.find("No").click()) == [] and w.complaints == []
 

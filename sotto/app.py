@@ -584,9 +584,9 @@ class Hub(QObject):
         if not night or not (night["new"] or night["shown"]) or time.time() - night["ts"] > 3 * 86400 or night["ts"] <= self.config["night_seen"]:
             return {}
         n = len(night["new"]) + night["shown"]
-        return {"title": f"LibreWispr learned {n} thing{'s' if n > 1 else ''} last night", "rows": self._habit_rows(night["new"]),
-                "shown": "To tidy up like you do, the clean-up model now sees the three corrections you made in the most similar dictations." if night["shown"] else "",
-                "detail": f"Tried on {night['tested']} dictations you had corrected, without having seen them: {night['before']} words to fix before, {night['after']} now."}
+        return {"title": f"LibreWispr learned {n} thing{'s' if n > 1 else ''} from your corrections", "rows": self._habit_rows(night["new"]),
+                "shown": "When the clean-up model tidies up a dictation, it now sees how you corrected the three that are most like it." if night["shown"] else "",
+                "detail": f"LibreWispr tried this on {night['tested']} dictations that you had corrected. {night['before']} words in them were wrong, and with this it would have been {night['after']}."}
 
     lastNight = Property(dict, _last_night, notify=listsChanged)
     habits = Property(list, lambda s: s._habit_rows(s.store.habits().all) if s.config["overnight"] else [], notify=listsChanged)
