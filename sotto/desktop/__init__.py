@@ -19,7 +19,7 @@ Every backend provides the same names:
         "last"                  KeyWatcher.LAST, a shortcut of its own (swallowed): the last dictation again. set_last() switches it on. LAST is "" where that isn't possible
         "escape"                Escape, only while capture_escape(True) (also swallowed)
         "reply"                 the dictation key together with KeyWatcher.REPLY, in either order: the user talks to an agent. REPLY is "" where that isn't possible
-        "enter", "1" to "9"     Enter or a digit while the reply key is held (swallowed)
+        "enter", "0" to "9"     Enter or a digit while the reply key is held (swallowed)
         "edit" / "record"       a separate shortcut for editing, or for a long recording (Wayland)
         "other" / "click"       something else was pressed; what it was is never looked at or kept
         set_mouse(setting) names the button of the mouse that counts as the dictation key too, or none. The app in front doesn't get it then. mouse_held() says whether it's down

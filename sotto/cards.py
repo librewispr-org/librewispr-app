@@ -223,9 +223,10 @@ class Cards(QObject):
 
     @Slot()
     def refuse(self) -> None:
-        """The button No. Setting it aside is something else: then the agent still waits."""
-        card = self._front()
-        if card and not self._ask and not card.questions and card.seen:
+        """The button No, or 0 while the reply key is held. Setting it aside is something else: then the agent still waits."""
+        card = self._held if self._talking else self._front()
+        if card in self._cards and not self._ask and not card.questions and card.seen:
+            self._current()
             self._done(card, {"allow": False, "why": ""}, f"Told {card.agent} no")
 
     @Slot()
@@ -248,7 +249,7 @@ class Cards(QObject):
 
     @Slot(int)
     def digit(self, n: int) -> None:
-        """A digit was pressed while holding the reply key. It picks one of several answers, and never gives permission."""
+        """A digit from 1 on was pressed while holding the reply key. It picks one of several answers, and never gives permission."""
         card = self._held if self._talking else self._front()
         if len(self._ask[2]) > 1 if self._ask else card and card.questions and card.seen:
             self.pick(n - 1)
@@ -383,11 +384,11 @@ class Cards(QObject):
         return (self._held or self._mine, True) if self._talking else (self._front(), False)
 
     def _view(self) -> dict:
-        """id (changes with the card), who, verb, next (what's to come), text, exact (as code), choices, keys (to hold), enter (and to press), hint (what for), sending (milliseconds), yes, no, talk (what it says), later (buttons)"""
+        """id (changes with the card), who, verb, next (what's to come), text, exact (as code), choices, keys (to hold), enter (and to press), hint (what for), sending (milliseconds), yes, no, zero (there is a key for no), talk (what it says), later (buttons)"""
         talking = self._talking
         keys = self.engine.replyLabel.split(" + ") if self.engine.replyLabel and not talking else []
         listening = "Listening. Press stop when you're done" if self.engine.free else "Listening. Let go to send it"
-        view = {"id": 0, "who": "", "verb": "", "next": "", "text": "", "exact": False, "choices": [], "keys": [], "enter": False, "hint": "", "sending": 0, "yes": False, "no": False, "talk": "", "later": False}
+        view = {"id": 0, "who": "", "verb": "", "next": "", "text": "", "exact": False, "choices": [], "keys": [], "enter": False, "hint": "", "sending": 0, "yes": False, "no": False, "zero": bool(self.engine.replyLabel), "talk": "", "later": False}
         if self._outgoing and not talking:
             to, words = self._outgoing
             return {**view, "id": 1, "who": f"→ {to.name}", "next": to.via, "text": words, "keys": ["Esc"], "hint": "to cancel", "sending": STOP_MS}

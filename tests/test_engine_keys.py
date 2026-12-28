@@ -1,5 +1,6 @@
 """What the dictation key, Escape and other programs do while something is recorded or typed out. With stand-ins for the desktop and the microphone."""
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -74,6 +75,17 @@ def test_a_program_that_wants_to_listen_is_told_when_it_cant(typist):
     e.ask_hands_free()
     assert typist.wait(lambda: e.recorder, 1) and e.asking and e.free, "what a person chooses in the window comes as soon as the typing has stopped"
     e.cancel(silent=True)
+
+
+def test_0_goes_to_the_card_and_never_to_the_list_of_rewrites(quiet):
+    e, did = quiet.engine, []
+    e.cards = SimpleNamespace(refuse=lambda: did.append("no"), digit=lambda n: did.append(n), allow=lambda: did.append("yes"))
+    e.rewrites = SimpleNamespace(isOpen=True, key=lambda what, *held: did.append(("rewrite", what)))
+    e._on_key("0", time.monotonic())
+    assert did == ["no"], "there it would be the one before the first"
+    e.cards = None
+    e._on_key("0", time.monotonic())
+    assert did == ["no"]
 
 
 def test_a_button_of_the_mouse_is_held_like_the_key(quiet, monkeypatch):

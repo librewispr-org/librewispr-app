@@ -9,7 +9,7 @@ Window {
     property int base   // the lowest line it may use, or the highest one
     property bool under: false  // it begins at that line, below the pill
     property rect area: Qt.rect(-100000, -100000, 200000, 200000)  // of the screen. All of the card has to be in it
-    property var v: ({ id: 0, who: "", verb: "", next: "", text: "", exact: false, choices: [], keys: [], enter: false, hint: "", sending: 0, yes: false, no: false, talk: "", later: false })
+    property var v: ({ id: 0, who: "", verb: "", next: "", text: "", exact: false, choices: [], keys: [], enter: false, hint: "", sending: 0, yes: false, no: false, zero: false, talk: "", later: false })
     readonly property bool up: v.id !== 0
     readonly property bool still: Theme.still  // less movement
     function look() {
@@ -47,10 +47,16 @@ Window {
 
     component Plain: Rectangle {
         property string label
+        property string number  // the key for it, together with the two others
         signal clicked()
-        width: said.implicitWidth + 28; height: 32; radius: 16; color: over.containsMouse ? "#4A4A43" : "#3A3A35"
+        width: words.width + 28; height: 32; radius: 16; color: over.containsMouse ? "#4A4A43" : "#3A3A35"
         Accessible.role: Accessible.Button; Accessible.name: label; Accessible.onPressAction: clicked()
-        Words { id: said; anchors.centerIn: parent; text: parent.label; wrapMode: Text.NoWrap; font.weight: Font.DemiBold }
+        Row {
+            id: words
+            anchors.centerIn: parent; spacing: 7
+            Words { visible: text !== ""; text: parent.parent.number; color: "#FFDB80"; font.weight: Font.DemiBold }
+            Words { text: parent.parent.label; wrapMode: Text.NoWrap; font.weight: Font.DemiBold }
+        }
         MouseArea { id: over; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: parent.clicked() }
     }
 
@@ -137,7 +143,7 @@ Window {
                     id: buttons
                     anchors.right: parent.right; spacing: 8
                     Plain { visible: root.v.yes; objectName: "yes"; label: "Yes"; Accessible.name: "Yes, allow it"; onClicked: cards.agree() }
-                    Plain { visible: root.v.no; objectName: "no"; label: "No"; Accessible.name: "No, don't allow it"; onClicked: cards.refuse() }
+                    Plain { visible: root.v.no; objectName: "no"; label: "No"; number: root.v.zero ? "0" : ""; Accessible.name: (number ? number + ", " : "") + "No, don't allow it"; onClicked: cards.refuse() }
                     Plain { visible: root.v.talk !== "" && root.v.choices.length > 0; objectName: "talk"; label: root.v.talk; onClicked: cards.talk() }
                     Rectangle {
                         visible: root.v.talk !== "" && !root.v.choices.length; width: label.implicitWidth + 28; height: 32; radius: 16; color: press.containsMouse ? "#FFEBB8" : "#FFDB80"

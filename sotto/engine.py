@@ -973,6 +973,9 @@ class Engine(QObject):
         elif what == "enter":
             if self.cards:
                 self.cards.allow()
+        elif what == "0":
+            if self.cards:
+                self.cards.refuse()
         elif what.isdigit() or what in ("next", "previous"):
             if self.rewrites and self.rewrites.isOpen:
                 self.rewrites.key(what)

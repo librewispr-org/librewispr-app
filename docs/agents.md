@@ -44,10 +44,10 @@ What you said is kept in your history, like any dictation, with the question you
 | Anything else: delete, install, push, publish, fetch, edit, or any command that LibreWispr doesn't know to be harmless | Hold the two keys and press Enter |
 | Something too long to show on the card | Only the terminal |
 
-**No** on the card refuses, whatever it is about. The × only sets the card aside, and the agent goes on waiting in its terminal.
+**No** on the card refuses, whatever it is about. So does 0 while you hold the two keys. The × only sets the card aside, and the agent goes on waiting in its terminal.
 
 "Okay", "sure" and "go ahead" decide nothing. A spoken "no" refuses, and so does anything longer, such as "use yarn instead": the agent is told what you said. The card shows the exact command, not the agent's description of it.
-Characters that can't be seen are written out, and ↵ marks a line break that could pass for a wrapped line. The digits only pick answers, they never allow anything. There's no "always allow". The list of harmless commands is short on purpose, and it's in [`sotto/consent.py`](../sotto/consent.py).
+Characters that can't be seen are written out, and ↵ marks a line break that could pass for a wrapped line. The digits pick answers and 0 refuses. None of them ever allows anything. There's no "always allow". The list of harmless commands is short on purpose, and it's in [`sotto/consent.py`](../sotto/consent.py).
 It knows whole commands, not just their first word: `make test` is on it, `make test deploy` isn't. A test or a build runs whatever the project's own scripts say, and may fetch the packages the project lists, so say yes only
 in projects you trust.
 

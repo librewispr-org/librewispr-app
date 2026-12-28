@@ -227,6 +227,28 @@ def test_ctrl_and_win_with_other_keys(windows):
     assert said[-1] == "up" and not board.held
 
 
+def test_0_is_only_ours_while_the_two_keys_are_held(windows):
+    module, board, said, watch = windows
+    watch("Control_R")
+
+    def press(vk):
+        board.key(vk, True)
+        board.key(vk, False)
+        return (vk, True) in board.reached
+    assert press(0x30) and press(0x60)
+    board.key(HOT, True)
+    board.reached.clear()
+    assert press(0x30) and "0" not in said, "Ctrl + 0 is the usual size of a page"
+    board.key(ALT, True)
+    board.reached.clear()
+    said.clear()
+    assert not press(0x30) and not press(0x60) and not press(0x0D) and not press(0x31) and said == ["0", "0", "enter", "1"]
+    board.key(ALT, False)
+    board.key(HOT, False)
+    board.reached.clear()
+    assert press(0x30) and said.count("0") == 2
+
+
 def test_digits_and_arrows_are_only_ours_after_the_key_for_rewriting(windows):
     module, board, said, watch = windows
     k = watch("Control_R")

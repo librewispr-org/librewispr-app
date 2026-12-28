@@ -801,6 +801,30 @@ def test_who_types_with_option_hears_of_a_better_key(window, monkeypatch, typed,
     assert any(str(c.property("text")).endswith(said) for c in w.items()) == settings and w.complaints == []
 
 
+def test_0_is_only_ours_while_the_two_keys_are_held(mac):
+    m, q, said = mac.start(), mac.quartz, []
+    k = m.KeyWatcher("Alt_R", lambda what, at: said.append(what))
+    option, command = 0x40 | q.kCGEventFlagMaskAlternate, 0x8 | q.kCGEventFlagMaskCommand
+
+    def flags(now, code):
+        k._handle(q.kCGEventFlagsChanged, {"flags": now, q.kCGKeyboardEventKeycode: code})
+
+    def press(code, now):
+        kept = k._handle(q.kCGEventKeyDown, {"flags": now, q.kCGKeyboardEventKeycode: code})
+        k._handle(q.kCGEventKeyUp, {"flags": now, q.kCGKeyboardEventKeycode: code})
+        return kept
+    assert not press(29, 0) and not press(29, command), "Command + 0 is the usual size of a page"
+    flags(option, 61)
+    assert not press(29, option) and "0" not in said
+    flags(option | command, 55)
+    assert said[-1] == "reply"
+    said.clear()
+    assert press(29, option | command) and press(82, option | command) and press(36, option | command) and press(18, option | command) and said == ["0", "0", "enter", "1"]
+    flags(option, 55)
+    flags(0, 61)
+    assert not press(29, 0)
+
+
 def test_digits_and_arrows_are_only_ours_after_the_key_for_rewriting(mac, monkeypatch):
     m, q, said, clock = mac.start(), mac.quartz, [], [1000.0]
     monkeypatch.setattr(m.time, "monotonic", lambda: clock[0])

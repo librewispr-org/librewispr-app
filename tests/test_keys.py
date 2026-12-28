@@ -13,7 +13,7 @@ from Xlib import XK, X
 
 from sotto.desktop import x11
 
-CODES = {"1": 10, "2": 11, "Down": 116, "Up": 111, "r": 27, "Control_R": 105, "F9": 75, "space": 65, "n": 57, "Control_L": 37, "Super_L": 133, "Super_R": 134, "Caps_Lock": 66, "Shift_L": 50}
+CODES = {"1": 10, "2": 11, "0": 19, "KP_0": 90, "Return": 36, "Alt_L": 64, "Down": 116, "Up": 111, "r": 27, "Control_R": 105, "F9": 75, "space": 65, "n": 57, "Control_L": 37, "Super_L": 133, "Super_R": 134, "Caps_Lock": 66, "Shift_L": 50}
 
 
 class Server:
@@ -288,6 +288,17 @@ def test_digits_and_arrows_are_only_ours_after_the_key_for_rewriting(monkeypatch
     said, kept = run(monkeypatch, "Control_R", [down, *keys, look, (27, "down", {105, 27}), (27, "up", {105}), look, *keys, up, down, *keys, up])
     assert said == ["down", "other", "other", "other", "rewrite", "2", "next", "previous", "up", "down", "other", "other", "other", "up"]
     assert seen == [set(), {10, 11, 116, 111}] and not kept, "and they go back with the dictation key"
+
+
+def test_0_is_only_ours_while_the_two_keys_are_held(monkeypatch):
+    monkeypatch.setattr(x11.KeyWatcher, "_hold", lambda w, on: setattr(w, "_holding", on) or on)  # the whole keyboard, as it is from then on
+    asked = []
+    look = lambda w: asked.append({code for code, _ in w.d.kept} & {19, 90, 36})  # noqa: E731
+    press = lambda code, held: [(code, "down", {*held, code}), (code, "up", held)]  # noqa: E731
+    said, _ = run(monkeypatch, "Control_R", [*press(19, set()), look, (105, "down", {105}), *press(19, {105}), look, (64, "down", {105, 64}), *press(19, {105, 64}), *press(90, {105, 64}),
+                                             *press(36, {105, 64}), *press(10, {105, 64}), (64, "up", {105}), (105, "up", set()), *press(19, set()), look])
+    assert [s for s in said if s not in ("other", "up")] == ["down", "reply", "0", "0", "enter", "1"], "Ctrl + 0 is the usual size of a page"
+    assert asked == [set()] * 3, "otherwise it's never asked for, and goes to the program in front"
 
 
 def test_the_key_and_the_button_at_once_are_one_dictation(monkeypatch):

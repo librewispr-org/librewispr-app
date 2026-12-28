@@ -409,6 +409,7 @@ class KeyWatcher(threading.Thread):
         esc, ask, with_it, shifted = self.d.keysym_to_keycode(XK.XK_Escape), 0, {}, False
         enters = {self.d.keysym_to_keycode(k) for k in (XK.XK_Return, XK.XK_KP_Enter)}
         digits = {self.d.keysym_to_keycode(key + n): str(n) for key in (XK.XK_0, XK.XK_KP_0) for n in range(1, 10)}
+        replies = {**dict.fromkeys(enters, "enter"), **{self.d.keysym_to_keycode(k): "0" for k in (XK.XK_0, XK.XK_KP_0)}, **digits}
         alts = {keycode(self.d, "Alt_R"), self.d.keysym_to_keycode(XK.XK_Alt_L)} - {0}
         shifts = {self.d.keysym_to_keycode(k) for k in (XK.XK_Shift_L, XK.XK_Shift_R)}
         controls, supers = pair(self.d)
@@ -505,8 +506,8 @@ class KeyWatcher(threading.Thread):
                 self.on_key("down", now)
             elif kind == _RAW_PRESS and self._down and code in alts:
                 self.on_key("reply" if self._hold(True) else "other", now)
-            elif kind == _RAW_PRESS and self._holding and (code in enters or code in digits):
-                self.on_key(digits.get(code, "enter"), now)
+            elif kind == _RAW_PRESS and self._holding and code in replies:
+                self.on_key(replies[code], now)
             elif kind == _RAW_PRESS and code == esc and self._has_escape:  # never one of our own keys
                 self.on_key("escape", now)
             elif kind == _RAW_PRESS and (by_hand or now >= self._muted_until):

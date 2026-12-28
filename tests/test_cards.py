@@ -230,6 +230,35 @@ def test_a_digit_picks_an_answer_and_never_gives_permission(q):
     assert title(q) == "→ web"
 
 
+def test_0_refuses_and_does_nothing_else(q, monkeypatch):
+    q.refuse()
+    assert q.engine.said == [] and q._cards == [], "nothing without a card"
+    for does, text in (("run", "npm test"), ("run", "git push"), ("Write", "x = 1\n" * 90)):
+        got = wants(q, "api", does, text)
+        assert q.view["zero"] and q.view["no"]
+        q.engine.hold()  # the two keys, and that begins a recording for this card
+        q.refuse()
+        assert got == [{"allow": False, "why": ""}] and q.engine.session is None and not q.aside and not q._cards, "and the recording ends with it"
+    got = asks(q, "docs", options=["Keep it", "Drop it"])
+    q.view
+    q.engine.hold()
+    q.refuse()
+    assert got == [] and q.engine.session and len(q._cards) == 1, "a question isn't refused"
+    q.engine.cancel()
+    q.later()
+    q.running += [agent("api"), agent("docs")]
+    q.say("Kubernetes, run the tests again")
+    q.refuse()
+    assert len(q.view["choices"]) == 2, "nor is who it's for"
+    q.later()
+    monkeypatch.setattr(cards, "LOOK_S", 0.7)
+    got = wants(q, "api", "run", "git push")
+    q.view
+    q.engine.hold()
+    q.refuse()
+    assert got == [], "it came up just now, so it can't be what the key was for"
+
+
 def test_a_digit_or_click_that_comes_too_soon(q, monkeypatch):
     monkeypatch.setattr(cards, "LOOK_S", 0.7)
     got = asks(q, "docs", options=["Keep it", "Drop it"])
