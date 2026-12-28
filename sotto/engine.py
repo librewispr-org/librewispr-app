@@ -2628,7 +2628,7 @@ class Engine(QObject):
         """The right version is ready to be pasted by hand."""
         keys = "Ctrl+Shift+V" if front.get("terminal") and not MAC else PASTE
         QGuiApplication.clipboard().setMimeData(self.ready(words))
-        self.tell(line or f"Copied. Press {keys} to paste it", f"The right version is copied. Press {keys} to paste it." if line else "")
+        self.tell(line or f"Copied. Select the old text and press {keys}", f"The right version is copied. Select the old text and press {keys}." if line else "")
 
     def give_back(self, front: dict) -> None:
         """The keyboard goes back to the window that had it before our card."""

@@ -33,7 +33,7 @@ ColumnLayout {
             : row.how === "sure" ? heard + "From now on it writes " + row.word + "."
             : row.how === "fits" ? heard + "It now writes " + row.word + " where the sentence fits."
             : row.how === "left" ? heard + "That is an everyday word too, so it stays. If it's wrong in a text, correct it there."
-            : row.word + " wasn't understood. Hold the key and say them once more."
+            : row.word + " wasn't understood. Hold the key and say it once more."
     }
     Binding { target: root.teach; property: "on"; value: root.visible && root.Window.active; restoreMode: Binding.RestoreNone }
     Component.onCompleted: { hub.emptyBin(); teach.begin(); if (before && before.typed) { fields.name = before.name; fields.others = before.others } prepare(); fields.begin() }

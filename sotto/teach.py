@@ -298,7 +298,7 @@ class Teach(QObject):
         elif not heard:
             self._trouble = self._about_microphone("Almost nothing was heard, because the microphone is very quiet" if faint else "No words were heard")
         elif not any(found):
-            self._trouble = f"Heard \"{heard[:80]}\", and that doesn't sound like these words. Hold the key and say them once more."
+            self._trouble = f"Heard \"{heard[:80]}\", and that doesn't sound like {'these words' if len(self._words) > 1 else self._words[0]}. Hold the key and say {'them' if len(self._words) > 1 else 'it'} once more."
         else:
             self._trouble = self._about_microphone("The microphone is very quiet. Come closer to it, or choose another one") if faint else ""
             before = {r["word"]: r for r in self._rows}  # what went well the first time stays, when one of them is said again
