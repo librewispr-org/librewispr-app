@@ -454,3 +454,11 @@ def test_codex_gets_the_footer_and_others_do_not(monkeypatch):
     got = agent.handle({"id": 2, "method": "resources/read", "params": {"uri": footer.URI, "_meta": {"com.openai/codex-statusline-state": STATE}}}, footer=True)
     assert "▂▄▆▃▁" in got["result"]["contents"][0]["text"]
     assert "error" in agent.handle({"id": 2, "method": "resources/read", "params": {"uri": footer.URI}})
+
+
+def test_no_name_in_the_mark_is_declared_twice():
+    """Claude Code doesn't load it then, and the pill is gone too."""
+    from sotto.connect.agents import template
+    text = template("claude-mark.js", LAUNCHER="/x/sotto")
+    names = [n for line in re.findall(r"^(?:export )?(?:async )?(?:let|const|function)\s+(\[[^\]]+\]|\w+)", text, re.M) for n in re.findall(r"\w+", line)]
+    assert len(names) > 20 and len(names) == len(set(names)) and "@" not in re.sub(r"'@\w+/", "", text)

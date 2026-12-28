@@ -71,7 +71,26 @@ def test_forgetting_leaves_no_word(there, tmp_path):
     there.refresh()
     assert there.forget() == len(TALK) and there.empty()
     assert not any(b"Marta" in f.read_bytes() or b"marta" in f.read_bytes() for f in tmp_path.glob("chats.db*"))
-    assert there.take(given()) == len(TALK) and places(there, "What did I say about Marta?") == (True, ["a1"]), "and it goes on"
+    assert there.take(given()) == 0 and there.empty(), "a chat that is resumed is handed over once more, but forgotten is forgotten"
+    assert there.take(given([("k1", "user", "Marta wants it lighter after all")])) == 1 and places(there, "What did I say about Marta?") == (True, ["k1"]), "and it goes on"
+
+
+def test_a_long_chat_is_searched_quickly(tmp_path):
+    import random
+    from pathlib import Path
+    r, c = random.Random(1), Chats(tmp_path / "long.db")
+    common = (Path(chats.__file__).parent / "data/common-en.txt").read_text().split()[:9000]
+    say = lambda n: " ".join(r.choices(common, [1 / (i + 5) for i in range(len(common))], k=n))
+    rows = [(f"r{i}", "assistant" if i % 2 else "user", say(80 if i % 2 else 20)) for i in range(3000)]
+    rows[500] = ("r500", "user", "Marta wants the brochure in dark green by Friday")
+    for i in range(0, 3000, 200):
+        c.take(given(rows[i:i + 200]))
+    c.refresh()
+    c.close()
+    c = Chats(tmp_path / "long.db")
+    looks = [c.look(q, 1) for q in ("What did I say about Marta?", "what did we decide about the price of the water", "where was that thing with the green brochure")]
+    assert looks[0].places[0].row == "r500" == looks[2].places[0].row and max(x.ms for x in looks) < 1500, [x.ms for x in looks]
+    c.close()
 
 
 def test_what_is_older_than_thirty_days_goes_or_sooner_if_that_is_set(tmp_path):

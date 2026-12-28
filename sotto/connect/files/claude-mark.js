@@ -138,8 +138,8 @@ function letters() {
 const PLACE = FILE.replace(/[^/]*$/, 'chat-') // where LibreWispr says which message to go to, and gets to know what came of it
 let follows = false
 let session = ''
-let last = '' // the newest message that LibreWispr has
-let looked = 0 // when this was last looked at
+let newest = '' // the newest message that LibreWispr has
+let looked = 0 // when that was looked at
 let again = 0 // and when to look again
 let reading = false
 let used = '' // a place to go to counts once
@@ -156,10 +156,10 @@ async function follow($) {
       await $.command.register({ name: 'there', description: 'Go to the message that LibreWispr has found' })
     }
     const id = await $.session.id()
-    if (id !== session) [session, last, looked] = [id, '', 0]
-    const got = await $.session.messages(last ? { after: last } : { last: 4096 })
+    if (id !== session) [session, newest, looked] = [id, '', 0]
+    const got = await $.session.messages(newest ? { after: newest } : { last: 4096 })
     if (!Array.isArray(got)) { // it has been shortened since. Next time from the start: what is known already doesn't count twice
-      last = ''
+      newest = ''
       return
     }
     const now = Date.now()
@@ -172,7 +172,7 @@ async function follow($) {
       if (exitCode) throw new Error('not taken')
       i += n
     }
-    last = got.at(-1)?.uuid ?? last
+    newest = got.at(-1)?.uuid ?? newest
     looked = now
   } catch {
     again = Date.now() + 60000 // LibreWispr has moved, or this version of Claude Code gives its messages in another way

@@ -30,8 +30,11 @@ CREATE TABLE IF NOT EXISTS chats(id INTEGER PRIMARY KEY, session TEXT NOT NULL U
 CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY, chat INTEGER NOT NULL, row TEXT NOT NULL, mine INTEGER NOT NULL, turn INTEGER NOT NULL, ts REAL NOT NULL, timed INTEGER NOT NULL,
   text TEXT NOT NULL, UNIQUE(chat, row));  -- turn: the message of the user that it belongs to. timed: is it known when it was said?
 CREATE INDEX IF NOT EXISTS messages_turn ON messages(turn);
+-- The numbers of messages that were deleted, without a word of them. When a chat is resumed, the agent hands all of it over once more, and what was forgotten must not come back.
+CREATE TABLE IF NOT EXISTS gone(row TEXT PRIMARY KEY, at REAL NOT NULL) WITHOUT ROWID;
 CREATE TRIGGER IF NOT EXISTS messages_new AFTER INSERT ON messages BEGIN INSERT INTO unread VALUES('history', new.id, 0); END;
-CREATE TRIGGER IF NOT EXISTS messages_gone AFTER DELETE ON messages BEGIN DELETE FROM moments WHERE source='history' AND ref=old.id; DELETE FROM unread WHERE source='history' AND ref=old.id; END;
+CREATE TRIGGER IF NOT EXISTS messages_gone AFTER DELETE ON messages BEGIN DELETE FROM moments WHERE source='history' AND ref=old.id; DELETE FROM unread WHERE source='history' AND ref=old.id;
+  INSERT OR REPLACE INTO gone VALUES(old.row, CAST(strftime('%s', 'now') AS REAL)); END;
 """
 
 
@@ -144,7 +147,8 @@ class Chats(Memory):
         if not session or not self.ready:
             return 0
         with self._lock:
-            have = {r[0] for r in self.db.execute("SELECT row FROM messages JOIN chats ON chats.id=chat WHERE session=? AND row IN (SELECT value FROM json_each(?))", (session, json.dumps([r[0] for r in rows])))}
+            names = json.dumps([r[0] for r in rows])
+            have = {r[0] for r in self.db.execute("SELECT row FROM messages JOIN chats ON chats.id=chat WHERE session=? AND row IN (SELECT value FROM json_each(?)) UNION SELECT row FROM gone WHERE row IN (SELECT value FROM json_each(?))", (session, names, names))}
         rows = [(name, mine, at, hide(words)) for name, mine, at, words in rows if name not in have]  # before anything is written, and while nobody waits for the file
         with self._lock, self.db:
             self.db.execute("BEGIN IMMEDIATE")
@@ -171,6 +175,7 @@ class Chats(Memory):
         with self._lock:
             with self.db:
                 gone = memory.delete(self.db, "DELETE FROM messages WHERE ts<?" if older_than else "DELETE FROM messages WHERE ts>?", older_than)
+                self.db.execute("DELETE FROM gone WHERE at<?", (time.time() - 200 * 86400,))
                 self.db.execute("DELETE FROM chats WHERE seen<? AND NOT EXISTS (SELECT 1 FROM messages WHERE chat=chats.id)" if older_than else "DELETE FROM chats WHERE seen>?", (older_than,))
             if gone:
                 memory.wipe(self.db)
@@ -197,9 +202,9 @@ class Chats(Memory):
         last = self.chat, self.db.execute("SELECT COALESCE(MAX(id), 0), COUNT(*) FROM moments").fetchone()[:]
         if last != self._listed:
             self.db.execute("DELETE FROM temp.hidden")
-            self.db.execute("INSERT INTO temp.hidden SELECT moments.id FROM moments JOIN messages ON messages.id=ref WHERE chat=?", (self.chat,))
+            self.db.execute("INSERT INTO temp.hidden SELECT id FROM moments WHERE ref IN (SELECT id FROM messages WHERE chat=?)", (self.chat,))
             self._listed = last
-        self._not = "AND rowid IN (SELECT id FROM temp.hidden)"
+        self._not = "AND +rowid IN (SELECT id FROM temp.hidden)"  # with the plus, SQLite looks for the words first and not for each entry of the chat
 
     def _place(self, words: str) -> tuple[str, bool]:
         return "", False
