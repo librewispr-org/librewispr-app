@@ -63,6 +63,25 @@ An agent is called what you named it in Herdr, or its tmux window, or else its p
 | [Herdr](https://herdr.dev), the terminal version | Herdr refuses text for an agent that has a question open |
 | tmux, the server you get by typing `tmux` | tmux can't tell whether a question is open, so LibreWispr goes by the agent's hooks. When it hasn't heard from an agent yet, it asks before it sends |
 
+## Find something in a long chat
+
+Somewhere in this chat you pasted a log, or chose a colour. Switch on **Settings > Memory > Find things in my chats with Claude Code**. Then, in front of that chat, hold the dictation key, tap **?** and ask: "Where was the log with the timeout?"
+
+- **One place stands out:** the terminal goes there.
+- **It could be several:** a card shows up to three, each with who said it, when, and a few words. Hold Alt and the dictation key (on a Mac, Command and the dictation key) and press the number, or click one. The others stay on the card, in case that wasn't it.
+- **It isn't in this chat:** the card says so, and looks in everything else you've said, as [Ask what you've said](memory.md) always does.
+- **You want an answer, not a place:** "What did we decide about the price?" gets one from your dictations and recordings as well, as before.
+
+**LibreWispr presses a key for you.** Claude Code only moves its chat when you do something in that window. So LibreWispr presses Ctrl+Shift+F12 there: once after a question that you have spoken, and once for each place that you choose. Nothing else makes it do that, no timer, no agent and no other program. The key goes through [Herdr](https://herdr.dev), and only to the agent whose chat you asked about. A shell never gets it.
+Without Herdr, type `/there` in Claude Code to go to the place on the card. That needs Claude Code's fullscreen mode, which you get with `/tui fullscreen`.
+
+- **Which agents?** Claude Code, connected with `librewispr connect`. It was tried with version 2.1.356, and can't work before 2.1.287. Other agents can't do it yet.
+- **What is found?** What you wrote and pasted, and what Claude answered. When you switch it on, that includes what has been said in the open chats so far, up to the last 4,096 messages of each. What has just been said is there after about five seconds.
+- **In your own words.** You needn't remember how you put it. Such vague questions work best in English for now. In other languages, LibreWispr goes by the words themselves.
+- **After `/compact`** everything can still be reached, until you close the chat. When you resume it, Claude Code no longer has the older messages on the screen, and the card shows you what was said there.
+
+What is kept for this, and for how long, is in [Privacy](privacy.md).
+
 ## What doesn't work yet
 
 - **Wayland:** cards appear, but the reply key doesn't work there, because a Wayland desktop lets no app keep a key from the others. Click **Answer by voice** on the card and talk, or **Say something else** if there are choices. What needs a key press has to be allowed in the terminal, and "say who" isn't available.

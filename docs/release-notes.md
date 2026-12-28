@@ -126,6 +126,7 @@ Install the new file over the old version. Your settings, history, words and mod
 
 ## Terminals and coding agents
 
+- **Find something in a long chat with Claude Code.** Hold the dictation key, press **?** and ask "Where was the log with the timeout?" The terminal goes there, or a card shows up to three places to choose from. For that, LibreWispr keeps what you write and paste there and what Claude answers, for 30 days, on this computer only, and hides keys and passwords as far as it can tell them. It's off until you switch it on under **Settings > Memory**. In Herdr the terminal moves by itself, elsewhere you type `/there`. [How it works](https://github.com/librewispr-org/librewispr-app/blob/main/docs/agents.md#find-something-in-a-long-chat)
 - **Tag files by voice.** Say "look at tag index dot ts" to Claude Code or another coding agent, and it gets `look at @src/index.ts`, if only one file can be meant. [How it works](https://github.com/librewispr-org/librewispr-app/blob/main/docs/agents.md#dictate-into-a-terminal)
 - **Coding agents stay connected after an update.** The first start of 0.9.3 deleted settings that `librewispr connect` had made for Codex, Copilot, Gemini, Grok and Antigravity, and cards, names and tools stopped without a word. They come back by themselves. If something is still missing, run `librewispr connect` again.
 - **Cards say who asks and for what,** and can be switched off with **Settings > General > Show what agents ask as a card**. A silent program can no longer hold up the dictation key.

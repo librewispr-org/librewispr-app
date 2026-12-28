@@ -17,6 +17,8 @@ Hold the dictation key for a moment and tap **?** (Right Ctrl and ?, or Right Op
 - **Hands busy?** Let go of both keys right after the **?**. It listens until you pause.
 - **Your editor keeps its shortcut.** Pressed quickly, Right Ctrl and / still comment out a line, or whatever they do in the app you're in. LibreWispr takes the key only when you've held yours for a quarter of a second.
 
+**In front of a chat with Claude Code,** the same key can take you to the place in it that you ask about: [Find something in a long chat](agents.md#find-something-in-a-long-chat).
+
 You can choose another key, or none, under **Settings > Memory**. There you can also have answers read aloud, if your system has a voice.
 
 ## On Home

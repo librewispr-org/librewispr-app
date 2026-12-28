@@ -38,8 +38,15 @@ If you've used it when it was still called Sotto, these folders are called `sott
 
 **Coding agents.** The first run and **Settings > General > Set up more** look at which of the agents that LibreWispr knows are installed, and once you've ticked coding agents there, at their versions and their settings files, to say what would change. Nothing is written before you press **Connect**. If you add LibreWispr to an agent, that agent can read your dictations and recordings and passes what it reads to its own model. Nothing is shared until you add one. An agent connected with `librewispr connect`
 also tells LibreWispr which folder it works in, so that names from the project are spelled right. That stays in memory. Its questions come to LibreWispr on your computer, and only your answer goes back. LibreWispr never reads an agent's
-screen. To see when you've answered in the terminal, it looks for the result in the session's log. What LibreWispr is doing (ready, listening or tidying up), and nothing about what you say, is in one small file in its cache folder,
+screen. To see when you've answered in the terminal, it looks for the result in the session's log. What LibreWispr is doing (ready, listening or tidying up), whether it may follow your chats, and nothing about what you say, is in one small file in its cache folder,
 for the mark in your terminal. See [terminals and agents](agents.md).
+
+**Your chats with Claude Code.** LibreWispr doesn't read them, unless you switch on **Settings > Memory > Find things in my chats with Claude Code**. Then its plugin there hands over what you write and paste, and what Claude answers. What commands print is left out, and so are the files that Claude reads, though Claude's answers can quote from both.
+
+- **It stays on this computer,** in a file of its own, `chats.db`, next to the database. It is never sent to a server, not even one of your own, doesn't take part in sync, and no agent can ask for it.
+- **For 30 days,** or as long as you keep your history if that is shorter. **Forget my chats**, in the same place, deletes all of it at once and overwrites the words. If you switch it off, LibreWispr asks whether what is there should go too.
+- **Keys and passwords are hidden before anything is stored.** LibreWispr knows them by their form and by what stands next to them. It can't know them all. In our tests, with made-up ones that it had never seen, it hid 98 of 100 that were pasted, but only two of three that somebody had put in their own words, such as "just type bluebird there".
+  So the file can hold a password. Other people who use this computer can't read it, but programs that you start can.
 
 **The project in your terminal.** While you dictate into a terminal or an editor, LibreWispr looks at which folder is open there. It reads the names of the files, and the names of functions and classes in files that were changed recently, so that they are spelled right and
 files can be [tagged by voice](agents.md#dictate-into-a-terminal). For tagging, only the names of files and folders are looked at, never what is in them. All of it stays in memory, on this computer. Settings has a switch for it.
